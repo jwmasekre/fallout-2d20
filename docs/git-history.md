@@ -237,3 +237,10 @@ $ git commit -m "New Vegas: unique loot, NPC items and bighorner / night stalker
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: Royal Flush (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Royal Flush: backgrounds and new equipment"
+$ git push
+(brought to your folder with a bundle, as before)
+
