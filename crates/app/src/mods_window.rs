@@ -238,9 +238,12 @@ fn slot_ui(
     }
     ui.add_space(px(ui, 6.0));
     ui.label(egui::RichText::new("in the inventory").strong());
-    let carried = carried_for_slot(slot, &view.record.weapon_mods);
+    let carried = carried_for_slot(slot, weapon_id, &view.record.weapon_mods);
     if carried.is_empty() {
-        ui.label(egui::RichText::new("no carried mods fit this slot; add them from add / remove items, mods").weak());
+        ui.label(
+            egui::RichText::new("no carried mods for this weapon fit this slot; add them from add / remove items, mods")
+                .weak(),
+        );
     }
     egui::ScrollArea::vertical().id_salt("carried_for_slot").max_height(px(ui, 260.0)).show(ui, |ui| {
         for m in carried {
@@ -254,10 +257,6 @@ fn slot_ui(
                     text.push_str(&format!(" x{}", m.quantity));
                 }
                 ui.label(text);
-                if let Some(for_id) = m.for_id.filter(|f| *f != weapon_id) {
-                    let item = view.names.weapons.get(&for_id).cloned().unwrap_or_else(|| format!("weapon {for_id}"));
-                    ui.label(egui::RichText::new(format!("(for {item})")).weak());
-                }
             });
             let what = weapon_mod_summary(details, m.mod_id);
             if !what.is_empty() {

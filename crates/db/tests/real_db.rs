@@ -552,6 +552,19 @@ async fn carried_mods_attach_swap_and_come_back_off() {
     let c = db.load_character(&copy).await.unwrap();
     assert_eq!(c.weapon_mods, db.load_character(&id).await.unwrap().weapon_mods);
 
+    // a mod made for another weapon does not go on this one
+    assert!(db.attach_weapon_mod(&id, index, a, Some(weapon_id + 100_000)).await.is_err());
+
+    // removing the weapon puts its mods in the inventory
+    db.set_carried_mod(&id, ModKind::Weapon, b, Some(weapon_id), 0).await.unwrap();
+    db.set_carried_mod(&id, ModKind::Weapon, b, Some(weapon_id), 1).await.unwrap();
+    db.attach_weapon_mod(&id, index, b, Some(weapon_id)).await.unwrap();
+    let weapons_before = db.load_character(&id).await.unwrap().weapons.len();
+    db.remove_weapon(&id, index).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.weapons.len(), weapons_before - 1);
+    assert!(r.weapon_mods.iter().any(|m| m.mod_id == b && m.for_id == Some(weapon_id) && m.quantity == 1));
+
     db.set_carried_mod(&id, ModKind::Apparel, 1, None, 3).await.unwrap();
     assert_eq!(db.load_character(&id).await.unwrap().apparel_mods[0].quantity, 3);
     let _ = std::fs::remove_file(&path);

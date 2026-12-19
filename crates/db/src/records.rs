@@ -766,9 +766,28 @@ impl Db {
         Ok(())
     }
 
-    /// Removes the `index`th weapon and its mods (they cascade).
+    /// Removes the `index`th weapon. Its mods go back into the inventory
+    /// (made for that weapon), to sell or hand to someone else.
     pub async fn remove_weapon(&self, id: &str, index: usize) -> Result<(), DbError> {
-        self.remove_nth("character_weapons", id, index).await
+        let mut tx = self.pool.begin().await?;
+        let (row_id, weapon_id) = Self::weapon_row(&mut tx, id, index).await?;
+        let mods = sqlx::query("SELECT mod_id FROM character_weapon_mods WHERE character_weapon_id = ?1 ORDER BY id")
+            .bind(row_id)
+            .fetch_all(&mut *tx)
+            .await?;
+        for m in &mods {
+            Self::carry_weapon_mod(&mut tx, id, int(m, "mod_id")?, Some(weapon_id)).await?;
+        }
+        sqlx::query("DELETE FROM character_weapon_mods WHERE character_weapon_id = ?1")
+            .bind(row_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM character_weapons WHERE id = ?1")
+            .bind(row_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn remove_nth(&self, table: &'static str, id: &str, index: usize) -> Result<(), DbError> {
@@ -881,6 +900,9 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.pool.begin().await?;
         let (row_id, weapon_id) = Self::weapon_row(&mut tx, id, index).await?;
+        if carried_for.is_some_and(|f| f != weapon_id) {
+            return Err(DbError::NotFound(format!("mod {mod_id} made for weapon {weapon_id}")));
+        }
         // take one from the inventory
         let done = sqlx::query(
             "UPDATE character_carried_weapon_mods SET quantity = quantity - 1 \

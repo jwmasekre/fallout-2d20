@@ -48,11 +48,16 @@ pub fn build_slots(listed: &[i64], available: &[(i64, i64)]) -> Vec<SlotOptions>
     slots
 }
 
-/// The carried mods that fit `slot`, in inventory order (empty stacks left out).
-pub fn carried_for_slot<'a>(slot: &SlotOptions, carried: &'a [CarriedMod]) -> Vec<&'a CarriedMod> {
+/// The carried mods that fit `slot` of `item_id`, in inventory order
+/// (empty stacks left out). A mod is made for one item: a 10mm Pistol's
+/// receiver does not go on an Assault Rifle, even when both list the same
+/// mod. A mod with no item recorded (from an old export) fits any item
+/// that lists it.
+pub fn carried_for_slot<'a>(slot: &SlotOptions, item_id: i64, carried: &'a [CarriedMod]) -> Vec<&'a CarriedMod> {
     carried
         .iter()
         .filter(|c| c.quantity > 0 && slot.mods.contains(&c.mod_id))
+        .filter(|c| c.for_id.is_none_or(|f| f == item_id))
         .collect()
 }
 
@@ -89,10 +94,15 @@ mod tests {
             CarriedMod { mod_id: 5, for_id: Some(9), quantity: 1 },
             CarriedMod { mod_id: 6, for_id: None, quantity: 2 },
             CarriedMod { mod_id: 3, for_id: None, quantity: 0 },
+            // the same mod, made for another weapon
+            CarriedMod { mod_id: 5, for_id: Some(12), quantity: 1 },
+            CarriedMod { mod_id: 3, for_id: None, quantity: 1 },
         ];
-        let offered = carried_for_slot(&slot, &carried);
-        assert_eq!(offered.len(), 1);
-        assert_eq!(offered[0].mod_id, 5);
+        let offered = carried_for_slot(&slot, 9, &carried);
+        let ids: Vec<(i64, Option<i64>)> = offered.iter().map(|c| (c.mod_id, c.for_id)).collect();
+        assert_eq!(ids, vec![(5, Some(9)), (3, None)]);
+        assert_eq!(carried_for_slot(&slot, 12, &carried).len(), 2);
+        assert_eq!(carried_for_slot(&slot, 40, &carried).len(), 1);
     }
 
     #[test]

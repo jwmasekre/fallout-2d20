@@ -262,3 +262,10 @@ $ git commit -m "1.6.0: weapon mods window and carried mods"
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: mods fit their own weapon; removed weapons keep their mods; data audit (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Mods fit only their own weapon; removing a weapon keeps its mods; data gaps list"
+$ git push
+(brought to your folder with a bundle, as before)
+
