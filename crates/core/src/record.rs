@@ -202,6 +202,8 @@ impl CharacterRecord {
             current_health: Some(self.current_health.clamp(0, i32::MAX as i64) as i32),
             junk: self.junk.iter().map(|j| (*j).max(0) as u32).sum(),
             book_perks_unlocked: std::collections::HashSet::new(),
+            // needs only; diseases need their text (the sheet adds them)
+            conditions: crate::needs::condition_mods(&self.needs, &[]),
         })
     }
 

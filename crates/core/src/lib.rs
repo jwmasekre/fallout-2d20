@@ -31,7 +31,7 @@ pub mod weapon_mods;
 
 pub use attribute::{Attribute, Special};
 pub use consumables::{
-    addiction_result, combat_face_is_effect, combat_face_label, duration_label, roll_addiction, use_consumable, AddictionRoll,
+    addiction_cure, addiction_result, addiction_rules, combat_face_is_effect, is_alcoholic, AddictionCure, AddictionRules, combat_face_label, duration_label, roll_addiction, use_consumable, AddictionRoll,
     ConsumableInfo, NewEffect, UseOutcome,
 };
 pub use choices::{resolve_choices, ChoiceGroup, ChoiceItem, ChoiceOption, ChoiceRow, ItemKind, ResolvedChoices};
@@ -40,10 +40,10 @@ pub use dice::{parse_quantity, roll_combat_dice, roll_d20s, roll_quantity, Quant
 pub use inventory::{Inventory, WeaponItem};
 pub use levelup::{droppable_perks, lowerable_skills, perks_owed, raisable_skills, takeable_perks};
 pub use mod_slots::{attached_in_slot, build_slots, carried_for_slot, closed_slots, weapon_added_by, CarriedMod, SlotOptions};
-pub use needs::{fatigue_hp_loss, Need, Needs};
+pub use needs::{condition_mods, fatigue_hp_loss, ConditionMods, Need, Needs};
 pub use loot::{Found, LootTables, RollTable, Rolled};
 pub use derived::{derive, DamageResistance, DerivedStats};
-pub use equipment::{best_loadout, can_equip, loadout_of, ApparelKind, ApparelPiece, EquipBlock, Loadout, Resistance};
+pub use equipment::{best_loadout, can_equip, loadout_of, ApparelKind, ApparelPiece, EquipBlock, Loadout, Resistance, can_wear_power_armor};
 pub use facts::{CharacterFacts, Limb, OriginKind, RobotType};
 pub use origin_traits::{trait_options, trait_options_for, OriginTraitRow, TraitOptions, TraitSelectionError};
 pub use perk_effects::{

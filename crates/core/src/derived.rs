@@ -57,7 +57,7 @@ pub fn max_carry_weight(f: &CharacterFacts) -> i32 {
     } else {
         150 + 10 * strength
     };
-    base + strong_back
+    base + strong_back + f.conditions.carry_weight
 }
 
 pub fn base_damage_resistance(f: &CharacterFacts) -> DamageResistance {
@@ -114,7 +114,7 @@ pub fn initiative(f: &CharacterFacts) -> i32 {
 pub fn max_health(f: &CharacterFacts) -> i32 {
     let endurance = f.special[Attribute::Endurance];
     let luck = f.special[Attribute::Luck];
-    endurance + luck + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance
+    endurance + luck + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + f.conditions.max_health
 }
 
 pub fn melee_damage(f: &CharacterFacts) -> MeleeDamage {

@@ -46,7 +46,13 @@ pub enum FrameAction {
 }
 
 /// Returns `false` once closed.
-pub fn frame_window(ctx: &egui::Context, view: &GearView, frame: usize, action: &mut Option<FrameAction>) -> bool {
+pub fn frame_window(
+    ctx: &egui::Context,
+    view: &GearView,
+    frame: usize,
+    note: Option<&str>,
+    action: &mut Option<FrameAction>,
+) -> bool {
     let Some(owned) = view.record.apparel.get(frame) else {
         return false;
     };
@@ -68,6 +74,9 @@ pub fn frame_window(ctx: &egui::Context, view: &GearView, frame: usize, action: 
                     *action = Some(FrameAction::SetIn(!inside));
                 }
             });
+            if let Some(note) = note {
+                ui.colored_label(egui::Color32::from_rgb(255, 150, 110), note);
+            }
             ui.label(
                 egui::RichText::new("while in power armor its pieces replace the damage resistance of the apparel you wear").weak(),
             );
@@ -165,11 +174,13 @@ pub struct LegendaryWindow {
     pub kind: ModKind,
     pub index: usize,
     filter: String,
+    /// The last roll: (number rolled, out of, effect id).
+    rolled: Option<(usize, usize, i64)>,
 }
 
 impl LegendaryWindow {
     pub fn new(kind: ModKind, index: usize) -> LegendaryWindow {
-        LegendaryWindow { kind, index, filter: String::new() }
+        LegendaryWindow { kind, index, filter: String::new(), rolled: None }
     }
 }
 
@@ -225,6 +236,30 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
                 }
             }
             ui.separator();
+            // a flat roll: every effect that fits is equally likely
+            let options = d.legendary_options(weapon, item_id);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!options.is_empty(), egui::Button::new(format!("roll (1 in {})", options.len())))
+                    .clicked()
+                {
+                    let n = fallout_core::Rng::from_time().below(options.len() as u32) as usize;
+                    w.rolled = Some((n + 1, options.len(), options[n].id));
+                }
+                if let Some((n, of, rolled)) = w.rolled {
+                    if let Some(l) = list.iter().find(|l| l.id == rolled) {
+                        ui.label(format!("rolled {n} of {of}: {}", l.name));
+                        if ui.add_enabled(current != Some(rolled), egui::Button::new("set")).clicked() {
+                            *action = Some(Some(rolled));
+                            w.rolled = None;
+                        }
+                    }
+                }
+            });
+            if let Some(l) = w.rolled.and_then(|(_, _, r)| list.iter().find(|l| l.id == r)) {
+                ui.label(egui::RichText::new(l.effect.as_str()).weak());
+            }
+            ui.separator();
             ui.label(egui::RichText::new("effects for this item (only one at a time)").strong());
             ui.horizontal(|ui| {
                 ui.label("search");
@@ -235,7 +270,7 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
                 .max_height((screen * 0.5).min(crate::scale::px_ctx(ctx, 420.0)))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    for l in d.legendary_options(weapon, item_id) {
+                    for l in options.iter().copied() {
                         if !needle.is_empty() && !l.name.to_lowercase().contains(&needle) && !l.effect.to_lowercase().contains(&needle) {
                             continue;
                         }

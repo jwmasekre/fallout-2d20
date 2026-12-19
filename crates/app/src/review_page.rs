@@ -333,8 +333,8 @@ fn weapon_rows(
 
 /// Layout pixels the full table needs before it is cut off.
 const WEAPON_TABLE_WIDTH: f32 = 1150.0;
-/// Extra room for the mods and legendary buttons.
-const MOD_BUTTON_WIDTH: f32 = 150.0;
+/// Extra room for the M (mods) and L (legendary) buttons.
+const MOD_BUTTON_WIDTH: f32 = 60.0;
 
 /// The weapons table, shared by the review page and the character sheet.
 /// Wide enough: one row per weapon. Narrower: one card per weapon, so
@@ -379,10 +379,10 @@ pub fn weapons_table(
             for (i, row) in rows.iter().enumerate() {
                 if let Some(out) = mod_clicked.as_deref_mut() {
                     ui.horizontal(|ui| {
-                        if moddable(i) && ui.small_button("mods").clicked() {
+                        if moddable(i) && ui.small_button("M").on_hover_text("mods").clicked() {
                             *out = Some((i, WeaponButton::Mods));
                         }
-                        if ui.small_button("legendary").clicked() {
+                        if ui.small_button("L").on_hover_text("legendary effect").clicked() {
                             *out = Some((i, WeaponButton::Legendary));
                         }
                     });
@@ -418,10 +418,10 @@ pub fn weapons_table(
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&row.name).strong());
                 if let Some(out) = mod_clicked.as_deref_mut() {
-                    if moddable(i) && ui.small_button("mods").clicked() {
+                    if moddable(i) && ui.small_button("M").on_hover_text("mods").clicked() {
                         *out = Some((i, WeaponButton::Mods));
                     }
-                    if ui.small_button("legendary").clicked() {
+                    if ui.small_button("L").on_hover_text("legendary effect").clicked() {
                         *out = Some((i, WeaponButton::Legendary));
                     }
                 }

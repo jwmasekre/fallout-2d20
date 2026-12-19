@@ -241,6 +241,8 @@ pub struct Creation {
     conditions_window: Option<ConditionsWindow>,
     /// The frame window, for this power armor frame (apparel index).
     frame_window: Option<usize>,
+    /// Why the last change in the frame window didn't happen.
+    frame_note: Option<String>,
     legendary_window: Option<LegendaryWindow>,
     addiction_prompt: Option<AddictionPrompt>,
     character_id: Option<String>,
@@ -332,6 +334,7 @@ impl Creation {
             conditions: fallout_db::Conditions::default(),
             conditions_window: None,
             frame_window: None,
+            frame_note: None,
             legendary_window: None,
             addiction_prompt: None,
             character_id: None,
@@ -1095,6 +1098,7 @@ impl Creation {
             current_health: None,
             junk: 0,
             book_perks_unlocked: HashSet::new(),
+            conditions: Default::default(),
         })
     }
 
@@ -1764,6 +1768,18 @@ impl Creation {
             current_health: Some(record.current_health.clamp(0, i32::MAX as i64) as i32),
             junk: record.junk.iter().map(|j| (*j).max(0) as u32).sum(),
             book_perks_unlocked: HashSet::new(),
+            // well rested, and diseases like Needle Spine and Sludge Lung
+            conditions: fallout_core::condition_mods(
+                &record.needs,
+                &record
+                    .diseases
+                    .iter()
+                    .filter_map(|d| self.conditions.diseases.iter().find(|x| x.id == *d))
+                    .map(|d| d.effect.as_str())
+                    // and active effects, like Moonshine's +2 max HP
+                    .chain(self.effects.iter().flat_map(|e| e.effects.iter().map(String::as_str)))
+                    .collect::<Vec<_>>(),
+            ),
         };
         let mut plan = SkillPlan::new(record.level, &record.trait_ids, special[Attribute::Intelligence]);
         if let Some(ranks) = &record.skill_ranks {
@@ -1946,13 +1962,7 @@ impl Creation {
                 // a frame: get in or out
                 if details.frames.contains(&item.apparel_id) {
                     if now {
-                        if let Some(block) = record
-                            .apparel
-                            .iter()
-                            .filter(|a| a.on_frame == Some(i))
-                            .filter_map(|a| details.apparel.get(&a.apparel_id))
-                            .find_map(|p| can_equip(&[], p, kind).err())
-                        {
+                        if let Err(block) = fallout_core::can_wear_power_armor(kind) {
                             self.equip_note = Some(block.message());
                             return;
                         }
@@ -1998,7 +2008,13 @@ impl Creation {
             SheetAction::UseConsumable(cid) => match self.consumable_info.get(&cid) {
                 None => Err(DbError::NotFound(format!("consumable {cid}"))),
                 Some(info) => {
-                    let out = fallout_core::use_consumable(info, record.current_health, max_hp, record.rad_points);
+                    let mut out = fallout_core::use_consumable(info, record.current_health, max_hp, record.rad_points);
+                    let alcoholic = fallout_core::is_alcoholic(&info.effects);
+                    let party = record.perks.iter().any(|(p, r)| *p == ids::perk::PARTY_BOY_GIRL && *r > 0);
+                    // Party Boy/Girl heals 2 HP drinking alcohol
+                    if alcoholic && party {
+                        out.health = (out.health + 2).min(max_hp.max(out.health));
+                    }
                     let r = runtime.block_on(db.use_consumable(&id, cid, out.health, out.rads, out.lasting.as_ref()));
                     if r.is_ok() {
                         record.current_health = out.health;
@@ -2011,21 +2027,42 @@ impl Creation {
                         if !out.notes.is_empty() {
                             self.sheet_note = Some(format!("{}: {}", info.name, out.notes.join(", ")));
                         }
-                        // Addictol cures every addiction that can be cured
-                        if info.effects.iter().any(|e| e.to_lowercase().contains("remove all addictions")) {
-                            let curable: Vec<i64> = record
-                                .addictions
-                                .iter()
-                                .copied()
-                                .filter(|c| !self.conditions.addiction_type_of(*c).is_some_and(|t| t.permanent))
-                                .collect();
-                            if runtime.block_on(db.remove_addictions(&id, &curable)).is_ok() {
-                                record.addictions.retain(|c| !curable.contains(c));
+                        match fallout_core::addiction_cure(&info.effects) {
+                            // Addictol, Radscorpion Egg Omelette...: every addiction that can be cured
+                            fallout_core::AddictionCure::All => {
+                                let curable: Vec<i64> = record
+                                    .addictions
+                                    .iter()
+                                    .copied()
+                                    .filter(|c| !self.conditions.addiction_type_of(*c).is_some_and(|t| t.permanent))
+                                    .collect();
+                                if runtime.block_on(db.remove_addictions(&id, &curable)).is_ok() {
+                                    record.addictions.retain(|c| !curable.contains(c));
+                                }
                             }
+                            // Chem Suppressant: the player picks one to cure
+                            fallout_core::AddictionCure::One if !record.addictions.is_empty() => {
+                                self.conditions_window = Some(ConditionsWindow::Addictions { pick: None });
+                                self.sheet_note = Some(format!("{}: cure one addiction", info.name));
+                            }
+                            _ => {}
                         }
                         // an addictive one asks for the addiction roll
                         if info.addiction > 0 {
-                            self.addiction_prompt = Some(AddictionPrompt::new(cid, info.name.clone(), info.addiction));
+                            let chem_resistant = record
+                                .perks
+                                .iter()
+                                .find(|(p, _)| *p == ids::perk::CHEM_RESISTANT)
+                                .map(|(_, r)| *r)
+                                .unwrap_or(0);
+                            let rules = fallout_core::addiction_rules(
+                                alcoholic,
+                                chem_resistant,
+                                party,
+                                blood_cleanser(&self.catalog.details, &record.apparel),
+                            );
+                            self.addiction_prompt =
+                                Some(AddictionPrompt::new(cid, info.name.clone(), info.addiction, alcoholic, rules));
                         }
                         // read the effects back on the next frame
                         self.effects_for = None;
@@ -2081,6 +2118,7 @@ impl Creation {
             }
             SheetAction::EditFrame(i) => {
                 self.frame_window = Some(i);
+                self.frame_note = None;
                 Ok(())
             }
             SheetAction::WeaponLegendary(i) => {
@@ -2233,11 +2271,22 @@ impl Creation {
             let (Some(window), Some(record)) = (self.conditions_window.as_mut(), self.sheet.as_ref()) else {
                 return;
             };
+            let disease_fatigue = fallout_core::condition_mods(
+                &fallout_core::Needs::default(),
+                &record
+                    .diseases
+                    .iter()
+                    .filter_map(|d| self.conditions.diseases.iter().find(|x| x.id == *d))
+                    .map(|d| d.effect.as_str())
+                    .collect::<Vec<_>>(),
+            )
+            .fatigue;
             let view = ConditionsView {
                 record,
                 conditions: &self.conditions,
                 names: &self.catalog.names,
                 effects: &self.effects,
+                disease_fatigue,
             };
             (conditions_window::show(ctx, &view, window, &mut action), record.id.clone())
         };
@@ -2278,21 +2327,15 @@ impl Creation {
         let mut close_frame = false;
         let mut close_legendary = false;
         if let Some(frame) = self.frame_window {
-            close_frame = !gear_windows::frame_window(ctx, &view, frame, &mut frame_action);
+            close_frame = !gear_windows::frame_window(ctx, &view, frame, self.frame_note.as_deref(), &mut frame_action);
         }
         if let Some(w) = self.legendary_window.as_mut() {
             close_legendary = !gear_windows::legendary_window(ctx, &view, w, &mut legendary_action);
         }
         // getting in checks the pieces can be worn by this character
         let kind = OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL));
-        let blocked = match (self.frame_window, frame_action) {
-            (Some(frame), Some(FrameAction::SetIn(true))) => record
-                .apparel
-                .iter()
-                .filter(|a| a.on_frame == Some(frame))
-                .filter_map(|a| self.catalog.details.apparel.get(&a.apparel_id))
-                .find_map(|p| can_equip(&[], p, kind).err())
-                .map(|b| b.message()),
+        let blocked = match frame_action {
+            Some(FrameAction::SetIn(true)) => fallout_core::can_wear_power_armor(kind).err().map(|b| b.message()),
             _ => None,
         };
         if close_frame {
@@ -2302,8 +2345,12 @@ impl Creation {
             self.legendary_window = None;
         }
         if let Some(message) = blocked {
+            self.frame_note = Some(message.clone());
             self.equip_note = Some(message);
             return;
+        }
+        if frame_action.is_some() {
+            self.frame_note = None;
         }
         let result: Option<Result<(), DbError>> = match (self.frame_window, frame_action) {
             (Some(frame), Some(FrameAction::Attach { piece, replacing })) => {
@@ -2590,4 +2637,17 @@ impl Creation {
         c.stage = Stage::Page(target);
         Ok(c)
     }
+}
+
+/// In power armor with a mod that re-rolls addiction rolls (Blood Cleanser).
+fn blood_cleanser(details: &fallout_db::ItemDetails, apparel: &[fallout_core::OwnedApparel]) -> bool {
+    let Some(frame) = details.frame_worn(apparel) else {
+        return false;
+    };
+    apparel
+        .iter()
+        .filter(|a| a.on_frame == Some(frame))
+        .flat_map(|a| a.mod_ids.iter())
+        .filter_map(|m| details.apparel_mods.get(m))
+        .any(|m| m.effects.iter().any(|e| e.to_lowercase().contains("addiction roll")))
 }

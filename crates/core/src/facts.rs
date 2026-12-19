@@ -194,6 +194,8 @@ pub struct CharacterFacts {
     /// Perk ids whose required book has been read. TODO: the db has no link
     /// from `character_publications_read` to a perk yet.
     pub book_perks_unlocked: HashSet<i64>,
+    /// What needs and diseases change (maximum HP, carry weight, Fatigue).
+    pub conditions: crate::needs::ConditionMods,
 }
 
 impl CharacterFacts {

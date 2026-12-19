@@ -183,6 +183,7 @@ impl Db {
             current_health: None,
             junk: 0,
             book_perks_unlocked: Default::default(),
+            conditions: Default::default(),
         })
     }
 

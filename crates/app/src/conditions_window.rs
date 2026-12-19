@@ -7,7 +7,7 @@ use eframe::egui;
 
 use crate::scale::px;
 use crate::widgets::header;
-use fallout_core::{combat_face_label, roll_addiction, AddictionRoll, CharacterRecord, Need, Needs, Rng};
+use fallout_core::{combat_face_label, roll_addiction, AddictionRoll, AddictionRules, CharacterRecord, Need, Needs, Rng};
 use fallout_db::{addictions_by_type, ActiveEffect, Conditions, ItemNames};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,6 +34,8 @@ pub struct ConditionsView<'a> {
     pub conditions: &'a Conditions,
     pub names: &'a ItemNames,
     pub effects: &'a [ActiveEffect],
+    /// Fatigue from diseases (Sludge Lung), while they last.
+    pub disease_fatigue: i64,
 }
 
 /// Shows the open window; returns `false` once it is closed.
@@ -86,7 +88,7 @@ fn stepper(ui: &mut egui::Ui, value: &str, can_down: bool, can_up: bool) -> Opti
 
 fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<ConditionAction>) {
     let needs = view.record.needs;
-    let total = needs.total_fatigue();
+    let total = needs.total_fatigue() + view.disease_fatigue;
     ui.label(egui::RichText::new(format!("Fatigue: {total}")).strong());
     ui.label(
         egui::RichText::new(format!(
@@ -108,10 +110,10 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
             ui.horizontal(|ui| {
                 let name = need.states()[state as usize];
                 let worst = need.states().len() as i64 - 1;
-                // "-" is better (towards full), "+" is worse
-                if let Some(d) = stepper(ui, &format!("{name:<11}"), state > 0, state < worst) {
+                // "+" is food, drink or rest (a better state), "-" is worse
+                if let Some(d) = stepper(ui, &format!("{name:<11}"), state < worst, state > 0) {
                     let mut next = needs;
-                    next.step(need, d);
+                    next.step(need, -d);
                     *action = Some(ConditionAction::SetNeeds(next));
                 }
             });
@@ -146,10 +148,17 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
         });
         ui.label(egui::RichText::new("cold or heat without protection; ends with an hour of shelter").weak());
         ui.end_row();
+        if view.disease_fatigue > 0 {
+            ui.label("diseases");
+            ui.label("");
+            ui.label(format!("{:>4}", view.disease_fatigue));
+            ui.label(egui::RichText::new("goes when the disease does (see diseases)").weak());
+            ui.end_row();
+        }
     });
     ui.add_space(px(ui, 6.0));
     ui.horizontal_wrapped(|ui| {
-        let free = !needs.has_source() && total > 0;
+        let free = !needs.has_source() && needs.total_fatigue() > 0;
         if ui
             .add_enabled(free, egui::Button::new("end of a non-combat scene"))
             .on_hover_text("remove 1 Fatigue when free from all sources")
@@ -318,6 +327,10 @@ fn diseases_ui(
             }
         }
     });
+    // what the picked disease does, before applying it
+    if let Some(d) = pick.and_then(disease) {
+        ui.label(egui::RichText::new(format!("{} (duration {})", d.effect, d.duration)).weak());
+    }
 }
 
 // ---------------------------------------------------------------- addiction roll
@@ -327,7 +340,13 @@ pub struct AddictionPrompt {
     pub consumable_id: i64,
     pub name: String,
     pub rating: i64,
+    /// Alcohol counts drinks this session rather than doses.
+    pub alcohol: bool,
+    pub rules: AddictionRules,
     stage: Stage,
+    /// Doses entered, kept for a re-roll.
+    doses: u32,
+    rerolled: bool,
 }
 
 enum Stage {
@@ -340,8 +359,8 @@ enum Stage {
 }
 
 impl AddictionPrompt {
-    pub fn new(consumable_id: i64, name: String, rating: i64) -> AddictionPrompt {
-        AddictionPrompt { consumable_id, name, rating, stage: Stage::Choose }
+    pub fn new(consumable_id: i64, name: String, rating: i64, alcohol: bool, rules: AddictionRules) -> AddictionPrompt {
+        AddictionPrompt { consumable_id, name, rating, alcohol, rules, stage: Stage::Choose, doses: 1, rerolled: false }
     }
 }
 
@@ -354,16 +373,31 @@ pub enum PromptOutcome {
 
 pub fn prompt(ctx: &egui::Context, p: &mut AddictionPrompt) -> PromptOutcome {
     let mut outcome = PromptOutcome::Open;
+    let doses_word = if p.alcohol { "alcoholic drink" } else { "dose" };
     egui::Window::new(format!("{}: addiction roll", p.name))
         .id(egui::Id::new("addiction_prompt"))
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
+            if let Some(why) = p.rules.immune {
+                ui.label(format!("{} is addictive, but no roll is needed.", p.name));
+                ui.label(why);
+                if ui.button("ok").clicked() {
+                    outcome = PromptOutcome::NotAddicted;
+                }
+                return;
+            }
             ui.label(format!(
-                "{} is addictive ({}). Roll one combat die per dose taken this session; {} or more Effects means addicted.",
+                "{} is addictive ({}). Roll one combat die per {doses_word} this session; {} or more Effects means addicted.",
                 p.name, p.rating, p.rating
             ));
+            if p.rules.fewer_dice > 0 {
+                ui.label(format!("Chem Resistant: roll {} fewer.", p.rules.fewer_dice));
+            }
+            if p.rules.reroll {
+                ui.label("Blood Cleanser: you may re-roll the addiction roll.");
+            }
             ui.add_space(px(ui, 6.0));
             let mut next: Option<Stage> = None;
             match &mut p.stage {
@@ -390,27 +424,38 @@ pub fn prompt(ctx: &egui::Context, p: &mut AddictionPrompt) -> PromptOutcome {
                 }
                 Stage::Doses(text) => {
                     ui.horizontal(|ui| {
-                        ui.label("doses taken this session, this one included:");
+                        ui.label(format!("{doses_word}s this session, this one included:"));
                         ui.add(egui::TextEdit::singleline(text).desired_width(px(ui, 50.0)));
                     });
                     let doses = text.trim().parse::<u32>().ok().filter(|d| (1..=50).contains(d));
                     if ui.add_enabled(doses.is_some(), egui::Button::new("roll")).clicked() {
                         if let Some(d) = doses {
-                            next = Some(Stage::Result(roll_addiction(&mut Rng::from_time(), d, p.rating)));
+                            p.doses = d;
+                            next = Some(Stage::Result(roll_addiction(&mut Rng::from_time(), p.rules.dice(d), p.rating)));
                         }
                     }
                 }
                 Stage::Result(roll) => {
-                    let faces: Vec<&str> = roll.faces.iter().map(|f| combat_face_label(*f)).collect();
-                    ui.label(format!("rolled {} ({} Effects)", faces.join("  "), roll.effects));
+                    if roll.faces.is_empty() {
+                        ui.label("no dice to roll");
+                    } else {
+                        let faces: Vec<&str> = roll.faces.iter().map(|f| combat_face_label(*f)).collect();
+                        ui.label(format!("rolled {} ({} Effects)", faces.join("  "), roll.effects));
+                    }
                     if roll.addicted {
                         ui.colored_label(egui::Color32::from_rgb(255, 150, 110), format!("addicted to {}", p.name));
                     } else {
                         ui.label("not addicted");
                     }
-                    if ui.button("ok").clicked() {
-                        outcome = if roll.addicted { PromptOutcome::Addicted } else { PromptOutcome::NotAddicted };
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("ok").clicked() {
+                            outcome = if roll.addicted { PromptOutcome::Addicted } else { PromptOutcome::NotAddicted };
+                        }
+                        if p.rules.reroll && !p.rerolled && !roll.faces.is_empty() && ui.button("re-roll (Blood Cleanser)").clicked() {
+                            p.rerolled = true;
+                            next = Some(Stage::Result(roll_addiction(&mut Rng::from_time(), p.rules.dice(p.doses), p.rating)));
+                        }
+                    });
                 }
             }
             if let Some(stage) = next {

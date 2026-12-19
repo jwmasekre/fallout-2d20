@@ -103,9 +103,76 @@ pub struct AddictionRoll {
     pub addicted: bool,
 }
 
-pub fn roll_addiction(rng: &mut crate::Rng, doses: u32, rating: i64) -> AddictionRoll {
-    let faces: Vec<usize> = (0..doses.max(1)).map(|_| rng.below(6) as usize).collect();
+pub fn roll_addiction(rng: &mut crate::Rng, dice: u32, rating: i64) -> AddictionRoll {
+    let faces: Vec<usize> = (0..dice).map(|_| rng.below(6) as usize).collect();
     addiction_result(faces, rating)
+}
+
+/// What changes an addiction roll for this character and this consumable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AddictionRules {
+    /// No roll: why the character can't become addicted.
+    pub immune: Option<&'static str>,
+    /// Dice taken off the roll (Chem Resistant 1: one fewer).
+    pub fewer_dice: u32,
+    /// The roll may be re-rolled (Blood Cleanser).
+    pub reroll: bool,
+}
+
+impl AddictionRules {
+    /// Dice to roll for this many doses (or drinks) this session.
+    pub fn dice(&self, doses: u32) -> u32 {
+        doses.saturating_sub(self.fewer_dice)
+    }
+}
+
+/// Alcohol: Party Boy/Girl can't become addicted (Chem Resistant is for
+/// chems). Chems: Chem Resistant rank 1 rolls one die fewer, rank 2 can't
+/// become addicted. Blood Cleanser (power armor) allows a re-roll.
+pub fn addiction_rules(alcohol: bool, chem_resistant: u32, party_boy_girl: bool, blood_cleanser: bool) -> AddictionRules {
+    let mut out = AddictionRules { reroll: blood_cleanser, ..AddictionRules::default() };
+    if alcohol {
+        if party_boy_girl {
+            out.immune = Some("Party Boy/Girl: can't become addicted to alcohol");
+        }
+    } else if chem_resistant >= 2 {
+        out.immune = Some("Chem Resistant: can't become addicted to chems");
+    } else if chem_resistant == 1 {
+        out.fewer_dice = 1;
+    }
+    out
+}
+
+/// What a consumable does to addictions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddictionCure {
+    None,
+    /// Every addiction that can be cured (Addictol, Radscorpion Egg Omelette).
+    All,
+    /// One addiction, the player's choice (Chem Suppressant Syringe).
+    One,
+}
+
+pub fn addiction_cure(effects: &[String]) -> AddictionCure {
+    let mut out = AddictionCure::None;
+    for e in effects {
+        let e = e.to_lowercase();
+        if !e.contains("addiction") {
+            continue;
+        }
+        if e.contains("all addictions") {
+            return AddictionCure::All;
+        }
+        if e.contains("one addiction") {
+            out = AddictionCure::One;
+        }
+    }
+    out
+}
+
+/// The drink is alcoholic (its effects list "Alcoholic").
+pub fn is_alcoholic(effects: &[String]) -> bool {
+    effects.iter().any(|e| e.trim().eq_ignore_ascii_case("alcoholic"))
 }
 
 /// What a set of faces means for an addiction rating.
@@ -196,5 +263,32 @@ mod tests {
         assert_eq!(r.faces.len(), 3);
         assert_eq!(r.addicted, r.effects >= 3);
         assert_eq!(combat_face_label(5), "1E");
+    }
+
+    #[test]
+    fn perks_and_power_armor_change_addiction_rolls() {
+        let chem = addiction_rules(false, 1, true, false);
+        assert_eq!((chem.immune, chem.fewer_dice), (None, 1));
+        assert_eq!(chem.dice(3), 2);
+        assert_eq!(chem.dice(1), 0);
+        assert!(addiction_rules(false, 2, false, false).immune.is_some());
+        // Chem Resistant does nothing for alcohol; Party Boy/Girl does
+        assert_eq!(addiction_rules(true, 2, false, false), AddictionRules::default());
+        assert!(addiction_rules(true, 0, true, false).immune.is_some());
+        assert!(addiction_rules(true, 0, false, true).reroll);
+        let none = roll_addiction(&mut crate::Rng::new(1), 0, 2);
+        assert!(none.faces.is_empty() && !none.addicted);
+    }
+
+    #[test]
+    fn cures_and_alcohol_from_effect_text() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(addiction_cure(&s(&["Cure all addictions"])), AddictionCure::All);
+        assert_eq!(addiction_cure(&s(&["Remove All Addictions"])), AddictionCure::All);
+        assert_eq!(addiction_cure(&s(&["Treats all Addictions"])), AddictionCure::All);
+        assert_eq!(addiction_cure(&s(&["+2 Fatigue", "Remove one addiction"])), AddictionCure::One);
+        assert_eq!(addiction_cure(&s(&["+1AP"])), AddictionCure::None);
+        assert!(is_alcoholic(&s(&["Alcoholic", "+1AP"])));
+        assert!(!is_alcoholic(&s(&["Heal +2 HP with Alcohol"])));
     }
 }

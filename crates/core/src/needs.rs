@@ -183,6 +183,54 @@ impl Needs {
     }
 }
 
+/// What the character's conditions change: maximum HP, carry weight, and
+/// Fatigue they cause while they last.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConditionMods {
+    pub max_health: i32,
+    pub carry_weight: i32,
+    pub fatigue: i64,
+}
+
+/// Mods from the needs (well rested: +2 maximum HP) and from the effect
+/// text of each condition the character has ("-10 Carry Weight", "Gain 1
+/// Fatigue", "+2 maximum HP"). Text the rules can't use is left alone.
+pub fn condition_mods(needs: &Needs, effects: &[&str]) -> ConditionMods {
+    let mut out = ConditionMods::default();
+    if needs.state(Need::Sleep) == 0 {
+        out.max_health += 2;
+    }
+    for text in effects {
+        for part in text.split([';', '.', ',']) {
+            // "+10 Carry Weight this scene" lasts while the effect does
+            let part = part.trim();
+            let part = part.strip_suffix(" this scene").unwrap_or(part).trim();
+            let lower = part.to_lowercase();
+            let number = signed_number(part);
+            if lower.ends_with("carry weight") {
+                if let Some(n) = number {
+                    out.carry_weight += n as i32;
+                }
+            } else if lower.ends_with("maximum hp") || lower.ends_with("max hp") {
+                if let Some(n) = number {
+                    out.max_health += n as i32;
+                }
+            } else if let Some(rest) = lower.strip_prefix("gain ") {
+                if let Some(n) = rest.strip_suffix(" fatigue").and_then(|n| n.trim().parse::<i64>().ok()) {
+                    out.fatigue += n;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The leading "+2" / "-10" of a phrase.
+fn signed_number(part: &str) -> Option<i64> {
+    let word = part.split_whitespace().next()?;
+    word.parse::<i64>().ok()
+}
+
 /// HP lost at the start of a scene: 1 for every 2 Fatigue, not reduced by
 /// damage resistance.
 pub fn fatigue_hp_loss(fatigue: i64) -> i64 {
@@ -250,5 +298,25 @@ mod tests {
         n.sleep(true);
         assert_eq!(n.state(Need::Sleep), 0);
         assert_eq!(n.total_fatigue(), 0);
+    }
+
+    #[test]
+    fn conditions_change_hp_carry_weight_and_fatigue() {
+        let rested = Needs::default();
+        let mut well = Needs::default();
+        well.sleep(true);
+        assert_eq!(condition_mods(&rested, &[]), ConditionMods::default());
+        assert_eq!(condition_mods(&well, &[]).max_health, 2);
+        let m = condition_mods(
+            &rested,
+            &[
+                "-10 Carry Weight",
+                "Gain 1 Fatigue; you can only save AP into group pool if there are 3 or fewer AP saved",
+                "INT tests suffer +1 difficulty",
+                "+2 max HP",
+                "+10 Carry Weight this scene",
+            ],
+        );
+        assert_eq!(m, ConditionMods { max_health: 2, carry_weight: 0, fatigue: 1 });
     }
 }

@@ -396,7 +396,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         }
         // addictions, diseases and fatigue, on the right
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let fatigue = r.needs.total_fatigue();
+            let fatigue = r.needs.total_fatigue() + v.facts.conditions.fatigue;
             if ui
                 .button(format!("Fatigue: {fatigue}"))
                 .on_hover_text("hunger, thirst, sleep and exposure")

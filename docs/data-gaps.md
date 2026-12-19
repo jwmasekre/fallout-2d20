@@ -92,9 +92,9 @@ The Optics copies (15) turned out not to be duplicates: the originals cover a ro
 
 ## F. Found in 1.8.0
 
-- **Addiction effects not entered:** Ant Nectar, Fire Ant Nectar, Ant Queen Pheromones, Coyote Tobacco Chew, Hydra, Party Time Mentats, Steady and Voodoo are addictive, but their addiction text isn't in the database. Each has a kind of its own until it's known. Party Time Mentats may belong with Mentat Addiction.
-- **Ghouls and chems:** the rules say ghouls are "less likely to get addicted" and need two doses of most chems. Neither is applied, since the book gives no number.
-- **Legendary rolls:** the legendary tables have roll columns per weapon type and armor location. The app only uses them to tell which effects fit an item; how the roll itself works isn't entered.
+- **Addiction effects not entered:** Ant Nectar, Fire Ant Nectar, Ant Queen Pheromones, Coyote Tobacco Chew, Hydra, Party Time Mentats, Steady and Voodoo are addictive, but their addiction text isn't in the database. All eight are in the Custom sourcebook. Each has a kind of its own until it's known. Party Time Mentats may belong with Mentat Addiction.
+- **Ghouls and chems:** not applied. A possible house rule, a toggle for ghouls to roll one die fewer on addiction rolls (stacking with Chem Resistant), is planned.
+- **Legendary rolls:** a flat roll among the effects that fit (1.8.1). The roll columns are used only to tell which effects fit.
 
 ## D. Not gaps: tables for features not built yet
 

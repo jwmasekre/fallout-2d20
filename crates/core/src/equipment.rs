@@ -240,6 +240,15 @@ pub fn can_equip(worn: &[ApparelPiece], candidate: &ApparelPiece, kind: OriginKi
     Err(EquipBlock::Layer(clash))
 }
 
+/// Can this character get in power armor? Robots can't, and neither can
+/// super mutants or nightkin (their apparel has to be made for them).
+pub fn can_wear_power_armor(kind: OriginKind) -> Result<(), EquipBlock> {
+    match kind {
+        OriginKind::Robot(_) | OriginKind::SuperMutant | OriginKind::Nightkin => Err(EquipBlock::NotWearable),
+        _ => Ok(()),
+    }
+}
+
 /// What exactly these worn pieces add up to on each limb (no optimizing).
 pub fn loadout_of(worn: &[ApparelPiece], kind: OriginKind) -> Loadout {
     let limbs = Limb::active_for(kind);
@@ -434,5 +443,14 @@ mod tests {
         assert_eq!(l.limbs[&Limb::Torso].physical, 3);
         assert_eq!(l.limbs[&Limb::LeftArm].physical, 2);
         assert_eq!(l.equipped, vec![0, 1]);
+    }
+
+    #[test]
+    fn people_get_in_power_armor_robots_and_mutants_do_not() {
+        assert!(can_wear_power_armor(OriginKind::Human).is_ok());
+        assert!(can_wear_power_armor(OriginKind::Ghoul).is_ok());
+        assert!(can_wear_power_armor(OriginKind::Synth).is_ok());
+        assert!(can_wear_power_armor(OriginKind::SuperMutant).is_err());
+        assert!(can_wear_power_armor(OriginKind::Robot(RobotType::Handy)).is_err());
     }
 }

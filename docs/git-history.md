@@ -304,3 +304,10 @@ $ git commit -m "1.8.0: power armor frames and legendary effects"
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: get in fix, conditions applied, alcohol and addiction perks, 1.8.1 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.8.1: get in works; conditions change HP, carry weight and Fatigue; alcohol and addiction perks"
+$ git push
+(brought to your folder with a bundle, as before)
+

@@ -741,6 +741,14 @@ async fn fatigue_addictions_and_diseases_are_kept() {
     db.remove_addictions(&id, &[berry, mentats]).await.unwrap();
     assert_eq!(db.load_character(&id).await.unwrap().addictions, vec![ultra]);
 
+    // alcoholic drinks share Alcohol Addiction at a rating of 2
+    let (beer, rating): (i64, i64) = sqlx::query_as("SELECT id, addiction FROM consumables WHERE name = 'Beer'")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(rating, 2);
+    assert_eq!(c.addiction_type_of(beer).unwrap().name, "Alcohol Addiction");
+
     // diseases: the core table has 20, one per d20 result
     assert_eq!(c.core_diseases().len(), 20);
     db.add_disease(&id, c.diseases[2].id).await.unwrap();

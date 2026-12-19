@@ -41,6 +41,8 @@ pub mod traits {
 }
 
 pub mod perk {
+    pub const CHEM_RESISTANT: i64 = 20;
+    pub const PARTY_BOY_GIRL: i64 = 65;
     pub const ADRENALINE_RUSH: i64 = 3;
     pub const BARBARIAN: i64 = 8;
     pub const BLACK_WIDOW_LADY_KILLER: i64 = 12;
