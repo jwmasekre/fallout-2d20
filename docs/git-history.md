@@ -176,3 +176,9 @@ $ git add crates/db/migrations/0010_new_vegas_big_guns_melee.sql docs/db-notes.m
 
 $ git commit -m "New Vegas: big guns, melee and unarmed weapons data"
 
+## 2026-12-19: New Vegas apparel
+
+$ git add crates/db/migrations/0011_new_vegas_apparel.sql docs/db-notes.md
+
+$ git commit -m "New Vegas: apparel data and K9000 ammo"
+

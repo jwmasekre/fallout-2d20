@@ -128,3 +128,4 @@ recipes, addictions, diseases, power armor and publications read.
 - 0008_new_vegas_energy_weapons: Recharger Pistol, Recharger Rifle, LAER, Laser RCW and Multiplas Rifle with effects, qualities and mods (LAER copies the Laser Gun list); new Laser RCW Recycler capacitor mod (Science 2, recipe complexity 3, uncommon). Recipe rarity: 1 common, 2 uncommon, 3 rare.
 - 0009_fix_mod_perk_ids: every weapon-mod and apparel-mod perk requirement moved up one perk id (they pointed at the perk before the right one). Full before/after list in docs/perk-fix-0009.md.
 - 0010_new_vegas_big_guns_melee: K9000 Cyberdog Gun, Bladed Gauntlet, Hatchet, Katana, Machete Gladius, Rebar Club, Straight Razor, Thermic Lance, Zap Glove; six unique mods with perks and recipes. K9000 ammo left empty (not given in the book pages).
+- 0011_new_vegas_apparel: six outfits, Legionary / NCR / Riot Gear armor, NCR Salvaged Power Armor, four Legionary material mods; K9000 ammo set to .357 Magnum.
