@@ -248,3 +248,10 @@ $ git push
 
 $ git commit -m "Update Cargo.lock for 1.4.2"
 
+## 2026-12-19: Laser Rifle's second mod (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Former Enclave Soldier: Laser Rifle with both mods"
+$ git push
+(brought to your folder with a bundle, as before)
+
