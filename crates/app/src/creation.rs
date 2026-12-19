@@ -2358,6 +2358,22 @@ impl Creation {
             }
             (Some(_), Some(FrameAction::Detach(piece))) => Some(runtime.block_on(db.detach_from_frame(&id, piece))),
             (Some(frame), Some(FrameAction::SetIn(inside))) => Some(runtime.block_on(db.set_in_frame(&id, frame, inside))),
+            (Some(_), Some(FrameAction::SetDamage { piece, lost })) => {
+                Some(runtime.block_on(db.set_apparel_damage(&id, piece, lost)))
+            }
+            (Some(frame), Some(FrameAction::RepairAll)) => {
+                let pieces: Vec<usize> = self
+                    .sheet
+                    .as_ref()
+                    .map(|r| r.apparel.iter().enumerate().filter(|(_, a)| a.on_frame == Some(frame) && a.health_lost > 0).map(|(i, _)| i).collect())
+                    .unwrap_or_default();
+                Some(runtime.block_on(async {
+                    for p in pieces {
+                        db.set_apparel_damage(&id, p, 0).await?;
+                    }
+                    Ok(())
+                }))
+            }
             _ => None,
         }
         .or_else(|| {

@@ -81,7 +81,7 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "flagged": r.flagged,
             "perk_choices": r.perk_choices.iter().map(|(id, s)| json!([id, s])).collect::<Vec<_>>(),
             "weapons": r.weapons.iter().map(|w| json!({"id": w.weapon_id, "mods": w.mod_ids, "legendary": w.legendary_id})).collect::<Vec<_>>(),
-            "apparel": r.apparel.iter().map(|a| json!({"id": a.apparel_id, "equipped": a.equipped, "legendary": a.legendary, "mods": a.mod_ids, "frame": a.on_frame, "legendary_id": a.legendary_id})).collect::<Vec<_>>(),
+            "apparel": r.apparel.iter().map(|a| json!({"id": a.apparel_id, "equipped": a.equipped, "legendary": a.legendary, "mods": a.mod_ids, "frame": a.on_frame, "legendary_id": a.legendary_id, "health_lost": a.health_lost})).collect::<Vec<_>>(),
             "modules": r.modules.iter().map(|m| json!({"id": m.module_id, "equipped": m.equipped})).collect::<Vec<_>>(),
             "consumables": pairs(&r.consumables),
             "gear": pairs(&r.gear),
@@ -271,6 +271,7 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
             // frames and legendary effects arrived in 1.8.0
             on_frame: a.get("frame").and_then(Value::as_u64).map(|i| i as usize),
             legendary_id: a.get("legendary_id").and_then(Value::as_i64),
+            health_lost: a.get("health_lost").and_then(Value::as_i64).unwrap_or(0).max(0),
         });
     }
     for m in list(c, "modules")? {
@@ -354,8 +355,8 @@ mod tests {
         r.addictions = vec![173, 170];
         r.diseases = vec![3, 3];
         r.apparel = vec![
-            OwnedApparel { apparel_id: 127, equipped: true, legendary: false, mod_ids: vec![], on_frame: None, legendary_id: None },
-            OwnedApparel { apparel_id: 197, equipped: false, legendary: true, mod_ids: vec![4, 30], on_frame: Some(0), legendary_id: Some(2) },
+            OwnedApparel { apparel_id: 127, equipped: true, legendary: false, mod_ids: vec![], on_frame: None, legendary_id: None, health_lost: 0 },
+            OwnedApparel { apparel_id: 197, equipped: false, legendary: true, mod_ids: vec![4, 30], on_frame: Some(0), legendary_id: Some(2), health_lost: 3 },
         ];
         r.modules = vec![OwnedModule { module_id: 2, equipped: false }];
         r.consumables = vec![(4, 3)];

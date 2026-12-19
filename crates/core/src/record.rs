@@ -23,6 +23,8 @@ pub struct OwnedApparel {
     pub on_frame: Option<usize>,
     /// `armor_legendary.id`
     pub legendary_id: Option<i64>,
+    /// Health points of damage taken (power armor pieces); 0 is undamaged.
+    pub health_lost: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

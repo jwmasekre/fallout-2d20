@@ -298,6 +298,41 @@ pub fn show_with_value(name: &str, value: Option<i64>) -> String {
     }
 }
 
+/// The parts of a weapon legendary effect that always apply, as mod effect
+/// strings for `apply_mod` ("+2CD" -> "+2CD Dam", "Add Stun" -> "Gain
+/// Stun", "+3 rate" -> "+3 Rate", "both physical and energy damage").
+/// Conditional parts ("after Aim", "against ghouls", "if ...", "or ...")
+/// are left out; they stay as the effect's text.
+pub fn legendary_mod_effects(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text.to_string();
+    if rest.to_lowercase().contains("both physical and energy") {
+        out.push("both physical and energy".to_string());
+        let lower = rest.to_lowercase();
+        if let Some(at) = lower.find("and both physical and energy") {
+            rest.truncate(at);
+        }
+    }
+    const CONDITIONAL: [&str; 12] = [
+        " if ", " or ", "against", "after", "when", " per ", "for every", "spend", " at ", "vs", "while", "once",
+    ];
+    for part in rest.split(',') {
+        let part = part.trim();
+        let lower = format!(" {} ", part.to_lowercase());
+        if part.is_empty() || CONDITIONAL.iter().any(|w| lower.contains(w)) {
+            continue;
+        }
+        if let Some(n) = part.strip_suffix("CD").and_then(|n| n.trim().parse::<i64>().ok()) {
+            out.push(format!("{n:+}CD Dam"));
+        } else if let Some(n) = part.to_lowercase().strip_suffix(" rate").and_then(|n| n.trim().parse::<i64>().ok()) {
+            out.push(format!("{n:+} Rate"));
+        } else if let Some(q) = part.strip_prefix("Add ") {
+            out.push(format!("Gain {}", q.trim()));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,5 +457,26 @@ mod tests {
         assert_eq!(w.skill.as_deref(), Some("Explosives"));
         assert_eq!(w.damage, Some(7));
         assert!(w.notes.is_empty());
+    }
+
+    #[test]
+    fn legendary_effects_that_always_apply() {
+        assert_eq!(legendary_mod_effects("+2CD"), vec!["+2CD Dam"]);
+        assert_eq!(legendary_mod_effects("+3 rate"), vec!["+3 Rate"]);
+        assert_eq!(legendary_mod_effects("Add Piercing 2"), vec!["Gain Piercing 2"]);
+        assert_eq!(legendary_mod_effects("+2CD, Add Vicious, Add Ammo-Hungry"), vec!["+2CD Dam", "Gain Vicious", "Gain Ammo-Hungry"]);
+        assert_eq!(
+            legendary_mod_effects("+2CD and both physical and energy damage"),
+            vec!["both physical and energy", "+2CD Dam"]
+        );
+        // Violent: the Recoil part is a choice, the injury part conditional
+        assert_eq!(legendary_mod_effects("+2CD, Injury at 4 Dam, Add Recoil(7) or +1 to Recoil"), vec!["+2CD Dam"]);
+        assert!(legendary_mod_effects("+1CD after Aim").is_empty());
+        assert!(legendary_mod_effects("Vicious against ghouls, or +2 Dam/effect if already Vicious").is_empty());
+        assert!(legendary_mod_effects("+3CD against targets with full health").is_empty());
+        let mut w = pistol();
+        apply_mod(&mut w, &legendary_mod_effects("+2CD, Add Vicious"), &names());
+        assert_eq!(w.damage, Some(6));
+        assert!(w.effects.iter().any(|(e, _)| e == "Vicious"));
     }
 }

@@ -250,6 +250,8 @@ fn weapon_rows(
             .or_else(|| Skill::from_id(detail.skill_id));
         let legendary = weapon.legendary_id.and_then(|l| details.weapon_legendary.iter().find(|x| x.id == l));
         if let Some(l) = legendary {
+            // the parts that always apply (Mighty +2CD, Rapid +3 rate, ...)
+            apply_mod(&mut modded, &fallout_core::legendary_mod_effects(&l.effect), &details.effect_names);
             prefixes.insert(0, l.name.clone());
             mod_lines.push(format!("legendary: {}: {}", l.name, l.effect));
         }

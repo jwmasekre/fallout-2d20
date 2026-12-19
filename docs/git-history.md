@@ -311,3 +311,10 @@ $ git commit -m "1.8.1: get in works; conditions change HP, carry weight and Fat
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: power armor health, legendary numbers, 1.8.2 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.8.2: power armor piece health, legendary effects applied, custom addictions ask the GM"
+$ git push
+(brought to your folder with a bundle, as before)
+

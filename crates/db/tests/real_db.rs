@@ -741,6 +741,10 @@ async fn fatigue_addictions_and_diseases_are_kept() {
     db.remove_addictions(&id, &[berry, mentats]).await.unwrap();
     assert_eq!(db.load_character(&id).await.unwrap().addictions, vec![ultra]);
 
+    // custom addictive chems: ask the GM
+    let (hydra,): (i64,) = sqlx::query_as("SELECT id FROM consumables WHERE name = 'Hydra'").fetch_one(db.pool()).await.unwrap();
+    assert_eq!(c.addiction_type_of(hydra).unwrap().effect, "Ask the GM");
+
     // alcoholic drinks share Alcohol Addiction at a rating of 2
     let (beer, rating): (i64, i64) = sqlx::query_as("SELECT id, addiction FROM consumables WHERE name = 'Beer'")
         .fetch_one(db.pool())
@@ -799,6 +803,20 @@ async fn power_armor_frames_and_legendary_effects() {
     assert!(worn.contains(&torso) && worn.contains(&helm));
     assert_eq!(details.piece_health(&r.apparel[t45]), 14);
 
+    // damage and repair; a piece at 0 health is broken and stops counting
+    db.set_apparel_damage(&id, t45, 5).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(details.piece_current_health(&r.apparel[t45]), 9);
+    db.set_apparel_damage(&id, t45, 14).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert!(details.piece_broken(&r.apparel[t45]));
+    assert!(!details.worn_set(&r.apparel).iter().any(|p| p.id == torso));
+    db.set_apparel_damage(&id, t45, 0).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(details.piece_current_health(&r.apparel[t45]), 14);
+    assert!(details.worn_set(&r.apparel).iter().any(|p| p.id == torso));
+    db.set_apparel_damage(&id, head, 3).await.unwrap();
+
     // swapping the torso takes the old one off the frame
     db.attach_to_frame(&id, t60, frame, Some(t45)).await.unwrap();
     let r = db.load_character(&id).await.unwrap();
@@ -810,6 +828,7 @@ async fn power_armor_frames_and_legendary_effects() {
     let c = db.load_character(&copy).await.unwrap();
     assert_eq!(c.apparel[t60].on_frame, Some(frame));
     assert!(c.apparel[frame].equipped);
+    assert_eq!(c.apparel[head].health_lost, 3);
 
     // removing the frame leaves its pieces in the inventory
     db.remove_apparel(&id, frame).await.unwrap();

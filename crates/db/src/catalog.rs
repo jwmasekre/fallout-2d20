@@ -257,7 +257,7 @@ impl ItemDetails {
         if let Some(frame) = self.frame_worn(apparel) {
             return apparel
                 .iter()
-                .filter(|a| a.on_frame == Some(frame))
+                .filter(|a| a.on_frame == Some(frame) && !self.piece_broken(a))
                 .filter_map(|a| self.worn_piece(a))
                 .collect();
         }
@@ -273,7 +273,18 @@ impl ItemDetails {
         apparel.iter().position(|a| a.equipped && self.frames.contains(&a.apparel_id))
     }
 
-    /// A piece's health points with its mods.
+    /// A piece's health now: its maximum less the damage it has taken.
+    pub fn piece_current_health(&self, owned: &fallout_core::OwnedApparel) -> i64 {
+        (self.piece_health(owned) - owned.health_lost).max(0)
+    }
+
+    /// A piece of power armor at 0 health is broken: it gives no damage
+    /// resistance until repaired.
+    pub fn piece_broken(&self, owned: &fallout_core::OwnedApparel) -> bool {
+        self.piece_health(owned) > 0 && self.piece_current_health(owned) == 0
+    }
+
+    /// A piece's maximum health points with its mods.
     pub fn piece_health(&self, owned: &fallout_core::OwnedApparel) -> i64 {
         let own = self.apparel_health.get(&owned.apparel_id).copied().unwrap_or(0);
         own + owned.mod_ids.iter().filter_map(|m| self.apparel_mods.get(m)).map(|d| d.health).sum::<i64>()

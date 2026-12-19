@@ -279,7 +279,7 @@ impl Db {
             });
         }
         let apparel_rows = sqlx::query(
-            "SELECT id, apparel_id, equipped, legendary, frame_id FROM character_apparel WHERE character_id = ?1 ORDER BY id",
+            "SELECT id, apparel_id, equipped, legendary, frame_id, health_lost FROM character_apparel WHERE character_id = ?1 ORDER BY id",
         )
         .bind(id)
         .fetch_all(&self.pool)
@@ -308,6 +308,7 @@ impl Db {
                 mod_ids,
                 on_frame: frame.and_then(|f| row_ids.iter().position(|x| *x == f)),
                 legendary_id,
+                health_lost: int(r, "health_lost")?.max(0),
             });
         }
         for r in &sqlx::query("SELECT module_id, equipped FROM character_robot_modules WHERE character_id = ?1 ORDER BY id")
@@ -559,12 +560,14 @@ impl Db {
         let mut apparel_rows: Vec<i64> = Vec::new();
         for item in &record.apparel {
             let result = sqlx::query(
-                "INSERT INTO character_apparel (apparel_id, character_id, equipped, legendary) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO character_apparel (apparel_id, character_id, equipped, legendary, health_lost) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )
             .bind(item.apparel_id)
             .bind(id)
             .bind(item.equipped as i64)
             .bind(item.legendary as i64)
+            .bind(item.health_lost)
             .execute(&mut *tx)
             .await?;
             let row_id = result.last_insert_rowid();
@@ -1278,6 +1281,19 @@ impl Db {
         sqlx::query("UPDATE character_apparel SET equipped = ?1 WHERE id = ?2")
             .bind(inside as i64)
             .bind(frame_row)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Sets the damage the `index`th piece of apparel has taken.
+    pub async fn set_apparel_damage(&self, id: &str, index: usize, lost: i64) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let (row, _) = Self::owned_row(&mut tx, ModKind::Apparel, id, index).await?;
+        sqlx::query("UPDATE character_apparel SET health_lost = ?1 WHERE id = ?2")
+            .bind(lost.max(0))
+            .bind(row)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

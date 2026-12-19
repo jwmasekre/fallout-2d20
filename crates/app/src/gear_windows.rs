@@ -43,6 +43,10 @@ pub enum FrameAction {
     Detach(usize),
     /// Get in (true) or out.
     SetIn(bool),
+    /// Damage taken by a piece (0 = full health).
+    SetDamage { piece: usize, lost: i64 },
+    /// Every piece on the frame back to full health.
+    RepairAll,
 }
 
 /// Returns `false` once closed.
@@ -86,7 +90,7 @@ pub fn frame_window(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     egui::Grid::new("frame_grid").num_columns(5).striped(true).show(ui, |ui| {
-                        for h in ["location", "piece", "DR (phys / en / rad)", "health", ""] {
+                        for h in ["location", "piece", "DR (phys / en / rad)", "health (now / max)", ""] {
                             ui.label(header(ui, h));
                         }
                         ui.end_row();
@@ -101,8 +105,24 @@ pub fn frame_window(
                                     if !piece.mod_ids.is_empty() {
                                         let _ = label.on_hover_text(crate::mods_window::apparel_mods_tooltip(d, &piece.mod_ids));
                                     }
-                                    ui.label(worn.map(|p| format!("{} / {} / {}", p.physical, p.energy, p.radiation)).unwrap_or_default());
-                                    ui.label(d.piece_health(piece).to_string());
+                                    let broken = d.piece_broken(piece);
+                                    let dr = worn.map(|p| format!("{} / {} / {}", p.physical, p.energy, p.radiation)).unwrap_or_default();
+                                    if broken {
+                                        ui.colored_label(egui::Color32::from_rgb(255, 150, 110), format!("broken ({dr})"));
+                                    } else {
+                                        ui.label(dr);
+                                    }
+                                    ui.horizontal(|ui| {
+                                        let max = d.piece_health(piece);
+                                        let now = d.piece_current_health(piece);
+                                        if ui.add_enabled(now > 0, egui::Button::new("-").small()).on_hover_text("damage").clicked() {
+                                            *action = Some(FrameAction::SetDamage { piece: i, lost: piece.health_lost + 1 });
+                                        }
+                                        ui.label(format!("{now:>2} / {max}"));
+                                        if ui.add_enabled(now < max, egui::Button::new("+").small()).on_hover_text("repair").clicked() {
+                                            *action = Some(FrameAction::SetDamage { piece: i, lost: (piece.health_lost - 1).max(0) });
+                                        }
+                                    });
                                     if ui.small_button("take off").clicked() {
                                         *action = Some(FrameAction::Detach(i));
                                     }
@@ -117,6 +137,11 @@ pub fn frame_window(
                             ui.end_row();
                         }
                     });
+                    let damaged = view.record.apparel.iter().any(|a| a.on_frame == Some(frame) && a.health_lost > 0);
+                    if ui.add_enabled(damaged, egui::Button::new("repair all")).clicked() {
+                        *action = Some(FrameAction::RepairAll);
+                    }
+                    ui.label(egui::RichText::new("a piece at 0 health is broken and gives no damage resistance until repaired").weak());
                     // pieces in the inventory, by location
                     ui.add_space(px(ui, 8.0));
                     ui.label(egui::RichText::new("power armor pieces in the inventory").strong());
@@ -152,7 +177,14 @@ pub fn frame_window(
                                     .map(|p| format!("{} / {} / {}", p.physical, p.energy, p.radiation))
                                     .unwrap_or_default();
                                 ui.label(format!("{}: {}", limb.name(), apparel_name(view, i)));
-                                ui.label(egui::RichText::new(format!("DR {dr}, health {}", d.piece_health(piece))).weak());
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "DR {dr}, health {} / {}",
+                                        d.piece_current_health(piece),
+                                        d.piece_health(piece)
+                                    ))
+                                    .weak(),
+                                );
                             });
                         }
                     }
