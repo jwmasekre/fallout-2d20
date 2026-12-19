@@ -220,3 +220,13 @@ $ git commit -m "Add README"
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: license (made in Claude's workspace)
+
+LICENSE is the AGPL-3.0 text from the SPDX license list
+(github.com/spdx/license-list-data); gnu.org could not be reached from here.
+
+$ git add LICENSE README.md crates/*/Cargo.toml docs/git-history.md
+$ git commit -m "License under AGPL-3.0-or-later"
+$ git push
+(brought to your folder with a bundle, as before)
+

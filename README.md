@@ -99,3 +99,19 @@ Version 1.4.1. Character creation, the sheet, management and the first GM
 tools are done; the New Vegas sourcebook's weapons, apparel and equipment
 packs are entered. See `application.md` for the roadmap (crafting, weapon
 mods on characters, addictions and diseases, and more).
+
+## License
+
+Copyright (C) 2026 jwmasekre
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See [LICENSE](LICENSE).
+
+In short: you may use, change and share it, but if you distribute a changed
+version, or let people use a changed version over a network (for example as a
+web app), you must make its source available under the same license.
+
+The license covers this code only. Fallout and its rules, names and setting
+belong to their owners and are not licensed here.
