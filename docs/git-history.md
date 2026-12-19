@@ -230,3 +230,10 @@ $ git commit -m "License under AGPL-3.0-or-later"
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: New Vegas unique loot (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "New Vegas: unique loot, NPC items and bighorner / night stalker food"
+$ git push
+(brought to your folder with a bundle, as before)
+

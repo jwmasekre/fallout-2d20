@@ -284,7 +284,12 @@ fn weapon_rows(
             qualities: wrap_list(&qualities, QUALITY_LINE),
             ammo,
             weight: weight.to_string(),
-            mods: mod_lines.join("\n"),
+            mods: {
+                // the weapon's own special rules, then what each mod does
+                let mut lines: Vec<String> = detail.special.iter().map(|s| format!("special: {s}")).collect();
+                lines.extend(mod_lines);
+                lines.join("\n")
+            },
         });
     }
     rows
@@ -316,7 +321,12 @@ pub fn weapons_table(
             }
             ui.end_row();
             for row in &rows {
-                let name = ui.label(&row.name);
+                let name = if row.mods.is_empty() {
+                    ui.label(&row.name)
+                } else {
+                    // a marker that hovering shows more
+                    ui.label(format!("{} *", row.name))
+                };
                 if !row.mods.is_empty() {
                     let _ = name.on_hover_text(&row.mods);
                 }

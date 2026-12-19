@@ -179,6 +179,8 @@ pub struct WeaponDetail {
     pub effects: Vec<(String, Option<i64>)>,
     /// (quality, value)
     pub qualities: Vec<(String, Option<i64>)>,
+    /// Rules text the weapon carries (unique weapons' specials).
+    pub special: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1061,7 +1063,7 @@ impl Db {
                 .or_default()
                 .push((text(r, "name")?, r.try_get("val")?));
         }
-        for r in &sqlx::query("SELECT id, name, type, dam, dtype, rate, range, wgt, ammo FROM weapons")
+        for r in &sqlx::query("SELECT id, name, type, dam, dtype, rate, range, wgt, ammo, eff FROM weapons")
             .fetch_all(&self.pool)
             .await?
         {
@@ -1080,6 +1082,10 @@ impl Db {
                     ammo_id: r.try_get("ammo")?,
                     effects: effects.remove(&id).unwrap_or_default(),
                     qualities: qualities.remove(&id).unwrap_or_default(),
+                    special: parse_string_list(&r.try_get::<Option<String>, _>("eff")?.unwrap_or_default())
+                        .iter()
+                        .map(|s| fallout_core::fix_newlines(s))
+                        .collect(),
                 },
             );
         }

@@ -438,3 +438,4 @@ what you see.
 ## Trait-tied backgrounds (1.4.1)
 - `background_page::offered`: a background with a `trait_id` is only listed for characters with that trait. When it is the only one offered (a Three Families pack) it is picked automatically; a picked pack that no longer matches the traits is dropped.
 - Origin page: each trait with a pack shows an "equipment: <pack>" expander listing what it gives (`background_page::equipment_summary`: fixed items, "one of: A / B" choices, ammo, mods, gear, notes and table rolls).
+- 1.4.2: weapon special rules (`weapons.eff`) show when hovering the weapon's name, above the mods; a name with something to show is marked with `*`.
