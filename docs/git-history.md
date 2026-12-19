@@ -164,3 +164,9 @@ M  docs/db-notes.md
 
 $ git commit -m "New Vegas: small guns and energy weapons data"
 
+## 2026-12-19: mod perk requirement fix
+
+$ git add crates/db/migrations/0009_fix_mod_perk_ids.sql docs/perk-fix-0009.md docs/db-notes.md
+
+$ git commit -m "Fix mod perk requirements pointing one perk too low"
+
