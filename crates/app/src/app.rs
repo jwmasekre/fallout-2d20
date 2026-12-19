@@ -1,0 +1,602 @@
+//! The application shell: screens, database connection, style, CRT pass.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use eframe::egui;
+
+use crate::scale::px;
+
+use crate::creation::{self, Creation};
+use crate::crt;
+use crate::manage_page::{ManageAction, ManagePage};
+use crate::menu::{self, MenuAction};
+use crate::settings::Settings;
+use crate::settings_ui;
+use crate::theme;
+use crate::topbar::{self, TopbarState};
+use crate::about;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    MainMenu,
+    NewCharacter,
+    ManageCharacters,
+    ManageParties,
+    ManagePlayers,
+    Content,
+    Campaign,
+}
+
+enum DbState {
+    Missing(PathBuf),
+    NeedsMigration(PathBuf),
+    Ready(fallout_db::Db),
+    Failed(String),
+}
+
+impl DbState {
+    fn describe(&self) -> String {
+        match self {
+            DbState::Missing(p) => format!("database not found: {}", p.display()),
+            DbState::NeedsMigration(p) => format!("database needs updating: {}", p.display()),
+            DbState::Ready(_) => "database ready".to_string(),
+            DbState::Failed(msg) => format!("database problem: {msg}"),
+        }
+    }
+}
+
+fn connect_db(runtime: &tokio::runtime::Runtime, path: &str) -> DbState {
+    let path = PathBuf::from(path);
+    if !path.exists() {
+        return DbState::Missing(path);
+    }
+    match runtime.block_on(fallout_db::needs_migration(&path)) {
+        Ok(true) => DbState::NeedsMigration(path),
+        Ok(false) => match runtime.block_on(fallout_db::Db::open(&path)) {
+            Ok(db) => DbState::Ready(db),
+            Err(e) => DbState::Failed(e.to_string()),
+        },
+        Err(e) => DbState::Failed(e.to_string()),
+    }
+}
+
+/// Backs the file up, migrates it and opens it.
+fn migrate_db(runtime: &tokio::runtime::Runtime, path: PathBuf) -> DbState {
+    if let Err(e) = fallout_db::backup(&path) {
+        return DbState::Failed(format!("could not back up {}: {e}", path.display()));
+    }
+    match runtime.block_on(fallout_db::Db::open_and_migrate(&path)) {
+        Ok(db) => DbState::Ready(db),
+        Err(e) => DbState::Failed(e.to_string()),
+    }
+}
+
+pub struct App {
+    settings: Settings,
+    last_saved: String,
+    screen: Screen,
+    crt_gl: Arc<Mutex<crt::GlState>>,
+    runtime: tokio::runtime::Runtime,
+    db: DbState,
+    topbar: TopbarState,
+    palette_name: String,
+    applied_palette: Option<theme::Palette>,
+    applied_font_path: Option<String>,
+    applied_font_size: Option<f32>,
+    /// Set once the window has been checked against the monitor.
+    window_fitted: bool,
+    content: crate::content_page::ContentPage,
+    players_page: crate::owners_page::OwnersPage,
+    parties_page: crate::owners_page::OwnersPage,
+    campaign: crate::campaign_page::CampaignPage,
+    applied_native_titlebar: Option<bool>,
+    focus_menu: bool,
+    creation: Option<Creation>,
+    manage: ManagePage,
+}
+
+impl App {
+    pub fn new(_cc: &eframe::CreationContext<'_>) -> App {
+        let settings = Settings::load();
+        let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+        let db = connect_db(&runtime, &settings.db_path);
+        let last_saved = serde_json::to_string(&settings).unwrap_or_default();
+        App {
+            settings,
+            last_saved,
+            screen: Screen::MainMenu,
+            crt_gl: Arc::new(Mutex::new(crt::GlState::Uninit)),
+            runtime,
+            db,
+            topbar: TopbarState::default(),
+            palette_name: String::new(),
+            applied_palette: None,
+            applied_font_path: None,
+            applied_font_size: None,
+            window_fitted: false,
+            content: crate::content_page::ContentPage::new(),
+            players_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Players),
+            parties_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Parties),
+            campaign: crate::campaign_page::CampaignPage::new(),
+            applied_native_titlebar: None,
+            focus_menu: true,
+            creation: None,
+            manage: ManagePage::new(),
+        }
+    }
+
+    fn apply_style(&mut self, ctx: &egui::Context) {
+        let palette = self.settings.active_palette();
+        if self.applied_palette != Some(palette) {
+            ctx.set_visuals(theme::visuals(&palette));
+            self.applied_palette = Some(palette);
+        }
+        if self.applied_font_path.as_deref() != Some(self.settings.font_path.as_str()) {
+            apply_font_file(ctx, &self.settings.font_path);
+            self.applied_font_path = Some(self.settings.font_path.clone());
+            // new fonts reset the text styles' sizes
+            self.applied_font_size = None;
+        }
+        if self.applied_native_titlebar != Some(self.settings.native_titlebar) {
+            // the window was created with the saved choice; only a change needs a command
+            if self.applied_native_titlebar.is_some() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(self.settings.native_titlebar));
+            }
+            self.applied_native_titlebar = Some(self.settings.native_titlebar);
+        }
+        if self.applied_font_size != Some(self.settings.font_size) {
+            apply_text_sizes(ctx, self.settings.font_size);
+            self.applied_font_size = Some(self.settings.font_size);
+        }
+    }
+
+    fn screen_ui(&mut self, ui: &mut egui::Ui) {
+        match self.screen {
+            Screen::MainMenu => {
+                let status = self.db.describe();
+                match menu::show(ui, &mut self.focus_menu, &status) {
+                    MenuAction::None => {}
+                    MenuAction::Go(screen) => {
+                        if screen == Screen::NewCharacter {
+                            self.creation = None;
+                        }
+                        if screen == Screen::Content {
+                            self.content = crate::content_page::ContentPage::new();
+                        }
+                        if screen == Screen::Campaign {
+                            self.campaign = crate::campaign_page::CampaignPage::new();
+                        }
+                        if screen == Screen::ManagePlayers {
+                            self.players_page = crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Players);
+                        }
+                        if screen == Screen::ManageParties {
+                            self.parties_page = crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Parties);
+                        }
+                        if screen == Screen::ManageCharacters {
+                            self.manage = ManagePage::new();
+                        }
+                        self.screen = screen;
+                    }
+                    MenuAction::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                }
+            }
+            Screen::Content => self.content_ui(ui),
+            Screen::Campaign => self.campaign_ui(ui),
+            Screen::NewCharacter => self.new_character_ui(ui),
+            Screen::ManageCharacters => self.manage_ui(ui),
+            Screen::ManageParties => self.owners_ui(ui, crate::owners_page::OwnerKind::Parties),
+            Screen::ManagePlayers => self.owners_ui(ui, crate::owners_page::OwnerKind::Players),
+        }
+    }
+
+    fn campaign_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::campaign_page::CampaignAction;
+        let DbState::Ready(db) = &self.db else {
+            ui.heading("manage campaign");
+            ui.label("the database is not ready:");
+            ui.label(self.db.describe());
+            if ui.button("back").clicked() {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            return;
+        };
+        match self.campaign.show(ui, &self.runtime, db) {
+            CampaignAction::None => {}
+            CampaignAction::Back => {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            CampaignAction::Open(id) => {
+                let opened = self
+                    .runtime
+                    .block_on(db.load_character(&id))
+                    .and_then(|record| Creation::from_record(&self.runtime, db, record));
+                match opened {
+                    Ok(c) => {
+                        self.creation = Some(c);
+                        self.screen = Screen::NewCharacter;
+                    }
+                    Err(e) => self.campaign.set_error(e.to_string()),
+                }
+            }
+        }
+    }
+
+    fn owners_ui(&mut self, ui: &mut egui::Ui, kind: crate::owners_page::OwnerKind) {
+        use crate::owners_page::{OwnerKind, OwnersAction};
+        let DbState::Ready(db) = &self.db else {
+            ui.heading("players and parties");
+            ui.label("the database is not ready:");
+            ui.label(self.db.describe());
+            if ui.button("back").clicked() {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            return;
+        };
+        let page = match kind {
+            OwnerKind::Players => &mut self.players_page,
+            OwnerKind::Parties => &mut self.parties_page,
+        };
+        match page.show(ui, &self.runtime, db) {
+            OwnersAction::None => {}
+            OwnersAction::Back => {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            OwnersAction::Open(id) => {
+                let opened = self
+                    .runtime
+                    .block_on(db.load_character(&id))
+                    .and_then(|record| Creation::from_record(&self.runtime, db, record));
+                match opened {
+                    Ok(c) => {
+                        self.creation = Some(c);
+                        self.screen = Screen::NewCharacter;
+                    }
+                    Err(e) => match kind {
+                        OwnerKind::Players => self.players_page.set_error(e.to_string()),
+                        OwnerKind::Parties => self.parties_page.set_error(e.to_string()),
+                    },
+                }
+            }
+        }
+    }
+
+    fn content_ui(&mut self, ui: &mut egui::Ui) {
+        let DbState::Ready(db) = &self.db else {
+            ui.heading("database content");
+            ui.label("the database is not ready:");
+            ui.label(self.db.describe());
+            if ui.button("back").clicked() {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            return;
+        };
+        let path = PathBuf::from(&self.settings.db_path);
+        if let crate::content_page::ContentAction::Back = self.content.show(ui, &self.runtime, db, &path) {
+            self.screen = Screen::MainMenu;
+            self.focus_menu = true;
+        }
+    }
+
+    fn manage_ui(&mut self, ui: &mut egui::Ui) {
+        let DbState::Ready(db) = &self.db else {
+            ui.heading("manage characters");
+            ui.label("the database is not ready:");
+            ui.label(self.db.describe());
+            if ui.button("back").clicked() {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            return;
+        };
+        match self.manage.show(ui, &self.runtime, db) {
+            ManageAction::None => {}
+            ManageAction::Back => {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            ManageAction::Open(id) => {
+                let opened = self.runtime.block_on(db.load_character(&id)).and_then(|record| {
+                    Creation::from_record(&self.runtime, db, record)
+                });
+                match opened {
+                    Ok(c) => {
+                        self.creation = Some(c);
+                        self.screen = Screen::NewCharacter;
+                    }
+                    Err(e) => self.manage.set_error(e.to_string()),
+                }
+            }
+        }
+    }
+
+    fn new_character_ui(&mut self, ui: &mut egui::Ui) {
+        let DbState::Ready(db) = &self.db else {
+            ui.heading("new character");
+            ui.label("the database is not ready:");
+            ui.label(self.db.describe());
+            if ui.button("back").clicked() {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            return;
+        };
+        if self.creation.is_none() {
+            match Creation::start(&self.runtime, db) {
+                Ok(c) => self.creation = Some(c),
+                Err(e) => {
+                    ui.heading("new character");
+                    ui.label(format!("could not load the creation data: {e}"));
+                    if ui.button("back").clicked() {
+                        self.screen = Screen::MainMenu;
+                        self.focus_menu = true;
+                    }
+                    return;
+                }
+            }
+        }
+        let exit = match self.creation.as_mut() {
+            Some(c) => c.show(ui, &self.runtime, db),
+            None => creation::Exit::Stay,
+        };
+        if exit == creation::Exit::MainMenu {
+            self.creation = None;
+            self.screen = Screen::MainMenu;
+            self.focus_menu = true;
+        }
+    }
+
+    fn windows(&mut self, ctx: &egui::Context) {
+        if self.topbar.about_open {
+            about::show(ctx, &mut self.topbar.about_open);
+        }
+        if self.topbar.settings_open {
+            let crt_status = crt::status(&self.crt_gl);
+            let db_status = self.db.describe();
+            let reconnect = settings_ui::show(
+                ctx,
+                &mut self.topbar.settings_open,
+                &mut self.settings,
+                &db_status,
+                &crt_status,
+            );
+            if reconnect {
+                self.db = connect_db(&self.runtime, &self.settings.db_path);
+            }
+        }
+        if self.topbar.palette_open {
+            settings_ui::palette_window(
+                ctx,
+                &mut self.topbar.palette_open,
+                &mut self.settings,
+                &mut self.palette_name,
+            );
+        }
+        self.migration_prompt(ctx);
+    }
+
+    fn migration_prompt(&mut self, ctx: &egui::Context) {
+        let path = match &self.db {
+            DbState::NeedsMigration(p) => p.clone(),
+            _ => return,
+        };
+        let mut choice: Option<bool> = None;
+        egui::Window::new("database needs updating")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(format!("{} was made by an older version.", path.display()));
+                ui.label("Updating removes duplicated rows, reshapes the skill tables and");
+                ui.label("adds cascading deletes. A backup copy is saved next to it first.");
+                ui.add_space(px(ui, 8.0));
+                ui.horizontal(|ui| {
+                    if ui.button("update").clicked() {
+                        choice = Some(true);
+                    }
+                    if ui.button("not now").clicked() {
+                        choice = Some(false);
+                    }
+                });
+            });
+        match choice {
+            Some(true) => self.db = migrate_db(&self.runtime, path),
+            Some(false) => {
+                self.db = DbState::Failed("update skipped; use connect in settings to retry".to_string())
+            }
+            None => {}
+        }
+    }
+
+    /// Writes settings when they change, but not mid-drag.
+    fn persist(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        let json = serde_json::to_string(&self.settings).unwrap_or_default();
+        if json != self.last_saved {
+            let _ = self.settings.save();
+            self.last_saved = json;
+        }
+    }
+
+    /// On a scaled display the 1366x1024 starting size can be bigger than the
+    /// screen (1080p at 150% is 1280x720 points). Shrink it once to fit.
+    fn fit_window(&mut self, ctx: &egui::Context) {
+        if self.window_fitted {
+            return;
+        }
+        let (inner, monitor) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.inner_rect.map(|r| r.size()), v.monitor_size)
+        });
+        let (Some(inner), Some(monitor)) = (inner, monitor) else {
+            return; // not known on the first frame; try again
+        };
+        self.window_fitted = true;
+        if let Some(size) = fit_to_monitor(inner, monitor) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        }
+    }
+
+    /// Software cursor, then the full-screen CRT pass on top of everything.
+    fn draw_crt(&self, ctx: &egui::Context) {
+        if !self.settings.crt_enabled {
+            return;
+        }
+        let palette = self.settings.active_palette();
+
+        // the OS cursor is not drawn through the shader, so draw our own
+        ctx.set_cursor_icon(egui::CursorIcon::None);
+        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::new("software_cursor"),
+            ));
+            let t = palette.text;
+            let b = palette.background;
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    pos,
+                    pos + egui::vec2(0.0, 17.0),
+                    pos + egui::vec2(11.0, 12.0),
+                ],
+                egui::Color32::from_rgb(t[0], t[1], t[2]),
+                egui::Stroke::new(1.0, egui::Color32::from_rgb(b[0], b[1], b[2])),
+            ));
+        }
+
+        let uniforms = crt::Uniforms {
+            params: self.settings.crt,
+            tint: theme::tint_f32(&palette),
+            time: ctx.input(|i| i.time) as f32,
+            pixels_per_point: ctx.pixels_per_point(),
+        };
+        let state = Arc::clone(&self.crt_gl);
+        let callback = eframe::egui_glow::CallbackFn::new(move |info, painter| {
+            let vp = info.viewport_in_pixels();
+            crt::paint(
+                &state,
+                painter.gl(),
+                (vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px),
+                &uniforms,
+            );
+        });
+        let layer = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Debug,
+            egui::Id::new("crt_pass"),
+        ));
+        layer.add(egui::PaintCallback {
+            rect: ctx.screen_rect(),
+            callback: Arc::new(callback),
+        });
+        if self.settings.crt.roll_speed > 0.0 {
+            ctx.request_repaint();
+        }
+    }
+}
+
+impl eframe::App for App {
+    /// Pointer positions go through the screen distortion before egui sees
+    /// them, so clicks land on what is drawn under the cursor.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let k = self.settings.crt.distortion;
+        if !self.settings.crt_enabled || k == 0.0 {
+            return;
+        }
+        let Some(screen) = raw_input.screen_rect else {
+            return;
+        };
+        for event in raw_input.events.iter_mut() {
+            match event {
+                egui::Event::PointerMoved(pos) => *pos = crt::remap_pointer(*pos, screen, k),
+                egui::Event::PointerButton { pos, .. } => *pos = crt::remap_pointer(*pos, screen, k),
+                egui::Event::Touch { pos, .. } => *pos = crt::remap_pointer(*pos, screen, k),
+                _ => {}
+            }
+        }
+    }
+
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.fit_window(ctx);
+        self.apply_style(ctx);
+        topbar::show(ctx, &mut self.settings, &mut self.topbar);
+        egui::CentralPanel::default().show(ctx, |ui| self.screen_ui(ui));
+        self.windows(ctx);
+        self.persist(ctx);
+        self.draw_crt(ctx);
+    }
+}
+
+/// Installs the user's font (if any) ahead of egui's built-in ones.
+fn apply_font_file(ctx: &egui::Context, path: &str) {
+    let mut fonts = egui::FontDefinitions::default();
+    if !path.trim().is_empty() {
+        if let Ok(bytes) = std::fs::read(path.trim()) {
+            fonts
+                .font_data
+                .insert("user_font".to_owned(), egui::FontData::from_owned(bytes).into());
+            for family in [egui::FontFamily::Monospace, egui::FontFamily::Proportional] {
+                fonts
+                    .families
+                    .entry(family)
+                    .or_default()
+                    .insert(0, "user_font".to_owned());
+            }
+        }
+    }
+    ctx.set_fonts(fonts);
+}
+
+/// Everything uses the monospace family for the terminal look.
+fn apply_text_sizes(ctx: &egui::Context, size: f32) {
+    use egui::{FontFamily, FontId, TextStyle};
+    ctx.style_mut(|style| {
+        let mono = |s: f32| FontId::new(s, FontFamily::Monospace);
+        style.text_styles.insert(TextStyle::Heading, mono(size * 1.6));
+        style.text_styles.insert(TextStyle::Body, mono(size));
+        style.text_styles.insert(TextStyle::Button, mono(size));
+        style.text_styles.insert(TextStyle::Monospace, mono(size));
+        style.text_styles.insert(TextStyle::Small, mono(size * 0.8));
+        crate::scale::scale_spacing(style, size);
+    });
+}
+
+/// The window size to shrink to when it is bigger than the monitor (leaving
+/// room for the title bar and taskbar), or `None` when it already fits.
+fn fit_to_monitor(window: egui::Vec2, monitor: egui::Vec2) -> Option<egui::Vec2> {
+    let room = egui::vec2(monitor.x * 0.96, monitor.y * 0.88);
+    if window.x <= room.x && window.y <= room.y {
+        return None;
+    }
+    Some(egui::vec2(window.x.min(room.x).max(800.0), window.y.min(room.y).max(600.0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_fits_is_left_alone() {
+        assert_eq!(fit_to_monitor(egui::vec2(1366.0, 1024.0), egui::vec2(2560.0, 1440.0)), None);
+    }
+
+    #[test]
+    fn a_window_bigger_than_the_screen_shrinks_to_it() {
+        // 1080p at 150% is 1280x720 points
+        let size = fit_to_monitor(egui::vec2(1366.0, 1024.0), egui::vec2(1280.0, 720.0)).unwrap();
+        assert!(size.x <= 1280.0 && size.y <= 720.0);
+        assert!(size.x >= 800.0 && size.y >= 600.0);
+    }
+
+    #[test]
+    fn it_never_goes_below_the_minimum() {
+        let size = fit_to_monitor(egui::vec2(1366.0, 1024.0), egui::vec2(640.0, 480.0)).unwrap();
+        assert_eq!(size, egui::vec2(800.0, 600.0));
+    }
+}

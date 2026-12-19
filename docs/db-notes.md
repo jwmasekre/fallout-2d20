@@ -1,0 +1,127 @@
+# fallout_db: notes
+
+`crates/db` owns the schema migration and loads data as `fallout_core` types.
+Queries are runtime-checked (`sqlx::query`), so it builds without a
+`DATABASE_URL`.
+
+## Using it
+
+```rust
+// migrates (if needed) and opens; foreign keys are on
+let db = fallout_db::Db::open_and_migrate("fallout_2d20.db").await?;
+
+let perks   = db.load_perks().await?;                          // Vec<fallout_core::Perk>
+let facts   = db.load_character_facts(&character_id).await?;   // -> fallout_core::derive(&facts)
+let traits  = fallout_core::trait_options(&db.load_origin_trait_rows(5).await?, false);
+let apparel = db.load_background_choices(BackgroundItems::Apparel, 3).await?;
+```
+
+Back up `fallout_2d20.db` before the first `open_and_migrate`. The migration
+is applied once and recorded in `_sqlx_migrations`.
+
+## What migration 0001 changes
+
+| before | after |
+|---|---|
+| `character_special`, `_gifted`, `_training` (302 rows for 9 characters: a new row was appended on every save, one character had 274) | `character_special` (one row per character, final SPECIAL) and `character_special_boosts` (character, attribute, gifted, training) |
+| `character_skills` with a column per skill (also duplicated) | `character_skills(character_id, skill_id, ranks)` |
+| `character_tags`, `_tags_trait`, `_tags_perk`, per-skill columns | `character_skill_tags(character_id, skill_id, source)` with source `base` / `trait` / `perk` |
+| `perk_options` (`bwlk_selection`, `mmcf_selection`) | `character_perk_choices(character_id, perk_id, choice)`; bwlk -> perk 12, mmcf -> perk 110 |
+| `character_skills_skilled` | dropped; every row was `[]`. The generator refuses to run if it ever has data |
+| no cascade anywhere | `ON DELETE CASCADE` for every table a character owns, including mods and legendary effects (cascade from their owned weapon/apparel/piece) and `party_membership` |
+| no level | `characters.level`, filled from xp (level n needs n*(n-1)*50) |
+
+For duplicated tables the row with the highest `id` per character is kept. I
+checked the old duplicates: they were identical except `character_skills` for
+two characters, where the latest row is the current state.
+
+Verified on a copy of your db: 0 mismatches between each character's latest old
+row and the new tables (SPECIAL, skill ranks, tags), `integrity_check` ok,
+`foreign_key_check` clean, and deleting a character removes all its rows.
+
+`tools/gen_migration.py` generated `0001_normalize_character_data.sql` from
+the live schema. The SQL is committed; you do not need to rerun the generator.
+
+## Migration 0002
+
+* adds the default "no player" row (the "no party" row already existed; it is
+  now named `no party`)
+* `party_sourcebooks(party_id, sourcebook_id)`; every existing party starts with
+  all five sourcebooks
+* deleting a player or party hands its characters to the default row; the
+  default rows cannot be deleted (and `party_membership` rows of a deleted
+  party are removed)
+
+`fallout_db` now also loads sourcebooks, origins, traits, every origin's trait
+rows, players and parties, creates players and parties (with sourcebooks), and
+`save_origin_step` creates or updates a character's row and traits in one
+transaction (it upserts, so going back and changing the origin updates the
+same character).
+
+`save_special_step` upserts the final SPECIAL (assigned + origin bonus +
+boosts) and sets the `gifted` flags in `character_special_boosts`; it never
+touches the `training` counts, which belong to the perk page.
+
+## Migration 0003 and the perk step
+
+`character_skilled_choices` keeps one row per rank of the Skilled perk (+2 in
+one skill, or +1 in each of two) so a dropped rank can undo one particular
+selection. `save_perk_step` replaces, in one transaction, the character's
+final SPECIAL, gifted and Intense Training counts, skill ranks, tags,
+Skilled selections, perks (one row per perk, `rank` = ranks taken), flags and
+either/or choices.
+
+## Migration 0004, item details and accepting
+
+`characters.accepted` (0/1) marks characters that went through the review
+page; everything already in the database is set to 1. `load_item_details`
+loads apparel (type, coverage, resistances), weapons (skill, damage, effects,
+qualities, ammo, weight), mods and the weight of every item kind.
+`accept_character` wears the chosen apparel (matching duplicates one by one),
+sets `luck_points` and `current_health` to their starting values and sets
+`accepted`, in one transaction.
+
+## Things to know
+
+* The old app looks like it inserted instead of updating on save. The new
+  `save_special` / `save_skill_ranks` upsert; anything else that saves must
+  do the same (the tables now have primary keys, so a plain insert fails
+  instead of piling up copies).
+* `characters.level` is a guess for existing rows (xp 131432 gives level 51).
+  Set real levels if you have them.
+* `load_character_facts` sets `is_ghoul` from the ghoul trait (id 2), since the
+  ghoul checkbox is not stored anywhere else. `has_companion` and
+  `book_perks_unlocked` are not stored yet.
+* Left alone: `characters.party_id` and the `party_membership` table both link
+  characters to parties; `active_npc_*.owning_character` does not cascade.
+* `fallout_core::Special` holds *final* values (origin bonus, gifted and
+  training included), which is what `character_special` stores.
+
+## Tests
+
+Not compiled here, same as core. The db tests run against a copy of your
+database and are ignored by default:
+
+    FALLOUT_DB=/path/to/fallout_2d20.db cargo test -p fallout_db -- --ignored
+
+## Whole characters (0.2.0)
+
+`records.rs`: `Db::list_characters`, `load_character`, `insert_character`
+(one transaction), `duplicate_character` (new id, " (copy)" on the name) and
+`delete_character` (cascades). The shape is `fallout_core::CharacterRecord`.
+The ignored integration test in `tests/real_db.rs` covers load, list,
+duplicate and delete against a real database.
+Still not loaded or stored: apparel and weapon mods, legendary effects,
+recipes, addictions, diseases, power armor and publications read.
+
+`transfer.rs`: `export_character` / `import_character` (JSON, see gui-notes).
+
+## Content access (0.7.0): `content.rs`
+`content_tables`, `content_columns` (types, keys, foreign keys), `content_rows` (search, paging, by rowid), `content_options` (foreign key choices), `content_insert` / `content_update` / `content_delete`, `content_import_csv` (transaction), `checkpoint`. `input_to_cell` and `parse_csv` are pure and tested.
+
+## Players and parties (0.8.0): `owners.rs`
+`add_player` / `add_party` (name checks via `name_problem`), `rename_player` / `rename_party`, `delete_player` / `delete_party` (one transaction: characters, and for parties `party_membership`, move to `NIL_ID`; returns how many moved), `set_party_sourcebooks`. `CharacterSummary` now carries `player_id` and `party_id`.
+- 1.2.0: `load_party_ap` / `set_party_ap` (never below 0) and `award(ids, xp, caps)` (one transaction, never below 0) in `owners.rs`.
+- 1.4.0: migration 0005 adds `character_effects`. `effects.rs`: `load_consumables` (heals, rads, effects, duration, addiction), `load_effects`, `use_consumable` (one transaction: one fewer, health, rads, effect; refused with none left), `end_effect`. `delete_character` removes effects first.
+- 0006_new_vegas_45_70: the New Vegas `.45-70` becomes the base of the custom `.45-70 Gov't` and `.45-70 SWC` variants; weapons that used Gov't (Lever-action Rifle, Brush Gun, Ranger Sequoia) use `.45-70`. Matched by name and safe to run twice.
+- 0007_new_vegas_small_guns: Recharger quality; damage effects, qualities, mod slots and allowed mods for the 16 New Vegas small guns (the SMGs, Riot Shotgun and Service Rifle copy the Submachine Gun, Combat Shotgun and Assault Rifle lists, minus ammo-changing receivers); Marksman Carbine dtype PH -> Ph.

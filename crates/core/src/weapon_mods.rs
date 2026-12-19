@@ -1,0 +1,390 @@
+//! Weapon mods: reading the effect strings stored with each mod
+//! ("+1CD Dam", "Gain Piercing 1", "Ammo = .38", ...) and applying them to
+//! a weapon's numbers before perks are counted.
+//!
+//! Mods are applied in the order they are attached. Strings that are rules
+//! text rather than a change to the numbers ("May re-roll hit location die")
+//! are kept as notes so nothing a mod does is hidden.
+
+/// One parsed mod effect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModEffect {
+    /// "3CD Dam": damage becomes 3.
+    SetDamage(i64),
+    /// "+1CD Dam" / "-1CD Dam".
+    AddDamage(i64),
+    /// "+1 Rate" / "-1 Rate".
+    AddRate(i64),
+    /// "2 Rate": rate becomes 2.
+    SetRate(i64),
+    /// "+1 Range" / "-1 Range": steps along close, medium, long, extreme.
+    AddRange(i64),
+    /// "Dam Type = Energy", "Energy Damage", "Both Physical and Energy".
+    SetDamageType(String),
+    /// "Ammo = .38".
+    SetAmmo(String),
+    /// "Gain Vicious", "Gain Piercing 1", "Gain Recoil (2)".
+    Gain(String, Option<i64>),
+    /// "Lose Inaccurate", "Lose Piercing 1".
+    Lose(String, Option<i64>),
+    /// Anything else, shown as written ("Allows Muzzle mods",
+    /// "Add Bayonet weapon", "+1 Ammo/Atk", rules text).
+    Note(String),
+}
+
+/// The short damage type code the weapons table uses (Ph, En, ...).
+fn damage_type_code(text: &str) -> String {
+    let t = text.trim().to_lowercase();
+    match t.as_str() {
+        "physical" | "ph" => "Ph".to_string(),
+        "energy" | "en" => "En".to_string(),
+        "radiation" | "rad" => "Rad".to_string(),
+        "poison" | "poi" => "Poi".to_string(),
+        "both physical and energy" | "ph/en" => "Ph/En".to_string(),
+        _ => text.trim().to_string(),
+    }
+}
+
+/// "Piercing 1" -> ("Piercing", Some(1)); "Recoil (2)" -> ("Recoil",
+/// Some(2)); "Persistent(Energy)" -> ("Persistent (Energy)", None).
+pub fn parse_name_and_value(text: &str) -> (String, Option<i64>) {
+    let t = text.trim();
+    // trailing "(n)" or "(text)"
+    if let Some(open) = t.rfind('(') {
+        if t.ends_with(')') {
+            let inner = t[open + 1..t.len() - 1].trim();
+            let name = t[..open].trim();
+            if let Ok(n) = inner.parse::<i64>() {
+                return (name.to_string(), Some(n));
+            }
+            return (format!("{name} ({inner})"), None);
+        }
+    }
+    // trailing " n"
+    if let Some((name, last)) = t.rsplit_once(' ') {
+        if let Ok(n) = last.parse::<i64>() {
+            return (name.trim().to_string(), Some(n));
+        }
+    }
+    (t.to_string(), None)
+}
+
+/// A signed number at the start of `text`, ignoring a trailing "CD".
+fn leading_number(text: &str) -> Option<i64> {
+    let t = text.trim();
+    let t = t.strip_suffix("CD").or_else(|| t.strip_suffix("cd")).unwrap_or(t).trim();
+    let t = t.strip_prefix('+').unwrap_or(t);
+    t.parse().ok()
+}
+
+pub fn parse_mod_effect(text: &str) -> ModEffect {
+    let s = text.trim();
+    let lower = s.to_lowercase();
+    // damage type
+    if let Some(rest) = s.strip_prefix("Dam Type").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
+        return ModEffect::SetDamageType(damage_type_code(rest));
+    }
+    if lower == "energy damage" {
+        return ModEffect::SetDamageType("En".to_string());
+    }
+    if lower == "both physical and energy" {
+        return ModEffect::SetDamageType("Ph/En".to_string());
+    }
+    // ammo
+    if let Some(rest) = s.strip_prefix("Ammo").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
+        return ModEffect::SetAmmo(rest.trim().to_string());
+    }
+    // qualities and effects gained or lost
+    if let Some(rest) = s.strip_prefix("Gain ") {
+        let (name, value) = parse_name_and_value(rest);
+        return ModEffect::Gain(name, value);
+    }
+    if let Some(rest) = s.strip_prefix("Lose ") {
+        let (name, value) = parse_name_and_value(rest);
+        return ModEffect::Lose(name, value);
+    }
+    // "+1 Range" / "-1 Range"
+    if let Some(rest) = s.strip_suffix(" Range") {
+        if rest.starts_with('+') || rest.starts_with('-') {
+            if let Some(n) = leading_number(rest) {
+                return ModEffect::AddRange(n);
+            }
+        }
+    }
+    // "+1 Rate" / "-1 Rate" / "2 Rate"
+    if let Some(rest) = s.strip_suffix(" Rate") {
+        if let Some(n) = leading_number(rest) {
+            return if rest.starts_with('+') || rest.starts_with('-') {
+                ModEffect::AddRate(n)
+            } else {
+                ModEffect::SetRate(n)
+            };
+        }
+    }
+    // "+1CD Dam" / "-1CD Dam" / "3CD Dam" (but not "+1CD Dam on Sneak Attacks")
+    if let Some(rest) = s.strip_suffix(" Dam") {
+        if let Some(n) = leading_number(rest) {
+            return if rest.starts_with('+') || rest.starts_with('-') {
+                ModEffect::AddDamage(n)
+            } else {
+                ModEffect::SetDamage(n)
+            };
+        }
+    }
+    ModEffect::Note(s.to_string())
+}
+
+/// The names of damage effects and qualities in the database, used to tell
+/// which list a gained or lost name belongs to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EffectNames {
+    pub effects: Vec<String>,
+    pub qualities: Vec<String>,
+}
+
+/// "Piercing X" -> "piercing"; "Recoil (X)" -> "recoil";
+/// "Persistent (Energy)" -> "persistent".
+fn base_name(name: &str) -> String {
+    let mut n = name.trim();
+    if let Some(open) = n.find('(') {
+        n = n[..open].trim();
+    }
+    let n = n.strip_suffix(" X").unwrap_or(n);
+    n.trim().to_lowercase()
+}
+
+impl EffectNames {
+    /// The database's own spelling for a name in `list`, if it is there.
+    fn canonical<'a>(list: &'a [String], name: &str) -> Option<&'a String> {
+        let base = base_name(name);
+        list.iter().find(|n| base_name(n) == base)
+    }
+
+    /// `true` when the name is a damage effect, `false` for a quality (and
+    /// for names in neither list, which are shown with the qualities).
+    fn is_effect(&self, name: &str) -> bool {
+        Self::canonical(&self.effects, name).is_some()
+    }
+}
+
+/// A weapon's numbers as the table shows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeaponStats {
+    /// Combat dice; `None` when the database value is not a number.
+    pub damage: Option<i64>,
+    pub damage_type: String,
+    pub rate: i64,
+    /// Range code: C, M, L, X (or R for reach, which mods do not move).
+    pub range: String,
+    pub effects: Vec<(String, Option<i64>)>,
+    pub qualities: Vec<(String, Option<i64>)>,
+    /// Replacement ammo named by a mod, if any.
+    pub ammo: Option<String>,
+    /// Mod effects that are rules text rather than numbers.
+    pub notes: Vec<String>,
+}
+
+const RANGES: [&str; 4] = ["C", "M", "L", "X"];
+
+fn gain(list: &mut Vec<(String, Option<i64>)>, canonical: Option<&String>, name: &str, value: Option<i64>) {
+    let base = base_name(name);
+    match list.iter_mut().find(|(n, _)| base_name(n) == base) {
+        Some((_, existing)) => {
+            if let Some(v) = value {
+                *existing = Some(existing.unwrap_or(0) + v);
+            }
+        }
+        None => {
+            // keep a value-less qualifier such as "Persistent (Energy)" as written
+            let shown = match canonical {
+                Some(c) if value.is_some() || !name.contains('(') => c.clone(),
+                _ => name.to_string(),
+            };
+            list.push((shown, value));
+        }
+    }
+}
+
+fn lose(list: &mut Vec<(String, Option<i64>)>, name: &str, value: Option<i64>) {
+    let base = base_name(name);
+    if let Some(pos) = list.iter().position(|(n, _)| base_name(n) == base) {
+        match (list[pos].1, value) {
+            (Some(have), Some(v)) if v < have => list[pos].1 = Some(have - v),
+            _ => {
+                list.remove(pos);
+            }
+        }
+    }
+}
+
+/// Applies one mod's effect strings to the weapon.
+pub fn apply_mod(stats: &mut WeaponStats, effect_strings: &[String], names: &EffectNames) {
+    for text in effect_strings {
+        match parse_mod_effect(text) {
+            ModEffect::SetDamage(n) => stats.damage = Some(n.max(1)),
+            ModEffect::AddDamage(n) => {
+                if let Some(d) = stats.damage.as_mut() {
+                    *d = (*d + n).max(1);
+                }
+            }
+            ModEffect::SetRate(n) => stats.rate = n.max(0),
+            ModEffect::AddRate(n) => stats.rate = (stats.rate + n).max(0),
+            ModEffect::AddRange(n) => {
+                if let Some(at) = RANGES.iter().position(|r| *r == stats.range) {
+                    let to = (at as i64 + n).clamp(0, RANGES.len() as i64 - 1) as usize;
+                    stats.range = RANGES[to].to_string();
+                }
+            }
+            ModEffect::SetDamageType(t) => stats.damage_type = t,
+            ModEffect::SetAmmo(a) => stats.ammo = Some(a),
+            ModEffect::Gain(name, value) => {
+                if names.is_effect(&name) {
+                    let c = EffectNames::canonical(&names.effects, &name);
+                    gain(&mut stats.effects, c, &name, value);
+                } else {
+                    let c = EffectNames::canonical(&names.qualities, &name);
+                    gain(&mut stats.qualities, c, &name, value);
+                }
+            }
+            ModEffect::Lose(name, value) => {
+                if names.is_effect(&name) {
+                    lose(&mut stats.effects, &name, value);
+                } else {
+                    lose(&mut stats.qualities, &name, value);
+                }
+            }
+            ModEffect::Note(n) => stats.notes.push(n),
+        }
+    }
+}
+
+/// "Piercing X" with 2 -> "Piercing 2"; "Recoil (X)" with 3 -> "Recoil (3)";
+/// "Vicious" -> "Vicious"; "Burst" with 2 -> "Burst 2".
+pub fn show_with_value(name: &str, value: Option<i64>) -> String {
+    match value {
+        None => name.strip_suffix(" X").or_else(|| name.strip_suffix(" (X)")).unwrap_or(name).to_string(),
+        Some(v) => {
+            if let Some(stem) = name.strip_suffix(" (X)") {
+                format!("{stem} ({v})")
+            } else if let Some(stem) = name.strip_suffix(" X") {
+                format!("{stem} {v}")
+            } else {
+                format!("{name} {v}")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names() -> EffectNames {
+        EffectNames {
+            effects: ["Burst", "Persistent", "Piercing X", "Spread", "Stun", "Vicious", "Radioactive"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            qualities: ["Accurate", "Close Quarters", "Inaccurate", "Two-Handed", "Unreliable", "Recoil (X)", "Ammo-Hungry (X)"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        }
+    }
+
+    fn pistol() -> WeaponStats {
+        WeaponStats {
+            damage: Some(4),
+            damage_type: "Ph".to_string(),
+            rate: 2,
+            range: "C".to_string(),
+            effects: vec![("Piercing X".to_string(), Some(1))],
+            qualities: vec![("Close Quarters".to_string(), None), ("Recoil (X)".to_string(), Some(2))],
+            ammo: None,
+            notes: Vec::new(),
+        }
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn effect_strings_are_read() {
+        assert_eq!(parse_mod_effect("+1CD Dam"), ModEffect::AddDamage(1));
+        assert_eq!(parse_mod_effect("-1CD Dam"), ModEffect::AddDamage(-1));
+        assert_eq!(parse_mod_effect("4CD Dam"), ModEffect::SetDamage(4));
+        assert_eq!(parse_mod_effect("+2 Rate"), ModEffect::AddRate(2));
+        assert_eq!(parse_mod_effect("-1 Rate"), ModEffect::AddRate(-1));
+        assert_eq!(parse_mod_effect("+1 Range"), ModEffect::AddRange(1));
+        assert_eq!(parse_mod_effect("-1 Range"), ModEffect::AddRange(-1));
+        assert_eq!(parse_mod_effect("Dam Type = Energy"), ModEffect::SetDamageType("En".into()));
+        assert_eq!(parse_mod_effect("Both Physical and Energy"), ModEffect::SetDamageType("Ph/En".into()));
+        assert_eq!(parse_mod_effect("Ammo = .38"), ModEffect::SetAmmo(".38".into()));
+        assert_eq!(parse_mod_effect("Ammo =Fusion Cell"), ModEffect::SetAmmo("Fusion Cell".into()));
+        assert_eq!(parse_mod_effect("Ammo=5mm Grenades"), ModEffect::SetAmmo("5mm Grenades".into()));
+        assert_eq!(parse_mod_effect("Gain Piercing 1"), ModEffect::Gain("Piercing".into(), Some(1)));
+        assert_eq!(parse_mod_effect("Lose Recoil (2)"), ModEffect::Lose("Recoil".into(), Some(2)));
+        assert_eq!(parse_mod_effect("Gain Persistent(Energy)"), ModEffect::Gain("Persistent (Energy)".into(), None));
+        assert_eq!(parse_mod_effect("Gain Vicious"), ModEffect::Gain("Vicious".into(), None));
+        assert_eq!(
+            parse_mod_effect("+1CD Dam on Sneak Attacks"),
+            ModEffect::Note("+1CD Dam on Sneak Attacks".into())
+        );
+        assert_eq!(parse_mod_effect("Add Bayonet weapon"), ModEffect::Note("Add Bayonet weapon".into()));
+        assert_eq!(parse_mod_effect("+1 Ammo/Atk"), ModEffect::Note("+1 Ammo/Atk".into()));
+    }
+
+    #[test]
+    fn numbers_change_and_stay_sane() {
+        let mut w = pistol();
+        apply_mod(&mut w, &strings(&["+3CD Dam", "+1 Rate", "+1 Range"]), &names());
+        assert_eq!((w.damage, w.rate, w.range.as_str()), (Some(7), 3, "M"));
+        apply_mod(&mut w, &strings(&["-9CD Dam", "-5 Rate", "+5 Range"]), &names());
+        assert_eq!((w.damage, w.rate, w.range.as_str()), (Some(1), 0, "X"));
+        apply_mod(&mut w, &strings(&["5CD Dam", "-9 Range"]), &names());
+        assert_eq!((w.damage, w.range.as_str()), (Some(5), "C"));
+        // reach is not on the ladder
+        let mut melee = pistol();
+        melee.range = "R".into();
+        apply_mod(&mut melee, &strings(&["+1 Range"]), &names());
+        assert_eq!(melee.range, "R");
+    }
+
+    #[test]
+    fn gains_and_losses_go_to_the_right_list() {
+        let mut w = pistol();
+        apply_mod(
+            &mut w,
+            &strings(&["Gain Piercing 1", "Gain Vicious", "Lose Close Quarters", "Gain Inaccurate", "Lose Recoil (1)"]),
+            &names(),
+        );
+        assert_eq!(w.effects, vec![("Piercing X".to_string(), Some(2)), ("Vicious".to_string(), None)]);
+        assert_eq!(w.qualities, vec![("Recoil (X)".to_string(), Some(1)), ("Inaccurate".to_string(), None)]);
+        apply_mod(&mut w, &strings(&["Lose Piercing 5", "Lose Recoil (1)"]), &names());
+        assert_eq!(w.effects, vec![("Vicious".to_string(), None)]);
+        assert_eq!(w.qualities, vec![("Inaccurate".to_string(), None)]);
+        // a new valued name uses the database spelling
+        apply_mod(&mut w, &strings(&["Gain Ammo-Hungry (2)", "Gain Persistent(Energy)"]), &names());
+        assert!(w.qualities.contains(&("Ammo-Hungry (X)".to_string(), Some(2))));
+        assert!(w.effects.contains(&("Persistent (Energy)".to_string(), None)));
+    }
+
+    #[test]
+    fn type_ammo_and_notes() {
+        let mut w = pistol();
+        apply_mod(&mut w, &strings(&["Dam Type = Energy", "Ammo = .38", "May re-roll hit location die"]), &names());
+        assert_eq!(w.damage_type, "En");
+        assert_eq!(w.ammo.as_deref(), Some(".38"));
+        assert_eq!(w.notes, vec!["May re-roll hit location die".to_string()]);
+    }
+
+    #[test]
+    fn values_fill_the_placeholder() {
+        assert_eq!(show_with_value("Piercing X", Some(2)), "Piercing 2");
+        assert_eq!(show_with_value("Recoil (X)", Some(3)), "Recoil (3)");
+        assert_eq!(show_with_value("Vicious", None), "Vicious");
+        assert_eq!(show_with_value("Burst", Some(2)), "Burst 2");
+        assert_eq!(show_with_value("Piercing X", None), "Piercing");
+    }
+}

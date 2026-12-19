@@ -1,0 +1,149 @@
+//! The settings window and the custom palette editor.
+
+use eframe::egui;
+
+use crate::scale::px;
+
+use crate::crt::CrtParams;
+use crate::settings::Settings;
+use crate::theme::{NamedPalette, ThemeId};
+
+/// Returns true when the player asked to (re)connect to the database.
+pub fn show(
+    ctx: &egui::Context,
+    open: &mut bool,
+    settings: &mut Settings,
+    db_status: &str,
+    crt_status: &str,
+) -> bool {
+    let mut reconnect = false;
+    egui::Window::new("settings")
+        .open(open)
+        .default_width(crate::scale::px_ctx(ctx, 460.0))
+        .show(ctx, |ui| {
+            egui::CollapsingHeader::new("paths")
+                .default_open(true)
+                .show(ui, |ui| {
+                    ui.label("database file");
+                    ui.text_edit_singleline(&mut settings.db_path);
+                    ui.horizontal(|ui| {
+                        if ui.button("browse...").clicked() {
+                            if let Some(path) = crate::files::pick_file("choose the database", &crate::files::DATABASE, &settings.db_path) {
+                                settings.db_path = path;
+                            }
+                        }
+                        if ui.button("connect").clicked() {
+                            reconnect = true;
+                        }
+                        ui.label(db_status);
+                    });
+                    ui.add_space(px(ui, 6.0));
+                    ui.label("font file (empty = built in)");
+                    ui.text_edit_singleline(&mut settings.font_path);
+                    ui.horizontal(|ui| {
+                        if ui.button("browse...").clicked() {
+                            if let Some(path) = crate::files::pick_file("choose a font", &crate::files::FONT, &settings.font_path) {
+                                settings.font_path = path;
+                            }
+                        }
+                        if ui.button("use built in").clicked() {
+                            settings.font_path.clear();
+                        }
+                    });
+                });
+
+            egui::CollapsingHeader::new("font")
+                .default_open(true)
+                .show(ui, |ui| {
+                    ui.add(egui::Slider::new(&mut settings.font_size, 10.0..=32.0).text("size"));
+                });
+
+            egui::CollapsingHeader::new("crt shader")
+                .default_open(true)
+                .show(ui, |ui| {
+                    let c = &mut settings.crt;
+                    let mut slider = |ui: &mut egui::Ui, label: &str, value: &mut f32, max: f32| {
+                        ui.add(egui::Slider::new(value, 0.0..=max).text(label));
+                    };
+                    slider(ui, "screen distortion", &mut c.distortion, 0.5);
+                    slider(ui, "scanline strength", &mut c.scanline_strength, 1.0);
+                    slider(ui, "vignette size", &mut c.vignette_size, 1.0);
+                    slider(ui, "vignette strength", &mut c.vignette_strength, 1.0);
+                    slider(ui, "roll speed", &mut c.roll_speed, 1.0);
+                    slider(ui, "tint strength", &mut c.tint_strength, 1.0);
+                    slider(ui, "chromatic aberration", &mut c.chromatic_aberration, 1.0);
+                    if ui.button("reset crt").clicked() {
+                        *c = CrtParams::default();
+                    }
+                    ui.label(format!("shader: {crt_status}"));
+                });
+        });
+    reconnect
+}
+
+/// Colour pickers for the custom theme, plus named palettes to save and load.
+pub fn palette_window(ctx: &egui::Context, open: &mut bool, settings: &mut Settings, name: &mut String) {
+    egui::Window::new("custom palette")
+        .open(open)
+        .default_width(crate::scale::px_ctx(ctx, 340.0))
+        .show(ctx, |ui| {
+            let mut p = settings.custom_palette;
+            let mut changed = false;
+            {
+                let mut row = |ui: &mut egui::Ui, label: &str, value: &mut [u8; 3]| {
+                    ui.horizontal(|ui| {
+                        changed |= ui.color_edit_button_srgb(value).changed();
+                        ui.label(label);
+                    });
+                };
+                row(ui, "background", &mut p.background);
+                row(ui, "panel", &mut p.panel);
+                row(ui, "text", &mut p.text);
+                row(ui, "dim text", &mut p.dim_text);
+                row(ui, "accent", &mut p.accent);
+                row(ui, "border", &mut p.border);
+                row(ui, "crt phosphor tint", &mut p.tint);
+            }
+            if changed {
+                settings.custom_palette = p;
+                settings.custom_defined = true;
+                settings.theme = ThemeId::Custom;
+            }
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.text_edit_singleline(name);
+                if ui.button("save as").clicked() && !name.trim().is_empty() {
+                    let wanted = name.trim().to_string();
+                    let palette = settings.custom_palette;
+                    if let Some(existing) = settings.saved_palettes.iter_mut().find(|n| n.name == wanted) {
+                        existing.palette = palette;
+                    } else {
+                        settings.saved_palettes.push(NamedPalette { name: wanted, palette });
+                    }
+                }
+            });
+
+            let mut load: Option<usize> = None;
+            let mut delete: Option<usize> = None;
+            for (i, saved) in settings.saved_palettes.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(&saved.name);
+                    if ui.button("load").clicked() {
+                        load = Some(i);
+                    }
+                    if ui.button("delete").clicked() {
+                        delete = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = load {
+                settings.custom_palette = settings.saved_palettes[i].palette;
+                settings.custom_defined = true;
+                settings.theme = ThemeId::Custom;
+            }
+            if let Some(i) = delete {
+                settings.saved_palettes.remove(i);
+            }
+        });
+}

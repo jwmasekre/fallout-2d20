@@ -1,0 +1,53 @@
+//! The main menu. Plain buttons, so Tab / Shift+Tab, the arrow keys, Space
+//! and Enter all work through egui's built-in focus handling.
+
+use eframe::egui;
+
+use crate::scale::px;
+
+use crate::app::Screen;
+
+pub enum MenuAction {
+    None,
+    Go(Screen),
+    Exit,
+}
+
+pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str) -> MenuAction {
+    let items: [(&str, Option<Screen>); 7] = [
+        ("new character", Some(Screen::NewCharacter)),
+        ("manage characters", Some(Screen::ManageCharacters)),
+        ("manage parties", Some(Screen::ManageParties)),
+        ("manage players", Some(Screen::ManagePlayers)),
+        ("manage campaign", Some(Screen::Campaign)),
+        ("database content", Some(Screen::Content)),
+        ("exit", None),
+    ];
+    let mut action = MenuAction::None;
+    ui.vertical_centered(|ui| {
+        ui.add_space((ui.available_height() * 0.10).max(8.0));
+        ui.label(egui::RichText::new("FALLOUT 2d20").heading().size(px(ui, 44.0)));
+        ui.label("character creator");
+        ui.add_space(px(ui, 28.0));
+        for (i, (label, target)) in items.iter().enumerate() {
+            let button = ui.add_sized(
+                [px(ui, 320.0), px(ui, 46.0)],
+                egui::Button::new(egui::RichText::new(*label).size(px(ui, 20.0))),
+            );
+            if i == 0 && *focus_first {
+                button.request_focus();
+                *focus_first = false;
+            }
+            if button.clicked() {
+                action = match target {
+                    Some(screen) => MenuAction::Go(*screen),
+                    None => MenuAction::Exit,
+                };
+            }
+            ui.add_space(px(ui, 6.0));
+        }
+        ui.add_space(px(ui, 24.0));
+        ui.label(egui::RichText::new(db_status).small());
+    });
+    action
+}

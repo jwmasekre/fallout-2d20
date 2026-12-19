@@ -1,0 +1,117 @@
+# Git history
+
+Every git (and related file) command Claude runs on this repository, in order,
+with its output. Commands run in the project folder unless noted.
+
+## 2026-12-19: first commit
+
+`rm src/main.rs` (unused "Hello, world" from `cargo new`; the workspace builds crates/app)
+
+Wrote `.gitignore` (target, databases and backups, exports, fonts).
+
+$ git status --short
+?? .gitignore
+?? Cargo.lock
+?? Cargo.toml
+?? application.md
+?? crates/
+?? docs/
+?? perk_effects.md
+?? tools/
+
+$ git config user.name jwmasekre
+
+$ git config user.email josh.masek@joshuamasek.com
+
+$ git branch -m master main
+
+$ git add -A
+
+$ git status --short
+A  .gitignore
+A  Cargo.lock
+A  Cargo.toml
+A  application.md
+A  crates/app/Cargo.toml
+A  crates/app/src/about.rs
+A  crates/app/src/app.rs
+A  crates/app/src/background_page.rs
+A  crates/app/src/campaign_page.rs
+A  crates/app/src/content_page.rs
+A  crates/app/src/creation.rs
+A  crates/app/src/crt.rs
+A  crates/app/src/files.rs
+A  crates/app/src/items_window.rs
+A  crates/app/src/layout.rs
+A  crates/app/src/levelup_flow.rs
+A  crates/app/src/main.rs
+A  crates/app/src/manage_page.rs
+A  crates/app/src/menu.rs
+A  crates/app/src/owners_page.rs
+A  crates/app/src/perk_page.rs
+A  crates/app/src/review_page.rs
+A  crates/app/src/scale.rs
+A  crates/app/src/settings.rs
+A  crates/app/src/settings_ui.rs
+A  crates/app/src/sheet_page.rs
+A  crates/app/src/skills_page.rs
+A  crates/app/src/special_page.rs
+A  crates/app/src/stats_page.rs
+A  crates/app/src/theme.rs
+A  crates/app/src/topbar.rs
+A  crates/app/src/widgets.rs
+A  crates/core/Cargo.toml
+A  crates/core/src/attribute.rs
+A  crates/core/src/choices.rs
+A  crates/core/src/consumables.rs
+A  crates/core/src/creation.rs
+A  crates/core/src/derived.rs
+A  crates/core/src/dice.rs
+A  crates/core/src/equipment.rs
+A  crates/core/src/facts.rs
+A  crates/core/src/ids.rs
+A  crates/core/src/inventory.rs
+A  crates/core/src/levelup.rs
+A  crates/core/src/lib.rs
+A  crates/core/src/loot.rs
+A  crates/core/src/origin_traits.rs
+A  crates/core/src/perk_effects.rs
+A  crates/core/src/perk_filter.rs
+A  crates/core/src/perks.rs
+A  crates/core/src/record.rs
+A  crates/core/src/skill_plan.rs
+A  crates/core/src/skills.rs
+A  crates/core/src/special.rs
+A  crates/core/src/text.rs
+A  crates/core/src/weapon_mods.rs
+A  crates/db/Cargo.toml
+A  crates/db/migrations/0001_normalize_character_data.sql
+A  crates/db/migrations/0002_defaults_and_party_sourcebooks.sql
+A  crates/db/migrations/0003_skilled_choices.sql
+A  crates/db/migrations/0004_accepted.sql
+A  crates/db/migrations/0005_active_effects.sql
+A  crates/db/migrations/0006_new_vegas_45_70.sql
+A  crates/db/migrations/0007_new_vegas_small_guns.sql
+A  crates/db/src/catalog.rs
+A  crates/db/src/content.rs
+A  crates/db/src/effects.rs
+A  crates/db/src/error.rs
+A  crates/db/src/lib.rs
+A  crates/db/src/migrate.rs
+A  crates/db/src/owners.rs
+A  crates/db/src/records.rs
+A  crates/db/src/repo.rs
+A  crates/db/src/transfer.rs
+A  crates/db/tests/real_db.rs
+A  docs/core-notes.md
+A  docs/db-notes.md
+AM docs/git-history.md
+A  docs/gui-notes.md
+A  perk_effects.md
+A  tools/gen_migration.py
+
+$ git commit -m "First commit: fallout_2d20 1.4.0 ..."
+ccce8c4 First commit: fallout_2d20 1.4.0
+
+(the history file itself is amended into the commit, so it records the commit that contains it)
+

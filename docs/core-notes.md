@@ -1,0 +1,105 @@
+# fallout_core: notes
+
+`crates/core` is the rules engine: no UI, no db, no dependencies. The db layer
+loads rows and builds a `CharacterFacts`; frontends call into it.
+
+| module | what it does |
+|---|---|
+| `attribute` | SPECIAL attributes, `Special` value container |
+| `special` | preset arrays, custom 40-point buy, origin limits (super mutant / nightkin), gifted + intense training |
+| `skills` | skill ids and governing attributes, tag slots from traits, per-skill max, point pool, tag overflow |
+| `skill_plan` | skill page state: tag slots (trait slots first), ranks, point pool, maximums, tag overflow refund |
+| `perk_filter` | the filter boxes on the perk page |
+| `dice`, `loot`, `inventory` | seedable dice, quantity expressions (`10+5CD`), the loot/oddity/outcast tables, and the starting inventory a background builds |
+| `equipment` | the best apparel loadout: layering rules, robots, resistance per limb |
+| `derived` | staggered bonus, carry weight, DR, HP, LP, defense, initiative, melee damage, xp curve, perk slots |
+| `perks` | parses the db's `reqs`/`limits`, rank level math, `check_take` (returns *why* a perk is blocked), description rendering |
+| `choices` | turns `alt_id` links into explicit "pick one" groups |
+| `creation` | origin page state: name, level, origin, ghoul checkbox, trait picks, "can we move on" |
+| `origin_traits` | forced traits vs. pick-two lists for an origin, selection validation |
+| `facts` | `CharacterFacts`, `OriginKind`, limb sets |
+| `ids` | trait / perk / origin ids the rules depend on |
+
+## Things in the real db that differ from the spec
+
+* **Perk `reqs`** is `["endurance: 7"]` JSON, but 21 perks store a bare `[Book]`
+  (not valid JSON). Parsing is tolerant, so it is read as "book required".
+* **Perk `limits`** uses `"Not a Robot"`, `"Not a Ghoul or Robot"`,
+  `"Not Immune to Rads"`, `"no companion"`, `"no Daring Nature perk"` (the spec
+  says `robot` / `ghoul` / `rads` / `companion`). Perks 158 and 159 have `{}`.
+  Both spellings are accepted.
+* **Spec says trait 13 gives +1 rad DR.** Trait 13 is Good Natured; Rad Sponge
+  is 22. The engine uses 22. Please confirm.
+* The ghoul trait (id 2) is named "Necrotic Post-Human" in the db.
+* **`characters` has no `level` column.** `xp_to_next_level(level, xp)` needs the
+  level, so either add a column or define how it is derived.
+* The real db has tables the spec does not mention that matter for the schema
+  cleanup: `party_membership` (alongside `characters.party_id`),
+  `character_special_gifted`, `character_special_training`,
+  `character_publications_read`, and the `core_*_loot` tables.
+* The real foreign keys on the per-character tables have no `ON DELETE CASCADE`.
+
+## Perks (0.1.5)
+
+* `perks::perk_kind` recognises the five perks that need a decision;
+  `invalid_taken` lists taken perks that no longer qualify
+* `SkillPlan` gained Tag! slots (`add_perk_tag`, `remove_last_perk_tag`),
+  Skilled selections (`add_skilled`, `remove_skilled`) and `set_intelligence`
+  (the pool can go negative when Intelligence drops)
+
+## Rule decisions to check
+
+* Ghouls are immune to radiation but not poison; robots and super mutants
+  (including nightkin) are immune to both. The spec only mentioned "robots or
+  mutants".
+* Tagging a skill that would end up over its max removes only as many base
+  ranks as needed (`tag_overflow`), not always 2.
+* `Perk 3` (Adrenaline Rush) is blocked at 10+ STR with a reason string.
+* Books: `Requirement::Book` is checked against
+  `CharacterFacts::book_perks_unlocked`. Nothing in the db links a
+  publication to a perk yet.
+* Origins with several trait rows (Survivor 6, NCR 11, Tribal 15) make the
+  player pick two (confirmed). See `origin_traits`. A ghoul (checkbox or the
+  Ghoul origin) gets the ghoul trait *instead of* the origin's traits, so there
+  is nothing to pick (this follows the spec; an earlier version added it on top).
+  `creation::OriginDraft` holds the origin page's state and its rules.
+
+## alt_id choices
+
+`resolve_choices(rows, kind)` was prototyped against every row of
+`background_apparel`, `background_weapons`, `background_consumables` and
+`background_robot_modules` before being ported; the unit tests use real rows
+(Mercenary torso-or-limbs, Protectron factory body, Nurse Handy, Nukatron
+4-or-2). Patterns handled: pair, loop, shared-target bundles, one item listed
+once per alternative, a universal item vs. one pick from each of several pairs,
+and stackable quantities.
+
+Not handled yet: a weapon with several mods that is *also* part of a choice
+(the mod duplicate rows like 90/91 are fine as fixed rows).
+
+## Not verified
+
+Nothing has been compiled: the environment I wrote this in has no Rust
+toolchain. Run `cargo test -p fallout_core` and send me any errors.
+
+## Perk effects (0.5.4): `perk_effects.rs`
+Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat additions stay in `derived.rs`.
+- `CharacterFacts` gained `current_health: Option<i32>` (None = full) and `junk: u32`.
+- `effective_facts`: Adrenaline Rush sets STR to 10 while current hp < max hp. Sheet and weapon table use it.
+- `defences(facts, worn)`: per-limb P/E/R = apparel + base perk DR + Nerd Rage (hp < 1/4 max, +rank P and E) + Junk Shield (min(rank, junk/5)) + Ironclad (full set) + In Shining Armor; poison adds Funky Duds 5/8/10 (full set).
+- "Full set" = every limb the character has is covered by worn armor, headgear, robot armor or power armor.
+- In Shining Armor: "Metal ..." pieces +2 energy on the limbs they cover (rank 1); eyewear named sunglasses/glasses/goggles/shades +1 energy on the head (rank 2). Perk id 200 is not in the supplied db.
+- `weapon_bonus(facts, WeaponInfo)`: extra CD, vicious, piercing, rate, remove-unreliable. Iron Fist's rank-1 die is in `derived` already. Rifleman gives +rank CD, and at rank 2 also +1 piercing. Gunslinger/Rifleman are guns only. Fire and bladed weapons are recognised by name.
+- Junk weighs `JUNK_WEIGHT` (2) each, halved (rounded up) by Pack Rat.
+
+## Forced origin traits (0.7.0)
+`trait_options_for(origin_id, rows, is_ghoul)`: origins 18 and 19 always grant trait 31 and 40. The player picks one more from the rest (two traits in all, like the other multi-trait origins); with only one other trait both are granted. Ghouls are unchanged. Table: `FORCED_ORIGIN_TRAITS`.
+
+## Weapon mods (0.7.5): `weapon_mods.rs`
+`parse_mod_effect` reads a mod effect string; `apply_mod(&mut WeaponStats, effects, &EffectNames)` applies one mod. Damage never drops below 1, rate below 0; range moves along C, M, L, X (reach is left alone). Gains add to an existing value, losses subtract or remove. `show_with_value` fills "X" placeholders.
+
+## Record helpers (1.2.0)
+`CharacterRecord::facts(perk_name)` and `CharacterRecord::plan()` build the rules facts (current health and junk included) and the restored skill plan from a saved record; the campaign page uses them for every party member.
+
+## Consumables (1.4.0): `consumables.rs`
+`use_consumable(info, health, max_health, rads)` -> new health and rads, a lasting `NewEffect` for rules-text effects (unless the duration is instant, when they become one-time notes). "+N HP" effects count as healing; "+N MaxHP" does not. Duration codes: I instant, B brief, L lasting, anything else until ended.

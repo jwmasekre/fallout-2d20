@@ -1,0 +1,2269 @@
+//! Character creation: the player/party setup page, then the tabbed pages.
+//! Only the origin page is built so far; the rest are placeholders that the
+//! tabs and back/next buttons already know about.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use eframe::egui;
+
+use crate::scale::px;
+use fallout_core::ids;
+use fallout_core::derived::perk_slots;
+use fallout_core::skills::skill_points_total;
+use fallout_core::{
+    adjust, best_loadout, can_equip, derive, loadout_of, invalid_taken, ApparelPiece, Loadout, LootTables, perk_kind, Attribute, CharacterFacts, Perk, PerkFilter, PerkKind, Skill, SkillPlan,
+    SkilledChoice, TagSource, CharacterRecord, Inventory,
+};
+use fallout_core::{
+    origin_enabled, trait_options_for, OriginDraft, OriginKind, OriginTraitRow, TraitOptions,
+};
+use fallout_db::{
+    export_character, new_id, AcceptStep, BackgroundRow, BackgroundStep, Db, DbError, ItemDetails, ItemNames, OriginRow, OriginStep, PartyRow,
+    PerkStep, PlayerRow, SkillRow, SourcebookRow, SpecialRow, SpecialStep, TraitRow, NIL_ID,
+};
+use tokio::runtime::Runtime;
+
+use crate::background_page::{BackgroundPage, BackgroundSnapshot, BackgroundView};
+use crate::items_window::{self, ItemAction, ItemsState, ItemsView, Mode};
+use crate::levelup_flow::{self, FlowCtx, FlowResult, LevelFlow};
+use crate::perk_page::{self, PerkAction, PerkView};
+use crate::review_page::{self, ReviewView};
+use crate::sheet_page::{self, SheetAction, SheetView};
+use crate::skills_page::{SkillSnapshot, SkillsPage};
+use crate::special_page::{Snapshot, SpecialPage};
+use crate::stats_page::{self, StatsView};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Stay,
+    MainMenu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Setup,
+    Page(Page),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Origin,
+    Special,
+    Skills,
+    Perks,
+    Stats,
+    Background,
+    Review,
+}
+
+impl Page {
+    const ALL: [Page; 7] = [
+        Page::Origin,
+        Page::Special,
+        Page::Skills,
+        Page::Perks,
+        Page::Stats,
+        Page::Background,
+        Page::Review,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Page::Origin => "origin select",
+            Page::Special => "special assignment",
+            Page::Skills => "skill assignment",
+            Page::Perks => "perk select",
+            Page::Stats => "stat calculation",
+            Page::Background => "background select",
+            Page::Review => "character review",
+        }
+    }
+
+    fn index(self) -> usize {
+        Page::ALL.iter().position(|p| *p == self).unwrap_or(0)
+    }
+
+    fn prev(self) -> Option<Page> {
+        self.index().checked_sub(1).map(|i| Page::ALL[i])
+    }
+
+    fn next(self) -> Option<Page> {
+        Page::ALL.get(self.index() + 1).copied()
+    }
+
+    /// Which release builds this page.
+    fn arrives_in(self) -> &'static str {
+        match self {
+            Page::Origin => "0.1.2",
+            Page::Special => "0.1.3",
+            Page::Skills => "0.1.4",
+            Page::Perks => "0.1.5",
+            Page::Stats => "0.1.6",
+            Page::Background => "0.1.7",
+            Page::Review => "0.1.8",
+        }
+    }
+}
+
+/// Reference data, loaded once when creation starts.
+struct Catalog {
+    sourcebooks: Vec<SourcebookRow>,
+    origins: Vec<OriginRow>,
+    traits: HashMap<i64, TraitRow>,
+    origin_traits: HashMap<i64, Vec<OriginTraitRow>>,
+    special_info: Vec<SpecialRow>,
+    skill_info: Vec<SkillRow>,
+    perks: Vec<Perk>,
+    backgrounds: Vec<BackgroundRow>,
+    names: ItemNames,
+    tables: LootTables,
+    details: ItemDetails,
+}
+
+/// A small window opened from the sheet, with what is being typed.
+enum SheetDialog {
+    Xp(String),
+    Caps(String),
+    Notes(String),
+}
+
+/// The export window: where to write, and what happened last.
+struct ExportDialog {
+    path: String,
+    message: Option<String>,
+    /// A path the player has already agreed to overwrite.
+    confirmed: Option<String>,
+}
+
+/// A file name made of letters, digits, spaces, `.`, `_` and `-` only.
+fn file_stem(name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|ch| if ch.is_alphanumeric() || ch == ' ' || ch == '-' || ch == '_' { ch } else { '_' })
+        .collect();
+    if cleaned.is_empty() { "character".to_string() } else { cleaned }
+}
+
+fn default_export_path(name: &str) -> String {
+    let dir = dirs::document_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    dir.join(format!("{}.json", file_stem(name))).to_string_lossy().into_owned()
+}
+
+/// The perk page as last saved.
+#[derive(Debug, Clone, PartialEq)]
+struct PerkSnapshot {
+    ranks: BTreeMap<i64, u32>,
+    flagged: BTreeSet<i64>,
+    choices: BTreeMap<i64, String>,
+    trained: Vec<Attribute>,
+    plan: SkillPlan,
+}
+
+/// The apparel worn on the review page, worked out once per inventory.
+struct ReviewCache {
+    key: (Vec<i64>, OriginKind),
+    pieces: Vec<ApparelPiece>,
+    loadout: Loadout,
+}
+
+/// A decision a perk needs, shown in a pop-up until confirmed or cancelled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pending {
+    Intense { drop: bool, choice: Option<Attribute> },
+    Skilled { drop: bool, two: bool, first: Option<Skill>, second: Option<Skill>, undo: Option<usize> },
+    Tag { drop: bool, choice: Option<Skill> },
+    Either { perk_id: i64, drop: bool, choice: Option<usize> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Keep,
+    Confirm,
+    Cancel,
+}
+
+pub struct Creation {
+    catalog: Catalog,
+    players: Vec<PlayerRow>,
+    parties: Vec<PartyRow>,
+    stage: Stage,
+    player_id: String,
+    party_id: String,
+    new_player: String,
+    new_party: String,
+    new_party_books: Vec<i64>,
+    draft: OriginDraft,
+    /// The origin page as last saved; later tabs unlock only while the page
+    /// still matches it.
+    saved_draft: Option<OriginDraft>,
+    special: Option<SpecialPage>,
+    saved_special: Option<Snapshot>,
+    skills: Option<SkillsPage>,
+    saved_skills: Option<SkillSnapshot>,
+    perk_ranks: BTreeMap<i64, u32>,
+    perk_flagged: BTreeSet<i64>,
+    perk_choices: BTreeMap<i64, String>,
+    perk_filter: PerkFilter,
+    saved_perks: Option<PerkSnapshot>,
+    pending: Option<Pending>,
+    perk_note: Option<String>,
+    background: BackgroundPage,
+    saved_background: Option<BackgroundSnapshot>,
+    review_cache: Option<ReviewCache>,
+    accepted: bool,
+    /// The saved character shown on the sheet, loaded when needed.
+    sheet: Option<CharacterRecord>,
+    export: Option<ExportDialog>,
+    sheet_dialog: Option<SheetDialog>,
+    level_flow: Option<LevelFlow>,
+    items_window: Option<ItemsState>,
+    sheet_note: Option<String>,
+    /// Why an apparel piece could not be put on; shown under the apparel.
+    equip_note: Option<String>,
+    /// Active consumable effects of the open sheet, and whose they are.
+    effects: Vec<fallout_db::ActiveEffect>,
+    effects_for: Option<String>,
+    /// Consumable details, loaded with the first sheet.
+    consumable_info: HashMap<i64, fallout_core::ConsumableInfo>,
+    character_id: Option<String>,
+    error: Option<String>,
+}
+
+fn app_version() -> (i64, i64, i64) {
+    let mut parts = env!("CARGO_PKG_VERSION")
+        .split('.')
+        .map(|p| p.parse::<i64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+impl Creation {
+    pub fn start(runtime: &Runtime, db: &Db) -> Result<Creation, DbError> {
+        let (sourcebooks, origins, traits, origin_traits, special_info, skill_info, perks, backgrounds, names, tables, details, players, parties) = runtime.block_on(async {
+            Ok::<_, DbError>((
+                db.load_sourcebooks().await?,
+                db.load_origins().await?,
+                db.load_traits().await?,
+                db.load_all_origin_traits().await?,
+                db.load_special_info().await?,
+                db.load_skill_info().await?,
+                db.load_perks().await?,
+                db.load_backgrounds().await?,
+                db.load_item_names().await?,
+                db.load_loot_tables().await?,
+                db.load_item_details().await?,
+                db.load_players().await?,
+                db.load_parties().await?,
+            ))
+        })?;
+        let all_books: Vec<i64> = sourcebooks.iter().map(|s| s.id).collect();
+        Ok(Creation {
+            catalog: Catalog {
+                sourcebooks,
+                origins,
+                traits: traits.into_iter().map(|t| (t.id, t)).collect(),
+                origin_traits,
+                special_info,
+                skill_info,
+                perks,
+                backgrounds,
+                names,
+                tables,
+                details,
+            },
+            players,
+            parties,
+            stage: Stage::Setup,
+            player_id: NIL_ID.to_string(),
+            party_id: NIL_ID.to_string(),
+            new_player: String::new(),
+            new_party: String::new(),
+            new_party_books: all_books,
+            draft: OriginDraft::default(),
+            saved_draft: None,
+            special: None,
+            saved_special: None,
+            skills: None,
+            saved_skills: None,
+            perk_ranks: BTreeMap::new(),
+            perk_flagged: BTreeSet::new(),
+            perk_choices: BTreeMap::new(),
+            perk_filter: PerkFilter::default(),
+            saved_perks: None,
+            pending: None,
+            perk_note: None,
+            background: BackgroundPage::new(),
+            saved_background: None,
+            review_cache: None,
+            accepted: false,
+            sheet: None,
+            export: None,
+            sheet_dialog: None,
+            level_flow: None,
+            items_window: None,
+            sheet_note: None,
+            equip_note: None,
+            effects: Vec::new(),
+            effects_for: None,
+            consumable_info: HashMap::new(),
+            character_id: None,
+            error: None,
+        })
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> Exit {
+        let mut exit = Exit::Stay;
+        if self.accepted {
+            self.sheet_ui(ui, runtime, db, &mut exit);
+            return exit;
+        }
+        match self.stage {
+            Stage::Setup => self.setup_ui(ui, runtime, db, &mut exit),
+            Stage::Page(page) => self.pages_ui(ui, runtime, db, page, &mut exit),
+        }
+        exit
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    fn party(&self) -> Option<&PartyRow> {
+        self.parties.iter().find(|p| p.id == self.party_id)
+    }
+
+    fn party_books(&self) -> Vec<i64> {
+        self.party().map(|p| p.sourcebook_ids.clone()).unwrap_or_default()
+    }
+
+    fn book_names(&self, ids: &[i64]) -> String {
+        let names: Vec<&str> = self
+            .catalog
+            .sourcebooks
+            .iter()
+            .filter(|s| ids.contains(&s.id))
+            .map(|s| s.name.as_str())
+            .collect();
+        if names.is_empty() {
+            "none".to_string()
+        } else {
+            names.join(", ")
+        }
+    }
+
+    fn trait_text(&self, id: i64) -> (String, String) {
+        match self.catalog.traits.get(&id) {
+            Some(t) => (t.name.clone(), t.description.clone()),
+            None => (format!("trait {id}"), String::new()),
+        }
+    }
+
+    fn origin_options(&self) -> Option<TraitOptions> {
+        let id = self.draft.origin_id()?;
+        let rows = self
+            .catalog
+            .origin_traits
+            .get(&id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        Some(trait_options_for(id, rows, self.draft.is_ghoul()))
+    }
+
+    fn origin_allowed(&self) -> bool {
+        let books = self.party_books();
+        self.draft
+            .origin_id()
+            .and_then(|id| self.catalog.origins.iter().find(|o| o.id == id))
+            .map(|o| origin_enabled(o.sourcebook_id, &books))
+            .unwrap_or(false)
+    }
+
+    /// Conditions for leaving the origin page.
+    fn origin_complete(&self) -> bool {
+        match self.origin_options() {
+            Some(options) => self.draft.is_complete(&options) && self.origin_allowed(),
+            None => false,
+        }
+    }
+
+    /// Saved, and unchanged since.
+    fn origin_done(&self) -> bool {
+        self.origin_complete() && self.saved_draft.as_ref() == Some(&self.draft)
+    }
+
+    fn page_done(&self, page: Page) -> bool {
+        match page {
+            Page::Origin => self.origin_done(),
+            Page::Special => self.special_done(),
+            Page::Skills => self.skills_done(),
+            Page::Perks => self.perks_done(),
+            // nothing to decide: done as soon as the page can be reached
+            Page::Stats => self.page_enabled(Page::Stats),
+            Page::Background => self.background_done(),
+            _ => false,
+        }
+    }
+
+    /// The character's traits as of the origin page, once it is complete.
+    fn final_trait_ids(&self) -> Option<Vec<i64>> {
+        let options = self.origin_options()?;
+        self.draft.final_traits(&options).ok()
+    }
+
+    /// What the SPECIAL page depends on: the origin kind and whether the
+    /// character has the Gifted trait.
+    fn special_key(&self) -> Option<(OriginKind, bool)> {
+        let origin_id = self.draft.origin_id()?;
+        let kind = OriginKind::from_origin(origin_id, self.draft.is_ghoul());
+        let has_gifted = self
+            .final_trait_ids()
+            .map(|t| t.contains(&ids::traits::GIFTED))
+            .unwrap_or(false);
+        Some((kind, has_gifted))
+    }
+
+    /// Builds the SPECIAL page for the current origin, or throws the old one
+    /// away when the origin changed enough to change its limits.
+    fn ensure_special(&mut self) {
+        let Some((kind, has_gifted)) = self.special_key() else {
+            return;
+        };
+        let fresh = match &self.special {
+            Some(page) => !page.matches(kind, has_gifted),
+            None => true,
+        };
+        if fresh {
+            self.special = Some(SpecialPage::new(kind, has_gifted));
+            self.saved_special = None;
+            self.reset_perks();
+        }
+    }
+
+    fn special_complete(&self) -> bool {
+        self.special.as_ref().map(|p| p.is_complete()).unwrap_or(false)
+    }
+
+    /// Saved, and unchanged since.
+    fn special_done(&self) -> bool {
+        match (&self.special, &self.saved_special, self.special_key()) {
+            (Some(page), Some(saved), Some((kind, has_gifted))) => {
+                page.matches(kind, has_gifted) && page.is_complete() && page.snapshot() == *saved
+            }
+            _ => false,
+        }
+    }
+
+    /// What the skill page depends on: level, traits and final Intelligence.
+    fn skill_inputs(&self) -> Option<(u32, Vec<i64>, i32)> {
+        let traits = self.final_trait_ids()?;
+        let special = self.special.as_ref()?.final_special()?;
+        Some((self.draft.level, traits, special[Attribute::Intelligence]))
+    }
+
+    fn ensure_skills(&mut self) {
+        let Some((level, traits, intelligence)) = self.skill_inputs() else {
+            return;
+        };
+        let fresh = match &self.skills {
+            Some(page) => !page.matches(level, &traits),
+            None => true,
+        };
+        if fresh {
+            self.skills = Some(SkillsPage::new(level, &traits, intelligence));
+            self.saved_skills = None;
+            self.reset_perks();
+        } else if let Some(page) = self.skills.as_mut() {
+            page.set_intelligence(intelligence);
+        }
+    }
+
+    fn skills_complete(&self) -> bool {
+        self.skills.as_ref().map(|p| p.is_complete()).unwrap_or(false)
+    }
+
+    /// Saved, unchanged since, and still built for the current inputs.
+    fn skills_done(&self) -> bool {
+        match (&self.skills, &self.saved_skills, self.skill_inputs()) {
+            (Some(page), Some(saved), Some((level, traits, intelligence))) => {
+                page.matches(level, &traits)
+                    && page.plan().points_total() == skill_points_total(intelligence)
+                    && page.is_complete()
+                    && page.snapshot() == *saved
+            }
+            _ => false,
+        }
+    }
+
+    fn save_skills(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let (Some(character_id), Some(page)) = (self.character_id.clone(), self.skills.as_ref()) else {
+            return false;
+        };
+        let step = page.step(character_id);
+        let snapshot = page.snapshot();
+        match runtime.block_on(db.save_skill_step(&step)) {
+            Ok(()) => {
+                self.saved_skills = Some(snapshot);
+                self.error = None;
+                true
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    fn save_special(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let (Some(character_id), Some(page)) = (self.character_id.clone(), self.special.as_ref()) else {
+            return false;
+        };
+        let Some(special) = page.final_special() else {
+            return false;
+        };
+        let step = SpecialStep {
+            character_id,
+            special,
+            gifted: page.gifted().to_vec(),
+        };
+        let snapshot = page.snapshot();
+        match runtime.block_on(db.save_special_step(&step)) {
+            Ok(()) => {
+                self.saved_special = Some(snapshot);
+                self.error = None;
+                true
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    /// A tab is enabled when every page before it is complete.
+    fn page_enabled(&self, page: Page) -> bool {
+        Page::ALL[..page.index()].iter().all(|p| self.page_done(*p))
+    }
+
+    fn reload_people(&mut self, runtime: &Runtime, db: &Db) {
+        let loaded = runtime.block_on(async {
+            Ok::<_, DbError>((db.load_players().await?, db.load_parties().await?))
+        });
+        match loaded {
+            Ok((players, parties)) => {
+                self.players = players;
+                self.parties = parties;
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    fn save_origin(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let Some(options) = self.origin_options() else {
+            return false;
+        };
+        let Some(origin_id) = self.draft.origin_id() else {
+            return false;
+        };
+        let trait_ids = match self.draft.final_traits(&options) {
+            Ok(t) => t,
+            Err(e) => {
+                self.error = Some(format!("{e:?}"));
+                return false;
+            }
+        };
+        let character_id = self.character_id.clone().unwrap_or_else(new_id);
+        let step = OriginStep {
+            character_id: character_id.clone(),
+            player_id: self.player_id.clone(),
+            party_id: self.party_id.clone(),
+            name: self.draft.name.trim().to_string(),
+            level: self.draft.level,
+            xp: self.draft.starting_xp(),
+            origin_id,
+            trait_ids,
+            version: app_version(),
+        };
+        match runtime.block_on(db.save_origin_step(&step)) {
+            Ok(()) => {
+                self.character_id = Some(character_id);
+                self.saved_draft = Some(self.draft.clone());
+                self.error = None;
+                true
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    fn show_error(&self, ui: &mut egui::Ui) {
+        if let Some(message) = &self.error {
+            ui.colored_label(egui::Color32::from_rgb(255, 110, 90), message);
+        }
+    }
+
+    // --------------------------------------------------------------- setup
+
+    fn setup_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, exit: &mut Exit) {
+        egui::TopBottomPanel::bottom("setup_nav").show_inside(ui, |ui| {
+            ui.add_space(px(ui, 4.0));
+            ui.horizontal(|ui| {
+                if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
+                    *exit = Exit::MainMenu;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(crate::widgets::inverted(ui, format!("next: {} >", Page::Origin.label())))
+                        .clicked()
+                    {
+                        self.stage = Stage::Page(Page::Origin);
+                    }
+                });
+            });
+            ui.add_space(px(ui, 4.0));
+        });
+
+        egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.heading("new character");
+                ui.add_space(px(ui, 8.0));
+
+                // ---- player
+                ui.label(egui::RichText::new("player").strong());
+                let player_text = self
+                    .players
+                    .iter()
+                    .find(|p| p.id == self.player_id)
+                    .map(|p| p.username.clone())
+                    .unwrap_or_else(|| "no player".to_string());
+                egui::ComboBox::from_id_salt("player_combo")
+                    .selected_text(player_text)
+                    .width(px(ui, 280.0))
+                    .show_ui(ui, |ui| {
+                        for p in &self.players {
+                            ui.selectable_value(&mut self.player_id, p.id.clone(), p.username.as_str());
+                        }
+                    });
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut self.new_player);
+                    if ui.button("create player").clicked() && !self.new_player.trim().is_empty() {
+                        match runtime.block_on(db.create_player(&self.new_player)) {
+                            Ok(id) => {
+                                self.player_id = id;
+                                self.new_player.clear();
+                                self.reload_people(runtime, db);
+                            }
+                            Err(e) => self.error = Some(e.to_string()),
+                        }
+                    }
+                });
+
+                ui.add_space(px(ui, 14.0));
+
+                // ---- party
+                ui.label(egui::RichText::new("party").strong());
+                let party_text = self
+                    .party()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| "no party".to_string());
+                egui::ComboBox::from_id_salt("party_combo")
+                    .selected_text(party_text)
+                    .width(px(ui, 280.0))
+                    .show_ui(ui, |ui| {
+                        for p in &self.parties {
+                            ui.selectable_value(&mut self.party_id, p.id.clone(), p.name.as_str());
+                        }
+                    });
+                let books = self.party_books();
+                ui.label(format!("sourcebooks available: {}", self.book_names(&books)));
+
+                ui.add_space(px(ui, 8.0));
+                ui.label("or create a new party:");
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut self.new_party);
+                });
+                for book in &self.catalog.sourcebooks {
+                    let mut on = self.new_party_books.contains(&book.id);
+                    if ui.checkbox(&mut on, book.name.as_str()).changed() {
+                        if on {
+                            self.new_party_books.push(book.id);
+                        } else {
+                            self.new_party_books.retain(|b| *b != book.id);
+                        }
+                    }
+                }
+                let can_create = !self.new_party.trim().is_empty() && !self.new_party_books.is_empty();
+                if ui
+                    .add_enabled(can_create, egui::Button::new("create party"))
+                    .clicked()
+                {
+                    match runtime.block_on(db.create_party(&self.new_party, &self.new_party_books)) {
+                        Ok(id) => {
+                            self.party_id = id;
+                            self.new_party.clear();
+                            self.reload_people(runtime, db);
+                        }
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                }
+
+                ui.add_space(px(ui, 10.0));
+                self.show_error(ui);
+            });
+        });
+    }
+
+    // -------------------------------------------------------------- pages
+
+    fn pages_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, page: Page, exit: &mut Exit) {
+        if page == Page::Special {
+            self.ensure_special();
+        }
+        if page == Page::Skills {
+            self.ensure_skills();
+        }
+        if page == Page::Perks {
+            self.sync_skills_int();
+        }
+        if page == Page::Background {
+            self.ensure_background();
+        }
+        if page == Page::Review {
+            self.ensure_review_cache();
+        }
+        egui::TopBottomPanel::top("creation_tabs").show_inside(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                // keep each tab on one line; the row wraps between tabs instead
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                if ui.button("main menu").clicked() {
+                    *exit = Exit::MainMenu;
+                }
+                ui.separator();
+                for p in Page::ALL {
+                    let enabled = self.page_enabled(p) || p == page;
+                    let response = ui
+                        .add_enabled_ui(enabled, |ui| ui.selectable_label(p == page, p.label()))
+                        .inner;
+                    if response.clicked() {
+                        self.stage = Stage::Page(p);
+                    }
+                }
+            });
+        });
+
+        egui::TopBottomPanel::bottom("creation_nav").show_inside(ui, |ui| {
+            ui.add_space(px(ui, 4.0));
+            ui.horizontal(|ui| {
+                let back_label = match page.prev() {
+                    Some(prev) => format!("< back: {}", prev.label()),
+                    None => "< back: player and party".to_string(),
+                };
+                if ui.add(crate::widgets::inverted(ui, back_label)).clicked() {
+                    self.stage = match page.prev() {
+                        Some(prev) => Stage::Page(prev),
+                        None => Stage::Setup,
+                    };
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if page == Page::Review {
+                        let ready = self.page_enabled(Page::Review);
+                        if ui
+                            .add_enabled(ready, crate::widgets::inverted(ui, "accept character"))
+                            .clicked()
+                        {
+                            self.accept(runtime, db);
+                        }
+                    }
+                    if let Some(next) = page.next() {
+                        let ready = match page {
+                            Page::Origin => self.origin_complete(),
+                            Page::Special => self.special_complete(),
+                            Page::Skills => self.skills_complete(),
+                            Page::Perks => self.perks_complete(),
+                            Page::Background => self.background_valid() && self.background.is_complete(),
+                            _ => self.page_enabled(next),
+                        };
+                        let clicked = ui
+                            .add_enabled(ready, crate::widgets::inverted(ui, format!("next: {} >", next.label())))
+                            .clicked();
+                        if clicked {
+                            let proceed = match page {
+                                Page::Origin => self.save_origin(runtime, db),
+                                Page::Special => self.save_special(runtime, db),
+                                Page::Skills => self.save_skills(runtime, db),
+                                Page::Perks => self.save_perks(runtime, db),
+                                Page::Background => self.save_background(runtime, db),
+                                _ => true,
+                            };
+                            if proceed {
+                                self.stage = Stage::Page(next);
+                            }
+                        }
+                    }
+                });
+            });
+            ui.add_space(px(ui, 4.0));
+        });
+
+        egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match page {
+                Page::Origin => self.origin_ui(ui),
+                Page::Special => {
+                    let info = &self.catalog.special_info;
+                    if let Some(special) = self.special.as_mut() {
+                        special.show(ui, info);
+                    }
+                    self.show_error(ui);
+                }
+                Page::Stats => self.stats_ui(ui),
+                Page::Review => self.review_ui(ui),
+                Page::Background => self.background_ui(ui, runtime, db),
+                Page::Perks => {
+                    if let Some(action) = self.perks_ui(ui) {
+                        self.perk_action(action);
+                    }
+                }
+                Page::Skills => {
+                    let skill_info = &self.catalog.skill_info;
+                    let attributes = &self.catalog.special_info;
+                    let traits = &self.catalog.traits;
+                    let values = self.special.as_ref().and_then(|s| s.final_special());
+                    if let (Some(page), Some(special)) = (self.skills.as_mut(), values) {
+                        page.show(ui, skill_info, attributes, traits, &special);
+                    }
+                    self.show_error(ui);
+                }
+                other => {
+                    ui.heading(other.label());
+                    ui.add_space(px(ui, 8.0));
+                    ui.label(format!("arrives in {}", other.arrives_in()));
+                }
+            });
+        });
+
+        if page == Page::Perks {
+            let ctx = ui.ctx().clone();
+            self.resolution_ui(&ctx);
+        }
+    }
+
+    fn origin_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading("origin select");
+        ui.add_space(px(ui, 8.0));
+
+        ui.horizontal(|ui| {
+            ui.label("name");
+            ui.text_edit_singleline(&mut self.draft.name);
+        });
+        ui.horizontal(|ui| {
+            ui.label("starting level");
+            let mut level = self.draft.level;
+            if ui.add(egui::DragValue::new(&mut level).range(1..=100)).changed() {
+                self.draft.set_level(level);
+            }
+        });
+
+        // ---- origin dropdown, grouped by sourcebook
+        let party_books = self.party_books();
+        let selected_text = self
+            .draft
+            .origin_id()
+            .and_then(|id| self.catalog.origins.iter().find(|o| o.id == id))
+            .map(|o| o.name.clone())
+            .unwrap_or_else(|| "select an origin".to_string());
+        let mut chosen: Option<i64> = None;
+        ui.horizontal(|ui| {
+            ui.label("origin");
+            egui::ComboBox::from_id_salt("origin_combo")
+                .selected_text(selected_text)
+                .width(px(ui, 340.0))
+                .show_ui(ui, |ui| {
+                    for book in &self.catalog.sourcebooks {
+                        ui.label(egui::RichText::new(book.name.as_str()).strong());
+                        for origin in self.catalog.origins.iter().filter(|o| o.sourcebook_id == book.id) {
+                            let enabled = origin_enabled(origin.sourcebook_id, &party_books);
+                            let label = if enabled {
+                                origin.name.clone()
+                            } else {
+                                format!("{} (disabled: {} is off for this party)", origin.name, book.name)
+                            };
+                            let selected = self.draft.origin_id() == Some(origin.id);
+                            let response = ui
+                                .add_enabled_ui(enabled, |ui| ui.selectable_label(selected, label))
+                                .inner;
+                            if response.clicked() {
+                                chosen = Some(origin.id);
+                            }
+                        }
+                        ui.separator();
+                    }
+                });
+        });
+        if let Some(id) = chosen {
+            self.draft.select_origin(id);
+        }
+
+        // ---- the chosen origin
+        let Some(origin_id) = self.draft.origin_id() else {
+            ui.add_space(px(ui, 8.0));
+            ui.label("select an origin to continue");
+            return;
+        };
+        let Some(origin) = self.catalog.origins.iter().find(|o| o.id == origin_id).cloned() else {
+            return;
+        };
+        ui.add_space(px(ui, 8.0));
+        ui.label(origin.description.as_str());
+
+        if origin.can_ghoul {
+            let mut ghoul = self.draft.ghoul_checked();
+            if ui.checkbox(&mut ghoul, "play as a ghoul").changed() {
+                self.draft.set_ghoul(ghoul, origin.can_ghoul);
+            }
+        }
+
+        let Some(options) = self.origin_options() else {
+            return;
+        };
+        ui.separator();
+        if !options.forced.is_empty() {
+            ui.label(egui::RichText::new(if options.forced.len() > 1 { "traits" } else { "trait" }).strong());
+            for id in &options.forced {
+                let (name, description) = self.trait_text(*id);
+                ui.label(egui::RichText::new(name).strong());
+                ui.label(description);
+                ui.add_space(px(ui, 4.0));
+            }
+        }
+        if options.picks > 0 {
+            ui.label(
+                egui::RichText::new(format!(
+                    "select {} traits ({} of {} chosen)",
+                    options.picks,
+                    self.draft.picks().len(),
+                    options.picks
+                ))
+                .strong(),
+            );
+            let full = self.draft.picks().len() >= options.picks;
+            for id in options.options.iter().copied() {
+                let (name, description) = self.trait_text(id);
+                let picked = self.draft.is_picked(id);
+                let mut checked = picked;
+                ui.add_enabled_ui(picked || !full, |ui| {
+                    if ui.checkbox(&mut checked, name).changed() {
+                        self.draft.toggle_pick(id, &options);
+                    }
+                });
+                ui.indent(("trait_description", id), |ui| {
+                    ui.label(egui::RichText::new(description).weak());
+                });
+            }
+        }
+
+        ui.add_space(px(ui, 10.0));
+        if !self.origin_allowed() {
+            ui.label("this origin's sourcebook is not available to the chosen party");
+        }
+        self.show_error(ui);
+    }
+}
+
+
+// ===================================================================== perks
+
+fn skill_combo(ui: &mut egui::Ui, label: &str, current: &mut Option<Skill>, options: &[Skill]) {
+    egui::ComboBox::from_label(label)
+        .selected_text(current.map(|s| s.name()).unwrap_or("select a skill"))
+        .show_ui(ui, |ui| {
+            for skill in options {
+                if ui.selectable_label(*current == Some(*skill), skill.name()).clicked() {
+                    *current = Some(*skill);
+                }
+            }
+        });
+}
+
+fn describe_skilled(choice: &SkilledChoice) -> String {
+    let parts: Vec<String> = choice
+        .parts()
+        .iter()
+        .map(|(skill, amount)| format!("+{amount} {}", skill.name()))
+        .collect();
+    parts.join(", ")
+}
+
+impl Creation {
+    /// Forget every perk decision (the pages they changed were rebuilt).
+    /// Flags stay.
+    fn reset_perks(&mut self) {
+        self.perk_ranks.clear();
+        self.perk_choices.clear();
+        self.saved_perks = None;
+        self.pending = None;
+        if let Some(special) = self.special.as_mut() {
+            special.clear_training();
+        }
+    }
+
+    /// Intelligence can change on the perk page (Intense Training).
+    fn sync_skills_int(&mut self) {
+        let intelligence = self
+            .special
+            .as_ref()
+            .and_then(|s| s.final_special())
+            .map(|f| f[Attribute::Intelligence]);
+        if let (Some(page), Some(value)) = (self.skills.as_mut(), intelligence) {
+            page.set_intelligence(value);
+        }
+    }
+
+    fn enabled_books(&self) -> HashSet<i64> {
+        self.party_books().into_iter().collect()
+    }
+
+    /// The character as the perk rules see it right now.
+    fn perk_facts(&self) -> Option<CharacterFacts> {
+        let origin_id = self.draft.origin_id()?;
+        let trait_ids = self.final_trait_ids()?;
+        let special = self.special.as_ref()?.final_special()?;
+        let mut perk_ranks = HashMap::new();
+        let mut names = HashSet::new();
+        for (id, rank) in &self.perk_ranks {
+            perk_ranks.insert(*id, *rank);
+            if let Some(perk) = self.catalog.perks.iter().find(|p| p.id == *id) {
+                names.insert(perk.name.clone());
+            }
+        }
+        Some(CharacterFacts {
+            level: self.draft.level,
+            origin_id,
+            is_ghoul: self.draft.is_ghoul(),
+            trait_ids,
+            special,
+            perk_ranks,
+            taken_perk_names: names,
+            has_companion: false,
+            current_health: None,
+            junk: 0,
+            book_perks_unlocked: HashSet::new(),
+        })
+    }
+
+    fn perk_snapshot(&self) -> Option<PerkSnapshot> {
+        Some(PerkSnapshot {
+            ranks: self.perk_ranks.clone(),
+            flagged: self.perk_flagged.clone(),
+            choices: self.perk_choices.clone(),
+            trained: self.special.as_ref()?.trained().to_vec(),
+            plan: self.skills.as_ref()?.plan().clone(),
+        })
+    }
+
+    /// The condition for moving on: exactly the owed number of perks, all of
+    /// them still qualifying, and the skill pool settled (perks can change it).
+    fn perks_complete(&self) -> bool {
+        let Some(facts) = self.perk_facts() else {
+            return false;
+        };
+        let owed = perk_slots(facts.level, &facts.trait_ids);
+        let taken: u32 = self.perk_ranks.values().sum();
+        taken == owed
+            && invalid_taken(&self.catalog.perks, &facts, &self.enabled_books()).is_empty()
+            && self.skills_complete()
+    }
+
+    /// Saved, and unchanged since.
+    fn perks_done(&self) -> bool {
+        self.saved_perks.is_some() && self.perk_snapshot() == self.saved_perks && self.perks_complete()
+    }
+
+    fn save_perks(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let (Some(character_id), Some(special), Some(skills)) =
+            (self.character_id.clone(), self.special.as_ref(), self.skills.as_ref())
+        else {
+            return false;
+        };
+        let Some(final_special) = special.final_special() else {
+            return false;
+        };
+        let plan = skills.plan();
+        let step = PerkStep {
+            character_id,
+            special: final_special,
+            gifted: special.gifted().to_vec(),
+            trained: special.trained().to_vec(),
+            ranks: *plan.ranks(),
+            tags: plan.tagged(),
+            skilled: plan.skilled_choices().to_vec(),
+            perks: self.perk_ranks.iter().map(|(k, v)| (*k, *v)).collect(),
+            flagged: self.perk_flagged.iter().copied().collect(),
+            choices: self.perk_choices.iter().map(|(k, v)| (*k, v.clone())).collect(),
+        };
+        let skills_snapshot = skills.snapshot();
+        let perk_snapshot = self.perk_snapshot();
+        match runtime.block_on(db.save_perk_step(&step)) {
+            Ok(()) => {
+                // the perk step writes the skills too
+                self.saved_skills = Some(skills_snapshot);
+                self.saved_perks = perk_snapshot;
+                self.error = None;
+                true
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    fn perks_ui(&mut self, ui: &mut egui::Ui) -> Option<PerkAction> {
+        let Some(facts) = self.perk_facts() else {
+            ui.heading("perk select");
+            ui.label("finish the earlier pages first");
+            return None;
+        };
+        if let Some(page) = self.skills.as_ref() {
+            let remaining = page.plan().points_remaining();
+            if remaining != 0 {
+                ui.colored_label(
+                    egui::Color32::from_rgb(255, 190, 80),
+                    format!(
+                        "skill points: {remaining} unassigned (negative means overspent). \
+                         Fix this on the skill assignment page before moving on."
+                    ),
+                );
+            }
+        }
+        if let Some(note) = &self.perk_note {
+            ui.label(note.as_str());
+        }
+        let books = self.enabled_books();
+        let invalid = invalid_taken(&self.catalog.perks, &facts, &books);
+        let view = PerkView {
+            perks: &self.catalog.perks,
+            sourcebooks: &self.catalog.sourcebooks,
+            enabled_books: &books,
+            facts: &facts,
+            ranks: &self.perk_ranks,
+            flagged: &self.perk_flagged,
+            picks_total: perk_slots(facts.level, &facts.trait_ids),
+            picks_taken: self.perk_ranks.values().sum(),
+            invalid: &invalid,
+        };
+        let action = perk_page::show(ui, &view, &mut self.perk_filter);
+        self.show_error(ui);
+        action
+    }
+
+    fn bump_rank(&mut self, perk_id: i64, up: bool) {
+        let rank = self.perk_ranks.get(&perk_id).copied().unwrap_or(0);
+        let new = if up { rank + 1 } else { rank.saturating_sub(1) };
+        if new == 0 {
+            self.perk_ranks.remove(&perk_id);
+        } else {
+            self.perk_ranks.insert(perk_id, new);
+        }
+    }
+
+    fn perk_action(&mut self, action: PerkAction) {
+        self.perk_note = None;
+        match action {
+            PerkAction::Flag(id) => {
+                if !self.perk_flagged.remove(&id) {
+                    self.perk_flagged.insert(id);
+                }
+            }
+            PerkAction::Take(id) => match perk_kind(id) {
+                PerkKind::Plain => self.bump_rank(id, true),
+                PerkKind::IntenseTraining => {
+                    self.pending = Some(Pending::Intense { drop: false, choice: None })
+                }
+                PerkKind::Skilled => {
+                    self.pending = Some(Pending::Skilled {
+                        drop: false,
+                        two: false,
+                        first: None,
+                        second: None,
+                        undo: None,
+                    })
+                }
+                PerkKind::Tag => self.pending = Some(Pending::Tag { drop: false, choice: None }),
+                PerkKind::Either(..) => {
+                    self.pending = Some(Pending::Either { perk_id: id, drop: false, choice: None })
+                }
+            },
+            PerkAction::Drop(id) => match perk_kind(id) {
+                PerkKind::Plain => self.bump_rank(id, false),
+                PerkKind::IntenseTraining => {
+                    self.pending = Some(Pending::Intense { drop: true, choice: None })
+                }
+                PerkKind::Skilled => {
+                    self.pending = Some(Pending::Skilled {
+                        drop: true,
+                        two: false,
+                        first: None,
+                        second: None,
+                        undo: None,
+                    })
+                }
+                PerkKind::Tag => self.pending = Some(Pending::Tag { drop: true, choice: None }),
+                PerkKind::Either(..) => {
+                    self.pending = Some(Pending::Either { perk_id: id, drop: true, choice: None })
+                }
+            },
+        }
+    }
+
+    // ------------------------------------------------------------ pop-ups
+
+    fn resolution_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut pending) = self.pending.take() else {
+            return;
+        };
+        let title = match &pending {
+            Pending::Intense { drop: false, .. } => "intense training: raise an attribute",
+            Pending::Intense { drop: true, .. } => "intense training: lower an attribute",
+            Pending::Skilled { drop: false, .. } => "skilled: add skill ranks",
+            Pending::Skilled { drop: true, .. } => "skilled: undo a selection",
+            Pending::Tag { drop: false, .. } => "tag!: choose a skill to tag",
+            Pending::Tag { drop: true, .. } => "tag!: remove the tag",
+            Pending::Either { drop: false, .. } => "choose an option",
+            Pending::Either { drop: true, .. } => "remove the choice",
+        };
+        let mut outcome = Outcome::Keep;
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                let valid = match &mut pending {
+                    Pending::Intense { drop, choice } => self.intense_ui(ui, *drop, choice),
+                    Pending::Skilled { drop, two, first, second, undo } => {
+                        self.skilled_ui(ui, *drop, two, first, second, undo)
+                    }
+                    Pending::Tag { drop, choice } => self.tag_ui(ui, *drop, choice),
+                    Pending::Either { perk_id, drop, choice } => self.either_ui(ui, *perk_id, *drop, choice),
+                };
+                ui.add_space(px(ui, 8.0));
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(valid, egui::Button::new("confirm")).clicked() {
+                        outcome = Outcome::Confirm;
+                    }
+                    if ui.button("cancel").clicked() {
+                        outcome = Outcome::Cancel;
+                    }
+                });
+            });
+        match outcome {
+            Outcome::Keep => self.pending = Some(pending),
+            Outcome::Cancel => {}
+            Outcome::Confirm => self.apply_pending(pending),
+        }
+    }
+
+    fn intense_ui(&self, ui: &mut egui::Ui, drop: bool, choice: &mut Option<Attribute>) -> bool {
+        let (Some(special), Some(now)) = (
+            self.special.as_ref(),
+            self.special.as_ref().and_then(|s| s.final_special()),
+        ) else {
+            return false;
+        };
+        if drop {
+            ui.label("choose an attribute this perk raised, to lower by one:");
+        } else {
+            ui.label("choose an attribute that is not at its maximum, to raise by one:");
+        }
+        for a in Attribute::ALL {
+            let value = now[a];
+            let enabled = if drop { special.trained().contains(&a) } else { special.can_train(a) };
+            let target = if drop { value - 1 } else { value + 1 };
+            ui.add_enabled_ui(enabled, |ui| {
+                if ui
+                    .radio(*choice == Some(a), format!("{}: {} -> {}", a.name(), value, target))
+                    .clicked()
+                {
+                    *choice = Some(a);
+                }
+            });
+        }
+        if *choice == Some(Attribute::Intelligence) {
+            ui.label("this changes your skill points: adjust the skill assignment page afterwards");
+        }
+        choice.is_some()
+    }
+
+    fn skilled_ui(
+        &self,
+        ui: &mut egui::Ui,
+        drop: bool,
+        two: &mut bool,
+        first: &mut Option<Skill>,
+        second: &mut Option<Skill>,
+        undo: &mut Option<usize>,
+    ) -> bool {
+        let Some(plan) = self.skills.as_ref().map(|s| s.plan()) else {
+            return false;
+        };
+        if drop {
+            ui.label("choose the selection to undo:");
+            for (i, choice) in plan.skilled_choices().iter().enumerate() {
+                if ui.radio(*undo == Some(i), describe_skilled(choice)).clicked() {
+                    *undo = Some(i);
+                }
+            }
+            return undo.is_some();
+        }
+        if ui.radio_value(two, false, "+2 ranks in one skill").changed() {
+            *second = None;
+        }
+        ui.radio_value(two, true, "+1 rank in each of two skills");
+        let options = plan.skilled_options(if *two { 1 } else { 2 });
+        skill_combo(ui, "skill", first, &options);
+        if *two {
+            let others: Vec<Skill> = options.iter().copied().filter(|s| Some(*s) != *first).collect();
+            skill_combo(ui, "second skill", second, &others);
+        }
+        ui.label("a skill cannot end up over its maximum");
+        first.is_some() && (!*two || (second.is_some() && *second != *first))
+    }
+
+    fn tag_ui(&self, ui: &mut egui::Ui, drop: bool, choice: &mut Option<Skill>) -> bool {
+        let Some(plan) = self.skills.as_ref().map(|s| s.plan()) else {
+            return false;
+        };
+        if drop {
+            let tagged = plan
+                .tagged()
+                .iter()
+                .rev()
+                .find(|(_, source)| matches!(source, TagSource::Perk(_)))
+                .map(|(skill, _)| skill.name());
+            match tagged {
+                Some(name) => ui.label(format!("this removes the tag from {name}")),
+                None => ui.label("this removes the extra tag slot"),
+            };
+            return plan.perk_tag_count() > 0;
+        }
+        ui.label("choose a skill to tag:");
+        let options = plan.perk_tag_options();
+        skill_combo(ui, "skill", choice, &options);
+        ui.label("if the +2 would put the skill over its maximum, ranks go back to your pool");
+        choice.is_some()
+    }
+
+    fn either_ui(&self, ui: &mut egui::Ui, perk_id: i64, drop: bool, choice: &mut Option<usize>) -> bool {
+        let PerkKind::Either(a, b) = perk_kind(perk_id) else {
+            return false;
+        };
+        if drop {
+            let current = self.perk_choices.get(&perk_id).map(String::as_str).unwrap_or("none");
+            ui.label(format!("this removes your choice: {current}"));
+            return true;
+        }
+        for (i, label) in [a, b].into_iter().enumerate() {
+            if ui.radio(*choice == Some(i), label).clicked() {
+                *choice = Some(i);
+            }
+        }
+        choice.is_some()
+    }
+
+    fn apply_pending(&mut self, pending: Pending) {
+        match pending {
+            Pending::Intense { drop, choice: Some(a) } => {
+                let changed = match self.special.as_mut() {
+                    Some(special) if drop => special.remove_training(a),
+                    Some(special) => special.add_training(a),
+                    None => false,
+                };
+                if changed {
+                    self.bump_rank(ids::perk::INTENSE_TRAINING, !drop);
+                }
+            }
+            Pending::Skilled { drop: false, two, first: Some(first), second, .. } => {
+                let choice = if two {
+                    match second {
+                        Some(second) => SkilledChoice::Two(first, second),
+                        None => return,
+                    }
+                } else {
+                    SkilledChoice::One(first)
+                };
+                let added = self
+                    .skills
+                    .as_mut()
+                    .map(|s| s.plan_mut().add_skilled(choice).is_ok())
+                    .unwrap_or(false);
+                if added {
+                    self.bump_rank(ids::perk::SKILLED, true);
+                }
+            }
+            Pending::Skilled { drop: true, undo: Some(index), .. } => {
+                let removed = self
+                    .skills
+                    .as_mut()
+                    .and_then(|s| s.plan_mut().remove_skilled(index))
+                    .is_some();
+                if removed {
+                    self.bump_rank(ids::perk::SKILLED, false);
+                }
+            }
+            Pending::Tag { drop: false, choice: Some(skill) } => {
+                let result = self.skills.as_mut().map(|s| s.plan_mut().add_perk_tag(skill));
+                if let Some(Ok(returned)) = result {
+                    self.bump_rank(ids::perk::TAG, true);
+                    if returned > 0 {
+                        self.perk_note = Some(format!(
+                            "tagging {} put it over its maximum: {returned} rank(s) went back to your skill pool",
+                            skill.name()
+                        ));
+                    }
+                }
+            }
+            Pending::Tag { drop: true, .. } => {
+                if let Some(page) = self.skills.as_mut() {
+                    if page.plan().perk_tag_count() > 0 {
+                        page.plan_mut().remove_last_perk_tag();
+                        self.bump_rank(ids::perk::TAG, false);
+                    }
+                }
+            }
+            Pending::Either { perk_id, drop: false, choice: Some(index) } => {
+                if let PerkKind::Either(a, b) = perk_kind(perk_id) {
+                    let text = if index == 0 { a } else { b };
+                    self.perk_choices.insert(perk_id, text.to_string());
+                    self.bump_rank(perk_id, true);
+                }
+            }
+            Pending::Either { perk_id, drop: true, .. } => {
+                self.perk_choices.remove(&perk_id);
+                self.bump_rank(perk_id, false);
+            }
+            _ => {}
+        }
+        self.sync_skills_int();
+    }
+}
+
+impl Creation {
+    fn stats_ui(&self, ui: &mut egui::Ui) {
+        let (Some(facts), Some(skills), Some(special)) =
+            (self.perk_facts(), self.skills.as_ref(), self.special.as_ref())
+        else {
+            ui.heading("stat calculation");
+            ui.label("finish the earlier pages first");
+            return;
+        };
+        let view = StatsView {
+            facts: &facts,
+            plan: skills.plan(),
+            perks: &self.catalog.perks,
+            ranks: &self.perk_ranks,
+            choices: &self.perk_choices,
+            trained: special.trained(),
+            attributes: &self.catalog.special_info,
+            skills: &self.catalog.skill_info,
+        };
+        stats_page::show(ui, &view);
+    }
+}
+
+impl Creation {
+    /// The chosen background belongs to the current origin.
+    fn background_valid(&self) -> bool {
+        match (self.background.selected(), self.draft.origin_id()) {
+            (Some(id), Some(origin_id)) => self
+                .catalog
+                .backgrounds
+                .iter()
+                .any(|b| b.id == id && b.origin_id == origin_id),
+            _ => false,
+        }
+    }
+
+    /// A different origin means different backgrounds: start the page over.
+    fn ensure_background(&mut self) {
+        if self.background.selected().is_some() && !self.background_valid() {
+            self.background = BackgroundPage::new();
+            self.saved_background = None;
+        }
+    }
+
+    /// Saved, unchanged since, and still for this origin.
+    fn background_done(&self) -> bool {
+        self.background_valid()
+            && self.background.is_complete()
+            && self.saved_background.as_ref() == Some(&self.background.snapshot())
+    }
+
+    fn save_background(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let (Some(character_id), Some(background_id), Some(inventory)) = (
+            self.character_id.clone(),
+            self.background.selected(),
+            self.background.inventory(),
+        ) else {
+            return false;
+        };
+        let step = BackgroundStep {
+            character_id,
+            background_id,
+            inventory,
+        };
+        match runtime.block_on(db.save_background_step(&step)) {
+            Ok(()) => {
+                self.saved_background = Some(self.background.snapshot());
+                self.error = None;
+                true
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    fn background_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        let Some(origin_id) = self.draft.origin_id() else {
+            ui.label("choose an origin first");
+            return;
+        };
+        let books = self.party_books();
+        let view = BackgroundView {
+            backgrounds: &self.catalog.backgrounds,
+            party_books: &books,
+            sourcebooks: &self.catalog.sourcebooks,
+            names: &self.catalog.names,
+            tables: &self.catalog.tables,
+        };
+        self.background.show(ui, runtime, db, &view, origin_id);
+        self.show_error(ui);
+    }
+}
+
+impl Creation {
+    fn ensure_review_cache(&mut self) {
+        let Some(inventory) = self.background.inventory() else {
+            return;
+        };
+        let Some(origin_id) = self.draft.origin_id() else {
+            return;
+        };
+        let kind = OriginKind::from_origin(origin_id, self.draft.is_ghoul());
+        let key = (inventory.apparel.clone(), kind);
+        let stale = self.review_cache.as_ref().map(|c| c.key != key).unwrap_or(true);
+        if stale {
+            let pieces: Vec<ApparelPiece> = inventory
+                .apparel
+                .iter()
+                .filter_map(|id| self.catalog.details.apparel.get(id).cloned())
+                .collect();
+            let loadout = best_loadout(&pieces, kind);
+            self.review_cache = Some(ReviewCache { key, pieces, loadout });
+        }
+    }
+
+    fn review_ui(&self, ui: &mut egui::Ui) {
+        let (Some(facts), Some(skills), Some(inventory), Some(cache)) = (
+            self.perk_facts(),
+            self.skills.as_ref(),
+            self.background.inventory(),
+            self.review_cache.as_ref(),
+        ) else {
+            ui.heading("character review");
+            ui.label("finish the earlier pages first");
+            return;
+        };
+        let origin = self
+            .draft
+            .origin_id()
+            .and_then(|id| self.catalog.origins.iter().find(|o| o.id == id))
+            .map(|o| o.name.as_str())
+            .unwrap_or("?");
+        let background = self
+            .background
+            .selected()
+            .and_then(|id| self.catalog.backgrounds.iter().find(|b| b.id == id))
+            .map(|b| b.name.as_str())
+            .unwrap_or("?");
+        let view = ReviewView {
+            name: self.draft.name.trim(),
+            level: self.draft.level,
+            xp: self.draft.starting_xp(),
+            origin,
+            background,
+            kind: cache.key.1,
+            facts: &facts,
+            plan: skills.plan(),
+            perks: &self.catalog.perks,
+            ranks: &self.perk_ranks,
+            choices: &self.perk_choices,
+            traits: &self.catalog.traits,
+            inventory: &inventory,
+            details: &self.catalog.details,
+            names: &self.catalog.names,
+            pieces: &cache.pieces,
+            loadout: &cache.loadout,
+            skills: &self.catalog.skill_info,
+            attributes: &self.catalog.special_info,
+        };
+        review_page::show(ui, &view);
+        self.show_error(ui);
+    }
+
+    /// Wears the best apparel, sets starting health and luck, and marks the
+    /// character as accepted.
+    fn accept(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let (Some(character_id), Some(facts), Some(cache)) = (
+            self.character_id.clone(),
+            self.perk_facts(),
+            self.review_cache.as_ref(),
+        ) else {
+            return false;
+        };
+        let stats = derive(&facts);
+        let step = AcceptStep {
+            character_id,
+            luck_points: stats.max_luck_points as i64,
+            max_health: stats.max_health as i64,
+            equipped_apparel: cache
+                .loadout
+                .equipped
+                .iter()
+                .map(|i| cache.pieces[*i].id)
+                .collect(),
+        };
+        match runtime.block_on(db.accept_character(&step)) {
+            Ok(()) => {
+                self.accepted = true;
+                self.error = None;
+                true
+            }
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    /// The character sheet for a finished character.
+    fn sheet_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, exit: &mut Exit) {
+        if self.sheet.is_none() {
+            if let Some(id) = self.character_id.clone() {
+                match runtime.block_on(db.load_character(&id)) {
+                    Ok(r) => self.sheet = Some(r),
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
+        }
+        // active effects (and the consumable details) for this character
+        if let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) {
+            if self.effects_for.as_deref() != Some(id.as_str()) {
+                self.effects_for = Some(id.clone());
+                if self.consumable_info.is_empty() {
+                    match runtime.block_on(db.load_consumables()) {
+                        Ok(info) => self.consumable_info = info,
+                        Err(e) => self.sheet_note = Some(format!("could not load consumables: {e}")),
+                    }
+                }
+                match runtime.block_on(db.load_effects(&id)) {
+                    Ok(list) => self.effects = list,
+                    Err(e) => self.sheet_note = Some(format!("could not load active effects: {e}")),
+                }
+            }
+        }
+        let Some(record) = self.sheet.as_ref() else {
+            ui.heading("character sheet");
+            self.show_error(ui);
+            if ui.button("main menu").clicked() {
+                *exit = Exit::MainMenu;
+            }
+            return;
+        };
+        let origin_kind = OriginKind::from_origin(
+            record.origin_id,
+            record.trait_ids.contains(&ids::traits::GHOUL),
+        );
+        let Some(special) = record.special else {
+            ui.label("this character has no SPECIAL saved");
+            if ui.button("main menu").clicked() {
+                *exit = Exit::MainMenu;
+            }
+            return;
+        };
+        let facts = CharacterFacts {
+            level: record.level,
+            origin_id: record.origin_id,
+            is_ghoul: record.trait_ids.contains(&ids::traits::GHOUL),
+            trait_ids: record.trait_ids.clone(),
+            special,
+            perk_ranks: record.perks.iter().map(|(k, v)| (*k, *v)).collect(),
+            taken_perk_names: record
+                .perks
+                .iter()
+                .filter_map(|(id, _)| self.catalog.perks.iter().find(|p| p.id == *id))
+                .map(|p| p.name.clone())
+                .collect(),
+            has_companion: false,
+            current_health: Some(record.current_health.clamp(0, i32::MAX as i64) as i32),
+            junk: record.junk.iter().map(|j| (*j).max(0) as u32).sum(),
+            book_perks_unlocked: HashSet::new(),
+        };
+        let mut plan = SkillPlan::new(record.level, &record.trait_ids, special[Attribute::Intelligence]);
+        if let Some(ranks) = &record.skill_ranks {
+            plan.restore(ranks, &record.tags, &record.skilled);
+        }
+        let worn_all: Vec<ApparelPiece> = record
+            .apparel
+            .iter()
+            .filter(|a| a.equipped)
+            .filter_map(|a| self.catalog.details.apparel.get(&a.apparel_id).cloned())
+            .collect();
+        // exactly what the player has put on, not the best possible set
+        let loadout = loadout_of(&worn_all, origin_kind);
+        let worn = worn_all;
+        let stats = derive(&facts);
+        let (max_lp, max_hp) = (stats.max_luck_points as i64, stats.max_health as i64);
+
+        let player = self
+            .players
+            .iter()
+            .find(|p| p.id == record.player_id)
+            .map(|p| p.username.as_str())
+            .unwrap_or("");
+        let party = self
+            .parties
+            .iter()
+            .find(|p| p.id == record.party_id)
+            .map(|p| p.name.as_str())
+            .unwrap_or("");
+        let view = SheetView {
+            record,
+            player,
+            party,
+            origin: self.catalog.origins.iter().find(|o| o.id == record.origin_id),
+            background: record
+                .background_id
+                .and_then(|id| self.catalog.backgrounds.iter().find(|b| b.id == id)),
+            facts: &facts,
+            plan: &plan,
+            perks: &self.catalog.perks,
+            traits: &self.catalog.traits,
+            details: &self.catalog.details,
+            names: &self.catalog.names,
+            worn: &worn,
+            loadout: &loadout,
+            attributes: &self.catalog.special_info,
+            note: self.sheet_note.as_deref(),
+            equip_note: self.equip_note.as_deref(),
+            effects: &self.effects,
+            consumables: &self.consumable_info,
+        };
+        let action = egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| sheet_page::show(ui, &view))
+            .inner;
+        let mut todo: Option<SheetAction> = None;
+        match action {
+            SheetAction::Close => *exit = Exit::MainMenu,
+            SheetAction::None => {}
+            SheetAction::Export => {
+                self.export = Some(ExportDialog {
+                    path: default_export_path(&record.name),
+                    message: None,
+                    confirmed: None,
+                });
+            }
+            other => todo = Some(other),
+        }
+        if let Some(dialog) = self.export.as_mut() {
+            let mut close = false;
+            egui::Window::new("export character")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ui.ctx(), |ui| {
+                    ui.label("save the character as a JSON file at:");
+                    ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
+                    if ui.button("browse...").clicked() {
+                        if let Some(path) = crate::files::save_file("save the character", &crate::files::JSON, &dialog.path) {
+                            dialog.path = path;
+                        }
+                    }
+                    if let Some(message) = &dialog.message {
+                        ui.label(message.as_str());
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("save").clicked() {
+                            let path = dialog.path.trim().to_string();
+                            let exists = std::path::Path::new(&path).exists();
+                            if exists && dialog.confirmed.as_deref() != Some(path.as_str()) {
+                                dialog.message = Some("that file exists; press save again to overwrite it".to_string());
+                                dialog.confirmed = Some(path);
+                            } else {
+                                let text = export_character(record, player, party);
+                                dialog.message = Some(match std::fs::write(&path, text) {
+                                    Ok(()) => format!("saved {path}"),
+                                    Err(e) => format!("could not save: {e}"),
+                                });
+                            }
+                        }
+                        if ui.button("close").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            if close {
+                self.export = None;
+            }
+        }
+        if let Some(action) = todo {
+            self.apply_sheet_action(runtime, db, action, max_lp, max_hp);
+        }
+        self.sheet_windows(ui.ctx(), runtime, db);
+        self.level_flow_ui(ui.ctx(), runtime, db);
+        self.items_window_ui(ui.ctx(), runtime, db);
+    }
+
+    /// Carries out a button on the sheet: write to the database first, then
+    /// update the copy on screen, so the two never disagree.
+    fn apply_sheet_action(&mut self, runtime: &Runtime, db: &Db, action: SheetAction, max_lp: i64, max_hp: i64) {
+        self.sheet_note = None;
+        self.equip_note = None;
+        let Some(record) = self.sheet.as_mut() else {
+            return;
+        };
+        let id = record.id.clone();
+        let outcome: Result<(), DbError> = match action {
+            SheetAction::Luck(d) => {
+                let value = adjust(record.luck_points, d, 0, max_lp);
+                let r = runtime.block_on(db.set_luck_points(&id, value));
+                if r.is_ok() {
+                    record.luck_points = value;
+                }
+                r
+            }
+            SheetAction::Health(d) => {
+                let value = adjust(record.current_health, d, 0, max_hp);
+                let r = runtime.block_on(db.set_current_health(&id, value));
+                if r.is_ok() {
+                    record.current_health = value;
+                }
+                r
+            }
+            SheetAction::Rads(d) => {
+                let value = adjust(record.rad_points, d, 0, i64::MAX);
+                let r = runtime.block_on(db.set_rad_points(&id, value));
+                if r.is_ok() {
+                    record.rad_points = value;
+                }
+                r
+            }
+            SheetAction::ToggleModule(i) => {
+                let now = record.modules.get(i).map(|m| !m.equipped);
+                match now {
+                    Some(now) => {
+                        let r = runtime.block_on(db.set_module_equipped(&id, i, now));
+                        if r.is_ok() {
+                            record.modules[i].equipped = now;
+                        }
+                        r
+                    }
+                    None => Ok(()),
+                }
+            }
+            SheetAction::ToggleApparel(i) => {
+                let Some(item) = record.apparel.get(i).cloned() else {
+                    return;
+                };
+                let now = !item.equipped;
+                if now {
+                    let kind = OriginKind::from_origin(
+                        record.origin_id,
+                        record.trait_ids.contains(&ids::traits::GHOUL),
+                    );
+                    let worn: Vec<ApparelPiece> = record
+                        .apparel
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, a)| *j != i && a.equipped)
+                        .filter_map(|(_, a)| self.catalog.details.apparel.get(&a.apparel_id).cloned())
+                        .collect();
+                    if let Some(piece) = self.catalog.details.apparel.get(&item.apparel_id) {
+                        if let Err(block) = can_equip(&worn, piece, kind) {
+                            self.equip_note = Some(block.message());
+                            return;
+                        }
+                    }
+                }
+                let r = runtime.block_on(db.set_apparel_equipped(&id, i, now));
+                if r.is_ok() {
+                    record.apparel[i].equipped = now;
+                }
+                r
+            }
+            SheetAction::UseConsumable(cid) => match self.consumable_info.get(&cid) {
+                None => Err(DbError::NotFound(format!("consumable {cid}"))),
+                Some(info) => {
+                    let out = fallout_core::use_consumable(info, record.current_health, max_hp, record.rad_points);
+                    let r = runtime.block_on(db.use_consumable(&id, cid, out.health, out.rads, out.lasting.as_ref()));
+                    if r.is_ok() {
+                        record.current_health = out.health;
+                        record.rad_points = out.rads;
+                        let total: u32 = record.consumables.iter().filter(|(i, _)| *i == cid).map(|(_, q)| *q).sum();
+                        record.consumables.retain(|(i, _)| *i != cid);
+                        if total > 1 {
+                            record.consumables.push((cid, total - 1));
+                        }
+                        if !out.notes.is_empty() {
+                            self.sheet_note = Some(format!("{}: {}", info.name, out.notes.join(", ")));
+                        }
+                        // read the effects back on the next frame
+                        self.effects_for = None;
+                    }
+                    r
+                }
+            },
+            SheetAction::EndEffect(effect_id) => {
+                let r = runtime.block_on(db.end_effect(&id, effect_id));
+                if r.is_ok() {
+                    self.effects.retain(|e| e.id != effect_id);
+                }
+                r
+            }
+            SheetAction::Junk(slot, d) => {
+                let current = record.junk.get(slot).copied().unwrap_or(0);
+                let value = adjust(current, d, 0, i64::MAX);
+                let r = runtime.block_on(db.set_junk(&id, slot, value));
+                if r.is_ok() {
+                    if let Some(cell) = record.junk.get_mut(slot) {
+                        *cell = value;
+                    }
+                }
+                r
+            }
+            SheetAction::Xp => {
+                self.sheet_dialog = Some(SheetDialog::Xp(String::new()));
+                Ok(())
+            }
+            SheetAction::Caps => {
+                self.sheet_dialog = Some(SheetDialog::Caps(String::new()));
+                Ok(())
+            }
+            SheetAction::Notes => {
+                self.sheet_dialog = Some(SheetDialog::Notes(record.notes.clone()));
+                Ok(())
+            }
+            SheetAction::LevelUp => {
+                self.level_flow = Some(LevelFlow::up(record));
+                Ok(())
+            }
+            SheetAction::DeLevel => {
+                self.level_flow = LevelFlow::down(record);
+                Ok(())
+            }
+            SheetAction::EditWeapons => {
+                self.items_window = Some(ItemsState::new(Mode::Weapons));
+                Ok(())
+            }
+            SheetAction::EditItems => {
+                self.items_window = Some(ItemsState::new(Mode::Items));
+                Ok(())
+            }
+            SheetAction::None | SheetAction::Close | SheetAction::Export => Ok(()),
+        };
+        if let Err(e) = outcome {
+            self.sheet_note = Some(format!("could not save that: {e}"));
+        }
+    }
+
+    /// The add/remove weapons and items windows. Each change is written, then
+    /// the character is read back so the sheet shows what the database holds.
+    fn items_window_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let mut action: Option<ItemAction> = None;
+        let (open, id, misc) = {
+            let (Some(state), Some(record)) = (self.items_window.as_mut(), self.sheet.as_ref()) else {
+                return;
+            };
+            let view = ItemsView { record, names: &self.catalog.names, details: &self.catalog.details };
+            let open = items_window::show(ctx, &view, state, &mut action);
+            (open, record.id.clone(), record.misc.clone())
+        };
+        if !open {
+            self.items_window = None;
+        }
+        let Some(action) = action else {
+            return;
+        };
+        let result: Result<(), DbError> = runtime.block_on(async {
+            match action {
+                ItemAction::AddWeapon(w) => db.add_weapon(&id, w).await,
+                ItemAction::RemoveWeapon(i) => db.remove_weapon(&id, i).await,
+                ItemAction::AddApparel(a) => db.add_apparel(&id, a).await,
+                ItemAction::RemoveApparel(i) => db.remove_apparel(&id, i).await,
+                ItemAction::AddModule(m) => db.add_module(&id, m).await,
+                ItemAction::RemoveModule(i) => db.remove_module(&id, i).await,
+                ItemAction::SetStack(kind, item, quantity) => db.set_stack(&id, kind, item, quantity).await,
+                ItemAction::AddMisc(text) => {
+                    let mut list = misc.clone();
+                    list.push(text);
+                    db.set_misc(&id, &list).await
+                }
+                ItemAction::RemoveMisc(i) => {
+                    let mut list = misc.clone();
+                    if i < list.len() {
+                        list.remove(i);
+                    }
+                    db.set_misc(&id, &list).await
+                }
+            }
+        });
+        match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
+            Ok(record) => {
+                self.sheet = Some(record);
+                self.sheet_note = None;
+            }
+            Err(e) => self.sheet_note = Some(format!("could not change the items: {e}")),
+        }
+    }
+
+    /// The level-up / de-level window, and writing its result.
+    fn level_flow_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        if self.level_flow.is_none() {
+            return;
+        }
+        let books = self.enabled_books();
+        let (cancel, updated) = {
+            let (Some(flow), Some(record)) = (self.level_flow.as_mut(), self.sheet.as_ref()) else {
+                return;
+            };
+            let fctx = FlowCtx { record, perks: &self.catalog.perks, books: &books };
+            match levelup_flow::show(ctx, &fctx, flow) {
+                FlowResult::Open => (false, None),
+                FlowResult::Cancel => (true, None),
+                FlowResult::Apply => match levelup_flow::apply(record, flow) {
+                    Ok(done) => (false, Some((done, flow.new_level))),
+                    Err(message) => {
+                        self.sheet_note = Some(message);
+                        (true, None)
+                    }
+                },
+            }
+        };
+        if cancel {
+            self.level_flow = None;
+        }
+        let Some((updated, new_level)) = updated else {
+            return;
+        };
+        let (Some(special), Some(ranks)) = (updated.special, updated.skill_ranks) else {
+            self.sheet_note = Some("this character has no skills or SPECIAL saved".to_string());
+            self.level_flow = None;
+            return;
+        };
+        let step = PerkStep {
+            character_id: updated.id.clone(),
+            special,
+            gifted: updated.gifted.clone(),
+            trained: updated.trained.clone(),
+            ranks,
+            tags: updated.tags.clone(),
+            skilled: updated.skilled.clone(),
+            perks: updated.perks.clone(),
+            flagged: updated.flagged.clone(),
+            choices: updated.perk_choices.clone(),
+        };
+        match runtime.block_on(db.save_level_change(&step, new_level)) {
+            Ok(()) => {
+                self.sheet = Some(updated);
+                self.sheet_note = None;
+            }
+            Err(e) => self.sheet_note = Some(format!("could not save the level change: {e}")),
+        }
+        self.level_flow = None;
+    }
+
+    /// The small windows opened from the sheet: xp, caps and notes.
+    fn sheet_windows(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let Some(dialog) = self.sheet_dialog.as_mut() else {
+            return;
+        };
+        let Some(record) = self.sheet.as_mut() else {
+            return;
+        };
+        let id = record.id.clone();
+        let mut close = false;
+        let mut failure: Option<String> = None;
+        let title = match &*dialog {
+            SheetDialog::Xp(_) => "add / remove xp",
+            SheetDialog::Caps(_) => "add / remove caps",
+            SheetDialog::Notes(_) => "notes",
+        };
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| match dialog {
+                SheetDialog::Notes(text) => {
+                    ui.add(egui::TextEdit::multiline(text).desired_rows(10).desired_width(px(ui, 480.0)));
+                    ui.horizontal(|ui| {
+                        if ui.button("save").clicked() {
+                            match runtime.block_on(db.set_notes(&id, text)) {
+                                Ok(()) => {
+                                    record.notes = text.clone();
+                                    close = true;
+                                }
+                                Err(e) => failure = Some(e.to_string()),
+                            }
+                        }
+                        if ui.button("cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                SheetDialog::Xp(amount) | SheetDialog::Caps(amount) => {
+                    let is_xp = title == "add / remove xp";
+                    let current = if is_xp { record.xp as i64 } else { record.caps };
+                    ui.label(format!("currently {current}"));
+                    ui.horizontal(|ui| {
+                        ui.label("amount");
+                        ui.add(egui::TextEdit::singleline(amount).desired_width(px(ui, 120.0)));
+                    });
+                    let parsed = amount.trim().parse::<i64>().ok().filter(|n| *n >= 0);
+                    if parsed.is_none() && !amount.trim().is_empty() {
+                        ui.label("enter a whole number, 0 or more");
+                    }
+                    ui.horizontal(|ui| {
+                        for (label, sign) in [("add", 1i64), ("remove", -1i64)] {
+                            if ui.add_enabled(parsed.is_some(), egui::Button::new(label)).clicked() {
+                                let value = (current + sign * parsed.unwrap_or(0)).max(0);
+                                let result = if is_xp {
+                                    runtime.block_on(db.set_xp(&id, value))
+                                } else {
+                                    runtime.block_on(db.set_caps(&id, value))
+                                };
+                                match result {
+                                    Ok(()) => {
+                                        if is_xp {
+                                            record.xp = value as u64;
+                                        } else {
+                                            record.caps = value;
+                                        }
+                                        close = true;
+                                    }
+                                    Err(e) => failure = Some(e.to_string()),
+                                }
+                            }
+                        }
+                        if ui.button("close").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+            });
+        if let Some(message) = failure {
+            self.sheet_note = Some(format!("could not save that: {message}"));
+        }
+        if close {
+            self.sheet_dialog = None;
+        }
+    }
+}
+
+impl Creation {
+    /// Opens a saved character: a finished one goes to the sheet, an
+    /// unfinished one resumes at its first page that is not saved yet.
+    pub fn from_record(runtime: &Runtime, db: &Db, record: CharacterRecord) -> Result<Creation, DbError> {
+        let mut c = Creation::start(runtime, db)?;
+        c.character_id = Some(record.id.clone());
+        c.player_id = record.player_id.clone();
+        c.party_id = record.party_id.clone();
+        if record.accepted {
+            c.accepted = true;
+            c.sheet = Some(record);
+            return Ok(c);
+        }
+
+        // origin page
+        c.draft.name = record.name.clone();
+        c.draft.set_level(record.level);
+        c.draft.select_origin(record.origin_id);
+        let can_ghoul = c
+            .catalog
+            .origins
+            .iter()
+            .find(|o| o.id == record.origin_id)
+            .map(|o| o.can_ghoul)
+            .unwrap_or(false);
+        if record.origin_id != ids::origin::GHOUL {
+            c.draft.set_ghoul(record.trait_ids.contains(&ids::traits::GHOUL), can_ghoul);
+        }
+        if let Some(options) = c.origin_options() {
+            for id in &record.trait_ids {
+                if !options.forced.contains(id) {
+                    c.draft.toggle_pick(*id, &options);
+                }
+            }
+        }
+        if c.origin_complete() && c.final_trait_ids().map(|t| t == record.trait_ids).unwrap_or(false) {
+            c.saved_draft = Some(c.draft.clone());
+        }
+
+        // SPECIAL
+        if c.saved_draft.is_some() {
+            if let (Some(special), Some((kind, has_gifted))) = (record.special, c.special_key()) {
+                if let Some(page) = SpecialPage::restored(kind, has_gifted, &special, &record.gifted, &record.trained) {
+                    c.saved_special = Some(page.snapshot());
+                    c.special = Some(page);
+                }
+            }
+        }
+
+        // skills
+        if let (Some(ranks), Some((level, traits, intelligence))) = (record.skill_ranks.as_ref(), c.skill_inputs()) {
+            let page = SkillsPage::restored(level, &traits, intelligence, ranks, &record.tags, &record.skilled);
+            c.saved_skills = Some(page.snapshot());
+            c.skills = Some(page);
+        }
+
+        // perks
+        c.perk_ranks = record.perks.iter().map(|(k, v)| (*k, *v)).collect();
+        c.perk_flagged = record.flagged.iter().copied().collect();
+        c.perk_choices = record.perk_choices.iter().cloned().collect();
+        if c.perks_complete() {
+            c.saved_perks = c.perk_snapshot();
+        }
+
+        // background
+        if let Some(background_id) = record.background_id {
+            let inventory = Inventory {
+                caps: record.caps.max(0) as u32,
+                misc: record.misc.clone(),
+                junk: record.junk[0].max(0) as u32,
+                weapons: record.weapons.clone(),
+                apparel: record.apparel.iter().map(|a| a.apparel_id).collect(),
+                robot_modules: record.modules.iter().map(|m| m.module_id).collect(),
+                consumables: record.consumables.iter().copied().collect(),
+                gear: record.gear.iter().copied().collect(),
+                ammo: record.ammo.iter().copied().collect(),
+            };
+            c.background = BackgroundPage::restored(background_id, inventory);
+            if c.background_valid() {
+                c.saved_background = Some(c.background.snapshot());
+            }
+        }
+
+        // the first page that is not saved
+        let target = [Page::Origin, Page::Special, Page::Skills, Page::Perks, Page::Background]
+            .into_iter()
+            .find(|p| !c.page_done(*p))
+            .unwrap_or(Page::Review);
+        c.stage = Stage::Page(target);
+        Ok(c)
+    }
+}

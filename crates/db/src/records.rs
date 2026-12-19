@@ -1,0 +1,784 @@
+//! Whole characters: list, load, insert (for duplicates and imports) and
+//! delete. The shape is `fallout_core::CharacterRecord`.
+
+use fallout_core::perks::parse_string_list;
+use fallout_core::{
+    Attribute, CharacterRecord, OwnedApparel, OwnedModule, Skill, SkillSet, SkilledChoice, Special,
+    TagSource, WeaponItem, INJURY_SLOTS,
+};
+use sqlx::sqlite::SqliteRow;
+use sqlx::Row;
+
+use crate::{new_id, Db, DbError, PerkStep};
+
+const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
+    "head_inj", "la_inj", "ra_inj", "torso_inj", "ll_inj", "rl_inj", "optic_inj", "body_inj",
+    "a1_inj", "a2_inj", "a3_inj", "thrust_inj", "lt_inj", "rt_inj", "wheel_inj",
+];
+const NEED_COLUMNS: [&str; 4] = ["hunger", "thirst", "sleep", "exposure"];
+
+/// One line of the manage characters list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterSummary {
+    pub id: String,
+    pub name: String,
+    pub player: String,
+    pub party: String,
+    pub player_id: String,
+    pub party_id: String,
+    pub origin: String,
+    pub level: u32,
+    pub xp: u64,
+    pub accepted: bool,
+}
+
+fn text(row: &SqliteRow, column: &str) -> Result<String, sqlx::Error> {
+    Ok(row.try_get::<Option<String>, _>(column)?.unwrap_or_default())
+}
+
+fn int(row: &SqliteRow, column: &str) -> Result<i64, sqlx::Error> {
+    Ok(row.try_get::<Option<i64>, _>(column)?.unwrap_or(0))
+}
+
+impl Db {
+    pub async fn list_characters(&self) -> Result<Vec<CharacterSummary>, DbError> {
+        let rows = sqlx::query(
+            "SELECT c.id AS id, c.character_name AS name, p.username AS player, g.name AS party, \
+                    c.player_id AS player_id, c.party_id AS party_id, \
+                    o.name AS origin, c.level AS level, c.xp AS xp, c.accepted AS accepted \
+             FROM characters c \
+             LEFT JOIN players p ON p.id = c.player_id \
+             LEFT JOIN parties g ON g.id = c.party_id \
+             LEFT JOIN origins o ON o.id = c.origin \
+             ORDER BY c.character_name COLLATE NOCASE, c.id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let out: Result<Vec<CharacterSummary>, sqlx::Error> = rows
+            .iter()
+            .map(|r| {
+                Ok(CharacterSummary {
+                    id: text(r, "id")?,
+                    name: text(r, "name")?,
+                    player: text(r, "player")?,
+                    party: text(r, "party")?,
+                    player_id: text(r, "player_id")?,
+                    party_id: text(r, "party_id")?,
+                    origin: text(r, "origin")?,
+                    level: int(r, "level")?.max(1) as u32,
+                    xp: int(r, "xp")?.max(0) as u64,
+                    accepted: int(r, "accepted")? != 0,
+                })
+            })
+            .collect();
+        Ok(out?)
+    }
+
+    /// Everything stored about one character.
+    pub async fn load_character(&self, id: &str) -> Result<CharacterRecord, DbError> {
+        let row = sqlx::query("SELECT * FROM characters WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| DbError::NotFound(format!("character {id}")))?;
+
+        let mut record = CharacterRecord::new(
+            id.to_string(),
+            text(&row, "player_id")?,
+            text(&row, "party_id")?,
+            int(&row, "origin")?,
+        );
+        record.name = text(&row, "character_name")?;
+        record.xp = int(&row, "xp")?.max(0) as u64;
+        record.level = int(&row, "level")?.max(1) as u32;
+        record.background_id = row.try_get::<Option<i64>, _>("background")?;
+        record.accepted = int(&row, "accepted")? != 0;
+        record.luck_points = int(&row, "luck_points")?;
+        record.current_health = int(&row, "current_health")?;
+        record.rad_points = int(&row, "rad_points")?;
+        record.caps = int(&row, "caps")?;
+        let misc = text(&row, "misc")?;
+        record.misc = serde_json::from_str::<Vec<String>>(&misc).unwrap_or_else(|_| parse_string_list(&misc));
+        record.junk = [int(&row, "junk_c")?, int(&row, "junk_u")?, int(&row, "junk_r")?];
+        record.notes = text(&row, "notes")?;
+        for (slot, column) in INJURY_COLUMNS.iter().enumerate() {
+            record.injuries[slot] = int(&row, column)?;
+        }
+        for (slot, column) in NEED_COLUMNS.iter().enumerate() {
+            record.needs[slot] = int(&row, column)?;
+        }
+        record.version = (int(&row, "version_maj")?, int(&row, "version_min")?, int(&row, "version_pat")?);
+        record.prerelease = match row.try_get::<Option<String>, _>("prerelease")? {
+            Some(label) if !label.is_empty() => Some((label, int(&row, "prerelease_ver")?)),
+            _ => None,
+        };
+
+        // traits
+        for r in &sqlx::query("SELECT trait_id FROM character_traits WHERE character_id = ?1 ORDER BY id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.trait_ids.push(int(r, "trait_id")?);
+        }
+
+        // SPECIAL and its boosts
+        if let Some(r) = sqlx::query(
+            "SELECT strength, perception, endurance, charisma, intelligence, agility, luck \
+             FROM character_special WHERE character_id = ?1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        {
+            record.special = Some(Special::new([
+                int(&r, "strength")? as i32,
+                int(&r, "perception")? as i32,
+                int(&r, "endurance")? as i32,
+                int(&r, "charisma")? as i32,
+                int(&r, "intelligence")? as i32,
+                int(&r, "agility")? as i32,
+                int(&r, "luck")? as i32,
+            ]));
+        }
+        for r in &sqlx::query(
+            "SELECT special_id, gifted, training FROM character_special_boosts \
+             WHERE character_id = ?1 ORDER BY special_id",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?
+        {
+            if let Some(a) = Attribute::from_id(int(r, "special_id")?) {
+                if int(r, "gifted")? != 0 {
+                    record.gifted.push(a);
+                }
+                for _ in 0..int(r, "training")?.max(0) {
+                    record.trained.push(a);
+                }
+            }
+        }
+
+        // skills
+        let skill_rows = sqlx::query("SELECT skill_id, ranks FROM character_skills WHERE character_id = ?1")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?;
+        if !skill_rows.is_empty() {
+            let mut ranks = SkillSet::new();
+            for r in &skill_rows {
+                if let Some(skill) = Skill::from_id(int(r, "skill_id")?) {
+                    ranks[skill] = int(r, "ranks")? as i32;
+                }
+            }
+            record.skill_ranks = Some(ranks);
+        }
+        for r in &sqlx::query(
+            "SELECT skill_id, source FROM character_skill_tags WHERE character_id = ?1 ORDER BY skill_id",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?
+        {
+            if let Some(skill) = Skill::from_id(int(r, "skill_id")?) {
+                let source = match text(r, "source")?.as_str() {
+                    "trait" => TagSource::Trait(0),
+                    "perk" => TagSource::Perk(fallout_core::ids::perk::TAG),
+                    _ => TagSource::Base,
+                };
+                record.tags.push((skill, source));
+            }
+        }
+        for r in &sqlx::query(
+            "SELECT first_skill, second_skill FROM character_skilled_choices \
+             WHERE character_id = ?1 ORDER BY id",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?
+        {
+            let first = Skill::from_id(int(r, "first_skill")?);
+            let second = r
+                .try_get::<Option<i64>, _>("second_skill")?
+                .and_then(Skill::from_id);
+            match (first, second) {
+                (Some(a), Some(b)) => record.skilled.push(SkilledChoice::Two(a, b)),
+                (Some(a), None) => record.skilled.push(SkilledChoice::One(a)),
+                _ => {}
+            }
+        }
+
+        // perks
+        for r in &sqlx::query("SELECT perk_id, rank FROM character_perks WHERE character_id = ?1 ORDER BY perk_id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            let perk_id = int(r, "perk_id")?;
+            let rank = int(r, "rank")?.max(0) as u32;
+            match record.perks.iter().position(|(p, _)| *p == perk_id) {
+                Some(pos) => record.perks[pos].1 = record.perks[pos].1.max(rank),
+                None => record.perks.push((perk_id, rank)),
+            }
+        }
+        for r in &sqlx::query("SELECT perk_id FROM flagged_perks WHERE character_id = ?1 ORDER BY perk_id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.flagged.push(int(r, "perk_id")?);
+        }
+        for r in &sqlx::query("SELECT perk_id, choice FROM character_perk_choices WHERE character_id = ?1")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.perk_choices.push((int(r, "perk_id")?, text(r, "choice")?));
+        }
+
+        // inventory
+        for r in &sqlx::query("SELECT id, weapon_id FROM character_weapons WHERE character_id = ?1 ORDER BY id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            let row_id = int(r, "id")?;
+            let mut mod_ids = Vec::new();
+            for m in &sqlx::query(
+                "SELECT mod_id FROM character_weapon_mods WHERE character_weapon_id = ?1 ORDER BY rowid",
+            )
+            .bind(row_id)
+            .fetch_all(&self.pool)
+            .await?
+            {
+                mod_ids.push(int(m, "mod_id")?);
+            }
+            record.weapons.push(WeaponItem {
+                weapon_id: int(r, "weapon_id")?,
+                mod_ids,
+            });
+        }
+        for r in &sqlx::query(
+            "SELECT apparel_id, equipped, legendary FROM character_apparel WHERE character_id = ?1 ORDER BY id",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?
+        {
+            record.apparel.push(OwnedApparel {
+                apparel_id: int(r, "apparel_id")?,
+                equipped: int(r, "equipped")? != 0,
+                legendary: int(r, "legendary")? != 0,
+            });
+        }
+        for r in &sqlx::query("SELECT module_id, equipped FROM character_robot_modules WHERE character_id = ?1 ORDER BY id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.modules.push(OwnedModule {
+                module_id: int(r, "module_id")?,
+                equipped: int(r, "equipped")? != 0,
+            });
+        }
+        for (table, column, target) in [
+            ("character_consumables", "consumable_id", 0),
+            ("character_gear", "gear_id", 1),
+            ("character_ammo", "ammo_id", 2),
+        ] {
+            let rows = sqlx::query(&format!(
+                "SELECT {column} AS item, quantity FROM {table} WHERE character_id = ?1 ORDER BY id"
+            ))
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?;
+            for r in &rows {
+                let entry = (int(r, "item")?, int(r, "quantity")?.max(0) as u32);
+                match target {
+                    0 => record.consumables.push(entry),
+                    1 => record.gear.push(entry),
+                    _ => record.ammo.push(entry),
+                }
+            }
+        }
+        Ok(record)
+    }
+
+    /// Writes a character that does not exist yet (a duplicate or an import):
+    /// the player and party must already exist. One transaction.
+    pub async fn insert_character(&self, record: &CharacterRecord) -> Result<(), DbError> {
+        let id = &record.id;
+        let mut columns = vec![
+            "id", "player_id", "character_name", "xp", "level", "origin", "background",
+            "luck_points", "current_health", "rad_points", "caps", "party_id", "misc", "junk_c",
+            "junk_u", "junk_r", "notes", "version_maj", "version_min", "version_pat",
+            "prerelease", "prerelease_ver", "accepted",
+        ];
+        columns.extend(INJURY_COLUMNS);
+        columns.extend(NEED_COLUMNS);
+        let placeholders: Vec<String> = (1..=columns.len()).map(|i| format!("?{i}")).collect();
+        let sql = format!(
+            "INSERT INTO characters ({}) VALUES ({})",
+            columns.join(", "),
+            placeholders.join(", ")
+        );
+        let misc = serde_json::to_string(&record.misc).unwrap_or_else(|_| "[]".to_string());
+
+        let mut tx = self.pool.begin().await?;
+        let mut query = sqlx::query(&sql)
+            .bind(id)
+            .bind(&record.player_id)
+            .bind(&record.name)
+            .bind(record.xp as i64)
+            .bind(record.level as i64)
+            .bind(record.origin_id)
+            .bind(record.background_id)
+            .bind(record.luck_points)
+            .bind(record.current_health)
+            .bind(record.rad_points)
+            .bind(record.caps)
+            .bind(&record.party_id)
+            .bind(misc)
+            .bind(record.junk[0])
+            .bind(record.junk[1])
+            .bind(record.junk[2])
+            .bind(&record.notes)
+            .bind(record.version.0)
+            .bind(record.version.1)
+            .bind(record.version.2)
+            .bind(record.prerelease.as_ref().map(|(label, _)| label.clone()))
+            .bind(record.prerelease.as_ref().map(|(_, n)| *n))
+            .bind(record.accepted as i64);
+        for value in record.injuries {
+            query = query.bind(value);
+        }
+        for value in record.needs {
+            query = query.bind(value);
+        }
+        query.execute(&mut *tx).await?;
+
+        for trait_id in &record.trait_ids {
+            sqlx::query("INSERT INTO character_traits (character_id, trait_id) VALUES (?1, ?2)")
+                .bind(id)
+                .bind(*trait_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(special) = &record.special {
+            let v = |a: Attribute| special[a] as i64;
+            sqlx::query(
+                "INSERT INTO character_special \
+                 (character_id, strength, perception, endurance, charisma, intelligence, agility, luck) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )
+            .bind(id)
+            .bind(v(Attribute::Strength))
+            .bind(v(Attribute::Perception))
+            .bind(v(Attribute::Endurance))
+            .bind(v(Attribute::Charisma))
+            .bind(v(Attribute::Intelligence))
+            .bind(v(Attribute::Agility))
+            .bind(v(Attribute::Luck))
+            .execute(&mut *tx)
+            .await?;
+        }
+        for a in Attribute::ALL {
+            let gifted = record.gifted.contains(&a) as i64;
+            let training = record.trained.iter().filter(|t| **t == a).count() as i64;
+            if gifted != 0 || training != 0 {
+                sqlx::query(
+                    "INSERT INTO character_special_boosts (character_id, special_id, gifted, training) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                )
+                .bind(id)
+                .bind(a.id())
+                .bind(gifted)
+                .bind(training)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        if let Some(ranks) = &record.skill_ranks {
+            for (skill, value) in ranks.iter() {
+                sqlx::query("INSERT INTO character_skills (character_id, skill_id, ranks) VALUES (?1, ?2, ?3)")
+                    .bind(id)
+                    .bind(skill.id())
+                    .bind(value as i64)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        for (skill, source) in &record.tags {
+            let source = match source {
+                TagSource::Base => "base",
+                TagSource::Trait(_) => "trait",
+                TagSource::Perk(_) => "perk",
+            };
+            sqlx::query("INSERT INTO character_skill_tags (character_id, skill_id, source) VALUES (?1, ?2, ?3)")
+                .bind(id)
+                .bind(skill.id())
+                .bind(source)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for choice in &record.skilled {
+            let parts = choice.parts();
+            let (first_skill, first_amount) = parts[0];
+            let second = parts.get(1).copied();
+            sqlx::query(
+                "INSERT INTO character_skilled_choices \
+                 (character_id, first_skill, first_amount, second_skill, second_amount) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .bind(id)
+            .bind(first_skill.id())
+            .bind(first_amount as i64)
+            .bind(second.map(|(s, _)| s.id()))
+            .bind(second.map(|(_, a)| a as i64))
+            .execute(&mut *tx)
+            .await?;
+        }
+        for (perk_id, rank) in &record.perks {
+            sqlx::query("INSERT INTO character_perks (character_id, perk_id, rank) VALUES (?1, ?2, ?3)")
+                .bind(id)
+                .bind(*perk_id)
+                .bind(*rank as i64)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for perk_id in &record.flagged {
+            sqlx::query("INSERT INTO flagged_perks (character_id, perk_id) VALUES (?1, ?2)")
+                .bind(id)
+                .bind(*perk_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (perk_id, choice) in &record.perk_choices {
+            sqlx::query("INSERT INTO character_perk_choices (character_id, perk_id, choice) VALUES (?1, ?2, ?3)")
+                .bind(id)
+                .bind(*perk_id)
+                .bind(choice)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for weapon in &record.weapons {
+            let result = sqlx::query("INSERT INTO character_weapons (weapon_id, character_id) VALUES (?1, ?2)")
+                .bind(weapon.weapon_id)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            let row_id = result.last_insert_rowid();
+            for mod_id in &weapon.mod_ids {
+                sqlx::query("INSERT INTO character_weapon_mods (character_weapon_id, mod_id) VALUES (?1, ?2)")
+                    .bind(row_id)
+                    .bind(*mod_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        for item in &record.apparel {
+            sqlx::query(
+                "INSERT INTO character_apparel (apparel_id, character_id, equipped, legendary) VALUES (?1, ?2, ?3, ?4)",
+            )
+            .bind(item.apparel_id)
+            .bind(id)
+            .bind(item.equipped as i64)
+            .bind(item.legendary as i64)
+            .execute(&mut *tx)
+            .await?;
+        }
+        for item in &record.modules {
+            sqlx::query("INSERT INTO character_robot_modules (module_id, character_id, equipped) VALUES (?1, ?2, ?3)")
+                .bind(item.module_id)
+                .bind(id)
+                .bind(item.equipped as i64)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (table, column, items) in [
+            ("character_consumables", "consumable_id", &record.consumables),
+            ("character_gear", "gear_id", &record.gear),
+            ("character_ammo", "ammo_id", &record.ammo),
+        ] {
+            for (item_id, quantity) in items {
+                sqlx::query(&format!(
+                    "INSERT INTO {table} ({column}, quantity, character_id) VALUES (?1, ?2, ?3)"
+                ))
+                .bind(*item_id)
+                .bind(*quantity as i64)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Copies a character under a new id; returns the new id.
+    pub async fn duplicate_character(&self, id: &str) -> Result<String, DbError> {
+        let mut record = self.load_character(id).await?;
+        record.id = new_id();
+        record.name = if record.name.trim().is_empty() {
+            "(copy)".to_string()
+        } else {
+            format!("{} (copy)", record.name.trim())
+        };
+        self.insert_character(&record).await?;
+        Ok(record.id)
+    }
+
+    /// Deletes a character and everything it owns.
+    pub async fn delete_character(&self, id: &str) -> Result<(), DbError> {
+        // effects first, in case foreign keys are not enforced on this connection
+        sqlx::query("DELETE FROM character_effects WHERE character_id = ?1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM characters WHERE id = ?1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Moves a character to another player and party. Both must exist
+    /// (the default "no player" and "no party" rows do).
+    pub async fn set_character_owner(&self, id: &str, player_id: &str, party_id: &str) -> Result<(), DbError> {
+        let done = sqlx::query("UPDATE characters SET player_id = ?1, party_id = ?2 WHERE id = ?3")
+            .bind(player_id)
+            .bind(party_id)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("character {id}")));
+        }
+        Ok(())
+    }
+
+    /// Writes one whole-number column of a character. Only the columns the
+    /// sheet edits are allowed.
+    async fn set_number(&self, id: &str, column: &'static str, value: i64) -> Result<(), DbError> {
+        debug_assert!(matches!(column, "luck_points" | "current_health" | "rad_points" | "xp" | "caps"));
+        let done = sqlx::query(&format!("UPDATE characters SET {column} = ?1 WHERE id = ?2"))
+            .bind(value)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("character {id}")));
+        }
+        Ok(())
+    }
+
+    pub async fn set_luck_points(&self, id: &str, value: i64) -> Result<(), DbError> {
+        self.set_number(id, "luck_points", value).await
+    }
+
+    pub async fn set_current_health(&self, id: &str, value: i64) -> Result<(), DbError> {
+        self.set_number(id, "current_health", value).await
+    }
+
+    pub async fn set_rad_points(&self, id: &str, value: i64) -> Result<(), DbError> {
+        self.set_number(id, "rad_points", value).await
+    }
+
+    pub async fn set_xp(&self, id: &str, value: i64) -> Result<(), DbError> {
+        self.set_number(id, "xp", value.max(0)).await
+    }
+
+    pub async fn set_caps(&self, id: &str, value: i64) -> Result<(), DbError> {
+        self.set_number(id, "caps", value.max(0)).await
+    }
+
+    /// Sets one junk count: slot 0, 1 or 2 (common, uncommon, rare).
+    pub async fn set_junk(&self, id: &str, slot: usize, value: i64) -> Result<(), DbError> {
+        let column = match slot {
+            0 => "junk_c",
+            1 => "junk_u",
+            2 => "junk_r",
+            _ => return Err(DbError::Invalid(format!("no junk slot {slot}"))),
+        };
+        let done = sqlx::query(&format!("UPDATE characters SET {column} = ?1 WHERE id = ?2"))
+            .bind(value.max(0))
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("character {id}")));
+        }
+        Ok(())
+    }
+
+    pub async fn set_notes(&self, id: &str, notes: &str) -> Result<(), DbError> {
+        sqlx::query("UPDATE characters SET notes = ?1 WHERE id = ?2")
+            .bind(notes)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Wears or takes off the `index`th apparel item (in the order the
+    /// character loads them, which is the order they were added).
+    pub async fn set_apparel_equipped(&self, id: &str, index: usize, equipped: bool) -> Result<(), DbError> {
+        let done = sqlx::query(
+            "UPDATE character_apparel SET equipped = ?1 WHERE id = \
+             (SELECT id FROM character_apparel WHERE character_id = ?2 ORDER BY id LIMIT 1 OFFSET ?3)",
+        )
+        .bind(equipped as i64)
+        .bind(id)
+        .bind(index as i64)
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("apparel {index} of {id}")));
+        }
+        Ok(())
+    }
+
+    pub async fn set_module_equipped(&self, id: &str, index: usize, equipped: bool) -> Result<(), DbError> {
+        let done = sqlx::query(
+            "UPDATE character_robot_modules SET equipped = ?1 WHERE id = \
+             (SELECT id FROM character_robot_modules WHERE character_id = ?2 ORDER BY id LIMIT 1 OFFSET ?3)",
+        )
+        .bind(equipped as i64)
+        .bind(id)
+        .bind(index as i64)
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("module {index} of {id}")));
+        }
+        Ok(())
+    }
+
+    /// Level up or down: writes the new skills and perks and the new level in
+    /// one transaction, so a failure leaves the character as it was.
+    pub async fn save_level_change(&self, step: &PerkStep, new_level: u32) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        Self::write_perk_step(&mut tx, step).await?;
+        let done = sqlx::query("UPDATE characters SET level = ?1 WHERE id = ?2")
+            .bind(new_level as i64)
+            .bind(&step.character_id)
+            .execute(&mut *tx)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("character {}", step.character_id)));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- items
+
+    /// Sets how many of a stackable item the character has (0 removes it).
+    /// Any duplicate rows for the item are merged into one.
+    pub async fn set_stack(&self, id: &str, kind: StackKind, item_id: i64, quantity: u32) -> Result<(), DbError> {
+        let (table, column) = kind.table();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(&format!("DELETE FROM {table} WHERE character_id = ?1 AND {column} = ?2"))
+            .bind(id)
+            .bind(item_id)
+            .execute(&mut *tx)
+            .await?;
+        if quantity > 0 {
+            sqlx::query(&format!("INSERT INTO {table} ({column}, quantity, character_id) VALUES (?1, ?2, ?3)"))
+                .bind(item_id)
+                .bind(quantity as i64)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn add_apparel(&self, id: &str, apparel_id: i64) -> Result<(), DbError> {
+        sqlx::query("INSERT INTO character_apparel (apparel_id, character_id, equipped, legendary) VALUES (?1, ?2, 0, 0)")
+            .bind(apparel_id)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Removes the `index`th apparel item (load order).
+    pub async fn remove_apparel(&self, id: &str, index: usize) -> Result<(), DbError> {
+        self.remove_nth("character_apparel", id, index).await
+    }
+
+    pub async fn add_module(&self, id: &str, module_id: i64) -> Result<(), DbError> {
+        sqlx::query("INSERT INTO character_robot_modules (module_id, character_id, equipped) VALUES (?1, ?2, 0)")
+            .bind(module_id)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn remove_module(&self, id: &str, index: usize) -> Result<(), DbError> {
+        self.remove_nth("character_robot_modules", id, index).await
+    }
+
+    /// Adds a weapon with no mods.
+    pub async fn add_weapon(&self, id: &str, weapon_id: i64) -> Result<(), DbError> {
+        sqlx::query("INSERT INTO character_weapons (weapon_id, character_id) VALUES (?1, ?2)")
+            .bind(weapon_id)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Removes the `index`th weapon and its mods (they cascade).
+    pub async fn remove_weapon(&self, id: &str, index: usize) -> Result<(), DbError> {
+        self.remove_nth("character_weapons", id, index).await
+    }
+
+    async fn remove_nth(&self, table: &'static str, id: &str, index: usize) -> Result<(), DbError> {
+        debug_assert!(matches!(table, "character_apparel" | "character_robot_modules" | "character_weapons"));
+        let done = sqlx::query(&format!(
+            "DELETE FROM {table} WHERE id = \
+             (SELECT id FROM {table} WHERE character_id = ?1 ORDER BY id LIMIT 1 OFFSET ?2)"
+        ))
+        .bind(id)
+        .bind(index as i64)
+        .execute(&self.pool)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("{table} item {index} of {id}")));
+        }
+        Ok(())
+    }
+
+    /// Replaces the list of custom items.
+    pub async fn set_misc(&self, id: &str, misc: &[String]) -> Result<(), DbError> {
+        let text = serde_json::to_string(misc).unwrap_or_else(|_| "[]".to_string());
+        sqlx::query("UPDATE characters SET misc = ?1 WHERE id = ?2")
+            .bind(text)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
+/// The stackable kinds of item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackKind {
+    Consumable,
+    Gear,
+    Ammo,
+}
+
+impl StackKind {
+    fn table(self) -> (&'static str, &'static str) {
+        match self {
+            StackKind::Consumable => ("character_consumables", "consumable_id"),
+            StackKind::Gear => ("character_gear", "gear_id"),
+            StackKind::Ammo => ("character_ammo", "ammo_id"),
+        }
+    }
+}

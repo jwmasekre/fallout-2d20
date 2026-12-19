@@ -1,0 +1,495 @@
+//! Runs against a copy of your real database. Skipped unless FALLOUT_DB is
+//! set:
+//!
+//!     FALLOUT_DB=/path/to/fallout_2d20.db cargo test -p fallout_db -- --ignored
+//!
+//! The original file is never touched; each test works on a temp copy.
+
+use std::path::PathBuf;
+
+use fallout_core::derived::derive;
+use fallout_core::origin_traits::trait_options;
+use fallout_db::{migrate, BackgroundItems, Db};
+
+fn temp_copy(name: &str) -> PathBuf {
+    let src = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB to the path of fallout_2d20.db");
+    let dst = std::env::temp_dir().join(format!("fallout_db_test_{name}.db"));
+    std::fs::copy(src, &dst).expect("copy db");
+    dst
+}
+
+#[tokio::test]
+#[ignore]
+async fn migrates_twice_and_loads_characters() {
+    let path = temp_copy("migrate");
+    migrate(&path).await.expect("first migration");
+    migrate(&path).await.expect("second migration is a no-op");
+    let db = Db::open(&path).await.unwrap();
+
+    let ids: Vec<(String,)> = sqlx::query_as("SELECT id FROM characters")
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 9);
+    for (id,) in &ids {
+        let facts = db.load_character_facts(id).await.unwrap();
+        assert!(facts.special.total() >= 28, "special for {id}");
+        let stats = derive(&facts);
+        assert!(stats.max_health > 0);
+        assert_eq!(db.load_skill_ranks(id).await.unwrap().iter().count(), 17);
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn save_special_updates_in_place() {
+    let path = temp_copy("save");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let id = "019e47d3-6985-7651-b344-87775382946a";
+    let mut special = db.load_special(id).await.unwrap().unwrap();
+    special.set(fallout_core::Attribute::Luck, 8);
+    db.save_special(id, &special).await.unwrap();
+    db.save_special(id, &special).await.unwrap();
+    let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM character_special WHERE character_id = ?1")
+        .bind(id)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(db.load_special(id).await.unwrap().unwrap(), special);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn reference_data_loads_into_the_rules_types() {
+    let path = temp_copy("reference");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+
+    let perks = db.load_perks().await.unwrap();
+    assert_eq!(perks.len(), 197);
+    assert!(perks.iter().any(|p| p.needs_book()));
+
+    // Survivor (origin 5): pick two of six traits
+    let rows = db.load_origin_trait_rows(5).await.unwrap();
+    let options = trait_options(&rows, false);
+    assert_eq!((options.options.len(), options.picks), (6, 2));
+
+    // Mercenary (background 3): leather torso, or one arm and one leg
+    let apparel = db
+        .load_background_choices(BackgroundItems::Apparel, 3)
+        .await
+        .unwrap();
+    assert_eq!(apparel.groups.len(), 1);
+    assert_eq!(apparel.groups[0].options.len(), 5);
+
+    // Nukatron (background 31): 148 x4 or 147 x2
+    let consumables = db
+        .load_background_choices(BackgroundItems::Consumables, 31)
+        .await
+        .unwrap();
+    assert_eq!(consumables.groups.len(), 1);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn creation_data_loads_and_the_origin_step_saves() {
+    use fallout_core::{origin_enabled, trait_options, OriginDraft};
+    use fallout_core::{Attribute, Inventory, RollTable, Rng, Skill, SkillSet, SkilledChoice, Special, TagSource};
+    use fallout_db::{new_id, AcceptStep, BackgroundStep, OriginStep, PerkStep, SkillStep, SpecialStep, NIL_ID};
+
+    let path = temp_copy("origin_step");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+
+    let sourcebooks = db.load_sourcebooks().await.unwrap();
+    assert_eq!(sourcebooks.len(), 5);
+    let players = db.load_players().await.unwrap();
+    assert_eq!(players[0].id, NIL_ID);
+    let parties = db.load_parties().await.unwrap();
+    assert_eq!(parties[0].id, NIL_ID);
+    assert_eq!(parties[0].sourcebook_ids.len(), 5);
+
+    let origins = db.load_origins().await.unwrap();
+    let all_traits = db.load_all_origin_traits().await.unwrap();
+    let traits = db.load_traits().await.unwrap();
+    assert!(!traits.is_empty());
+    assert!(origins.iter().all(|o| origin_enabled(o.sourcebook_id, &parties[0].sourcebook_ids)));
+
+    // a new party limited to one sourcebook, a new player
+    let party_id = db.create_party("test party", &[1]).await.unwrap();
+    let player_id = db.create_player("test player").await.unwrap();
+    assert!(db.load_parties().await.unwrap().iter().any(|p| p.id == party_id && p.sourcebook_ids == vec![1]));
+
+    // walk the origin page for a Survivor and save it twice
+    let survivor = origins.iter().find(|o| o.name.contains("Survivor")).expect("survivor origin");
+    let rows = all_traits.get(&survivor.id).cloned().unwrap_or_default();
+    let options = trait_options(&rows, false);
+    let mut draft = OriginDraft::default();
+    draft.name = "Test".to_string();
+    draft.select_origin(survivor.id);
+    for t in options.options.iter().take(options.picks) {
+        draft.toggle_pick(*t, &options);
+    }
+    assert!(draft.is_complete(&options));
+    let step = OriginStep {
+        character_id: new_id(),
+        player_id,
+        party_id,
+        name: draft.name.clone(),
+        level: draft.level,
+        xp: draft.starting_xp(),
+        origin_id: survivor.id,
+        trait_ids: draft.final_traits(&options).unwrap(),
+        version: (0, 1, 2),
+    };
+    db.save_origin_step(&step).await.unwrap();
+    db.save_origin_step(&step).await.unwrap();
+    let facts = db.load_character_facts(&step.character_id).await.unwrap();
+    assert_eq!(facts.origin_id, survivor.id);
+    assert_eq!(facts.trait_ids.len(), 2);
+
+    // SPECIAL step: saving twice keeps one row; gifted picks become boosts
+    assert_eq!(db.load_special_info().await.unwrap().len(), 7);
+    let special = Special::new([6, 6, 6, 6, 6, 5, 5]);
+    let special_step = SpecialStep {
+        character_id: step.character_id.clone(),
+        special,
+        gifted: vec![Attribute::Luck, Attribute::Agility],
+    };
+    db.save_special_step(&special_step).await.unwrap();
+    db.save_special_step(&special_step).await.unwrap();
+    assert_eq!(db.load_special(&step.character_id).await.unwrap(), Some(special));
+    let (boosts,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM character_special_boosts WHERE character_id = ?1 AND gifted = 1",
+    )
+    .bind(&step.character_id)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(boosts, 2);
+
+    // skill step: ranks and tags are replaced, never duplicated
+    assert_eq!(db.load_skill_info().await.unwrap().len(), 17);
+    let mut ranks = SkillSet::new();
+    ranks[Skill::Sneak] = 2;
+    ranks[Skill::Speech] = 1;
+    let skill_step = SkillStep {
+        character_id: step.character_id.clone(),
+        ranks,
+        tags: vec![(Skill::Sneak, TagSource::Base), (Skill::Science, TagSource::Trait(5))],
+    };
+    db.save_skill_step(&skill_step).await.unwrap();
+    db.save_skill_step(&skill_step).await.unwrap();
+    assert_eq!(db.load_skill_ranks(&step.character_id).await.unwrap(), ranks);
+    let tags = db.load_skill_tags(&step.character_id).await.unwrap();
+    assert_eq!(tags.len(), 2);
+    assert!(tags.iter().any(|(s, source)| *s == Skill::Science && source == "trait"));
+
+    // perk step: writes perks, flags, choices, Intense Training counts, the
+    // Skilled selections and the skills in one go, and can be repeated
+    let perk_step = PerkStep {
+        character_id: step.character_id.clone(),
+        special: Special::new([6, 6, 6, 6, 7, 5, 5]),
+        gifted: vec![Attribute::Luck, Attribute::Agility],
+        trained: vec![Attribute::Intelligence],
+        ranks,
+        tags: vec![
+            (Skill::Sneak, TagSource::Base),
+            (Skill::Lockpick, TagSource::Perk(92)),
+        ],
+        skilled: vec![
+            SkilledChoice::One(Skill::Speech),
+            SkilledChoice::Two(Skill::Barter, Skill::Sneak),
+        ],
+        perks: vec![(45, 1), (83, 2), (12, 1)],
+        flagged: vec![3, 8],
+        choices: vec![(12, "Lady Killer".to_string())],
+    };
+    db.save_perk_step(&perk_step).await.unwrap();
+    db.save_perk_step(&perk_step).await.unwrap();
+    let count = |table: &'static str| {
+        let db = db.clone();
+        let id = step.character_id.clone();
+        async move {
+            let (n,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM {table} WHERE character_id = ?1"))
+                .bind(id)
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+            n
+        }
+    };
+    assert_eq!(count("character_perks").await, 3);
+    assert_eq!(count("flagged_perks").await, 2);
+    assert_eq!(count("character_perk_choices").await, 1);
+    assert_eq!(count("character_skilled_choices").await, 2);
+    assert_eq!(count("character_skill_tags").await, 2);
+    let facts = db.load_character_facts(&step.character_id).await.unwrap();
+    assert_eq!(facts.perk_rank(83), 2);
+    assert_eq!(facts.special, Special::new([6, 6, 6, 6, 7, 5, 5]));
+
+    // background step: reference data loads, and the inventory replaces itself
+    let backgrounds = db.load_backgrounds().await.unwrap();
+    assert!(backgrounds.iter().any(|b| b.origin_id == survivor.id));
+    let tables = db.load_loot_tables().await.unwrap();
+    assert!(tables.food.len() > 30);
+    let mut rng = Rng::new(1);
+    assert!(!tables.roll(RollTable::Food, &mut rng).found.is_empty());
+    let names = db.load_item_names().await.unwrap();
+    let first = |map: &std::collections::HashMap<i64, String>| *map.keys().min().unwrap();
+    let mut inventory = Inventory::default();
+    inventory.caps = 50;
+    inventory.misc.push("Medal".to_string());
+    inventory.junk = 2;
+    inventory.add_weapon(first(&names.weapons), Some(first(&names.weapon_mods)));
+    inventory.apparel.push(first(&names.apparel));
+    inventory.add_consumable(first(&names.consumables), 2);
+    inventory.add_gear(first(&names.gear), 1);
+    inventory.add_ammo(first(&names.ammo), 15);
+    inventory.robot_modules.push(first(&names.robot_modules));
+    let background_step = BackgroundStep {
+        character_id: step.character_id.clone(),
+        background_id: backgrounds[0].id,
+        inventory,
+    };
+    db.save_background_step(&background_step).await.unwrap();
+    db.save_background_step(&background_step).await.unwrap();
+    for table in [
+        "character_weapons",
+        "character_apparel",
+        "character_consumables",
+        "character_gear",
+        "character_ammo",
+        "character_robot_modules",
+    ] {
+        assert_eq!(count(table).await, 1, "{table}");
+    }
+    let (caps,): (i64,) = sqlx::query_as("SELECT caps FROM characters WHERE id = ?1")
+        .bind(&step.character_id)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(caps, 50);
+
+    // review and accept: details load, and accepting wears the apparel once
+    let details = db.load_item_details().await.unwrap();
+    assert!(!details.weapons.is_empty() && !details.apparel.is_empty());
+    let worn = *names.apparel.keys().min().unwrap();
+    db.accept_character(&AcceptStep {
+        character_id: step.character_id.clone(),
+        luck_points: 5,
+        max_health: 13,
+        equipped_apparel: vec![worn],
+    })
+    .await
+    .unwrap();
+    let (equipped, accepted): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM character_apparel WHERE character_id = ?1 AND equipped = 1), \
+                (SELECT accepted FROM characters WHERE id = ?1)",
+    )
+    .bind(&step.character_id)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!((equipped, accepted), (1, 1));
+    // load, list, duplicate, delete
+    let record = db.load_character(&step.character_id).await.unwrap();
+    assert!(record.accepted);
+    assert_eq!(record.id, step.character_id);
+    assert_eq!(record.caps, 50);
+    assert!(record.special.is_some() && record.skill_ranks.is_some());
+    assert_eq!(record.apparel.iter().filter(|a| a.equipped).count(), 1);
+    let listed = db.list_characters().await.unwrap();
+    assert!(listed.iter().any(|c| c.id == record.id && c.accepted));
+    let copy_id = db.duplicate_character(&record.id).await.unwrap();
+    let copy = db.load_character(&copy_id).await.unwrap();
+    assert_ne!(copy.id, record.id);
+    assert_eq!(copy.special, record.special);
+    assert_eq!(copy.skill_ranks, record.skill_ranks);
+    let sorted = |mut v: Vec<(i64, u32)>| {
+        v.sort();
+        v
+    };
+    assert_eq!(sorted(copy.perks.clone()), sorted(record.perks.clone()));
+    assert_eq!(copy.weapons.len(), record.weapons.len());
+    assert_eq!(sorted(copy.ammo.clone()), sorted(record.ammo.clone()));
+    assert_eq!(copy.caps, record.caps);
+    db.delete_character(&copy_id).await.unwrap();
+    assert!(db.load_character(&copy_id).await.is_err());
+    assert!(db.load_character(&record.id).await.is_ok());
+    // export to JSON, import it back as a new character
+    let text = fallout_db::export_character(&record, "", "");
+    let imported = fallout_db::import_character(&text).unwrap();
+    assert_ne!(imported.id, record.id);
+    db.insert_character(&imported).await.unwrap();
+    let back = db.load_character(&imported.id).await.unwrap();
+    assert_eq!(back.special, record.special);
+    assert_eq!(back.skill_ranks, record.skill_ranks);
+    assert_eq!(sorted(back.perks.clone()), sorted(record.perks.clone()));
+    assert_eq!(back.caps, record.caps);
+    assert_eq!(back.accepted, record.accepted);
+    let party = db.load_parties().await.unwrap().into_iter().next().unwrap();
+    let player = db.load_players().await.unwrap().into_iter().next().unwrap();
+    db.set_character_owner(&imported.id, &player.id, &party.id).await.unwrap();
+    let moved = db.load_character(&imported.id).await.unwrap();
+    assert_eq!((moved.player_id.as_str(), moved.party_id.as_str()), (player.id.as_str(), party.id.as_str()));
+    assert!(db.set_character_owner("no such id", &player.id, &party.id).await.is_err());
+    // sheet edits
+    db.set_luck_points(&imported.id, 3).await.unwrap();
+    db.set_current_health(&imported.id, 7).await.unwrap();
+    db.set_rad_points(&imported.id, 2).await.unwrap();
+    db.set_xp(&imported.id, 1234).await.unwrap();
+    db.set_caps(&imported.id, -5).await.unwrap(); // never below zero
+    db.set_notes(&imported.id, "line one\nline two").await.unwrap();
+    let edited = db.load_character(&imported.id).await.unwrap();
+    assert_eq!(
+        (edited.luck_points, edited.current_health, edited.rad_points, edited.xp, edited.caps),
+        (3, 7, 2, 1234, 0)
+    );
+    assert_eq!(edited.notes, "line one\nline two");
+    if !edited.apparel.is_empty() {
+        let last = edited.apparel.len() - 1;
+        let flipped = !edited.apparel[last].equipped;
+        db.set_apparel_equipped(&imported.id, last, flipped).await.unwrap();
+        let again = db.load_character(&imported.id).await.unwrap();
+        assert_eq!(again.apparel[last].equipped, flipped);
+        for (i, a) in again.apparel.iter().enumerate() {
+            if i != last {
+                assert_eq!(a.equipped, edited.apparel[i].equipped, "only one item changes");
+            }
+        }
+        assert!(db.set_apparel_equipped(&imported.id, 999, true).await.is_err());
+    }
+    // level change: written together with the skills and perks
+    if let (Some(special), Some(mut ranks)) = (edited.special, edited.skill_ranks) {
+        ranks[fallout_core::Skill::Barter] += 1;
+        let step = fallout_db::PerkStep {
+            character_id: imported.id.clone(),
+            special,
+            gifted: edited.gifted.clone(),
+            trained: edited.trained.clone(),
+            ranks,
+            tags: edited.tags.clone(),
+            skilled: edited.skilled.clone(),
+            perks: edited.perks.clone(),
+            flagged: edited.flagged.clone(),
+            choices: edited.perk_choices.clone(),
+        };
+        db.save_level_change(&step, edited.level + 1).await.unwrap();
+        let leveled = db.load_character(&imported.id).await.unwrap();
+        assert_eq!(leveled.level, edited.level + 1);
+        assert_eq!(
+            leveled.skill_ranks.unwrap()[fallout_core::Skill::Barter],
+            edited.skill_ranks.unwrap()[fallout_core::Skill::Barter] + 1
+        );
+        assert_eq!(sorted(leveled.perks.clone()), sorted(edited.perks.clone()));
+        let missing = fallout_db::PerkStep { character_id: "no such id".into(), ..step };
+        assert!(db.save_level_change(&missing, 9).await.is_err());
+    }
+    // items
+    {
+        let names = db.load_item_names().await.unwrap();
+        let cid = &imported.id;
+        let before = db.load_character(cid).await.unwrap();
+        let consumable = *names.consumables.keys().min().unwrap();
+        db.set_stack(cid, fallout_db::StackKind::Consumable, consumable, 4).await.unwrap();
+        db.set_stack(cid, fallout_db::StackKind::Consumable, consumable, 6).await.unwrap(); // replaces, never doubles
+        let now = db.load_character(cid).await.unwrap();
+        let total: u32 = now.consumables.iter().filter(|(i, _)| *i == consumable).map(|(_, q)| *q).sum();
+        assert_eq!(total, 6);
+        db.set_stack(cid, fallout_db::StackKind::Consumable, consumable, 0).await.unwrap();
+        let gone = db.load_character(cid).await.unwrap();
+        assert!(gone.consumables.iter().all(|(i, _)| *i != consumable));
+
+        let apparel = *names.apparel.keys().min().unwrap();
+        db.add_apparel(cid, apparel).await.unwrap();
+        let with = db.load_character(cid).await.unwrap();
+        assert_eq!(with.apparel.len(), before.apparel.len() + 1);
+        assert!(!with.apparel.last().unwrap().equipped);
+        db.remove_apparel(cid, with.apparel.len() - 1).await.unwrap();
+        assert_eq!(db.load_character(cid).await.unwrap().apparel.len(), before.apparel.len());
+        assert!(db.remove_apparel(cid, 999).await.is_err());
+
+        let weapon = *names.weapons.keys().min().unwrap();
+        db.add_weapon(cid, weapon).await.unwrap();
+        let armed = db.load_character(cid).await.unwrap();
+        assert_eq!(armed.weapons.len(), before.weapons.len() + 1);
+        db.remove_weapon(cid, armed.weapons.len() - 1).await.unwrap();
+        assert_eq!(db.load_character(cid).await.unwrap().weapons.len(), before.weapons.len());
+
+        db.set_misc(cid, &["a coin".to_string(), "a \"quoted\" note".to_string()]).await.unwrap();
+        assert_eq!(db.load_character(cid).await.unwrap().misc, vec!["a coin".to_string(), "a \"quoted\" note".to_string()]);
+    }
+    db.delete_character(&imported.id).await.unwrap();
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn players_and_parties_are_managed_and_deleting_moves_characters() {
+    let path = temp_copy("owners_manage");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let books: Vec<i64> = db.load_sourcebooks().await.unwrap().iter().map(|b| b.id).collect();
+
+    // add, with names checked
+    let player = db.add_player("Test Player").await.unwrap();
+    assert!(db.add_player("test player").await.is_err(), "duplicate names are refused");
+    assert!(db.add_player("  ").await.is_err(), "empty names are refused");
+    let party = db.add_party("Test Party", &books[..1]).await.unwrap();
+
+    // rename and sourcebooks
+    db.rename_player(&player, "Renamed Player").await.unwrap();
+    db.rename_party(&party, "Renamed Party").await.unwrap();
+    db.set_party_sourcebooks(&party, &books).await.unwrap();
+    let parties = db.load_parties().await.unwrap();
+    let row = parties.iter().find(|p| p.id == party).unwrap();
+    assert_eq!(row.name, "Renamed Party");
+    assert_eq!(row.sourcebook_ids, books);
+
+    // a character in both, then delete both: it moves to the defaults
+    let character = db.list_characters().await.unwrap()[0].id.clone();
+    db.set_character_owner(&character, &player, &party).await.unwrap();
+    assert_eq!(db.delete_player(&player).await.unwrap(), 1);
+    assert_eq!(db.delete_party(&party).await.unwrap(), 1);
+    let moved = db.list_characters().await.unwrap().into_iter().find(|c| c.id == character).unwrap();
+    assert_eq!(moved.player_id, fallout_db::NIL_ID);
+    assert_eq!(moved.party_id, fallout_db::NIL_ID);
+
+    // the defaults stay
+    assert!(db.delete_player(fallout_db::NIL_ID).await.is_err());
+    assert!(db.delete_party(fallout_db::NIL_ID).await.is_err());
+    assert!(db.rename_party(fallout_db::NIL_ID, "x").await.is_err());
+}
+
+#[tokio::test]
+#[ignore]
+async fn using_a_consumable_takes_one_and_keeps_its_effect_until_ended() {
+    let path = temp_copy("consumables_use");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let info = db.load_consumables().await.unwrap();
+    // Buffout: text effects that last
+    let (cid, buffout) = info.iter().find(|(_, c)| c.name == "Buffout").map(|(k, v)| (*k, v.clone())).unwrap();
+    let character = db.list_characters().await.unwrap()[0].id.clone();
+    db.set_stack(&character, fallout_db::StackKind::Consumable, cid, 2).await.unwrap();
+
+    let out = fallout_core::use_consumable(&buffout, 3, 10, 0);
+    db.use_consumable(&character, cid, out.health, out.rads, out.lasting.as_ref()).await.unwrap();
+    let record = db.load_character(&character).await.unwrap();
+    let left: u32 = record.consumables.iter().filter(|(i, _)| *i == cid).map(|(_, q)| *q).sum();
+    assert_eq!(left, 1);
+    let effects = db.load_effects(&character).await.unwrap();
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects[0].name, "Buffout");
+
+    db.end_effect(&character, effects[0].id).await.unwrap();
+    assert!(db.load_effects(&character).await.unwrap().is_empty());
+
+    // the last one, then none left: refused and nothing changes
+    db.use_consumable(&character, cid, 5, 0, None).await.unwrap();
+    assert!(db.use_consumable(&character, cid, 9, 0, None).await.is_err());
+    assert_eq!(db.load_character(&character).await.unwrap().current_health, 5);
+}

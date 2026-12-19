@@ -1,0 +1,324 @@
+//! Manage characters: the list of everything in the database, with open,
+//! duplicate and delete. Import arrives in 0.2.3.
+
+use eframe::egui;
+
+use crate::scale::px;
+use fallout_db::{import_character, CharacterSummary, Db, PartyRow, PlayerRow};
+use tokio::runtime::Runtime;
+
+pub enum ManageAction {
+    None,
+    Back,
+    Open(String),
+}
+
+#[derive(Default)]
+pub struct ManagePage {
+    list: Vec<CharacterSummary>,
+    loaded: bool,
+    selected: Option<String>,
+    confirm_delete: Option<String>,
+    error: Option<String>,
+    import: Option<ImportDialog>,
+    assign: Option<AssignDialog>,
+}
+
+/// Choosing a new player and party for one character.
+struct AssignDialog {
+    character_id: String,
+    name: String,
+    players: Vec<PlayerRow>,
+    parties: Vec<PartyRow>,
+    player_id: String,
+    party_id: String,
+}
+
+struct ImportDialog {
+    path: String,
+    message: Option<String>,
+}
+
+impl ManagePage {
+    pub fn new() -> ManagePage {
+        ManagePage::default()
+    }
+
+    pub fn set_error(&mut self, message: String) {
+        self.error = Some(message);
+    }
+
+    fn reload(&mut self, runtime: &Runtime, db: &Db) {
+        match runtime.block_on(db.list_characters()) {
+            Ok(list) => {
+                if let Some(sel) = &self.selected {
+                    if !list.iter().any(|c| &c.id == sel) {
+                        self.selected = None;
+                    }
+                }
+                self.list = list;
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
+        self.loaded = true;
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> ManageAction {
+        if !self.loaded {
+            self.reload(runtime, db);
+        }
+        let mut action = ManageAction::None;
+        ui.heading("manage characters");
+        ui.add_space(px(ui, 6.0));
+
+        if let Some(e) = &self.error {
+            ui.colored_label(egui::Color32::from_rgb(255, 120, 100), e.as_str());
+        }
+
+        egui::ScrollArea::vertical()
+            .max_height((ui.available_height() - 90.0).max(120.0))
+            .show(ui, |ui| {
+                if self.list.is_empty() {
+                    ui.label("no characters yet");
+                }
+                egui::Grid::new("manage_characters").num_columns(6).striped(true).show(ui, |ui| {
+                    for head in ["name", "player", "party", "origin", "level", "status"] {
+                        ui.label(egui::RichText::new(head).strong());
+                    }
+                    ui.end_row();
+                    for c in &self.list {
+                        let name = if c.name.trim().is_empty() { "(unnamed)" } else { c.name.trim() };
+                        let selected = self.selected.as_deref() == Some(c.id.as_str());
+                        if ui.selectable_label(selected, name).clicked() {
+                            self.selected = Some(c.id.clone());
+                        }
+                        ui.label(c.player.as_str());
+                        ui.label(c.party.as_str());
+                        ui.label(c.origin.as_str());
+                        ui.label(c.level.to_string());
+                        ui.label(if c.accepted { "ready" } else { "unfinished" });
+                        ui.end_row();
+                    }
+                });
+            });
+
+        ui.add_space(px(ui, 8.0));
+        let selected = self
+            .selected
+            .clone()
+            .and_then(|id| self.list.iter().find(|c| c.id == id).cloned());
+        let mut reload = false;
+        ui.horizontal(|ui| {
+            if ui.button("back").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                action = ManageAction::Back;
+            }
+            let has = selected.is_some();
+            let open_label = match &selected {
+                Some(c) if !c.accepted => "continue",
+                _ => "open",
+            };
+            if ui.add_enabled(has, egui::Button::new(open_label)).clicked() {
+                if let Some(c) = &selected {
+                    action = ManageAction::Open(c.id.clone());
+                }
+            }
+            if ui.add_enabled(has, egui::Button::new("duplicate")).clicked() {
+                if let Some(c) = &selected {
+                    match runtime.block_on(db.duplicate_character(&c.id)) {
+                        Ok(new_id) => {
+                            self.selected = Some(new_id);
+                            reload = true;
+                        }
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                }
+            }
+            if ui.add_enabled(has, egui::Button::new("player / party")).clicked() {
+                if let Some(c) = &selected {
+                    let loaded = runtime.block_on(async {
+                        Ok::<_, fallout_db::DbError>((
+                            db.load_character(&c.id).await?,
+                            db.load_players().await?,
+                            db.load_parties().await?,
+                        ))
+                    });
+                    match loaded {
+                        Ok((record, players, parties)) => {
+                            self.assign = Some(AssignDialog {
+                                character_id: c.id.clone(),
+                                name: c.name.clone(),
+                                players,
+                                parties,
+                                player_id: record.player_id,
+                                party_id: record.party_id,
+                            });
+                        }
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                }
+            }
+            if ui.add_enabled(has, egui::Button::new("delete")).clicked() {
+                self.confirm_delete = selected.as_ref().map(|c| c.id.clone());
+            }
+            if ui.button("import").clicked() {
+                let dir = dirs::document_dir()
+                    .or_else(dirs::home_dir)
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                self.import = Some(ImportDialog {
+                    path: dir.join("character.json").to_string_lossy().into_owned(),
+                    message: None,
+                });
+            }
+        });
+
+        if let Some(id) = self.confirm_delete.clone() {
+            let name = self
+                .list
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| c.name.clone())
+                .unwrap_or_default();
+            let mut choice = None;
+            egui::Window::new("delete character")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ui.ctx(), |ui| {
+                    ui.label(format!("delete {name}? this cannot be undone."));
+                    ui.horizontal(|ui| {
+                        if ui.button("delete").clicked() {
+                            choice = Some(true);
+                        }
+                        if ui.button("cancel").clicked() {
+                            choice = Some(false);
+                        }
+                    });
+                });
+            match choice {
+                Some(true) => {
+                    match runtime.block_on(db.delete_character(&id)) {
+                        Ok(()) => {
+                            self.selected = None;
+                            reload = true;
+                        }
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                    self.confirm_delete = None;
+                }
+                Some(false) => self.confirm_delete = None,
+                None => {}
+            }
+        }
+        if let Some(dialog) = self.assign.as_mut() {
+            let mut close = false;
+            let mut save = false;
+            egui::Window::new("player and party")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ui.ctx(), |ui| {
+                    ui.label(format!("who plays {}, and in which party?", dialog.name));
+                    let player_text = dialog
+                        .players
+                        .iter()
+                        .find(|p| p.id == dialog.player_id)
+                        .map(|p| p.username.clone())
+                        .unwrap_or_else(|| "?".to_string());
+                    egui::ComboBox::from_label("player")
+                        .selected_text(player_text)
+                        .show_ui(ui, |ui| {
+                            for p in &dialog.players {
+                                ui.selectable_value(&mut dialog.player_id, p.id.clone(), p.username.as_str());
+                            }
+                        });
+                    let party_text = dialog
+                        .parties
+                        .iter()
+                        .find(|p| p.id == dialog.party_id)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| "?".to_string());
+                    egui::ComboBox::from_label("party")
+                        .selected_text(party_text)
+                        .show_ui(ui, |ui| {
+                            for p in &dialog.parties {
+                                ui.selectable_value(&mut dialog.party_id, p.id.clone(), p.name.as_str());
+                            }
+                        });
+                    ui.horizontal(|ui| {
+                        if ui.button("save").clicked() {
+                            save = true;
+                        }
+                        if ui.button("cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            if save {
+                match runtime.block_on(db.set_character_owner(&dialog.character_id, &dialog.player_id, &dialog.party_id)) {
+                    Ok(()) => {
+                        close = true;
+                        reload = true;
+                    }
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
+            if close {
+                self.assign = None;
+            }
+        }
+        if let Some(dialog) = self.import.as_mut() {
+            let mut close = false;
+            let mut imported: Option<String> = None;
+            egui::Window::new("import character")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .show(ui.ctx(), |ui| {
+                    ui.label("path of the character JSON file:");
+                    ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
+                    if ui.button("browse...").clicked() {
+                        if let Some(path) = crate::files::pick_file("choose a character file", &crate::files::JSON, &dialog.path) {
+                            dialog.path = path;
+                        }
+                    }
+                    if let Some(message) = &dialog.message {
+                        ui.label(message.as_str());
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("import").clicked() {
+                            let result = std::fs::read_to_string(dialog.path.trim())
+                                .map_err(|e| format!("could not read the file: {e}"))
+                                .and_then(|text| import_character(&text).map_err(|e| e.to_string()))
+                                .and_then(|record| {
+                                    let id = record.id.clone();
+                                    runtime
+                                        .block_on(db.insert_character(&record))
+                                        .map(|()| id)
+                                        .map_err(|e| format!("could not add the character: {e}"))
+                                });
+                            match result {
+                                Ok(id) => imported = Some(id),
+                                Err(message) => dialog.message = Some(message),
+                            }
+                        }
+                        if ui.button("cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            if let Some(id) = imported {
+                self.selected = Some(id);
+                close = true;
+                reload = true;
+            }
+            if close {
+                self.import = None;
+            }
+        }
+        if reload {
+            self.reload(runtime, db);
+        }
+        action
+    }
+}

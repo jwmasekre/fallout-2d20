@@ -1,0 +1,202 @@
+//! A whole character as stored in the database, in one place. Loading,
+//! duplicating, importing and exporting all go through this.
+//!
+//! Not covered yet (the tables exist, nothing fills them): apparel and
+//! weapon mods, legendary effects, recipes, addictions, diseases, power
+//! armor, publications read.
+
+use crate::attribute::{Attribute, Special};
+use crate::inventory::WeaponItem;
+use crate::skill_plan::SkilledChoice;
+use crate::skills::{Skill, SkillSet, TagSource};
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OwnedApparel {
+    pub apparel_id: i64,
+    pub equipped: bool,
+    pub legendary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OwnedModule {
+    pub module_id: i64,
+    pub equipped: bool,
+}
+
+/// Injury columns, in the order of the `characters` table:
+/// head, left arm, right arm, torso, left leg, right leg, optics, body,
+/// arm 1, arm 2, arm 3, thruster, left track, right track, wheel.
+pub const INJURY_SLOTS: usize = 15;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterRecord {
+    pub id: String,
+    pub player_id: String,
+    pub party_id: String,
+    pub name: String,
+    pub xp: u64,
+    pub level: u32,
+    pub origin_id: i64,
+    pub background_id: Option<i64>,
+    /// Went through the review page.
+    pub accepted: bool,
+
+    pub trait_ids: Vec<i64>,
+    /// Final SPECIAL (origin bonus, gifted and training included).
+    pub special: Option<Special>,
+    pub gifted: Vec<Attribute>,
+    /// One entry per rank of Intense Training.
+    pub trained: Vec<Attribute>,
+
+    /// `None` until the skill page has been saved.
+    pub skill_ranks: Option<SkillSet>,
+    pub tags: Vec<(Skill, TagSource)>,
+    pub skilled: Vec<SkilledChoice>,
+
+    /// (perk id, ranks taken)
+    pub perks: Vec<(i64, u32)>,
+    pub flagged: Vec<i64>,
+    pub perk_choices: Vec<(i64, String)>,
+
+    pub weapons: Vec<WeaponItem>,
+    pub apparel: Vec<OwnedApparel>,
+    pub modules: Vec<OwnedModule>,
+    pub consumables: Vec<(i64, u32)>,
+    pub gear: Vec<(i64, u32)>,
+    pub ammo: Vec<(i64, u32)>,
+
+    pub caps: i64,
+    pub misc: Vec<String>,
+    /// common, uncommon, rare
+    pub junk: [i64; 3],
+    pub notes: String,
+
+    pub luck_points: i64,
+    pub current_health: i64,
+    pub rad_points: i64,
+    pub injuries: [i64; INJURY_SLOTS],
+    /// hunger, thirst, sleep, exposure
+    pub needs: [i64; 4],
+
+    pub version: (i64, i64, i64),
+    pub prerelease: Option<(String, i64)>,
+}
+
+impl CharacterRecord {
+    /// An empty record for a character that has only picked an origin.
+    pub fn new(id: String, player_id: String, party_id: String, origin_id: i64) -> CharacterRecord {
+        CharacterRecord {
+            id,
+            player_id,
+            party_id,
+            name: String::new(),
+            xp: 0,
+            level: 1,
+            origin_id,
+            background_id: None,
+            accepted: false,
+            trait_ids: Vec::new(),
+            special: None,
+            gifted: Vec::new(),
+            trained: Vec::new(),
+            skill_ranks: None,
+            tags: Vec::new(),
+            skilled: Vec::new(),
+            perks: Vec::new(),
+            flagged: Vec::new(),
+            perk_choices: Vec::new(),
+            weapons: Vec::new(),
+            apparel: Vec::new(),
+            modules: Vec::new(),
+            consumables: Vec::new(),
+            gear: Vec::new(),
+            ammo: Vec::new(),
+            caps: 0,
+            misc: Vec::new(),
+            junk: [0; 3],
+            notes: String::new(),
+            luck_points: 0,
+            current_health: 0,
+            rad_points: 0,
+            injuries: [0; INJURY_SLOTS],
+            needs: [0; 4],
+            version: (0, 0, 0),
+            prerelease: None,
+        }
+    }
+
+    pub fn perk_ranks_taken(&self) -> u32 {
+        self.perks.iter().map(|(_, n)| *n).sum()
+    }
+}
+
+/// A current value moved by `delta`, kept between `min` and `max`.
+pub fn adjust(current: i64, delta: i64, min: i64, max: i64) -> i64 {
+    (current + delta).clamp(min, max.max(min))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_record_is_empty_and_unaccepted() {
+        let r = CharacterRecord::new("id".into(), "p".into(), "g".into(), 5);
+        assert!(!r.accepted);
+        assert_eq!(r.level, 1);
+        assert!(r.special.is_none() && r.skill_ranks.is_none());
+        assert_eq!(r.perk_ranks_taken(), 0);
+        assert_eq!(r.injuries.len(), INJURY_SLOTS);
+    }
+
+    #[test]
+    fn ranks_taken_add_up() {
+        let mut r = CharacterRecord::new("id".into(), "p".into(), "g".into(), 5);
+        r.perks = vec![(45, 2), (83, 1), (12, 1)];
+        assert_eq!(r.perk_ranks_taken(), 4);
+    }
+
+    #[test]
+    fn adjusting_stays_in_range() {
+        assert_eq!(adjust(3, 1, 0, 5), 4);
+        assert_eq!(adjust(5, 1, 0, 5), 5);
+        assert_eq!(adjust(0, -1, 0, 5), 0);
+        assert_eq!(adjust(2, 100, 0, i64::MAX), 102);
+    }
+}
+
+impl CharacterRecord {
+    /// The facts the rules need, as the sheet sees them (current health and
+    /// junk included). `None` while the character has no SPECIAL saved.
+    /// `perk_name` looks up a perk's name, for "no X perk" limits.
+    pub fn facts(&self, perk_name: impl Fn(i64) -> Option<String>) -> Option<crate::facts::CharacterFacts> {
+        let special = self.special?;
+        Some(crate::facts::CharacterFacts {
+            level: self.level,
+            origin_id: self.origin_id,
+            is_ghoul: self.trait_ids.contains(&crate::ids::traits::GHOUL),
+            trait_ids: self.trait_ids.clone(),
+            special,
+            perk_ranks: self.perks.iter().map(|(k, v)| (*k, *v)).collect(),
+            taken_perk_names: self.perks.iter().filter_map(|(id, _)| perk_name(*id)).collect(),
+            has_companion: false,
+            current_health: Some(self.current_health.clamp(0, i32::MAX as i64) as i32),
+            junk: self.junk.iter().map(|j| (*j).max(0) as u32).sum(),
+            book_perks_unlocked: std::collections::HashSet::new(),
+        })
+    }
+
+    /// The skill plan restored from what is saved.
+    pub fn plan(&self) -> Option<crate::skill_plan::SkillPlan> {
+        let special = self.special?;
+        let mut plan = crate::skill_plan::SkillPlan::new(
+            self.level,
+            &self.trait_ids,
+            special[crate::attribute::Attribute::Intelligence],
+        );
+        if let Some(ranks) = &self.skill_ranks {
+            plan.restore(ranks, &self.tags, &self.skilled);
+        }
+        Some(plan)
+    }
+}

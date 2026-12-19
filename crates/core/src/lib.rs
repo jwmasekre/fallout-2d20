@@ -1,0 +1,53 @@
+//! `fallout_core` - the rules engine for the 2d20 Fallout character creator.
+//!
+//! This crate has no UI and no database dependency. The db layer loads rows
+//! and hands plain values to these functions; the GUI/TUI call them to decide
+//! what is allowed, what the numbers are, and what a screen should show.
+
+pub mod attribute;
+pub mod choices;
+pub mod consumables;
+pub mod creation;
+pub mod derived;
+pub mod dice;
+pub mod equipment;
+pub mod facts;
+pub mod ids;
+pub mod inventory;
+pub mod levelup;
+pub mod loot;
+pub mod origin_traits;
+pub mod perk_effects;
+pub mod perk_filter;
+pub mod record;
+pub mod perks;
+pub mod skill_plan;
+pub mod skills;
+pub mod special;
+pub mod text;
+pub mod weapon_mods;
+
+pub use attribute::{Attribute, Special};
+pub use consumables::{duration_label, use_consumable, ConsumableInfo, NewEffect, UseOutcome};
+pub use choices::{resolve_choices, ChoiceGroup, ChoiceItem, ChoiceOption, ChoiceRow, ItemKind, ResolvedChoices};
+pub use creation::{origin_enabled, OriginDraft};
+pub use dice::{parse_quantity, roll_combat_dice, roll_d20s, roll_quantity, Quantity, Rng};
+pub use inventory::{Inventory, WeaponItem};
+pub use levelup::{droppable_perks, lowerable_skills, perks_owed, raisable_skills, takeable_perks};
+pub use loot::{Found, LootTables, RollTable, Rolled};
+pub use derived::{derive, DamageResistance, DerivedStats};
+pub use equipment::{best_loadout, can_equip, loadout_of, ApparelKind, ApparelPiece, EquipBlock, Loadout, Resistance};
+pub use facts::{CharacterFacts, Limb, OriginKind, RobotType};
+pub use origin_traits::{trait_options, trait_options_for, OriginTraitRow, TraitOptions, TraitSelectionError};
+pub use perk_effects::{
+    adrenaline_active, apply_to_effects, apply_to_qualities, defences, effective_facts, full_armor_set, junk_weight,
+    nerd_rage_active, weapon_bonus, Defences, WeaponBonus, WeaponInfo, JUNK_WEIGHT,
+};
+pub use perk_filter::PerkFilter;
+pub use text::fix_newlines;
+pub use weapon_mods::{apply_mod, parse_mod_effect, show_with_value, EffectNames, ModEffect, WeaponStats};
+pub use record::{adjust, CharacterRecord, OwnedApparel, OwnedModule, INJURY_SLOTS};
+pub use perks::{check_take, invalid_taken, perk_kind, render_description, Blocker, Limit, Perk, PerkKind, PerkRow, Requirement};
+pub use skill_plan::{PlanError, SkillPlan, SkilledChoice};
+pub use skills::{Skill, SkillSet, TagSource};
+pub use special::{final_special, final_value, AttributeLimits, SpecialAssignment, SpecialMode, SpecialModifiers};

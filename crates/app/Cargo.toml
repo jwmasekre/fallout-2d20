@@ -1,0 +1,22 @@
+[package]
+name = "fallout_app"
+version = "1.4.0"
+edition = "2021"
+description = "egui front end for the 2d20 Fallout character creator"
+
+[[bin]]
+name = "fallout_2d20"
+path = "src/main.rs"
+
+[dependencies]
+fallout_core = { path = "../core" }
+fallout_db = { path = "../db" }
+# glow backend required: the CRT pass uses an egui_glow paint callback.
+# Match the version your other egui projects use if they differ.
+eframe = { version = "0.31", features = ["glow"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+# native open/save dialogs (system dialogs on Windows, the desktop portal on Linux)
+rfd = "0.15"

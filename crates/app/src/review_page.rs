@@ -1,0 +1,638 @@
+//! The review page: everything about the character before it is accepted.
+//! Read-only; the values come from `fallout_core` and the earlier pages.
+
+use std::collections::{BTreeMap, HashMap};
+
+use eframe::egui;
+
+use crate::scale::px;
+use crate::widgets::{expander, inv_table, pairs_grid, special_strip};
+use fallout_core::derived::IMMUNE;
+use fallout_core::{
+    derive, Attribute, CharacterFacts, Inventory, Loadout, OriginKind, Perk, Skill, SkillPlan,
+    ApparelPiece, WeaponItem, WeaponInfo, WeaponStats, apply_mod, apply_to_effects, apply_to_qualities, effective_facts, weapon_bonus,
+};
+use fallout_db::{ItemDetails, ItemNames, SkillRow, SpecialRow, TraitRow};
+
+pub struct ReviewView<'a> {
+    pub name: &'a str,
+    pub level: u32,
+    pub xp: u64,
+    pub origin: &'a str,
+    pub background: &'a str,
+    pub kind: OriginKind,
+    pub facts: &'a CharacterFacts,
+    pub plan: &'a SkillPlan,
+    pub perks: &'a [Perk],
+    pub ranks: &'a BTreeMap<i64, u32>,
+    pub choices: &'a BTreeMap<i64, String>,
+    pub traits: &'a HashMap<i64, TraitRow>,
+    pub inventory: &'a Inventory,
+    pub details: &'a ItemDetails,
+    pub names: &'a ItemNames,
+    pub pieces: &'a [ApparelPiece],
+    pub loadout: &'a Loadout,
+    pub skills: &'a [SkillRow],
+    pub attributes: &'a [SpecialRow],
+}
+
+fn section(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(px(ui, 10.0));
+    ui.label(egui::RichText::new(title).heading());
+    ui.separator();
+}
+
+fn kv(ui: &mut egui::Ui, key: &str, value: impl Into<String>) {
+    ui.label(key);
+    ui.label(egui::RichText::new(value.into()).strong());
+    ui.end_row();
+}
+
+fn resistance(value: i32) -> String {
+    if value >= IMMUNE {
+        "immune".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
+fn range_name(code: &str) -> &str {
+    match code {
+        "C" => "Close",
+        "M" => "Medium",
+        "L" => "Long",
+        "R" => "Reach",
+        "X" => "Extreme",
+        "" => "-",
+        other => other,
+    }
+}
+
+/// Two-letter skill names for the weapons table.
+fn skill_short(skill: Skill) -> &'static str {
+    match skill {
+        Skill::Athletics => "At",
+        Skill::BigGuns => "BG",
+        Skill::EnergyWeapons => "EW",
+        Skill::Explosives => "Ex",
+        Skill::MeleeWeapons => "MW",
+        Skill::SmallGuns => "SG",
+        Skill::Throwing => "Th",
+        Skill::Unarmed => "Un",
+        other => other.name(),
+    }
+}
+
+/// Widest line in the qualities column: "Close Quarters" plus a comma and
+/// a space.
+const QUALITY_LINE: usize = 16;
+
+/// Packs names onto lines of at most `width` characters, comma separated,
+/// so a long list wraps between names rather than inside one.
+fn wrap_list(items: &[String], width: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for (i, item) in items.iter().enumerate() {
+        let piece = if i + 1 < items.len() { format!("{item},") } else { item.clone() };
+        if line.is_empty() {
+            line = piece;
+        } else if line.chars().count() + 1 + piece.chars().count() <= width {
+            line.push(' ');
+            line.push_str(&piece);
+        } else {
+            lines.push(std::mem::take(&mut line));
+            line = piece;
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+fn with_value(name: &str, value: Option<i64>) -> String {
+    fallout_core::show_with_value(name, value)
+}
+
+/// Total carried weight: weapons and their mods, apparel, gear, consumables,
+/// ammo and robot modules (each item's weight times its quantity).
+pub fn carried_weight(inv: &Inventory, details: &ItemDetails) -> i64 {
+    let mut total = 0;
+    for weapon in &inv.weapons {
+        total += details.weapons.get(&weapon.weapon_id).map(|w| w.weight).unwrap_or(0);
+        for mod_id in &weapon.mod_ids {
+            total += details.mods.get(mod_id).map(|m| m.weight).unwrap_or(0);
+        }
+    }
+    for id in &inv.apparel {
+        total += details.apparel_weight.get(id).copied().unwrap_or(0);
+    }
+    for id in &inv.robot_modules {
+        total += details.module_weight.get(id).copied().unwrap_or(0);
+    }
+    for (id, qty) in &inv.consumables {
+        total += details.consumable_weight.get(id).copied().unwrap_or(0) * *qty as i64;
+    }
+    for (id, qty) in &inv.gear {
+        total += details.gear_weight.get(id).copied().unwrap_or(0) * *qty as i64;
+    }
+    for (id, qty) in &inv.ammo {
+        total += details.ammo_weight.get(id).copied().unwrap_or(0) * *qty as i64;
+    }
+    total
+}
+
+/// One weapon as the sheet shows it, perk bonuses included.
+struct WeaponRow {
+    name: String,
+    skill: String,
+    tn: String,
+    tagged: bool,
+    damage: String,
+    effects: String,
+    damage_type: String,
+    rate: String,
+    range: String,
+    qualities: String,
+    ammo: String,
+    weight: String,
+    /// The attached mods and what each does, for a tooltip.
+    mods: String,
+}
+
+fn weapon_rows(
+    weapons: &[WeaponItem],
+    facts: &CharacterFacts,
+    plan: &SkillPlan,
+    details: &ItemDetails,
+    names: &ItemNames,
+) -> Vec<WeaponRow> {
+    // what the character is right now (Adrenaline Rush), then per-weapon perk bonuses
+    let eff = effective_facts(facts);
+    let facts = &eff;
+    let stats = derive(facts);
+    let mut rows = Vec::new();
+    for weapon in weapons {
+        let Some(detail) = details.weapons.get(&weapon.weapon_id) else {
+            rows.push(WeaponRow {
+                name: format!("weapon {}", weapon.weapon_id),
+                skill: "-".into(),
+                tn: "-".into(),
+                tagged: false,
+                damage: String::new(),
+                effects: String::new(),
+                damage_type: String::new(),
+                rate: String::new(),
+                range: String::new(),
+                qualities: String::new(),
+                ammo: "-".into(),
+                weight: String::new(),
+                mods: String::new(),
+            });
+            continue;
+        };
+        let skill = Skill::from_id(detail.skill_id);
+
+        // the weapon's own numbers, then each attached mod in turn
+        let mut modded = WeaponStats {
+            damage: detail.damage.trim().parse::<i64>().ok(),
+            damage_type: detail.damage_type.clone(),
+            rate: detail.rate,
+            range: detail.range.clone(),
+            effects: detail.effects.clone(),
+            qualities: detail.qualities.clone(),
+            ammo: None,
+            notes: Vec::new(),
+        };
+        let mut weight = detail.weight;
+        let mut prefixes: Vec<String> = Vec::new();
+        let mut mod_lines: Vec<String> = Vec::new();
+        for mod_id in &weapon.mod_ids {
+            if let Some(m) = details.mods.get(mod_id) {
+                apply_mod(&mut modded, &m.effects, &details.effect_names);
+                weight += m.weight;
+                if !m.prefix.trim().is_empty() {
+                    prefixes.push(m.prefix.trim().to_string());
+                }
+                mod_lines.push(format!("{}: {}", m.name, m.effects.join(", ")));
+            }
+        }
+        let name = if prefixes.is_empty() {
+            detail.name.clone()
+        } else {
+            format!("{} {}", prefixes.join(" "), detail.name)
+        };
+
+        let (skill_name, tn, tagged) = match skill {
+            Some(skill) => (
+                skill_short(skill).to_string(),
+                (facts.special[skill.attribute()] + plan.effective(skill)).to_string(),
+                plan.is_tagged(skill),
+            ),
+            None => ("-".to_string(), "-".to_string(), false),
+        };
+        // perks look at the modded weapon (a mod can make it two-handed or
+        // raise its rate past Commando's threshold)
+        let has_quality = |q: &str| modded.qualities.iter().any(|(n, _)| n.eq_ignore_ascii_case(q));
+        let bonus = weapon_bonus(
+            facts,
+            &WeaponInfo {
+                name: detail.name.clone(),
+                skill_id: detail.skill_id,
+                rate: modded.rate,
+                two_handed: has_quality("Two-Handed"),
+                blast: has_quality("Blast"),
+            },
+        );
+        // melee and unarmed bonus dice are folded into the number
+        let melee = stats.melee_damage;
+        let melee_bonus = match skill {
+            Some(Skill::MeleeWeapons) => melee.base as i64,
+            Some(Skill::Unarmed) => (melee.base + melee.unarmed_extra) as i64,
+            _ => 0,
+        };
+        let damage = match modded.damage {
+            Some(n) => format!("{} CD", n + bonus.extra_cd as i64 + melee_bonus),
+            None if melee_bonus > 0 => format!("{} CD +{melee_bonus}", detail.damage),
+            None => format!("{} CD", detail.damage),
+        };
+        let mut shown_effects = modded.effects.clone();
+        apply_to_effects(&mut shown_effects, &bonus);
+        let effects: Vec<String> = shown_effects.iter().map(|(n, val)| with_value(n, *val)).collect();
+        let mut shown_qualities = modded.qualities.clone();
+        apply_to_qualities(&mut shown_qualities, &bonus);
+        let qualities: Vec<String> = shown_qualities.iter().map(|(n, val)| with_value(n, *val)).collect();
+        // rules-text mod effects stay out of the column (it is kept narrow);
+        // they are in the mods tooltip on the weapon name
+        let ammo = match &modded.ammo {
+            Some(a) => a.clone(),
+            None => detail
+                .ammo_id
+                .and_then(|id| names.ammo.get(&id).cloned())
+                .unwrap_or_else(|| "-".to_string()),
+        };
+        rows.push(WeaponRow {
+            name,
+            skill: skill_name,
+            tn,
+            tagged,
+            damage,
+            effects: effects.join(", "),
+            damage_type: modded.damage_type.clone(),
+            rate: (modded.rate + bonus.rate as i64).to_string(),
+            range: if modded.range.is_empty() { "-".to_string() } else { modded.range.clone() },
+            qualities: wrap_list(&qualities, QUALITY_LINE),
+            ammo,
+            weight: weight.to_string(),
+            mods: mod_lines.join("\n"),
+        });
+    }
+    rows
+}
+
+/// Layout pixels the full table needs before it is cut off.
+const WEAPON_TABLE_WIDTH: f32 = 1150.0;
+
+/// The weapons table, shared by the review page and the character sheet.
+/// Wide enough: one row per weapon. Narrower: one card per weapon, so
+/// nothing is hidden behind a scroll bar.
+pub fn weapons_table(
+    ui: &mut egui::Ui,
+    id: &str,
+    weapons: &[WeaponItem],
+    facts: &CharacterFacts,
+    plan: &SkillPlan,
+    details: &ItemDetails,
+    names: &ItemNames,
+) {
+    let rows = weapon_rows(weapons, facts, plan, details, names);
+    if ui.available_width() >= px(ui, WEAPON_TABLE_WIDTH) {
+        egui::Grid::new((id, "weapons_grid")).num_columns(12).striped(true).show(ui, |ui| {
+            for head in [
+                "weapon", "skill", "TN", "T", "damage", "effects", "type", "rate", "range",
+                "qualities", "ammo", "weight",
+            ] {
+                ui.label(crate::widgets::header(ui, head));
+            }
+            ui.end_row();
+            for row in &rows {
+                let name = ui.label(&row.name);
+                if !row.mods.is_empty() {
+                    let _ = name.on_hover_text(&row.mods);
+                }
+                ui.label(&row.skill);
+                ui.label(&row.tn);
+                ui.label(if row.tagged { "*" } else { "" });
+                ui.label(&row.damage);
+                ui.label(&row.effects);
+                ui.label(&row.damage_type);
+                ui.label(&row.rate);
+                ui.label(&row.range);
+                ui.label(&row.qualities);
+                ui.label(&row.ammo);
+                ui.label(&row.weight);
+                ui.end_row();
+            }
+        });
+        return;
+    }
+    for row in &rows {
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(&row.name).strong());
+            ui.horizontal_wrapped(|ui| {
+                let tagged = if row.tagged { " (tagged)" } else { "" };
+                ui.label(format!("{}: TN {}{tagged}", row.skill, row.tn));
+                ui.separator();
+                ui.label(format!("damage {} {}", row.damage, row.damage_type));
+                ui.separator();
+                ui.label(format!("rate {}", row.rate));
+                ui.separator();
+                ui.label(format!("range {}", range_name(&row.range)));
+                ui.separator();
+                ui.label(format!("weight {}", row.weight));
+            });
+            if !row.effects.is_empty() {
+                ui.label(format!("effects: {}", row.effects));
+            }
+            if !row.qualities.is_empty() {
+                ui.label(format!("qualities: {}", row.qualities.replace('\n', " ")));
+            }
+            ui.label(format!("ammo: {}", row.ammo));
+            if !row.mods.is_empty() {
+                ui.label(egui::RichText::new(row.mods.replace('\n', "; ")).weak());
+            }
+        });
+    }
+}
+
+pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
+    let stats = derive(v.facts);
+
+    ui.heading("character review");
+    ui.label("check everything below, then accept the character");
+
+    // ---- identity, in two or more columns
+    section(ui, "identity");
+    let m = stats.melee_damage;
+    let mut melee = format!("+{} CD", m.base);
+    if m.unarmed_extra > 0 {
+        melee.push_str(&format!(", unarmed +{} CD", m.unarmed_extra));
+    }
+    if m.sneak_attack_extra > 0 {
+        melee.push_str(&format!(", sneak attacks +{} CD", m.sneak_attack_extra));
+    }
+    let pairs: Vec<(String, String)> = vec![
+        ("name".to_string(), if v.name.is_empty() { "(unnamed)".to_string() } else { v.name.to_string() }),
+        ("level".to_string(), v.level.to_string()),
+        ("xp".to_string(), v.xp.to_string()),
+        ("origin".to_string(), v.origin.to_string()),
+        ("background".to_string(), v.background.to_string()),
+        ("poison damage resistance".to_string(), resistance(stats.damage_resistance.poison)),
+        ("defense".to_string(), stats.defense.to_string()),
+        ("initiative".to_string(), stats.initiative.to_string()),
+        ("health".to_string(), stats.max_health.to_string()),
+        ("melee modifier".to_string(), melee),
+    ];
+    pairs_grid(ui, "review_identity", &pairs);
+
+    // ---- special, one line like the sheet
+    section(ui, "special");
+    let values: Vec<(Attribute, i32)> = Attribute::ALL.iter().map(|a| (*a, v.facts.special[*a])).collect();
+    special_strip(ui, &values);
+    ui.label(format!("luck points: {}", stats.max_luck_points));
+
+    // ---- skills
+    section(ui, "skills");
+    let mut any = false;
+    egui::Grid::new("review_skills").num_columns(4).striped(true).show(ui, |ui| {
+        for skill in Skill::ALL {
+            let value = v.plan.effective(skill);
+            if value == 0 && !v.plan.is_tagged(skill) {
+                continue;
+            }
+            any = true;
+            let name = v
+                .skills
+                .iter()
+                .find(|r| r.id == skill.id())
+                .map(|r| r.name.as_str())
+                .unwrap_or(skill.name());
+            ui.label(name);
+            ui.label(egui::RichText::new(value.to_string()).strong());
+            ui.label(egui::RichText::new(skill.attribute().abbreviation()).weak());
+            ui.label(if v.plan.is_tagged(skill) { "tagged" } else { "" });
+            ui.end_row();
+        }
+    });
+    if !any {
+        ui.label("no skills have points");
+    }
+
+    // ---- damage resistance and equipment
+    section(ui, "damage resistance");
+    ui.label("the best equipment is worn: physical first, then energy, then radiation");
+    if v.kind.is_robot() {
+        ui.label("robots wear robot armor only");
+    }
+    ui.add_space(px(ui, 4.0));
+    egui::Grid::new("review_limbs").num_columns(5).striped(true).show(ui, |ui| {
+        ui.label(egui::RichText::new("location").strong());
+        ui.label(egui::RichText::new("physical").strong());
+        ui.label(egui::RichText::new("energy").strong());
+        ui.label(egui::RichText::new("radiation").strong());
+        ui.label(egui::RichText::new("worn").strong());
+        ui.end_row();
+        for (limb, dr) in &v.loadout.limbs {
+            ui.label(limb.name());
+            ui.label(dr.physical.to_string());
+            ui.label(dr.energy.to_string());
+            ui.label(dr.radiation.to_string());
+            let worn: Vec<&str> = v
+                .loadout
+                .equipped
+                .iter()
+                .filter_map(|i| v.pieces.get(*i))
+                .filter(|p| p.covers.contains(limb))
+                .map(|p| p.name.as_str())
+                .collect();
+            ui.label(if worn.is_empty() { "-".to_string() } else { worn.join(", ") });
+            ui.end_row();
+        }
+    });
+    ui.add_space(px(ui, 6.0));
+    if v.pieces.is_empty() {
+        ui.label("no apparel");
+    }
+    for (i, piece) in v.pieces.iter().enumerate() {
+        let worn = v.loadout.equipped.contains(&i);
+        let covers: Vec<&str> = piece.covers.iter().map(|l| l.name()).collect();
+        ui.label(format!(
+            "{} {} ({}): covers {}; DR {}/{}/{}",
+            if worn { "[worn]" } else { "[not worn]" },
+            piece.name,
+            piece.kind.label(),
+            if covers.is_empty() { "nothing".to_string() } else { covers.join(", ") },
+            piece.physical,
+            piece.energy,
+            piece.radiation
+        ));
+    }
+
+    // ---- weapons
+    section(ui, "weapons");
+    if v.inventory.weapons.is_empty() {
+        ui.label("no weapons");
+    } else {
+        weapons_table(ui, "review", &v.inventory.weapons, v.facts, v.plan, v.details, v.names);
+        ui.label(
+            egui::RichText::new("melee and unarmed weapons include your melee modifier; mod effects are listed, not yet applied to the numbers")
+                .weak(),
+        );
+    }
+
+    // ---- inventory, organised like the sheet
+    section(ui, "inventory");
+    ui.label(format!("caps {}", v.inventory.caps));
+    let name_of = |map: &HashMap<i64, String>, id: i64, what: &str| {
+        map.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"))
+    };
+    let stack_rows = |items: &BTreeMap<i64, u32>, names: &HashMap<i64, String>, weights: &HashMap<i64, i64>, what: &str| {
+        items
+            .iter()
+            .map(|(id, qty)| {
+                (
+                    name_of(names, *id, what),
+                    weights.get(id).copied().unwrap_or(0).to_string(),
+                    qty.to_string(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    inv_table(ui, "ammo", "ammo", stack_rows(&v.inventory.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "quantity");
+    let worn_ids: Vec<i64> = v
+        .loadout
+        .equipped
+        .iter()
+        .filter_map(|i| v.pieces.get(*i))
+        .map(|p| p.id)
+        .collect();
+    let apparel_rows: Vec<(String, String, String)> = v
+        .inventory
+        .apparel
+        .iter()
+        .map(|id| {
+            (
+                name_of(&v.names.apparel, *id, "apparel"),
+                v.details.apparel_weight.get(id).copied().unwrap_or(0).to_string(),
+                if worn_ids.contains(id) { "[x]".to_string() } else { "[ ]".to_string() },
+            )
+        })
+        .collect();
+    inv_table(ui, "apparel", "apparel", apparel_rows, "equipped");
+    inv_table(
+        ui,
+        "consumables",
+        "consumable",
+        stack_rows(&v.inventory.consumables, &v.names.consumables, &v.details.consumable_weight, "consumable"),
+        "quantity",
+    );
+    let module_rows: Vec<(String, String, String)> = v
+        .inventory
+        .robot_modules
+        .iter()
+        .map(|id| {
+            (
+                name_of(&v.names.robot_modules, *id, "module"),
+                v.details.module_weight.get(id).copied().unwrap_or(0).to_string(),
+                "1".to_string(),
+            )
+        })
+        .collect();
+    inv_table(ui, "modules", "module", module_rows, "quantity");
+    inv_table(ui, "gear", "gear", stack_rows(&v.inventory.gear, &v.names.gear, &v.details.gear_weight, "gear"), "quantity");
+    if !v.inventory.misc.is_empty() {
+        ui.add_space(px(ui, 4.0));
+        ui.label(egui::RichText::new("misc").strong());
+        for text in &v.inventory.misc {
+            ui.label(text.as_str());
+        }
+    }
+    if v.inventory.junk > 0 {
+        ui.label(format!("junk: {}", v.inventory.junk));
+    }
+    ui.add_space(px(ui, 6.0));
+    ui.label(
+        egui::RichText::new(format!(
+            "weight {} / {}",
+            carried_weight(v.inventory, v.details),
+            stats.max_carry_weight
+        ))
+        .strong(),
+    );
+
+    // ---- traits and perks, like the sheet
+    section(ui, "traits");
+    ui.label(format!("{} ({})", v.kind.label(), v.origin));
+    ui.horizontal_wrapped(|ui| {
+        for id in &v.facts.trait_ids {
+            match v.traits.get(id) {
+                Some(t) => expander(ui, &t.name, &t.description),
+                None => {
+                    ui.label(format!("trait {id}"));
+                }
+            }
+        }
+    });
+    section(ui, "perks");
+    let mut taken: Vec<(&Perk, u32)> = v
+        .perks
+        .iter()
+        .filter_map(|p| v.ranks.get(&p.id).map(|r| (p, *r)))
+        .filter(|(_, r)| *r > 0)
+        .collect();
+    taken.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+    if taken.is_empty() {
+        ui.label("no perks");
+    }
+    let perk_cols = crate::layout::columns_that_fit(ui, 420.0, 3);
+    ui.columns(perk_cols, |cols| {
+        for (i, (perk, rank)) in taken.iter().enumerate() {
+            let ui = &mut cols[i % perk_cols];
+            let title = if perk.ranks > 1 {
+                format!("{} (rank {}/{})", perk.name, rank, perk.ranks)
+            } else {
+                perk.name.clone()
+            };
+            let mut text = fallout_core::render_description(&perk.description, *rank);
+            if let Some(choice) = v.choices.get(&perk.id) {
+                text.push_str(&format!("\nyour choice: {choice}"));
+            }
+            expander(ui, &title, &text);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn qualities_wrap_between_names() {
+        assert_eq!(wrap_list(&list(&["Close Quarters", "Reliable"]), 16), "Close Quarters,\nReliable");
+        assert_eq!(wrap_list(&list(&["Accurate", "Recon"]), 16), "Accurate, Recon");
+        assert_eq!(wrap_list(&list(&[]), 16), "");
+        assert_eq!(wrap_list(&list(&["Two-Handed"]), 16), "Two-Handed");
+    }
+
+    #[test]
+    fn weapon_skills_are_two_letters() {
+        assert_eq!(skill_short(Skill::SmallGuns), "SG");
+        assert_eq!(skill_short(Skill::Athletics), "At");
+        assert_eq!(skill_short(Skill::Unarmed), "Un");
+    }
+}

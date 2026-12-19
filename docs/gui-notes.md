@@ -1,0 +1,436 @@
+# fallout_app: notes (0.5.3)
+
+    cargo run -p fallout_app --release      # binary: fallout_2d20
+    cargo test -p fallout_app
+
+Settings are stored in `<config dir>/fallout_2d20/settings.json`
+(`~/.config/...` on Linux, `%APPDATA%` on Windows).
+
+## What is in the shell
+
+* top bar: theme (radio buttons when the window is wide, a dropdown when not;
+  `custom` is a button that opens the palette editor), CRT toggle, settings, about
+* six themes (capital, mojave, commonwealth, nuclear winter, nuclear shadow,
+  custom). The first time `custom` is picked it starts as a copy of the active
+  theme; named palettes can be saved, loaded and deleted
+* settings window: database path (with connect), font file, font size, every
+  CRT parameter from the spec, reset button, shader status line
+* about pop-up (placeholder text)
+* main menu: new character, manage characters, manage parties, manage players,
+  exit. Plain buttons, so Tab / Shift+Tab / arrows / Space / Enter work. The
+  other screens are placeholders with a back button (Esc also goes back)
+* database: on start it checks the file. An older file triggers a prompt that
+  backs the file up (`<name>.bak-<unix seconds>`), then migrates it. The status
+  line under the menu shows the state
+* window starts at 1366x1024, minimum 800x600
+
+## New character (0.1.2)
+
+* **setup page**: pick a player (default "no player", or create one) and a
+  party (default "no party", or create one with the sourcebooks it may use)
+* **tabs** across the top (origin select, special assignment, skill assignment,
+  perk select, stat calculation, background select, character review) and
+  back / next buttons along the bottom, always visible. A tab is enabled only
+  when every page before it is complete; the next button names its target
+* **origin select**: name, starting level (minimum 1; the character starts
+  with that level's xp), an origin dropdown grouped by sourcebook with origins
+  from disabled sourcebooks shown but not selectable (and saying why). Choosing
+  an origin shows its description and trait. Origins that can be ghouls get a
+  checkbox that replaces the trait with the ghoul trait; origins with several
+  trait options need exactly two picked
+* pressing next saves the character (row + traits) to the database; going back
+  and changing things updates the same character, and the later tabs lock until
+  next is pressed again. The pages after origin are placeholders
+* the name is not required to move on (the spec's conditions are only the
+  origin and the trait picks)
+
+## SPECIAL assignment (0.1.3)
+
+* pick Balanced / Focused / Specialized / Custom (the arrays are shown in the
+  radio labels). Presets show `Available: [6] [6] ...`; each attribute has a
+  dropdown with each remaining value once (a `-` entry puts a value back).
+  Custom shows `Points remaining`, `[-] value [+]` per attribute, every value
+  starting at 5 (minimum 4, maximum 10)
+* each row ends with `-> final (+modifier)` and the attribute's maximum.
+  Modifiers are the origin bonus (super mutants and nightkin: +2 STR and END,
+  and INT/CHA capped at 6 or 8, so presets only offer values that fit), plus
+  Gifted. Hover an attribute for its description from the database
+* Gifted (trait 7): choose two attributes; each gets +1 unless it is already
+  at its maximum
+* moving on needs every value assigned (and both gifted picks when the trait
+  is there). Next saves the final SPECIAL and the gifted picks. Changing the
+  origin later rebuilds the page when it changes the limits or the gifted
+  trait; otherwise your assignment is kept and the page just needs saving again
+* Intense Training (perk 45) boosts are applied on the perk page (0.1.5); the
+  SPECIAL page already includes them in its numbers and leaves the saved
+  `training` counts alone
+* not done yet: reopening a half-finished character does not restore the
+  assignment (only the final values are stored), which matters once "continue a
+  character" exists
+
+## Skill assignment (0.1.4)
+
+* **tag skills** first: one dropdown per slot. Slots from traits come first
+  (Educated, Vault Kid, More Than Human: any skill; Good Natured: two from
+  speech / medicine / repair / science / barter; the two Chain traits: energy
+  weapons / science / repair; United We Stand: energy weapons / small guns).
+  The ghoul's survival tag is filled in and fixed. The three ordinary tag slots
+  stay locked until every trait slot is filled. A skill can be tagged once,
+  and Nomad cannot tag science
+* **points**: 9 + your final Intelligence, spent with `[-]` / `[+]` on each skill.
+  The row shows the governing attribute, the final value (`-> 5 (tagged +2)`),
+  the skill's maximum and the target number (attribute + skill). Hover a skill
+  for its attribute, examples and description from the database
+* **maximums**: the character's level clamped to 3..6, checked against the
+  final value (ranks + tag bonus), so a tagged skill's bought ranks stop 2
+  lower. Good Natured caps every skill outside its list at 4; Forced Evolution
+  and Stealth Boy Addict cap everything at 4
+* **tagging a skill that would end up over its maximum** takes back only as
+  many ranks as needed (not always 2) and returns them to the pool, with a
+  note on the page. If you want exactly 2 every time, say so
+* moving on needs every tag chosen and every point spent. Changing the level,
+  traits or Intelligence on an earlier page rebuilds this page
+* Skilled (perk 83) and Tag! (perk 92) belong to the perk page
+
+## Perk select (0.1.5)
+
+* **counters and filters** at the top: perks taken of the number owed (the
+  character's level plus one for the `Perk` trait). Filter boxes: `show taken`
+  (on by default), `only taken` (checking it checks the first; unchecking the
+  first unchecks it), `only eligible`, `only flagged`, one box per attribute
+  (off hides perks with a requirement in it) and `X` for perks with no
+  attribute requirement
+* **perks by sourcebook**, each with its levels per rank, ranks taken, the
+  description (per-rank text shows only unlocked ranks, `(Rank)` becomes the
+  number taken), requirements and limits, and the buttons `take` / `rank+`,
+  `drop` / `rank-`, `flag` / `unflag`. Perks from a disabled sourcebook are
+  shown and marked. A disabled `take` button explains why when hovered
+  (level, attribute, robot/ghoul/rad-immune/companion limits, mutually
+  exclusive perks, the book requirement, Adrenaline Rush at 10+ Strength, or
+  no picks left)
+* **perks that need a decision** open a pop-up:
+  * Intense Training: pick an attribute that is not at its maximum (dropping:
+    one it raised). Intelligence changes your skill points
+  * Skilled: +2 in one skill or +1 in two, only skills that would stay under
+    their maximum (dropping: choose which earlier selection to undo)
+  * Tag!: pick a skill to tag; ranks over the maximum go back to the pool
+    (dropping removes the tag)
+  * Black Widow / Lady Killer and Mechanical Menace / Class Freak: pick one
+    of the two (dropping shows what is removed)
+* perks reach back into the earlier pages: they change the final SPECIAL, the
+  skill pool and the tag slots. The skill assignment page keeps working with
+  those changes (an overspent pool shows how many ranks to take back)
+* moving on needs: exactly the owed number of perks, none of them failing its
+  requirements any more (for example after Strength changed), and the skill
+  pool settled. Next saves perks, flags, choices, boosts, skills, tags and
+  Skilled selections in one transaction
+* going back to change the origin, level or traits rebuilds the SPECIAL or
+  skill pages and clears the perk picks (flags stay)
+* known gap: perks that need a book can never be taken at creation, since
+  nothing links a book to its perk yet
+
+## Stat calculation (0.1.6)
+
+A read-only summary with nothing to decide (no conditions for moving on):
+
+* **derived stats**: max carry weight, max health, max luck points, defense,
+  initiative, the four damage resistances (99 shows as `immune`) and melee
+  damage (with the unarmed-only and sneak-attack-only extras when you have
+  them). The rules are in `core::derived`
+* **special**: the final value of each attribute
+* **skills**: every skill with points (or tagged), with its final value, the
+  governing attribute and a `tagged` marker
+* **perks**: each taken perk with its rank, the description for the ranks you
+  have, and your choices (either/or perks, Intense Training boosts, Skilled
+  selections, Tag! skills)
+
+Two rule points to confirm, since this page makes them visible:
+
+* the spec gives +1 radiation resistance to trait 13 (Good Natured); the code
+  uses trait 22 (Rad Sponge) because that is the trait named for it in your db
+* ghouls show radiation `immune` (but poison is not)
+
+## Background select (0.1.7)
+
+* a dropdown of the backgrounds for the chosen origin (from disabled
+  sourcebooks: shown, not selectable). Selecting one shows its description and
+  what you start with: caps, loose items, junk and gear
+* **weapons, apparel, consumables, robot modules**: items you always get are
+  listed; each either/or is a `choose one:` group of radio buttons, resolved by
+  `core::choices` (pairs, loops, "these two or that one", the leather armor
+  "torso or one arm and one leg", and "4 of one or 2 of another" for
+  consumables). A weapon listed twice with different mods is one weapon
+  carrying both
+* **ammo that comes with a weapon** is rolled once when the weapon becomes part
+  of your selection (`10+5CD` style quantities; a combat die is worth 1, 2, 0,
+  0, 1, 1) and shown under "ammo for your weapons"
+* **rolls**: one row per roll the background gets on each table (trinket, food,
+  foraged food, beverage, chem, ammo, aid, oddity, outcast), each with a roll /
+  reroll button and the result. Food, beverage, chem, aid and ammo are 2d20,
+  foraging, trinket and outcast a d20, the oddity table 3d20. Rolls can find
+  consumables, gear, ammo, caps, pre-war money, robot modules, weapons,
+  apparel or text
+* moving on needs a background, every either/or settled and every roll made.
+  Next saves the background and replaces the character's starting items
+  (weapons with their mods, apparel, consumables, gear, ammo, robot modules)
+  plus caps and loose items in one transaction
+
+Decisions to check:
+
+* money from a roll adds to caps, but **pre-war money** is saved as a loose item
+  ("Pre-war money: N") since the database has no column for it
+* a background's **junk** count is saved to the common junk column
+  (`junk_c`); the spec does not say which junk type it is
+* the old code summed money dice as 0-19 per die; this uses 1-20, like every
+  other d20 roll
+* nothing is equipped yet (apparel and modules are saved unequipped)
+
+## Character review and acceptance (0.1.8)
+
+The last tab is a read-only review. The bottom button is `accept character`
+(instead of next), enabled once every page before it is complete.
+
+* **identity**: name, level, xp (level * (level - 1) * 50), origin, background,
+  poison resistance, defense, initiative, health and the melee modifier
+* **special** with the number of luck points; **skills** with points, tagged
+  ones marked
+* **damage resistance**: a row per limb the character has (by origin: robots
+  show body, optics, arms, thruster, wheel or tracks as in the spec), with the
+  resistance the worn apparel gives. The best equipment is worn automatically:
+  most physical resistance, then energy, then radiation, ties going to fewer
+  pieces. Layering: a limb takes one outfit, or one clothing piece plus one
+  armor piece, plus one headgear piece; robots wear robot armor only; power
+  armor and dog armor are never worn. Every piece is listed as worn or not
+  worn with what it covers
+* **weapons** table: name (with its mods), skill, target number (attribute +
+  skill), tagged, damage (in combat dice; melee and unarmed weapons add your
+  melee modifier), effects, damage type, fire rate, range, qualities, ammo,
+  weight. Mod effects are listed, not yet applied to the numbers (the spec
+  marks that as a TODO)
+* **traits and perks**: the kind of character with the origin in brackets,
+  every trait with its description, every perk with its rank and choice
+* **inventory**: weight and quantity of ammo, apparel, consumables, robot
+  modules and gear, then caps and loose items, and current weight against max
+  weight. Current weight adds weapons (and mods), apparel, gear, consumables,
+  ammo and modules, each weight times quantity
+
+Accepting saves the worn apparel (duplicates handled), sets starting health
+and luck points on the character and marks it accepted. The spec says review
+should open the character sheet; that does not exist yet (0.2.5), so a
+"character created" screen with a main menu button comes up instead.
+
+## How the CRT effect works
+
+egui cannot post-process its own output, so the last thing drawn each frame is
+a paint callback in the top layer. It copies the finished frame out of the
+framebuffer, clears it and draws the copy through the shader (distortion,
+chromatic aberration, scanlines, roll bar, phosphor tint, vignette).
+
+Distortion moves things, so pointer positions are pushed through the same
+function the shader uses (`crt::remap_pointer`, applied in `raw_input_hook`
+before egui sees the event), and the OS cursor is replaced by a cursor drawn in
+UI space, which the shader bends along with everything else.
+
+Needs OpenGL 3.3. If the shader fails to compile the UI is drawn without the
+effect and the settings window shows the error.
+
+## Not verified
+
+Nothing here has been compiled or run (no Rust toolchain where it was written),
+and the GL pass is the part most likely to need a fix. It targets
+`eframe`/`egui` 0.31; if your other projects use a different version a few
+names may differ. If the CRT looks washed out, black or misaligned, tell me
+what you see.
+
+## Manage characters, opening and the sheet (0.2.0)
+
+* `manage_page.rs`: list from `Db::list_characters` (name, player, party,
+  origin, level, ready/unfinished). Buttons: back (Esc), open/continue,
+  duplicate, delete (with a confirmation window). Import opens a window
+  asking for a file path (0.2.3).
+* `Creation::from_record` opens a saved character. Accepted ones go straight
+  to the sheet. Unfinished ones are rebuilt page by page (origin, SPECIAL,
+  skills, perks, background) and each page counts as saved only if its data
+  was stored and still passes its checks; the character then resumes at the
+  first page that is not saved.
+* SPECIAL comes back as custom values: only the final numbers are stored, not
+  the array they were assigned from.
+* The background page cannot rebuild its choices and rolls (not stored). A
+  reopened character keeps its inventory; picking the background again from
+  the list redoes the choices.
+* `sheet_page.rs`: read-only sheet. Identity, origin/background/notes
+  expanders, SPECIAL, skills with luck points, combat block with the limb
+  grid, weapons table (shared with the review page through
+  `review_page::weapons_table`), inventory, traits and perks.
+  The export, notes, xp, hp/lp, equip and add/remove buttons arrive in 0.2.4 and
+  0.3.x; export and level up are shown disabled.
+* Nothing in 0.2.0 has been compiled by the author; it is the next thing to
+  build and run.
+
+## Export and import (0.2.3, 0.2.4)
+
+* Export: the sheet's export button opens a window with a path (default:
+  Documents or home, named after the character). Saving over an existing file
+  asks for a second press. There is no native file dialog yet; a path box
+  needs no extra dependencies. `rfd` can replace it later.
+* Import: manage characters, import, type the path. The file becomes a new
+  character with a new id, owned by the default "no player" and "no party".
+* The format lives in `db/src/transfer.rs` (`format_version` 1). Items, perks
+  and traits are stored by database id, so files import cleanly only into a
+  database with the same catalog. Bad files are refused with a message and
+  nothing is written.
+
+## Player and party (manage characters)
+
+* "player / party" on the manage characters screen opens a window with a
+  player and a party drop-down (including the default "no player" and "no
+  party"). Saving calls `Db::set_character_owner`. Import selects the new
+  character, so importing and then reassigning is two clicks.
+* Moving a character to a party with different sourcebooks does not check
+  that its origin, background or perks are still allowed there.
+
+## Sheet editing (0.3.1 - 0.3.3)
+
+* Equip / unequip (0.3.1): the `[x]` / `[ ]` toggles in the apparel and
+  module tables. Putting apparel on goes through `fallout_core::can_equip`
+  (one outfit, or one clothing plus one armor, plus one headgear per limb;
+  robots wear robot armor, others do not; dog and power armor are refused).
+  A refused item shows a message at the top of the sheet. The limb blocks now
+  show exactly what is worn, not the best possible set.
+  Taking apparel off is always allowed.
+* hp, lp, rp (0.3.2): `[-]` / `[+]` steppers. lp and hp stay between 0 and
+  their maximum; radiation has no maximum.
+* xp (0.3.3): "add / remove xp" opens a window with an amount and add /
+  remove buttons. xp never drops below 0. The level does not change on its
+  own; the level-up workflow is 0.4.x and the button stays disabled until then.
+  Caps use the same window.
+* Notes: the notes button opens a text window; saving writes to the database.
+* Every change is written to the database first and the screen copy updated
+  only if that succeeded. Apparel and modules are addressed by position in
+  the order they were added (`ORDER BY id`).
+
+## Level up and de-level (0.4.1 - 0.4.5)
+
+* The sheet's xp line turns into a **level up** button when xp reaches the
+  next level (`xp_for_level`), and shows **de-level** when xp is below the
+  current level's threshold. Either opens a window (`levelup_flow.rs`) over
+  the sheet. Nothing is written until the last step is confirmed.
+* Level up (0.4.1 - 0.4.4): choose a skill to raise one rank (not past that
+  level's maximum, which includes the tag bonus); take the owed perk(s) (a
+  level, plus one for the "Perk" trait); review; accept. Several levels of
+  xp are taken one level at a time.
+* De-level (0.4.5): choose a skill rank to give back (every skill must fit
+  under the lower level's maximum afterwards), give back the perk rank(s)
+  that are no longer owed (what is left must still qualify), review, accept.
+  xp is left alone.
+* The skill ranks, perks and new level are written in one transaction
+  (`Db::save_level_change`, which reuses the perk-step writer).
+* Perks that need a decision of their own are handled in the perk step
+  (0.5.3): Intense Training (attribute raised or lowered, within the origin's
+  maximum), Skilled (+2 in one skill or +1 in two, or which selection to
+  undo), Tag! (the skill to tag, or removing the last perk tag) and the
+  either/or perks (the option, or removing it). The picks are applied in
+  order to a working copy (`levelup_flow::apply`), so each later pick sees the
+  attributes, tags and skills the earlier ones changed. The review step checks
+  that every perk kept still qualifies and refuses to accept otherwise.
+* Current hp and luck are not changed by a level change; use the steppers.
+* Rules live in `fallout_core::levelup` with unit tests.
+
+## Add / remove weapons and items (0.5.1, 0.5.2)
+
+* `items_window.rs`. "add / remove weapons" lists what is carried (with
+  remove) and the whole weapon catalog grouped by the skill each uses, with a
+  search box. Weapons are added without mods.
+* "add / remove items" has a tab for ammo, apparel, consumables, modules,
+  gear and misc. Stackable kinds show a quantity with `-` and `+`; going to 0
+  removes the item. Misc is a text box (Enter or add) with remove buttons.
+* Every change is written to the database and the character is read back, so
+  the sheet always shows what is stored. Sourcebook limits are not applied to
+  what can be added.
+* New items arrive not equipped; equip them with the sheet's toggles.
+
+## Perk effects on the sheet (0.5.4)
+- SPECIAL row shows effective values, `*` where Adrenaline Rush changes one.
+- Limb blocks show apparel + perk DR; poison DR includes Funky Duds.
+- `weapons_table` applies `weapon_bonus` (damage dice, vicious/piercing in effects, rate, unreliable removed).
+- Weight line includes junk (Pack Rat halves it). Inspirational shows a note only: party AP does not exist yet.
+
+## Scaling to the font size (0.6.1)
+- `scale.rs`: `px(ui, n)` / `px_ctx(ctx, n)` turn a layout number written for the 16 pt reference font into one for the current body font. All fixed gaps, column widths, scroll heights, dialog widths and menu buttons go through it.
+- `scale_spacing` (called from `apply_text_sizes`) scales egui's own padding, item spacing, widget heights and icon widths from egui's defaults by the same ratio, so buttons and rows grow with the text. At 16 pt nothing changes.
+- Factor is clamped to 0.5x..4x. New layout numbers should use `px`, not bare literals.
+- Left for 0.6.3: the top bar's `RADIO_MIN_WIDTH` and the window minimum size.
+
+## Reactive layout (0.6.3)
+- `layout.rs`: `columns_that_fit(ui, min_px, max)` says how many columns of at least `min_px` layout pixels fit the width left (scaled by the font size). `column_count_for` is the pure, tested version.
+- Sheet: skills and combat sit side by side from ~700 px of room and stack below that; perks use 1 to 3 columns of ~420 px. The top bar's theme radios switch to a dropdown below a font-scaled 780 px.
+- Rehoming (0.6.2) was dropped: the module layout is already organised by page.
+- Not done: a width cap/centering for very wide windows; the other pages already flow with the window. Window minimum stays 800x600.
+
+### 0.6.3 fixes
+- Creation tabs: the tab row sets `wrap_mode = Extend`, so each tab stays on one line and the row wraps between tabs.
+- Weapons table: wide enough (~1150 layout px) it is the 12-column grid; narrower, each weapon is a card with its stats on wrapped lines, so nothing is hidden. Rows are built once by `weapon_rows`.
+- Sheet columns: skills and combat sit side by side when each column gets ~460 layout px (was 700). egui measures in points, so on a scaled display (125%/150%) a 1366 px window is about 910 to 1090 points wide.
+
+## High DPI (0.6.4)
+- egui lays out in points and eframe takes the OS scale factor, so text, widgets, the software cursor and pointer remapping already follow the display scale. The CRT pass was the exception.
+- CRT scanlines: the shader now gets `u_px`, the display scale rounded to a whole number (`crt::scanline_scale`), so one scanline pair spans the same number of points at 100%, 150% and 200% instead of becoming hairlines on 4K. Whole numbers avoid shimmer at 125%/150%.
+- The CRT copy and viewport are in physical pixels (`viewport_in_pixels`), so the shader's resolution is already right.
+- First frame: if the 1366x1024 starting window is bigger than the monitor (in points), `fit_window` shrinks it once to fit (96% x 88% of the monitor, never below 800x600).
+- No separate UI-scale setting: the font-size slider scales layout and spacing (0.6.1).
+
+## UI/UX cleanup (0.7.0)
+- File dialogs: `files.rs` wraps `rfd` (system dialogs; the desktop portal on Linux). "browse..." buttons beside the database and font paths (settings), the import path, the export path and the CSV path. Typing a path still works.
+- Title bar: the OS bar is off by default (`with_decorations(false)` from the saved setting). `topbar::titlebar` draws a drag area (double-click maximizes) and minimize / maximize / close. The "system title bar" checkbox in the top bar switches live and is saved (`native_titlebar`). Windows resizes undecorated windows from the edges; on Linux, use the system title bar if edge-resizing does not work.
+- Content editor (`content_page.rs`, main menu "database content"): any table, search, paging, add / edit / delete a row, "use as new row", CSV import (header names the columns; all rows or none). Foreign key columns are drop-downs of the rows they point at (labelled by `name`/`title`), long text gets a multi-line box. The file is checkpointed and copied (`fallout_db::backup`) before the first change of each run. Generic SQL is built only from names read from the database's own catalogue, values are bound.
+- Perk cards are tinted: taken (green), eligible (blue), eligible with no picks left (amber), not eligible or book off (grey), taken but no longer qualifies (red); flagged cards get an amber outline. A key sits above the list.
+- Descriptions: `/n` and a literal backslash-n become line breaks (`fallout_core::fix_newlines`, applied when descriptions are loaded). `/n` followed by a letter or digit is left alone ("and/not").
+- Stat calculation and review: derived stats / identity use `widgets::pairs_grid` (two or more columns); SPECIAL is one wrapped line (`special_strip`); stats shows skills and perks side by side (stacked when narrow), taken perks as expanders in two or more columns; review lists the worn apparel next to each limb and follows the sheet's order and form for inventory (tables per category), traits (expanders) and perks (expanders in columns).
+
+## Sheet layout changes (0.7.1)
+- Header: name/player and xp/level on line one, party and xp-to-next / add-remove xp (and level up / de-level) on line two, export and notes stacked at the right. Origin and background share a line.
+- Luck points sit on the skills title row. Defense, initiative and melee modifier are on one row, poison dr, health and radiation below (3 columns).
+- Damage resistance blocks are three lines (limb, P/E/R, worn apparel) on a 3 by 4 grid: one block in a row goes in the middle column, two at the ends, three across (`block_columns`).
+- Equip refusals show under the apparel tables (`equip_note`), not at the top.
+- Apparel is grouped by type (armor, power armor, robot armor, headgear, outfit, clothing).
+- Junk: common / uncommon / rare steppers under caps (`set_junk`); the totals feed Junk Shield and Pack Rat.
+- Perk card tints are about half as strong.
+
+## Sheet alignment (0.7.2)
+- Header is three zones per line: name (with the back button) / xp and level / export on line one; party / xp to next and add-remove xp / notes on line two. The middle zone uses `widgets::centered_row`, which centres a row of mixed widgets using the width it took last frame.
+- Luck points follow LCK on the SPECIAL line. Skills get a fixed ~260 px slice; combat gets the rest. DR block lines are centred.
+- Inventory tables (and the equip tables) share column widths (`widgets::inv_widths`, `fixed_cell`) so name, weight and last columns line up across tables.
+- The add/remove items dialog groups apparel by type (armor, power armor, robot armor, headgear, outfit, clothing, dog armor), in both the carried list and the add list.
+
+### 0.7.3 fixes
+- Identity block: a right-to-left layout with centred alignment placed directly in a column takes the column's whole remaining height and centres in it, which pushed export halfway down the window. The right zones are now a one-row `horizontal` first. The close button is back at the top right with a fixed width; notes is offset by that width so it lines up with export.
+- Combat stats use the same `ui.columns(3)` as the DR blocks, each value centred, so they sit over the block columns.
+- 0.7.4: `fixed_cell` is a `horizontal` with a minimum width. The earlier version allocated a zero-height box, which clipped labels and made inventory rows uneven.
+
+## Notes round (0.7.5)
+- Creation: the bottom navigation buttons use `widgets::inverted` (text and background colours swapped).
+- Stat calculation: derived stats in the order max health, defense, initiative, melee damage, damage resistance (one line: `Ph: X  En: X  Rd: X  Po: X`), max carry weight, max luck points. Skills get a ~320 px slice and perks the rest.
+- Perk descriptions put each rank on its own line (`render_description`), on stat calculation, review and the sheet.
+- Weapons: mods are applied by `fallout_core::weapon_mods` before perks (damage set/add, rate, range steps C-M-L-X, damage type, ammo, gain/lose effects and qualities sorted by the `dam_effects` and `qualities` names, anything else kept as a note shown with the qualities). The weapon name carries the mods' prefixes; hovering it lists the mods. Values fill the "X" in names such as "Piercing X".
+- Sheet: origin, background and notes share a three-column line; the notes text shows under the notes button. Junk is one line: `junk: [-] X [+] common | ... uncommon | ... rare`. Table header rows use `widgets::header` (inverted colours) in the inventory and weapons tables and the skills table. Skills are one monospace line each, the name padded to the rank with dots.
+
+## 0.7.7
+- Stat calculation: the resistance line is labelled `DR`, immune shows as `imm`.
+- Sheet: the notes button is back on the second header line; the notes open as an expander under it, at the right of the origin / background line. Skill lines have a space after the tag column (`* Small Guns........3`).
+- Weapons table: skills as two letters (At, BG, EW, Ex, MW, SG, Th, Un), tagged column `T` with `*`, melee/unarmed bonus folded into the dice (`3 CD +2` -> `5 CD`), range as R/C/M/L/X, qualities wrapped between names at 16 characters (`wrap_list`). Rules-text mod effects show only in the weapon name's tooltip.
+
+## Manage players and parties (0.8.0)
+- `owners_page.rs`, one page type for both (`OwnerKind`). The list (with character counts) sits beside the selected entry, stacked when narrow.
+- Add (names must be new and not empty), rename, delete with confirmation. Deleting moves the characters to "no player" / "no party"; the defaults cannot be renamed or deleted.
+- Parties: sourcebook checkboxes when adding (all on by default) and for the selected party ("save sourcebooks"). Changing them does not recheck characters already in the party.
+- The selected entry lists its characters (level, origin, and the other of player/party); clicking one opens it (sheet, or creation where it stopped). Escape leaves the page unless a text box has focus.
+
+## Manage campaign: GM tools (1.1.0, 1.2.0)
+- Main menu "manage campaign" -> `campaign_page.rs`. Pick a party (the "no party" row is left out).
+- Party viewing: one card per character. The name opens the full sheet; "combat", "special / skills" and "weapons / gear" toggle panels under the card (any combination). Combat: defense, initiative, melee, poison DR and the per-limb DR table with worn apparel. Special / skills: the SPECIAL line (Adrenaline Rush applied) and every ranked or tagged skill with its TN. Weapons / gear: the shared weapons table, then worn apparel, ammo, consumables, gear, misc, caps and junk.
+- Party stat management: party AP (max 6, 7 with Inspirational in the party) and GM AP steppers saved to `parties.ap_players` / `ap_gm`; hp, luck and rads steppers on each card; XP and caps awards (negative takes away) for the ticked characters in one transaction. Cards show "level up ready"; levelling still happens on the sheet.
+
+## Consumables (1.4.0)
+- Sheet inventory: each consumable has a `use` button; hovering the name shows what it does and how long. Using one removes one, heals (never past max health), adds its rads, and, when it has rules-text effects, adds an active effect. Instant text effects (Antibiotics' "Cure Illness") are shown once in the note line instead.
+- "active effects" sits under the SPECIAL line: name, duration (brief / lasting / until ended) and effects, each with an `end` button. Effects are listed, not applied to the numbers.
+- Not yet: addiction rolls (1.5.0); effects are not exported with the character or shown on the campaign page.

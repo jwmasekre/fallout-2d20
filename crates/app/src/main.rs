@@ -1,0 +1,47 @@
+mod about;
+mod background_page;
+mod app;
+mod campaign_page;
+mod content_page;
+mod creation;
+mod files;
+mod crt;
+mod items_window;
+mod layout;
+mod levelup_flow;
+mod manage_page;
+mod menu;
+mod owners_page;
+mod perk_page;
+mod scale;
+mod review_page;
+mod settings;
+mod sheet_page;
+mod settings_ui;
+mod skills_page;
+mod special_page;
+mod stats_page;
+mod theme;
+mod topbar;
+mod widgets;
+
+use eframe::egui;
+
+fn main() -> eframe::Result {
+    let native_titlebar = settings::Settings::load().native_titlebar;
+    let options = eframe::NativeOptions {
+        // 4:3, ideal 1366x1024, minimum 800x600
+        viewport: egui::ViewportBuilder::default()
+            .with_title("fallout_2d20")
+            // the app draws its own title bar unless the setting says otherwise
+            .with_decorations(native_titlebar)
+            .with_inner_size([1366.0, 1024.0])
+            .with_min_inner_size([800.0, 600.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "fallout_2d20",
+        options,
+        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+    )
+}

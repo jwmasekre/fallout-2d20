@@ -1,0 +1,13 @@
+# build output
+/target
+
+# local data: databases, their WAL files and backups, exported characters
+*.db
+*.db-shm
+*.db-wal
+*.db.bak*
+*.db.*.bak
+/exports
+
+# fonts are shipped with releases, not kept in the repository
+/fonts

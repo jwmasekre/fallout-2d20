@@ -1,0 +1,606 @@
+//! Manage campaign: the GM's view of one party.
+//!
+//! * party viewing (1.1.0): one card per character, the name opening the
+//!   full sheet, with buttons for a combat summary, SPECIAL and skills, and
+//!   weapons and gear
+//! * party stat management (1.2.0): the party's and the GM's action points,
+//!   each character's health, luck and rads, and XP / caps awards for the
+//!   chosen characters
+//!
+//! Every change is written to the database first, then the copy on screen
+//! is updated.
+
+use std::collections::{HashMap, HashSet};
+
+use eframe::egui;
+use tokio::runtime::Runtime;
+
+use crate::review_page::weapons_table;
+use crate::scale::px;
+use crate::widgets::{header, special_strip};
+use fallout_core::derived::{xp_to_next_level, IMMUNE};
+use fallout_core::{
+    adjust, defences, derive, effective_facts, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Perk,
+    Skill, SkillPlan,
+};
+use fallout_db::{Db, DbError, ItemDetails, ItemNames, PartyRow, PlayerRow, NIL_ID};
+
+/// The players' action point pool holds at most this many (Inspirational
+/// adds one).
+pub const PARTY_AP_MAX: i64 = 6;
+
+/// The most the party pool may hold: six, plus one when anyone in the party
+/// has Inspirational.
+pub fn party_ap_max(members: &[&CharacterFacts]) -> i64 {
+    let inspired = members
+        .iter()
+        .any(|f| f.perk_rank(fallout_core::ids::perk::INSPIRATIONAL) > 0);
+    PARTY_AP_MAX + i64::from(inspired)
+}
+
+pub enum CampaignAction {
+    None,
+    Back,
+    Open(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Panel {
+    Combat,
+    SpecialSkills,
+    WeaponsGear,
+}
+
+impl Panel {
+    const ALL: [Panel; 3] = [Panel::Combat, Panel::SpecialSkills, Panel::WeaponsGear];
+
+    fn label(self) -> &'static str {
+        match self {
+            Panel::Combat => "combat",
+            Panel::SpecialSkills => "special / skills",
+            Panel::WeaponsGear => "weapons / gear",
+        }
+    }
+}
+
+/// One character in the party, with what its cards need.
+struct Member {
+    record: CharacterRecord,
+    /// `None` while the character has no SPECIAL (still in creation).
+    facts: Option<CharacterFacts>,
+    plan: Option<SkillPlan>,
+    worn: Vec<ApparelPiece>,
+    player: String,
+}
+
+/// A change to make once the frame is drawn.
+enum Change {
+    Health(usize, i64),
+    Luck(usize, i64),
+    Rads(usize, i64),
+    PartyAp(i64),
+    GmAp(i64),
+}
+
+pub struct CampaignPage {
+    loaded: bool,
+    parties: Vec<PartyRow>,
+    players: Vec<PlayerRow>,
+    perks: Vec<Perk>,
+    details: ItemDetails,
+    names: ItemNames,
+    party_id: Option<String>,
+    ap: (i64, i64),
+    members: Vec<Member>,
+    open: HashMap<String, HashSet<Panel>>,
+    chosen: HashSet<String>,
+    xp_text: String,
+    caps_text: String,
+    message: Option<(bool, String)>,
+}
+
+impl CampaignPage {
+    pub fn new() -> CampaignPage {
+        CampaignPage {
+            loaded: false,
+            parties: Vec::new(),
+            players: Vec::new(),
+            perks: Vec::new(),
+            details: ItemDetails::default(),
+            names: ItemNames::default(),
+            party_id: None,
+            ap: (0, 0),
+            members: Vec::new(),
+            open: HashMap::new(),
+            chosen: HashSet::new(),
+            xp_text: String::new(),
+            caps_text: String::new(),
+            message: None,
+        }
+    }
+
+    pub fn set_error(&mut self, text: String) {
+        self.say(false, text);
+    }
+
+    fn say(&mut self, ok: bool, text: impl Into<String>) {
+        self.message = Some((ok, text.into()));
+    }
+
+    fn load_catalog(&mut self, runtime: &Runtime, db: &Db) {
+        self.loaded = true;
+        let loaded = runtime.block_on(async {
+            Ok::<_, DbError>((
+                db.load_parties().await?,
+                db.load_players().await?,
+                db.load_perks().await?,
+                db.load_item_details().await?,
+                db.load_item_names().await?,
+            ))
+        });
+        match loaded {
+            Ok((parties, players, perks, details, names)) => {
+                // the GM tools are for real parties, not the "no party" row
+                self.parties = parties.into_iter().filter(|p| p.id != NIL_ID).collect();
+                self.players = players;
+                self.perks = perks;
+                self.details = details;
+                self.names = names;
+                if self.party_id.is_none() {
+                    if let Some(first) = self.parties.first().map(|p| p.id.clone()) {
+                        self.choose_party(runtime, db, &first);
+                    }
+                }
+            }
+            Err(e) => self.say(false, e.to_string()),
+        }
+    }
+
+    fn member_of(&self, record: CharacterRecord) -> Member {
+        let perks = &self.perks;
+        let facts = record.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone()));
+        let plan = record.plan();
+        let worn: Vec<ApparelPiece> = record
+            .apparel
+            .iter()
+            .filter(|a| a.equipped)
+            .filter_map(|a| self.details.apparel.get(&a.apparel_id).cloned())
+            .collect();
+        let player = self
+            .players
+            .iter()
+            .find(|p| p.id == record.player_id)
+            .map(|p| p.username.clone())
+            .unwrap_or_default();
+        Member { record, facts, plan, worn, player }
+    }
+
+    fn choose_party(&mut self, runtime: &Runtime, db: &Db, id: &str) {
+        self.party_id = Some(id.to_string());
+        let loaded = runtime.block_on(async {
+            let ap = db.load_party_ap(id).await?;
+            let mut records = Vec::new();
+            for c in db.list_characters().await? {
+                if c.party_id == id {
+                    records.push(db.load_character(&c.id).await?);
+                }
+            }
+            Ok::<_, DbError>((ap, records))
+        });
+        match loaded {
+            Ok((ap, records)) => {
+                self.ap = ap;
+                self.members = records.into_iter().map(|r| self.member_of(r)).collect();
+                self.chosen = self.members.iter().map(|m| m.record.id.clone()).collect();
+            }
+            Err(e) => {
+                self.members.clear();
+                self.say(false, e.to_string());
+            }
+        }
+    }
+
+    fn apply(&mut self, runtime: &Runtime, db: &Db, change: Change) {
+        let result: Result<(), DbError> = match change {
+            Change::Health(i, d) => {
+                let Some(m) = self.members.get_mut(i) else { return };
+                let max = m.facts.as_ref().map(|f| derive(f).max_health as i64).unwrap_or(i64::MAX);
+                let value = adjust(m.record.current_health, d, 0, max);
+                runtime.block_on(db.set_current_health(&m.record.id, value)).map(|()| {
+                    m.record.current_health = value;
+                    if let Some(f) = m.facts.as_mut() {
+                        f.current_health = Some(value as i32);
+                    }
+                })
+            }
+            Change::Luck(i, d) => {
+                let Some(m) = self.members.get_mut(i) else { return };
+                let max = m.facts.as_ref().map(|f| derive(f).max_luck_points as i64).unwrap_or(i64::MAX);
+                let value = adjust(m.record.luck_points, d, 0, max);
+                runtime
+                    .block_on(db.set_luck_points(&m.record.id, value))
+                    .map(|()| m.record.luck_points = value)
+            }
+            Change::Rads(i, d) => {
+                let Some(m) = self.members.get_mut(i) else { return };
+                let value = adjust(m.record.rad_points, d, 0, i64::MAX);
+                runtime
+                    .block_on(db.set_rad_points(&m.record.id, value))
+                    .map(|()| m.record.rad_points = value)
+            }
+            Change::PartyAp(d) | Change::GmAp(d) => {
+                let Some(id) = self.party_id.clone() else { return };
+                let facts: Vec<&CharacterFacts> = self.members.iter().filter_map(|m| m.facts.as_ref()).collect();
+                let max = party_ap_max(&facts);
+                let (mut players, mut gm) = self.ap;
+                if matches!(change, Change::PartyAp(_)) {
+                    players = adjust(players, d, 0, max);
+                } else {
+                    gm = adjust(gm, d, 0, i64::MAX);
+                }
+                let r = runtime.block_on(db.set_party_ap(&id, players, gm));
+                if r.is_ok() {
+                    self.ap = (players, gm);
+                }
+                r
+            }
+        };
+        if let Err(e) = result {
+            self.say(false, format!("could not save that: {e}"));
+        }
+    }
+
+    fn award(&mut self, runtime: &Runtime, db: &Db, xp: i64, caps: i64) {
+        let ids: Vec<String> = self
+            .members
+            .iter()
+            .filter(|m| self.chosen.contains(&m.record.id))
+            .map(|m| m.record.id.clone())
+            .collect();
+        if ids.is_empty() {
+            self.say(false, "choose at least one character");
+            return;
+        }
+        match runtime.block_on(db.award(&ids, xp, caps)) {
+            Ok(()) => {
+                for m in self.members.iter_mut().filter(|m| ids.contains(&m.record.id)) {
+                    m.record.xp = (m.record.xp as i64 + xp).max(0) as u64;
+                    m.record.caps = (m.record.caps + caps).max(0);
+                }
+                let what = if xp != 0 { format!("{xp:+} xp") } else { format!("{caps:+} caps") };
+                self.say(true, format!("{what} for {} character(s)", ids.len()));
+            }
+            Err(e) => self.say(false, format!("could not award that: {e}")),
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> CampaignAction {
+        if !self.loaded {
+            self.load_catalog(runtime, db);
+        }
+        let mut action = CampaignAction::None;
+        let mut changes: Vec<Change> = Vec::new();
+
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("< main menu").clicked() {
+                action = CampaignAction::Back;
+            }
+            ui.heading("manage campaign");
+        });
+        let typing = ui.memory(|m| m.focused().is_some());
+        if !typing && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            action = CampaignAction::Back;
+        }
+        if let Some((ok, text)) = &self.message {
+            let color = if *ok { egui::Color32::from_rgb(120, 220, 140) } else { egui::Color32::from_rgb(255, 120, 100) };
+            ui.colored_label(color, text.as_str());
+        }
+        if self.parties.is_empty() {
+            ui.label("there are no parties yet; make one in manage parties");
+            return action;
+        }
+
+        // ---- party picker and action points
+        let mut pick: Option<String> = None;
+        let facts: Vec<&CharacterFacts> = self.members.iter().filter_map(|m| m.facts.as_ref()).collect();
+        let ap_max = party_ap_max(&facts);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("party");
+            let current = self
+                .party_id
+                .as_ref()
+                .and_then(|id| self.parties.iter().find(|p| &p.id == id))
+                .map(|p| p.name.clone())
+                .unwrap_or_default();
+            egui::ComboBox::from_id_salt("campaign_party")
+                .selected_text(current)
+                .width(px(ui, 240.0))
+                .show_ui(ui, |ui| {
+                    for p in &self.parties {
+                        let on = self.party_id.as_deref() == Some(p.id.as_str());
+                        if ui.selectable_label(on, p.name.as_str()).clicked() && !on {
+                            pick = Some(p.id.clone());
+                        }
+                    }
+                });
+            ui.separator();
+            ui.label("party AP");
+            if ui.small_button("-").clicked() {
+                changes.push(Change::PartyAp(-1));
+            }
+            ui.label(egui::RichText::new(format!("{}/{}", self.ap.0, ap_max)).strong());
+            if ui.small_button("+").clicked() {
+                changes.push(Change::PartyAp(1));
+            }
+            ui.separator();
+            ui.label("GM AP");
+            if ui.small_button("-").clicked() {
+                changes.push(Change::GmAp(-1));
+            }
+            ui.label(egui::RichText::new(self.ap.1.to_string()).strong());
+            if ui.small_button("+").clicked() {
+                changes.push(Change::GmAp(1));
+            }
+        });
+        if ap_max > PARTY_AP_MAX {
+            ui.label(egui::RichText::new("inspirational: the party pool holds one more").weak());
+        }
+
+        // ---- awards
+        let mut award: Option<(i64, i64)> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("award to the ticked characters:");
+            ui.add(egui::TextEdit::singleline(&mut self.xp_text).desired_width(px(ui, 70.0)).hint_text("xp"));
+            if ui.button("xp").clicked() {
+                match self.xp_text.trim().parse::<i64>() {
+                    Ok(n) => award = Some((n, 0)),
+                    Err(_) => self.message = Some((false, "xp must be a whole number (negative takes away)".into())),
+                }
+            }
+            ui.add(egui::TextEdit::singleline(&mut self.caps_text).desired_width(px(ui, 70.0)).hint_text("caps"));
+            if ui.button("caps").clicked() {
+                match self.caps_text.trim().parse::<i64>() {
+                    Ok(n) => award = Some((0, n)),
+                    Err(_) => self.message = Some((false, "caps must be a whole number (negative takes away)".into())),
+                }
+            }
+            if ui.small_button("tick all").clicked() {
+                self.chosen = self.members.iter().map(|m| m.record.id.clone()).collect();
+            }
+            if ui.small_button("tick none").clicked() {
+                self.chosen.clear();
+            }
+        });
+        ui.separator();
+
+        // ---- one card per character
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if self.members.is_empty() {
+                ui.label("no characters in this party");
+            }
+            for (i, m) in self.members.iter().enumerate() {
+                let id = m.record.id.clone();
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    // line one: who, and the tick for awards
+                    ui.horizontal_wrapped(|ui| {
+                        let mut ticked = self.chosen.contains(&id);
+                        if ui.checkbox(&mut ticked, "").on_hover_text("include in awards").changed() {
+                            if ticked {
+                                self.chosen.insert(id.clone());
+                            } else {
+                                self.chosen.remove(&id);
+                            }
+                        }
+                        let name = if m.record.name.trim().is_empty() { "(unnamed)" } else { m.record.name.trim() };
+                        if ui.link(egui::RichText::new(name).strong()).on_hover_text("open the character sheet").clicked() {
+                            action = CampaignAction::Open(id.clone());
+                        }
+                        if !m.player.is_empty() {
+                            ui.label(format!("- {}", m.player));
+                        }
+                        ui.label(format!("level {}  |  xp {}  |  caps {}", m.record.level, m.record.xp, m.record.caps));
+                        if m.record.accepted && xp_to_next_level(m.record.level, m.record.xp) <= 0 {
+                            ui.label(egui::RichText::new("level up ready").strong());
+                        }
+                        if !m.record.accepted {
+                            ui.label(egui::RichText::new("(in creation)").weak());
+                        }
+                    });
+                    let Some(facts) = m.facts.as_ref() else {
+                        return;
+                    };
+                    let stats = derive(&effective_facts(facts));
+                    // line two: health, luck, rads, and the panel buttons
+                    ui.horizontal_wrapped(|ui| {
+                        stepper(ui, "hp", m.record.current_health, Some(stats.max_health as i64), |d| {
+                            changes.push(Change::Health(i, d))
+                        });
+                        ui.separator();
+                        stepper(ui, "luck", m.record.luck_points, Some(stats.max_luck_points as i64), |d| {
+                            changes.push(Change::Luck(i, d))
+                        });
+                        ui.separator();
+                        stepper(ui, "rads", m.record.rad_points, None, |d| changes.push(Change::Rads(i, d)));
+                        ui.separator();
+                        let open = self.open.entry(id.clone()).or_default();
+                        for panel in Panel::ALL {
+                            let on = open.contains(&panel);
+                            if ui.selectable_label(on, panel.label()).clicked() {
+                                if on {
+                                    open.remove(&panel);
+                                } else {
+                                    open.insert(panel);
+                                }
+                            }
+                        }
+                    });
+                    let open = self.open.get(&id).cloned().unwrap_or_default();
+                    for panel in Panel::ALL {
+                        if !open.contains(&panel) {
+                            continue;
+                        }
+                        ui.separator();
+                        match panel {
+                            Panel::Combat => combat_panel(ui, m, facts),
+                            Panel::SpecialSkills => special_panel(ui, m, facts),
+                            Panel::WeaponsGear => gear_panel(ui, m, facts, &self.details, &self.names),
+                        }
+                    }
+                });
+            }
+        });
+
+        if let Some(id) = pick {
+            self.choose_party(runtime, db, &id);
+        }
+        for change in changes {
+            self.apply(runtime, db, change);
+        }
+        if let Some((xp, caps)) = award {
+            self.award(runtime, db, xp, caps);
+        }
+        action
+    }
+}
+
+/// "label [-] 3/5 [+]"
+fn stepper(ui: &mut egui::Ui, label: &str, current: i64, max: Option<i64>, mut change: impl FnMut(i64)) {
+    ui.label(label);
+    if ui.small_button("-").clicked() {
+        change(-1);
+    }
+    match max {
+        Some(max) => ui.label(egui::RichText::new(format!("{current}/{max}")).strong()),
+        None => ui.label(egui::RichText::new(current.to_string()).strong()),
+    };
+    if ui.small_button("+").clicked() {
+        change(1);
+    }
+}
+
+fn resistance(value: i32) -> String {
+    if value >= IMMUNE {
+        "imm".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
+fn combat_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
+    let stats = derive(&effective_facts(facts));
+    let d = defences(facts, &m.worn);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("defense {}", stats.defense));
+        ui.separator();
+        ui.label(format!("initiative {}", stats.initiative));
+        ui.separator();
+        ui.label(format!("melee +{} CD", stats.melee_damage.base));
+        ui.separator();
+        ui.label(format!("poison DR {}", resistance(d.poison)));
+    });
+    egui::Grid::new(("campaign_dr", m.record.id.as_str())).striped(true).show(ui, |ui| {
+        ui.label(header(ui, "location"));
+        ui.label(header(ui, "P"));
+        ui.label(header(ui, "E"));
+        ui.label(header(ui, "R"));
+        ui.label(header(ui, "worn"));
+        ui.end_row();
+        for limb in Limb::active_for(facts.kind()) {
+            let r = d.limbs.get(&limb).copied().unwrap_or_default();
+            ui.label(limb.name());
+            ui.label(r.physical.to_string());
+            ui.label(r.energy.to_string());
+            ui.label(resistance(r.radiation));
+            let worn: Vec<&str> = m
+                .worn
+                .iter()
+                .filter(|p| p.covers.contains(&limb))
+                .map(|p| p.name.as_str())
+                .collect();
+            ui.label(if worn.is_empty() { "-".to_string() } else { worn.join(", ") });
+            ui.end_row();
+        }
+    });
+}
+
+fn special_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
+    let eff = effective_facts(facts);
+    let values: Vec<(Attribute, i32)> = Attribute::ALL.iter().map(|a| (*a, eff.special[*a])).collect();
+    special_strip(ui, &values);
+    let Some(plan) = m.plan.as_ref() else {
+        return;
+    };
+    // skills with ranks or a tag, with the target number (attribute + rank)
+    let rows: Vec<String> = Skill::ALL
+        .iter()
+        .filter(|s| plan.effective(**s) > 0 || plan.is_tagged(**s))
+        .map(|s| {
+            let rank = plan.effective(*s);
+            let tn = eff.special[s.attribute()] + rank;
+            let mark = if plan.is_tagged(*s) { "*" } else { " " };
+            format!("{mark} {} {rank} (TN {tn})", s.name())
+        })
+        .collect();
+    if rows.is_empty() {
+        ui.label("no skills have ranks");
+        return;
+    }
+    let cols = crate::layout::columns_that_fit(ui, 260.0, 4).max(1);
+    ui.columns(cols, |columns| {
+        for (i, row) in rows.iter().enumerate() {
+            columns[i % cols].label(egui::RichText::new(row.as_str()).monospace());
+        }
+    });
+}
+
+fn gear_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts, details: &ItemDetails, names: &ItemNames) {
+    if let Some(plan) = m.plan.as_ref() {
+        weapons_table(ui, &format!("campaign_{}", m.record.id), &m.record.weapons, facts, plan, details, names);
+    }
+    let r = &m.record;
+    let list = |ids: &[(i64, u32)], map: &HashMap<i64, String>| -> Vec<String> {
+        ids.iter()
+            .map(|(id, qty)| {
+                let name = map.get(id).cloned().unwrap_or_else(|| format!("item {id}"));
+                if *qty > 1 { format!("{name} x{qty}") } else { name }
+            })
+            .collect()
+    };
+    let worn: Vec<String> = m.worn.iter().map(|p| p.name.clone()).collect();
+    let lines = [
+        ("worn", worn),
+        ("ammo", list(&r.ammo, &names.ammo)),
+        ("consumables", list(&r.consumables, &names.consumables)),
+        ("gear", list(&r.gear, &names.gear)),
+        ("misc", r.misc.clone()),
+    ];
+    for (title, items) in lines {
+        if items.is_empty() {
+            continue;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(format!("{title}:")).strong());
+            ui.label(items.join(", "));
+        });
+    }
+    ui.label(format!(
+        "caps {}  |  junk {} common, {} uncommon, {} rare",
+        r.caps, r.junk[0], r.junk[1], r.junk[2]
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inspirational_raises_the_party_pool() {
+        let plain = CharacterFacts::default();
+        let mut inspiring = CharacterFacts::default();
+        inspiring.perk_ranks.insert(fallout_core::ids::perk::INSPIRATIONAL, 1);
+        assert_eq!(party_ap_max(&[]), 6);
+        assert_eq!(party_ap_max(&[&plain]), 6);
+        assert_eq!(party_ap_max(&[&plain, &inspiring]), 7);
+    }
+}

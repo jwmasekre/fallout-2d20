@@ -1,0 +1,144 @@
+//! Small pieces the sheet, review and stats pages share, so the three read
+//! the same way.
+
+use eframe::egui;
+
+use crate::layout::columns_that_fit;
+use crate::scale::px;
+use fallout_core::Attribute;
+
+/// A heading that opens to show a description.
+pub fn expander(ui: &mut egui::Ui, title: &str, text: &str) {
+    egui::CollapsingHeader::new(title.to_string())
+        .id_salt(title.to_string())
+        .show(ui, |ui| {
+            if text.trim().is_empty() {
+                ui.label(egui::RichText::new("no description").weak());
+            } else {
+                ui.label(text);
+            }
+        });
+}
+
+/// Label and value pairs laid out in at least two side-by-side columns
+/// (more when the width allows), filled row by row.
+pub fn pairs_grid(ui: &mut egui::Ui, id: &str, pairs: &[(String, String)]) {
+    let cols = columns_that_fit(ui, 330.0, 4).max(2);
+    egui::Grid::new(id).num_columns(cols * 2).striped(true).spacing([px(ui, 16.0), px(ui, 4.0)]).show(ui, |ui| {
+        for (i, (label, value)) in pairs.iter().enumerate() {
+            ui.label(label.as_str());
+            ui.label(egui::RichText::new(value.as_str()).strong());
+            if (i + 1) % cols == 0 {
+                ui.end_row();
+            }
+        }
+        if pairs.len() % cols != 0 {
+            ui.end_row();
+        }
+    });
+}
+
+/// SPECIAL on one wrapped line, like the top of the character sheet.
+/// `marker` marks attributes whose shown value differs from the base.
+pub fn special_strip(ui: &mut egui::Ui, values: &[(Attribute, i32)]) {
+    ui.horizontal_wrapped(|ui| {
+        for (a, value) in values {
+            ui.label(
+                egui::RichText::new(format!("{}: {:>2}", a.abbreviation(), value))
+                    .strong()
+                    .monospace(),
+            );
+            ui.add_space(px(ui, 12.0));
+        }
+    });
+}
+
+/// Column widths shared by every inventory table, so the name, weight and
+/// last columns line up from one table to the next.
+pub fn inv_widths(ui: &egui::Ui) -> [f32; 3] {
+    [px(ui, 300.0), px(ui, 80.0), px(ui, 110.0)]
+}
+
+/// Puts a widget in a cell of at least `width`.
+///
+/// A normal one-row `horizontal` that is told its minimum width: it keeps
+/// the row's natural height (an allocated box of a fixed height clipped the
+/// text and made rows uneven) while making the column at least `width`.
+pub fn fixed_cell(ui: &mut egui::Ui, width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.set_min_width(width);
+        add_contents(ui);
+    });
+}
+
+/// A three-column table: name, weight, and a last column.
+pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, String, String)>, third: &str) {
+    if rows.is_empty() {
+        return;
+    }
+    let [name_w, weight_w, last_w] = inv_widths(ui);
+    ui.add_space(px(ui, 4.0));
+    egui::Grid::new(("shared_inv", id)).num_columns(3).striped(true).show(ui, |ui| {
+        fixed_cell(ui, name_w, |ui| {
+            ui.label(header(ui, title));
+        });
+        fixed_cell(ui, weight_w, |ui| {
+            ui.label(header(ui, "weight"));
+        });
+        fixed_cell(ui, last_w, |ui| {
+            ui.label(header(ui, third));
+        });
+        ui.end_row();
+        for (name, weight, last) in rows {
+            fixed_cell(ui, name_w, |ui| {
+                ui.label(name);
+            });
+            fixed_cell(ui, weight_w, |ui| {
+                ui.label(weight);
+            });
+            fixed_cell(ui, last_w, |ui| {
+                ui.label(last);
+            });
+            ui.end_row();
+        }
+    });
+}
+
+/// A line of widgets centred in the space available. egui cannot centre a
+/// row of mixed widgets directly, so the width the row took last frame is
+/// remembered and the next frame is padded by half of what is left over.
+pub fn centered_row(ui: &mut egui::Ui, id: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let key = ui.id().with(("centered_row", id));
+    let last: f32 = ui.data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let available = ui.available_width();
+    let mut used = 0.0;
+    ui.horizontal(|ui| {
+        let pad = ((available - last) / 2.0).max(0.0);
+        ui.add_space(pad);
+        let before = ui.min_rect().width();
+        add_contents(ui);
+        used = (ui.min_rect().width() - before).max(0.0);
+    });
+    if (used - last).abs() > 1.0 {
+        ui.data_mut(|d| d.insert_temp(key, used));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// A button with the text and background colours swapped, for the main
+/// navigation buttons so they stand out from the page.
+pub fn inverted(ui: &egui::Ui, text: impl Into<String>) -> egui::Button<'static> {
+    let visuals = ui.visuals();
+    egui::Button::new(egui::RichText::new(text.into()).color(visuals.panel_fill).strong())
+        .fill(visuals.strong_text_color())
+}
+
+/// Header text for tables: the text and background colours swapped, so the
+/// header row stands out from the rows below.
+pub fn header(ui: &egui::Ui, text: &str) -> egui::RichText {
+    let visuals = ui.visuals();
+    egui::RichText::new(format!(" {text} "))
+        .strong()
+        .color(visuals.panel_fill)
+        .background_color(visuals.strong_text_color())
+}
