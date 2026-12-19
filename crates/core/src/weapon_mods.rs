@@ -27,6 +27,12 @@ pub enum ModEffect {
     Gain(String, Option<i64>),
     /// "Lose Inaccurate", "Lose Piercing 1".
     Lose(String, Option<i64>),
+    /// "Weapon type becomes Explosives": the weapon uses another skill.
+    SetSkill(String),
+    /// "Allows Muzzle mods": the weapon gets that slot while this is on.
+    AllowsSlot(String),
+    /// "Add Bayonet weapon": attaching it also gives that weapon.
+    AddsWeapon(String),
     /// Anything else, shown as written ("Allows Muzzle mods",
     /// "Add Bayonet weapon", "+1 Ammo/Atk", rules text).
     Note(String),
@@ -89,6 +95,17 @@ pub fn parse_mod_effect(text: &str) -> ModEffect {
     }
     if lower == "both physical and energy" {
         return ModEffect::SetDamageType("Ph/En".to_string());
+    }
+    // the skill the weapon uses
+    if let Some(rest) = s.strip_prefix("Weapon type becomes ") {
+        return ModEffect::SetSkill(rest.trim().to_string());
+    }
+    // a slot this mod opens up, a weapon it brings with it
+    if let Some(rest) = s.strip_prefix("Allows ").and_then(|r| r.strip_suffix(" mods")) {
+        return ModEffect::AllowsSlot(rest.trim().to_string());
+    }
+    if let Some(rest) = s.strip_prefix("Add ").and_then(|r| r.strip_suffix(" weapon")) {
+        return ModEffect::AddsWeapon(rest.trim().to_string());
     }
     // ammo
     if let Some(rest) = s.strip_prefix("Ammo").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
@@ -182,6 +199,8 @@ pub struct WeaponStats {
     pub ammo: Option<String>,
     /// Mod effects that are rules text rather than numbers.
     pub notes: Vec<String>,
+    /// The skill a mod switched the weapon to, by name.
+    pub skill: Option<String>,
 }
 
 const RANGES: [&str; 4] = ["C", "M", "L", "X"];
@@ -254,6 +273,10 @@ pub fn apply_mod(stats: &mut WeaponStats, effect_strings: &[String], names: &Eff
                 }
             }
             ModEffect::Note(n) => stats.notes.push(n),
+            ModEffect::SetSkill(skill) => stats.skill = Some(skill),
+            // slots and extra weapons are handled where mods are attached;
+            // they are still listed with the mod's other effects
+            ModEffect::AllowsSlot(_) | ModEffect::AddsWeapon(_) => {}
         }
     }
 }
@@ -302,6 +325,7 @@ mod tests {
             qualities: vec![("Close Quarters".to_string(), None), ("Recoil (X)".to_string(), Some(2))],
             ammo: None,
             notes: Vec::new(),
+            skill: None,
         }
     }
 
@@ -331,7 +355,7 @@ mod tests {
             parse_mod_effect("+1CD Dam on Sneak Attacks"),
             ModEffect::Note("+1CD Dam on Sneak Attacks".into())
         );
-        assert_eq!(parse_mod_effect("Add Bayonet weapon"), ModEffect::Note("Add Bayonet weapon".into()));
+        assert_eq!(parse_mod_effect("Add Bayonet weapon"), ModEffect::AddsWeapon("Bayonet".into()));
         assert_eq!(parse_mod_effect("+1 Ammo/Atk"), ModEffect::Note("+1 Ammo/Atk".into()));
     }
 
@@ -386,5 +410,17 @@ mod tests {
         assert_eq!(show_with_value("Vicious", None), "Vicious");
         assert_eq!(show_with_value("Burst", Some(2)), "Burst 2");
         assert_eq!(show_with_value("Piercing X", None), "Piercing");
+    }
+
+    #[test]
+    fn slots_weapons_and_skills_from_mods() {
+        assert_eq!(parse_mod_effect("Allows Muzzle mods"), ModEffect::AllowsSlot("Muzzle".into()));
+        assert_eq!(parse_mod_effect("Add Large Bayonet weapon"), ModEffect::AddsWeapon("Large Bayonet".into()));
+        assert_eq!(parse_mod_effect("Weapon type becomes Explosives"), ModEffect::SetSkill("Explosives".into()));
+        let mut w = pistol();
+        apply_mod(&mut w, &strings(&["+3CD Dam", "Weapon type becomes Explosives"]), &names());
+        assert_eq!(w.skill.as_deref(), Some("Explosives"));
+        assert_eq!(w.damage, Some(7));
+        assert!(w.notes.is_empty());
     }
 }

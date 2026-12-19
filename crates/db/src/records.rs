@@ -968,6 +968,94 @@ impl Db {
         Ok(())
     }
 
+    /// Attaches or detaches a mod on the `index`th weapon along with what
+    /// follows from it, and returns the weapon's index afterwards:
+    /// - whatever sat in the slot comes off into the inventory (attach);
+    /// - mods in a slot that is now closed (a muzzle whose bracketed barrel
+    ///   came off) come off into the inventory too;
+    /// - a mod that brings a weapon (a bayonet) adds it, and the weapon goes
+    ///   again when that mod comes off (the plainest copy; its own mods go to
+    ///   the inventory). Removing a weapon before this one moves its index.
+    pub async fn change_weapon_mod(
+        &self,
+        id: &str,
+        index: usize,
+        change: WeaponModChange,
+        details: &crate::ItemDetails,
+    ) -> Result<usize, DbError> {
+        let mut index = index;
+        let record = self.load_character(id).await?;
+        let weapon = record
+            .weapons
+            .get(index)
+            .ok_or_else(|| DbError::NotFound(format!("weapon {index} of {id}")))?;
+        let weapon_id = weapon.weapon_id;
+        let slot_of = |m: i64| details.mods.get(&m).and_then(|d| d.slot);
+        let mut off: Vec<i64> = Vec::new();
+        let mut on: Option<i64> = None;
+        match change {
+            WeaponModChange::Attach { mod_id, for_id } => {
+                let slot = slot_of(mod_id);
+                off.extend(weapon.mod_ids.iter().copied().filter(|m| slot.is_some() && slot_of(*m) == slot));
+                self.attach_weapon_mod(id, index, mod_id, for_id).await?;
+                on = Some(mod_id);
+            }
+            WeaponModChange::Detach(mod_id) => {
+                self.detach_weapon_mod(id, index, mod_id).await?;
+                off.push(mod_id);
+            }
+        }
+        // mods left in a slot that just closed
+        let now = self.load_character(id).await?;
+        let attached = now.weapons.get(index).map(|w| w.mod_ids.clone()).unwrap_or_default();
+        let slots: &[fallout_core::SlotOptions] =
+            details.weapon_mod_slots.get(&weapon_id).map(Vec::as_slice).unwrap_or(&[]);
+        let closed = fallout_core::closed_slots(
+            slots,
+            &attached,
+            |m| details.mods.get(&m).map(|d| d.effects.as_slice()).unwrap_or(&[]),
+            |s| details.weapon_slot_names.get(&s).cloned(),
+        );
+        for m in attached.iter().copied().filter(|m| slot_of(*m).is_some_and(|s| closed.contains(&s))) {
+            self.detach_weapon_mod(id, index, m).await?;
+            off.push(m);
+        }
+        // weapons the mods bring along
+        let added_by = |m: i64| {
+            let name = fallout_core::weapon_added_by(&details.mods.get(&m)?.effects)?;
+            details
+                .weapons
+                .values()
+                .filter(|w| w.name.eq_ignore_ascii_case(name.trim()))
+                .map(|w| w.id)
+                .min()
+        };
+        for m in off {
+            let Some(extra) = added_by(m) else {
+                continue;
+            };
+            let now = self.load_character(id).await?;
+            let pick = now
+                .weapons
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(i, w)| w.weapon_id == extra && *i != index)
+                .min_by_key(|(_, w)| w.mod_ids.len())
+                .map(|(i, _)| i);
+            if let Some(i) = pick {
+                self.remove_weapon(id, i).await?;
+                if i < index {
+                    index -= 1;
+                }
+            }
+        }
+        if let Some(extra) = on.and_then(added_by) {
+            self.add_weapon(id, extra).await?;
+        }
+        Ok(index)
+    }
+
     /// Replaces the list of custom items.
     pub async fn set_misc(&self, id: &str, misc: &[String]) -> Result<(), DbError> {
         let text = serde_json::to_string(misc).unwrap_or_else(|_| "[]".to_string());
@@ -996,6 +1084,15 @@ impl StackKind {
             StackKind::Ammo => ("character_ammo", "ammo_id"),
         }
     }
+}
+
+/// A change made in the weapon mods window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeaponModChange {
+    /// Put on a carried mod (the stack made for `for_id`).
+    Attach { mod_id: i64, for_id: Option<i64> },
+    /// Take a mod off into the inventory.
+    Detach(i64),
 }
 
 /// Weapon mods or apparel mods.

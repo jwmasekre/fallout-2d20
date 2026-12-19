@@ -2,7 +2,9 @@
 
 Audit of the reference data after all migrations through 0017, run on a copy of the database. Foreign keys all check out; these are content problems. IDs are as of that copy.
 
-## A. Wrong or missing links (fixable from the data itself)
+## A. Wrong or missing links (fixable from the data itself) - fixed in 0018
+
+All done except the .45-70 Receiver, which is still unlinked (question for the book).
 
 1. **Six mods share a name across two slots, and weapons link to the wrong one.** The second copy of each is linked to no weapon:
    - **Automatic:** Laser Gun, Institute Laser, Plasma Gun and LAER use the small-guns receiver (#5, Gun Nut) instead of the energy barrel (#28, Science). The Standard background already gives its Laser Gun #28.
@@ -49,7 +51,9 @@ Audit of the reference data after all migrations through 0017, run on a copy of 
 12. **Armor loot table:** roll 16 has no entry.
 13. **Quality text:** Inaccurate is just "Cannot aim". Targeting has no rules text in New Vegas.
 
-## C. Cleanups (no book needed)
+## C. Cleanups (no book needed) - fixed in 0018
+
+The Optics copies (15) turned out not to be duplicates: the originals cover a robot's Optics and the copies cover Head. The copies were renamed "... Optics (Head)" instead of deleted. Raider power armor is now "Raider Power Armor ...". Double spaces are gone, so new migrations use "Right Arm". After the slot backfill (18) only the book questions in item 6 remain.
 
 14. **Five magazine names were split at their commas on import:**
     - #239 Grognak the Barbarian - Demon Slaves, Demon Sands
@@ -75,7 +79,13 @@ Audit of the reference data after all migrations through 0017, run on a copy of 
 
 NPCs, creatures, encounters, settlements, stores, factions and extended tests are empty.
 
-## E. App side, not data
+## E. App side, not data (1.6.1)
+
+- "Allows Muzzle mods" (Bracketed Short / Long on the Laser Musket): the slot is closed until a mod that allows it is on; taking that mod off takes the muzzle off too.
+- "Add Bayonet / Large Bayonet / Shredder Bayonet weapon": attaching the mod adds the weapon; taking it off (or swapping it out) removes one.
+- "Weapon type becomes Explosives" (Party Favor): the weapon uses that skill.
+
+Still shown as notes:
 
 The parser understands every weapon mod effect. These 14 are rules text and show as notes:
 - +N Ammo/Atk

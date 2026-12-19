@@ -269,3 +269,10 @@ $ git commit -m "Mods fit only their own weapon; removing a weapon keeps its mod
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: data fixes (0018), mod rules, mods window height, 1.6.1 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.6.1: data fixes, muzzle/bayonet/skill mod rules, shorter mods window"
+$ git push
+(brought to your folder with a bundle, as before)
+

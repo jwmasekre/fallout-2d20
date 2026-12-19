@@ -69,6 +69,47 @@ pub fn attached_in_slot(slot: &SlotOptions, attached: &[i64], slot_of: impl Fn(i
         .find(|m| slot_of(*m) == Some(slot.slot_id) || (slot_of(*m).is_none() && slot.mods.contains(m)))
 }
 
+/// Slots that stay closed until a mod that allows them is on ("Allows
+/// Muzzle mods" on a bracketed barrel). A slot is closed when some mod the
+/// item can take allows it and none of the attached mods does. Returned as
+/// slot ids; `slot_name` names a slot, `effects_of` gives a mod's effects.
+pub fn closed_slots<'a>(
+    slots: &[SlotOptions],
+    attached: &[i64],
+    effects_of: impl Fn(i64) -> &'a [String],
+    slot_name: impl Fn(i64) -> Option<String>,
+) -> Vec<i64> {
+    let allowed_by = |mods: &mut dyn Iterator<Item = i64>| -> Vec<String> {
+        let mut names = Vec::new();
+        for m in mods {
+            for e in effects_of(m) {
+                if let crate::ModEffect::AllowsSlot(name) = crate::parse_mod_effect(e) {
+                    names.push(name.to_lowercase());
+                }
+            }
+        }
+        names
+    };
+    let lockable = allowed_by(&mut slots.iter().flat_map(|s| s.mods.iter().copied()));
+    let open = allowed_by(&mut attached.iter().copied());
+    slots
+        .iter()
+        .map(|s| s.slot_id)
+        .filter(|id| {
+            let name = slot_name(*id).unwrap_or_default().to_lowercase();
+            lockable.contains(&name) && !open.contains(&name)
+        })
+        .collect()
+}
+
+/// The weapon (by name) attaching this mod adds to the inventory, if any.
+pub fn weapon_added_by(effects: &[String]) -> Option<String> {
+    effects.iter().find_map(|e| match crate::parse_mod_effect(e) {
+        crate::ModEffect::AddsWeapon(name) => Some(name),
+        _ => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +156,37 @@ mod tests {
         };
         assert_eq!(attached_in_slot(&slot, &[1, 10], slot_of), Some(10));
         assert_eq!(attached_in_slot(&slot, &[1], slot_of), None);
+    }
+
+    #[test]
+    fn a_muzzle_stays_closed_until_a_barrel_allows_it() {
+        // slot 2 barrel: 20 plain, 21 bracketed; slot 7 muzzle: 70
+        let slots = vec![
+            SlotOptions { slot_id: 2, mods: vec![20, 21] },
+            SlotOptions { slot_id: 7, mods: vec![70] },
+        ];
+        let plain: Vec<String> = vec!["+1 Range".into()];
+        let bracketed: Vec<String> = vec!["Allows Muzzle mods".into()];
+        let none: Vec<String> = Vec::new();
+        let effects = |m: i64| -> &[String] {
+            match m {
+                20 => &plain,
+                21 => &bracketed,
+                _ => &none,
+            }
+        };
+        let name = |s: i64| Some(if s == 7 { "Muzzle" } else { "Barrel" }.to_string());
+        assert_eq!(closed_slots(&slots, &[], effects, name), vec![7]);
+        assert_eq!(closed_slots(&slots, &[20], effects, name), vec![7]);
+        assert!(closed_slots(&slots, &[21], effects, name).is_empty());
+        // an item no mod opens anything on has nothing closed
+        let other = vec![SlotOptions { slot_id: 7, mods: vec![70] }];
+        assert!(closed_slots(&other, &[], effects, name).is_empty());
+    }
+
+    #[test]
+    fn bayonets_bring_a_weapon() {
+        assert_eq!(weapon_added_by(&["Add Bayonet weapon".to_string()]), Some("Bayonet".to_string()));
+        assert_eq!(weapon_added_by(&["+1CD Dam".to_string()]), None);
     }
 }

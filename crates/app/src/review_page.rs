@@ -191,8 +191,6 @@ fn weapon_rows(
             });
             continue;
         };
-        let skill = Skill::from_id(detail.skill_id);
-
         // the weapon's own numbers, then each attached mod in turn
         let mut modded = WeaponStats {
             damage: detail.damage.trim().parse::<i64>().ok(),
@@ -203,6 +201,7 @@ fn weapon_rows(
             qualities: detail.qualities.clone(),
             ammo: None,
             notes: Vec::new(),
+            skill: None,
         };
         let mut weight = detail.weight;
         let mut prefixes: Vec<String> = Vec::new();
@@ -217,6 +216,12 @@ fn weapon_rows(
                 mod_lines.push(format!("{}: {}", m.name, m.effects.join(", ")));
             }
         }
+        // a mod can change the skill (Party Favor makes a Juggling Pin an explosive)
+        let skill = modded
+            .skill
+            .as_deref()
+            .and_then(Skill::from_name)
+            .or_else(|| Skill::from_id(detail.skill_id));
         let name = if prefixes.is_empty() {
             detail.name.clone()
         } else {
@@ -238,7 +243,7 @@ fn weapon_rows(
             facts,
             &WeaponInfo {
                 name: detail.name.clone(),
-                skill_id: detail.skill_id,
+                skill_id: skill.map(|s| s.id()).unwrap_or(detail.skill_id),
                 rate: modded.rate,
                 two_handed: has_quality("Two-Handed"),
                 blast: has_quality("Blast"),

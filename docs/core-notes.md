@@ -106,3 +106,4 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 
 ## Mod slots (1.6.0): `mod_slots.rs`
 `build_slots(listed, available)` merges an item's listed slots with the slots of its available mods (id order). `carried_for_slot` filters carried mods to one slot; `attached_in_slot` finds what is on it. `CarriedMod { mod_id, for_id, quantity }` lives on `CharacterRecord.weapon_mods` / `apparel_mods`.
+- 1.6.1: `ModEffect::SetSkill` ("Weapon type becomes X"; `WeaponStats.skill`, used by the weapons table), `AllowsSlot` ("Allows X mods"; `closed_slots`) and `AddsWeapon` ("Add X weapon"; `weapon_added_by`). `Skill::from_name`.

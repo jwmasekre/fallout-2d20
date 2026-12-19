@@ -2076,16 +2076,20 @@ impl Creation {
     }
 
     /// The mods window for a weapon. Each change is written, then the
-    /// character is read back.
+    /// character is read back. Besides the attach or detach itself:
+    /// - a mod that brings a weapon (a bayonet) adds it on, and takes it
+    ///   away again when the mod comes off or is swapped out;
+    /// - a mod in a slot that closes (a muzzle whose bracketed barrel came
+    ///   off) comes off into the inventory too.
     fn mods_window_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
         let mut action: Option<ModAction> = None;
-        let (open, id, index) = {
+        let (open, record) = {
             let (Some(state), Some(record)) = (self.mods_window.as_mut(), self.sheet.as_ref()) else {
                 return;
             };
             let view = ModsView { record, details: &self.catalog.details, names: &self.catalog.names };
             let open = mods_window::show(ctx, &view, state, &mut action);
-            (open, record.id.clone(), state.weapon_index)
+            (open, record.clone())
         };
         if !open {
             self.mods_window = None;
@@ -2093,12 +2097,25 @@ impl Creation {
         let Some(action) = action else {
             return;
         };
-        let result: Result<(), DbError> = runtime.block_on(async {
-            match action {
-                ModAction::Attach { mod_id, for_id } => db.attach_weapon_mod(&id, index, mod_id, for_id).await,
-                ModAction::Detach(mod_id) => db.detach_weapon_mod(&id, index, mod_id).await,
-            }
-        });
+        let Some(mut index) = self.mods_window.as_ref().map(|s| s.weapon_index) else {
+            return;
+        };
+        let id = record.id.clone();
+        let change = match action {
+            ModAction::Attach { mod_id, for_id } => fallout_db::WeaponModChange::Attach { mod_id, for_id },
+            ModAction::Detach(mod_id) => fallout_db::WeaponModChange::Detach(mod_id),
+        };
+        let result: Result<(), DbError> =
+            match runtime.block_on(db.change_weapon_mod(&id, index, change, &self.catalog.details)) {
+                Ok(new_index) => {
+                    index = new_index;
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            };
+        if let Some(state) = self.mods_window.as_mut() {
+            state.weapon_index = index;
+        }
         match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
             Ok(record) => {
                 self.sheet = Some(record);

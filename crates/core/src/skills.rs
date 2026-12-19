@@ -56,6 +56,12 @@ impl Skill {
         self as i64 + 1
     }
 
+    /// The skill with this name, ignoring case ("Explosives", "small guns").
+    pub fn from_name(name: &str) -> Option<Skill> {
+        let name = name.trim();
+        Skill::ALL.iter().copied().find(|s| s.name().eq_ignore_ascii_case(name))
+    }
+
     pub fn from_id(id: i64) -> Option<Skill> {
         if (1..=17).contains(&id) {
             Some(Skill::ALL[(id - 1) as usize])

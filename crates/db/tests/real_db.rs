@@ -569,3 +569,71 @@ async fn carried_mods_attach_swap_and_come_back_off() {
     assert_eq!(db.load_character(&id).await.unwrap().apparel_mods[0].quantity, 3);
     let _ = std::fs::remove_file(&path);
 }
+
+#[tokio::test]
+#[ignore]
+async fn bayonets_come_and_go_and_muzzles_close() {
+    use fallout_db::{ModKind, WeaponModChange};
+    let path = temp_copy("mod_rules");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let details = db.load_item_details().await.unwrap();
+    let weapon = |name: &str| details.weapons.values().filter(|w| w.name == name).map(|w| w.id).min().unwrap();
+    let wmod = |name: &str| details.mods.values().find(|m| m.name == name).unwrap().id;
+    let (id,): (String,) = sqlx::query_as("SELECT id FROM characters LIMIT 1").fetch_one(db.pool()).await.unwrap();
+    let (rifle, bayonet, musket) = (weapon("Hunting Rifle"), weapon("Bayonet"), weapon("Laser Musket"));
+    let count = |r: &fallout_core::CharacterRecord, w: i64| r.weapons.iter().filter(|x| x.weapon_id == w).count();
+
+    // a loose Bayonet first, then the rifle
+    db.add_weapon(&id, bayonet).await.unwrap();
+    db.add_weapon(&id, rifle).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    let loose = r.weapons.len() - 2;
+    let index = r.weapons.len() - 1;
+    let bayonets = count(&r, bayonet);
+    db.set_carried_mod(&id, ModKind::Weapon, wmod("Bayonet"), Some(rifle), 1).await.unwrap();
+
+    // attaching the bayonet mod brings a Bayonet weapon
+    let at = db
+        .change_weapon_mod(&id, index, WeaponModChange::Attach { mod_id: wmod("Bayonet"), for_id: Some(rifle) }, &details)
+        .await
+        .unwrap();
+    assert_eq!(at, index);
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(count(&r, bayonet), bayonets + 1);
+    assert!(r.weapons[index].mod_ids.contains(&wmod("Bayonet")));
+
+    // that new Bayonet gets sold; taking the mod off removes the loose one
+    // before the rifle, so the rifle's index moves down
+    db.remove_weapon(&id, r.weapons.len() - 1).await.unwrap();
+    let at = db
+        .change_weapon_mod(&id, index, WeaponModChange::Detach(wmod("Bayonet")), &details)
+        .await
+        .unwrap();
+    assert_eq!(at, index - 1);
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.weapons[at].weapon_id, rifle);
+    assert!(r.weapons[at].mod_ids.is_empty());
+    assert_eq!(count(&r, bayonet), bayonets - 1);
+    assert!(loose < at + 1);
+    assert!(r.weapon_mods.iter().any(|m| m.mod_id == wmod("Bayonet") && m.for_id == Some(rifle)));
+
+    // Laser Musket: the muzzle is only open with a bracketed barrel on
+    db.add_weapon(&id, musket).await.unwrap();
+    let index = db.load_character(&id).await.unwrap().weapons.len() - 1;
+    let (barrel, muzzle) = (wmod("Bracketed Short"), wmod("Beam Splitter (Energy Weapons)"));
+    db.set_carried_mod(&id, ModKind::Weapon, barrel, Some(musket), 1).await.unwrap();
+    db.set_carried_mod(&id, ModKind::Weapon, muzzle, Some(musket), 1).await.unwrap();
+    db.change_weapon_mod(&id, index, WeaponModChange::Attach { mod_id: barrel, for_id: Some(musket) }, &details)
+        .await
+        .unwrap();
+    db.change_weapon_mod(&id, index, WeaponModChange::Attach { mod_id: muzzle, for_id: Some(musket) }, &details)
+        .await
+        .unwrap();
+    assert_eq!(db.load_character(&id).await.unwrap().weapons[index].mod_ids.len(), 2);
+    db.change_weapon_mod(&id, index, WeaponModChange::Detach(barrel), &details).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert!(r.weapons[index].mod_ids.is_empty(), "the muzzle came off with the barrel");
+    assert!(r.weapon_mods.iter().any(|m| m.mod_id == muzzle && m.quantity == 1));
+    assert!(r.weapon_mods.iter().any(|m| m.mod_id == barrel && m.quantity == 1));
+    let _ = std::fs::remove_file(&path);
+}

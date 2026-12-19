@@ -581,6 +581,12 @@ fn mod_slots_page(
                 ModKind::Apparel => apparel_slot_name(d, Some(slot.slot_id)),
             };
             ui.label(crate::widgets::header(ui, &slot_name));
+            if kind == ModKind::Weapon {
+                let openers = crate::mods_window::openers(d, slots, slot.slot_id);
+                if !openers.is_empty() {
+                    ui.label(egui::RichText::new(format!("only with {} on", openers.join(" or "))).weak());
+                }
+            }
             if slot.mods.is_empty() {
                 ui.label(egui::RichText::new("no mods listed").weak());
             }
