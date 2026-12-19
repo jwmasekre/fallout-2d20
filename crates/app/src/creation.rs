@@ -223,6 +223,8 @@ pub struct Creation {
     sheet_note: Option<String>,
     /// Why an apparel piece could not be put on; shown under the apparel.
     equip_note: Option<String>,
+    /// Equipment pack lines by background id, for the trait page.
+    pack_summaries: HashMap<i64, Vec<String>>,
     /// Active consumable effects of the open sheet, and whose they are.
     effects: Vec<fallout_db::ActiveEffect>,
     effects_for: Option<String>,
@@ -309,6 +311,7 @@ impl Creation {
             items_window: None,
             sheet_note: None,
             equip_note: None,
+            pack_summaries: HashMap::new(),
             effects: Vec::new(),
             effects_for: None,
             consumable_info: HashMap::new(),
@@ -353,6 +356,26 @@ impl Creation {
         } else {
             names.join(", ")
         }
+    }
+
+    /// The equipment pack tied to a trait (the Three Families), listed under
+    /// the trait so the player sees what each Family brings.
+    fn trait_pack_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, trait_id: i64) {
+        let Some(row) = self.catalog.backgrounds.iter().find(|b| b.trait_id == Some(trait_id)).cloned() else {
+            return;
+        };
+        if !self.pack_summaries.contains_key(&row.id) {
+            let lines = crate::background_page::equipment_summary(runtime, db, &row, &self.catalog.names)
+                .unwrap_or_else(|e| vec![format!("could not load the pack: {e}")]);
+            self.pack_summaries.insert(row.id, lines);
+        }
+        egui::CollapsingHeader::new(format!("equipment: {}", row.name))
+            .id_salt(("trait_pack", trait_id))
+            .show(ui, |ui| {
+                for line in self.pack_summaries.get(&row.id).into_iter().flatten() {
+                    ui.label(format!("- {line}"));
+                }
+            });
     }
 
     fn trait_text(&self, id: i64) -> (String, String) {
@@ -812,7 +835,7 @@ impl Creation {
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match page {
-                Page::Origin => self.origin_ui(ui),
+                Page::Origin => self.origin_ui(ui, runtime, db),
                 Page::Special => {
                     let info = &self.catalog.special_info;
                     if let Some(special) = self.special.as_mut() {
@@ -852,7 +875,7 @@ impl Creation {
         }
     }
 
-    fn origin_ui(&mut self, ui: &mut egui::Ui) {
+    fn origin_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
         ui.heading("origin select");
         ui.add_space(px(ui, 8.0));
 
@@ -962,6 +985,7 @@ impl Creation {
                 });
                 ui.indent(("trait_description", id), |ui| {
                     ui.label(egui::RichText::new(description).weak());
+                    self.trait_pack_ui(ui, runtime, db, id);
                 });
             }
         }
@@ -1541,7 +1565,8 @@ impl Creation {
             names: &self.catalog.names,
             tables: &self.catalog.tables,
         };
-        self.background.show(ui, runtime, db, &view, origin_id);
+        let trait_ids = self.final_trait_ids().unwrap_or_default();
+        self.background.show(ui, runtime, db, &view, origin_id, &trait_ids);
         self.show_error(ui);
     }
 }

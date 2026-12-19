@@ -114,6 +114,8 @@ pub struct BackgroundRow {
     pub name: String,
     pub description: String,
     pub origin_id: i64,
+    /// Only offered to characters with this trait (the Three Families packs).
+    pub trait_id: Option<i64>,
     pub caps: u32,
     pub misc: Vec<String>,
     /// How many rolls the background gets on each table.
@@ -698,7 +700,7 @@ impl Db {
 
     pub async fn load_backgrounds(&self) -> Result<Vec<BackgroundRow>, DbError> {
         let rows = sqlx::query(
-            "SELECT id, name, description, origin_id, caps, misc, trinket, food, forage, bev, chem, \
+            "SELECT id, name, description, origin_id, trait_id, caps, misc, trinket, food, forage, bev, chem, \
              ammo, aid, odd, outcast, junk, sourcebook_id FROM backgrounds ORDER BY origin_id, name",
         )
         .fetch_all(&self.pool)
@@ -712,6 +714,7 @@ impl Db {
                     name: text(r, "name")?,
                     description: fallout_core::fix_newlines(&text(r, "description")?),
                     origin_id: int(r, "origin_id")?,
+                    trait_id: r.try_get::<Option<i64>, _>("trait_id")?,
                     caps: count(r, "caps")?,
                     misc: parse_string_list(&text(r, "misc")?),
                     trinket: count(r, "trinket")?,

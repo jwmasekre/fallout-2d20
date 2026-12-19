@@ -434,3 +434,7 @@ what you see.
 - Sheet inventory: each consumable has a `use` button; hovering the name shows what it does and how long. Using one removes one, heals (never past max health), adds its rads, and, when it has rules-text effects, adds an active effect. Instant text effects (Antibiotics' "Cure Illness") are shown once in the note line instead.
 - "active effects" sits under the SPECIAL line: name, duration (brief / lasting / until ended) and effects, each with an `end` button. Effects are listed, not applied to the numbers.
 - Not yet: addiction rolls (1.5.0); effects are not exported with the character or shown on the campaign page.
+
+## Trait-tied backgrounds (1.4.1)
+- `background_page::offered`: a background with a `trait_id` is only listed for characters with that trait. When it is the only one offered (a Three Families pack) it is picked automatically; a picked pack that no longer matches the traits is dropped.
+- Origin page: each trait with a pack shows an "equipment: <pack>" expander listing what it gives (`background_page::equipment_summary`: fixed items, "one of: A / B" choices, ammo, mods, gear, notes and table rolls).

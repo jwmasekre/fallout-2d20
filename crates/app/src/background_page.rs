@@ -103,6 +103,85 @@ fn chosen_items(d: &Loaded, which: usize) -> Option<Vec<ChoiceItem>> {
     resolved.apply(&picks?).ok()
 }
 
+/// A background is offered for the origin, and, when it is tied to a trait,
+/// only to characters with that trait.
+pub fn offered(b: &BackgroundRow, origin_id: i64, trait_ids: &[i64]) -> bool {
+    b.origin_id == origin_id && b.trait_id.map(|t| trait_ids.contains(&t)).unwrap_or(true)
+}
+
+/// What a background gives, one line per item or choice, for showing before
+/// it is picked ("one of: A / B and C").
+pub fn equipment_summary(runtime: &Runtime, db: &Db, row: &BackgroundRow, names: &ItemNames) -> Result<Vec<String>, DbError> {
+    let (weapons, apparel, consumables, modules, extras) = runtime.block_on(async {
+        Ok::<_, DbError>((
+            db.load_background_choices(BackgroundItems::Weapons, row.id).await?,
+            db.load_background_choices(BackgroundItems::Apparel, row.id).await?,
+            db.load_background_choices(BackgroundItems::Consumables, row.id).await?,
+            db.load_background_choices(BackgroundItems::RobotModules, row.id).await?,
+            db.load_background_extras(row.id).await?,
+        ))
+    })?;
+    let weapon_text = |item: &ChoiceItem| {
+        let mut text = name_of(&names.weapons, item.item_id, "weapon");
+        for r in &item.row_ids {
+            if let Some(m) = extras.weapon_mods.get(r) {
+                text = format!("{text} ({})", name_of(&names.weapon_mods, *m, "mod"));
+            }
+            for (ammo, q) in extras.weapon_ammo.get(r).into_iter().flatten() {
+                text.push_str(&format!(" with {q} {}", name_of(&names.ammo, *ammo, "ammo")));
+            }
+        }
+        text
+    };
+    let plain = |map: &HashMap<i64, String>, kind: &'static str| {
+        move |item: &ChoiceItem| {
+            let name = name_of(map, item.item_id, kind);
+            if item.quantity > 1 { format!("{name} x{}", item.quantity) } else { name }
+        }
+    };
+    let mut lines = Vec::new();
+    let mut add = |resolved: &ResolvedChoices, text: &dyn Fn(&ChoiceItem) -> String| {
+        for item in &resolved.fixed {
+            lines.push(text(item));
+        }
+        for group in &resolved.groups {
+            let options: Vec<String> = group
+                .options
+                .iter()
+                .map(|o| o.items.iter().map(text).collect::<Vec<_>>().join(" and "))
+                .collect();
+            lines.push(format!("one of: {}", options.join(" / ")));
+        }
+    };
+    add(&weapons, &weapon_text);
+    add(&apparel, &plain(&names.apparel, "apparel"));
+    add(&consumables, &plain(&names.consumables, "consumable"));
+    add(&modules, &plain(&names.robot_modules, "module"));
+    for g in &extras.gear {
+        lines.push(name_of(&names.gear, *g, "gear"));
+    }
+    if row.caps > 0 {
+        lines.push(format!("{} caps", row.caps));
+    }
+    lines.extend(row.misc.iter().cloned());
+    for (count, table) in [
+        (row.trinket, "trinket"),
+        (row.food, "food"),
+        (row.forage, "forage"),
+        (row.beverage, "beverage"),
+        (row.chem, "chem"),
+        (row.ammo, "ammo"),
+        (row.aid, "aid"),
+        (row.odd, "oddity"),
+        (row.outcast, "outcast"),
+    ] {
+        if count > 0 {
+            lines.push(format!("{count} {table} roll{}", if count > 1 { "s" } else { "" }));
+        }
+    }
+    Ok(lines)
+}
+
 impl BackgroundPage {
     pub fn new() -> BackgroundPage {
         BackgroundPage {
@@ -289,6 +368,7 @@ impl BackgroundPage {
         db: &Db,
         view: &BackgroundView,
         origin_id: i64,
+        trait_ids: &[i64],
     ) {
         ui.heading("background select");
         ui.add_space(px(ui, 8.0));
@@ -296,8 +376,26 @@ impl BackgroundPage {
         let available: Vec<&BackgroundRow> = view
             .backgrounds
             .iter()
-            .filter(|b| b.origin_id == origin_id)
+            .filter(|b| offered(b, origin_id, trait_ids))
             .collect();
+        // a pack tied to a trait (a Three Families pack) is the only one
+        // offered, so it is picked for the player; a pack that no longer
+        // matches the traits is dropped
+        if self.restored.is_none() {
+            if let Some(id) = self.selected {
+                if !available.iter().any(|b| b.id == id) {
+                    self.selected = None;
+                    self.data = None;
+                    self.ammo_rolls.clear();
+                }
+            }
+            if self.selected.is_none() && available.len() == 1 && available[0].trait_id.is_some() {
+                let row = available[0].clone();
+                if view.party_books.contains(&row.sourcebook_id) {
+                    self.select(runtime, db, &row);
+                }
+            }
+        }
         let selected_text = self
             .selected
             .and_then(|id| available.iter().find(|b| b.id == id))

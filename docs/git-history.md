@@ -182,3 +182,18 @@ $ git add crates/db/migrations/0011_new_vegas_apparel.sql docs/db-notes.md
 
 $ git commit -m "New Vegas: apparel data and K9000 ammo"
 
+## 2026-12-19: New Vegas backgrounds and trait-tied packs (made in Claude's workspace)
+
+This change includes code, so it was made in Claude's clone and brought to
+your folder the other way round: commit and push here, then a bundle into
+your folder.
+
+$ git add -A
+$ git commit -m "New Vegas backgrounds; Three Families packs follow the Family trait"
+$ git push
+$ git bundle create update.bundle origin/main~1..main   # in Claude's workspace
+(in your folder: the hand-copied 0012 migration was removed first, since the
+commit brings the same file)
+$ git fetch update.bundle main
+$ git merge --ff-only FETCH_HEAD
+
