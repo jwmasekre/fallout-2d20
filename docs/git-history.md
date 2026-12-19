@@ -153,3 +153,14 @@ $ git commit -m "Log the first push in the git history"
 $ git bundle create update.bundle origin/main..main   # only the new commits
 (pushed from Claude's workspace as above, then origin/main moved to match)
 
+## 2026-12-19: New Vegas weapon data
+
+$ git add crates/db/migrations/0006_new_vegas_45_70.sql crates/db/migrations/0007_new_vegas_small_guns.sql crates/db/migrations/0008_new_vegas_energy_weapons.sql docs/db-notes.md
+
+$ git status --short
+A  crates/db/migrations/0008_new_vegas_energy_weapons.sql
+M  docs/db-notes.md
+ M docs/git-history.md
+
+$ git commit -m "New Vegas: small guns and energy weapons data"
+
