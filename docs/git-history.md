@@ -207,3 +207,9 @@ $ git bundle create update.bundle HEAD~1..main
 $ git fetch update.bundle main
 $ git merge --ff-only FETCH_HEAD
 
+## 2026-12-19: Cargo.lock after your 1.4.1 build
+
+$ git add Cargo.lock docs/git-history.md
+
+$ git commit -m "Update Cargo.lock for 1.4.1"
+
