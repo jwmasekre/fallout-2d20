@@ -255,3 +255,10 @@ $ git commit -m "Former Enclave Soldier: Laser Rifle with both mods"
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: weapon mods, 1.6.0 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.6.0: weapon mods window and carried mods"
+$ git push
+(brought to your folder with a bundle, as before)
+

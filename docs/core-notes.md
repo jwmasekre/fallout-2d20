@@ -103,3 +103,6 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 
 ## Consumables (1.4.0): `consumables.rs`
 `use_consumable(info, health, max_health, rads)` -> new health and rads, a lasting `NewEffect` for rules-text effects (unless the duration is instant, when they become one-time notes). "+N HP" effects count as healing; "+N MaxHP" does not. Duration codes: I instant, B brief, L lasting, anything else until ended.
+
+## Mod slots (1.6.0): `mod_slots.rs`
+`build_slots(listed, available)` merges an item's listed slots with the slots of its available mods (id order). `carried_for_slot` filters carried mods to one slot; `attached_in_slot` finds what is on it. `CarriedMod { mod_id, for_id, quantity }` lives on `CharacterRecord.weapon_mods` / `apparel_mods`.

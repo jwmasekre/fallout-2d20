@@ -25,6 +25,7 @@ use tokio::runtime::Runtime;
 
 use crate::background_page::{BackgroundPage, BackgroundSnapshot, BackgroundView};
 use crate::items_window::{self, ItemAction, ItemsState, ItemsView, Mode};
+use crate::mods_window::{self, ModAction, ModsState, ModsView};
 use crate::levelup_flow::{self, FlowCtx, FlowResult, LevelFlow};
 use crate::perk_page::{self, PerkAction, PerkView};
 use crate::review_page::{self, ReviewView};
@@ -220,6 +221,8 @@ pub struct Creation {
     sheet_dialog: Option<SheetDialog>,
     level_flow: Option<LevelFlow>,
     items_window: Option<ItemsState>,
+    /// The mods window for one weapon on the sheet.
+    mods_window: Option<ModsState>,
     sheet_note: Option<String>,
     /// Why an apparel piece could not be put on; shown under the apparel.
     equip_note: Option<String>,
@@ -309,6 +312,7 @@ impl Creation {
             sheet_dialog: None,
             level_flow: None,
             items_window: None,
+            mods_window: None,
             sheet_note: None,
             equip_note: None,
             pack_summaries: HashMap::new(),
@@ -1681,7 +1685,10 @@ impl Creation {
         if self.sheet.is_none() {
             if let Some(id) = self.character_id.clone() {
                 match runtime.block_on(db.load_character(&id)) {
-                    Ok(r) => self.sheet = Some(r),
+                    Ok(r) => {
+                        self.sheet = Some(r);
+                        self.mods_window = None;
+                    }
                     Err(e) => self.error = Some(e.to_string()),
                 }
             }
@@ -1795,7 +1802,10 @@ impl Creation {
             .inner;
         let mut todo: Option<SheetAction> = None;
         match action {
-            SheetAction::Close => *exit = Exit::MainMenu,
+            SheetAction::Close => {
+                self.mods_window = None;
+                *exit = Exit::MainMenu;
+            }
             SheetAction::None => {}
             SheetAction::Export => {
                 self.export = Some(ExportDialog {
@@ -1853,6 +1863,7 @@ impl Creation {
         self.sheet_windows(ui.ctx(), runtime, db);
         self.level_flow_ui(ui.ctx(), runtime, db);
         self.items_window_ui(ui.ctx(), runtime, db);
+        self.mods_window_ui(ui.ctx(), runtime, db);
     }
 
     /// Carries out a button on the sheet: write to the database first, then
@@ -2000,6 +2011,10 @@ impl Creation {
                 self.items_window = Some(ItemsState::new(Mode::Items));
                 Ok(())
             }
+            SheetAction::EditMods(i) => {
+                self.mods_window = Some(ModsState::new(i));
+                Ok(())
+            }
             SheetAction::None | SheetAction::Close | SheetAction::Export => Ok(()),
         };
         if let Err(e) = outcome {
@@ -2039,6 +2054,9 @@ impl Creation {
                     list.push(text);
                     db.set_misc(&id, &list).await
                 }
+                ItemAction::SetCarriedMod(kind, mod_id, for_id, quantity) => {
+                    db.set_carried_mod(&id, kind, mod_id, for_id, quantity).await
+                }
                 ItemAction::RemoveMisc(i) => {
                     let mut list = misc.clone();
                     if i < list.len() {
@@ -2054,6 +2072,39 @@ impl Creation {
                 self.sheet_note = None;
             }
             Err(e) => self.sheet_note = Some(format!("could not change the items: {e}")),
+        }
+    }
+
+    /// The mods window for a weapon. Each change is written, then the
+    /// character is read back.
+    fn mods_window_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let mut action: Option<ModAction> = None;
+        let (open, id, index) = {
+            let (Some(state), Some(record)) = (self.mods_window.as_mut(), self.sheet.as_ref()) else {
+                return;
+            };
+            let view = ModsView { record, details: &self.catalog.details, names: &self.catalog.names };
+            let open = mods_window::show(ctx, &view, state, &mut action);
+            (open, record.id.clone(), state.weapon_index)
+        };
+        if !open {
+            self.mods_window = None;
+        }
+        let Some(action) = action else {
+            return;
+        };
+        let result: Result<(), DbError> = runtime.block_on(async {
+            match action {
+                ModAction::Attach { mod_id, for_id } => db.attach_weapon_mod(&id, index, mod_id, for_id).await,
+                ModAction::Detach(mod_id) => db.detach_weapon_mod(&id, index, mod_id).await,
+            }
+        });
+        match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
+            Ok(record) => {
+                self.sheet = Some(record);
+                self.sheet_note = None;
+            }
+            Err(e) => self.sheet_note = Some(format!("could not change the mods: {e}")),
         }
     }
 

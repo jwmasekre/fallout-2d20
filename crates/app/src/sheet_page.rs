@@ -66,6 +66,8 @@ pub enum SheetAction {
     DeLevel,
     EditWeapons,
     EditItems,
+    /// Open the mods window for this weapon (index into the record's weapons).
+    EditMods(usize),
 }
 
 /// [-] 3/5 [+]
@@ -425,7 +427,11 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     if r.weapons.is_empty() {
         ui.label("no weapons");
     } else {
-        weapons_table(ui, "sheet", &r.weapons, v.facts, v.plan, v.details, v.names);
+        let mut clicked = None;
+        weapons_table(ui, "sheet", &r.weapons, v.facts, v.plan, v.details, v.names, Some(&mut clicked));
+        if let Some(i) = clicked {
+            action = SheetAction::EditMods(i);
+        }
     }
     if ui.button("add / remove weapons").clicked() {
         action = SheetAction::EditWeapons;
@@ -583,6 +589,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         action = SheetAction::ToggleModule(i);
     }
     inv_table(ui, "gear", "gear", stack_rows(&r.gear, &v.names.gear, &v.details.gear_weight, "gear"), "quantity");
+    inv_table(ui, "mods", "mods", crate::mods_window::carried_rows(r, v.details, v.names), "quantity");
     if !r.misc.is_empty() {
         ui.add_space(px(ui, 4.0));
         ui.label(egui::RichText::new("misc").strong());
@@ -591,7 +598,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         }
     }
     let junk = junk_weight(v.facts) as i64;
-    let weight = carried_weight(&record_inventory(r), v.details) + junk;
+    let weight = carried_weight(&record_inventory(r), v.details) + junk + crate::mods_window::carried_weight(r, v.details);
     ui.add_space(px(ui, 6.0));
     ui.horizontal(|ui| {
         ui.label(format!("weight {weight} / {} (junk {junk})", stats.max_carry_weight));

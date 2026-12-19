@@ -133,12 +133,12 @@ pub fn equipment_summary(runtime: &Runtime, db: &Db, row: &BackgroundRow, names:
         }
         text
     };
-    let plain = |map: &HashMap<i64, String>, kind: &'static str| {
+    fn plain<'m>(map: &'m HashMap<i64, String>, kind: &'static str) -> impl Fn(&ChoiceItem) -> String + 'm {
         move |item: &ChoiceItem| {
             let name = name_of(map, item.item_id, kind);
             if item.quantity > 1 { format!("{name} x{}", item.quantity) } else { name }
         }
-    };
+    }
     let mut lines = Vec::new();
     let mut add = |resolved: &ResolvedChoices, text: &dyn Fn(&ChoiceItem) -> String| {
         for item in &resolved.fixed {

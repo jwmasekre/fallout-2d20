@@ -297,10 +297,15 @@ fn weapon_rows(
 
 /// Layout pixels the full table needs before it is cut off.
 const WEAPON_TABLE_WIDTH: f32 = 1150.0;
+/// Extra room for the mods button column.
+const MOD_BUTTON_WIDTH: f32 = 60.0;
 
 /// The weapons table, shared by the review page and the character sheet.
 /// Wide enough: one row per weapon. Narrower: one card per weapon, so
 /// nothing is hidden behind a scroll bar.
+///
+/// With `mod_clicked`, each weapon that takes mods gets a "mods" button, and
+/// the index of the one clicked is written there.
 pub fn weapons_table(
     ui: &mut egui::Ui,
     id: &str,
@@ -309,10 +314,18 @@ pub fn weapons_table(
     plan: &SkillPlan,
     details: &ItemDetails,
     names: &ItemNames,
+    mut mod_clicked: Option<&mut Option<usize>>,
 ) {
     let rows = weapon_rows(weapons, facts, plan, details, names);
-    if ui.available_width() >= px(ui, WEAPON_TABLE_WIDTH) {
-        egui::Grid::new((id, "weapons_grid")).num_columns(12).striped(true).show(ui, |ui| {
+    let moddable = |i: usize| weapons.get(i).is_some_and(|w| details.weapon_mod_slots.contains_key(&w.weapon_id));
+    let buttons = mod_clicked.is_some();
+    let needed = WEAPON_TABLE_WIDTH + if buttons { MOD_BUTTON_WIDTH } else { 0.0 };
+    if ui.available_width() >= px(ui, needed) {
+        let columns = if buttons { 13 } else { 12 };
+        egui::Grid::new((id, "weapons_grid")).num_columns(columns).striped(true).show(ui, |ui| {
+            if buttons {
+                ui.label("");
+            }
             for head in [
                 "weapon", "skill", "TN", "T", "damage", "effects", "type", "rate", "range",
                 "qualities", "ammo", "weight",
@@ -320,7 +333,16 @@ pub fn weapons_table(
                 ui.label(crate::widgets::header(ui, head));
             }
             ui.end_row();
-            for row in &rows {
+            for (i, row) in rows.iter().enumerate() {
+                if let Some(out) = mod_clicked.as_deref_mut() {
+                    if moddable(i) {
+                        if ui.small_button("mods").clicked() {
+                            *out = Some(i);
+                        }
+                    } else {
+                        ui.label("");
+                    }
+                }
                 let name = if row.mods.is_empty() {
                     ui.label(&row.name)
                 } else {
@@ -346,10 +368,17 @@ pub fn weapons_table(
         });
         return;
     }
-    for row in &rows {
+    for (i, row) in rows.iter().enumerate() {
         ui.group(|ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new(&row.name).strong());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&row.name).strong());
+                if let Some(out) = mod_clicked.as_deref_mut() {
+                    if moddable(i) && ui.small_button("mods").clicked() {
+                        *out = Some(i);
+                    }
+                }
+            });
             ui.horizontal_wrapped(|ui| {
                 let tagged = if row.tagged { " (tagged)" } else { "" };
                 ui.label(format!("{}: TN {}{tagged}", row.skill, row.tn));
@@ -494,7 +523,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
     if v.inventory.weapons.is_empty() {
         ui.label("no weapons");
     } else {
-        weapons_table(ui, "review", &v.inventory.weapons, v.facts, v.plan, v.details, v.names);
+        weapons_table(ui, "review", &v.inventory.weapons, v.facts, v.plan, v.details, v.names, None);
         ui.label(
             egui::RichText::new("melee and unarmed weapons include your melee modifier; mod effects are listed, not yet applied to the numbers")
                 .weak(),

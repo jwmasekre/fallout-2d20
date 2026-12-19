@@ -556,7 +556,7 @@ fn special_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
 
 fn gear_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts, details: &ItemDetails, names: &ItemNames) {
     if let Some(plan) = m.plan.as_ref() {
-        weapons_table(ui, &format!("campaign_{}", m.record.id), &m.record.weapons, facts, plan, details, names);
+        weapons_table(ui, &format!("campaign_{}", m.record.id), &m.record.weapons, facts, plan, details, names, None);
     }
     let r = &m.record;
     let list = |ids: &[(i64, u32)], map: &HashMap<i64, String>| -> Vec<String> {

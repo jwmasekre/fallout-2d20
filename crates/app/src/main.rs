@@ -11,6 +11,7 @@ mod layout;
 mod levelup_flow;
 mod manage_page;
 mod menu;
+mod mods_window;
 mod owners_page;
 mod perk_page;
 mod scale;

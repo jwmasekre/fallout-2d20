@@ -8,7 +8,12 @@ use eframe::egui;
 
 use crate::scale::px;
 use fallout_core::{CharacterRecord, Skill};
-use fallout_db::{ItemDetails, ItemNames, StackKind};
+use fallout_db::{ItemDetails, ItemNames, ModKind, StackKind};
+
+use crate::mods_window::{
+    apparel_mod_name, apparel_mod_summary, apparel_slot_name, carried_apparel_label, carried_weapon_label,
+    weapon_mod_name, weapon_mod_summary, weapon_slot_name,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemAction {
@@ -22,6 +27,8 @@ pub enum ItemAction {
     SetStack(StackKind, i64, u32),
     AddMisc(String),
     RemoveMisc(usize),
+    /// New quantity of a carried mod picked for an item (0 removes it).
+    SetCarriedMod(ModKind, i64, Option<i64>, u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,11 +38,12 @@ pub enum Tab {
     Consumables,
     Modules,
     Gear,
+    Mods,
     Misc,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [Tab::Ammo, Tab::Apparel, Tab::Consumables, Tab::Modules, Tab::Gear, Tab::Misc];
+    const ALL: [Tab; 7] = [Tab::Ammo, Tab::Apparel, Tab::Consumables, Tab::Modules, Tab::Gear, Tab::Mods, Tab::Misc];
 
     fn label(self) -> &'static str {
         match self {
@@ -44,6 +52,7 @@ impl Tab {
             Tab::Consumables => "consumables",
             Tab::Modules => "modules",
             Tab::Gear => "gear",
+            Tab::Mods => "mods",
             Tab::Misc => "misc",
         }
     }
@@ -61,6 +70,8 @@ pub struct ItemsState {
     tab: Tab,
     filter: String,
     misc_text: String,
+    /// On the mods tab: the item whose slots are shown.
+    mod_target: Option<(ModKind, i64)>,
 }
 
 impl ItemsState {
@@ -70,6 +81,7 @@ impl ItemsState {
             tab: Tab::Ammo,
             filter: String::new(),
             misc_text: String::new(),
+            mod_target: None,
         }
     }
 }
@@ -156,33 +168,7 @@ fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, actio
     filter_box(ui, &mut state.filter);
     let needle = state.filter.trim().to_lowercase();
     egui::ScrollArea::vertical().max_height(px(ui, 320.0)).show(ui, |ui| {
-        let mut groups: Vec<(String, Vec<(i64, String)>)> = Vec::new();
-        for skill in Skill::ALL {
-            let mut rows: Vec<(i64, String)> = view
-                .details
-                .weapons
-                .values()
-                .filter(|d| d.skill_id == skill.id())
-                .filter(|d| needle.is_empty() || d.name.to_lowercase().contains(&needle))
-                .map(|d| (d.id, d.name.clone()))
-                .collect();
-            rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
-            if !rows.is_empty() {
-                groups.push((skill.name().to_string(), rows));
-            }
-        }
-        let mut other: Vec<(i64, String)> = view
-            .details
-            .weapons
-            .values()
-            .filter(|d| Skill::from_id(d.skill_id).is_none())
-            .filter(|d| needle.is_empty() || d.name.to_lowercase().contains(&needle))
-            .map(|d| (d.id, d.name.clone()))
-            .collect();
-        other.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
-        if !other.is_empty() {
-            groups.push(("other".to_string(), other));
-        }
+        let groups = weapon_groups(view, &needle, false);
         for (skill, rows) in groups {
             egui::CollapsingHeader::new(format!("{skill} ({})", rows.len()))
                 .id_salt(("weapon_group", skill.clone()))
@@ -207,6 +193,7 @@ fn items_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
             if ui.selectable_label(state.tab == tab, tab.label()).clicked() {
                 state.tab = tab;
                 state.filter.clear();
+                state.mod_target = None;
             }
         }
     });
@@ -257,6 +244,10 @@ fn items_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
             stack_tab(ui, StackKind::Consumable, &r.consumables, &view.names.consumables, &mut state.filter, action)
         }
         Tab::Gear => stack_tab(ui, StackKind::Gear, &r.gear, &view.names.gear, &mut state.filter, action),
+        Tab::Mods => match state.mod_target {
+            None => mods_tab(ui, view, state, action),
+            Some((kind, item)) => mod_slots_page(ui, view, state, kind, item, action),
+        },
     }
 }
 
@@ -430,6 +421,196 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
                         });
                     }
                 });
+        }
+    });
+}
+
+/// Weapons by the skill they use, sorted by name and narrowed by `needle`;
+/// with `moddable`, only weapons that take mods.
+fn weapon_groups(view: &ItemsView, needle: &str, moddable: bool) -> Vec<(String, Vec<(i64, String)>)> {
+    let keep = |d: &&fallout_db::WeaponDetail| {
+        (needle.is_empty() || d.name.to_lowercase().contains(needle))
+            && (!moddable || view.details.weapon_mod_slots.contains_key(&d.id))
+    };
+    let sorted = |mut rows: Vec<(i64, String)>| {
+        rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()).then(a.0.cmp(&b.0)));
+        rows
+    };
+    let mut groups: Vec<(String, Vec<(i64, String)>)> = Vec::new();
+    for skill in Skill::ALL {
+        let rows = sorted(
+            view.details
+                .weapons
+                .values()
+                .filter(|d| d.skill_id == skill.id())
+                .filter(keep)
+                .map(|d| (d.id, d.name.clone()))
+                .collect(),
+        );
+        if !rows.is_empty() {
+            groups.push((skill.name().to_string(), rows));
+        }
+    }
+    let other = sorted(
+        view.details
+            .weapons
+            .values()
+            .filter(|d| Skill::from_id(d.skill_id).is_none())
+            .filter(keep)
+            .map(|d| (d.id, d.name.clone()))
+            .collect(),
+    );
+    if !other.is_empty() {
+        groups.push(("other".to_string(), other));
+    }
+    groups
+}
+
+/// Carried mods with quantity steppers, then every weapon and piece of
+/// apparel that takes mods; picking one opens its slots.
+fn mods_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action: &mut Option<ItemAction>) {
+    let r = view.record;
+    let d = view.details;
+    ui.label(egui::RichText::new("carried").strong());
+    if r.weapon_mods.is_empty() && r.apparel_mods.is_empty() {
+        ui.label("none");
+    }
+    egui::ScrollArea::vertical().id_salt("carried_mods").max_height(px(ui, 160.0)).show(ui, |ui| {
+        let lists = [
+            (ModKind::Weapon, &r.weapon_mods),
+            (ModKind::Apparel, &r.apparel_mods),
+        ];
+        for (kind, list) in lists {
+            for m in list.iter() {
+                ui.horizontal(|ui| {
+                    if ui.small_button("-").clicked() {
+                        *action = Some(ItemAction::SetCarriedMod(kind, m.mod_id, m.for_id, m.quantity.saturating_sub(1)));
+                    }
+                    ui.label(format!("{:>4}", m.quantity));
+                    if ui.small_button("+").clicked() {
+                        *action = Some(ItemAction::SetCarriedMod(kind, m.mod_id, m.for_id, m.quantity + 1));
+                    }
+                    let label = match kind {
+                        ModKind::Weapon => carried_weapon_label(d, view.names, m),
+                        ModKind::Apparel => carried_apparel_label(d, view.names, m),
+                    };
+                    ui.label(label);
+                });
+            }
+        }
+    });
+    ui.separator();
+    ui.label(egui::RichText::new("add mods for").strong());
+    filter_box(ui, &mut state.filter);
+    let needle = state.filter.trim().to_lowercase();
+    egui::ScrollArea::vertical().id_salt("mod_items").max_height(px(ui, 280.0)).show(ui, |ui| {
+        ui.label(egui::RichText::new("weapons").weak());
+        for (skill, rows) in weapon_groups(view, &needle, true) {
+            egui::CollapsingHeader::new(format!("{skill} ({})", rows.len()))
+                .id_salt(("mod_weapon_group", skill.clone()))
+                .default_open(!needle.is_empty())
+                .show(ui, |ui| {
+                    for (id, name) in rows {
+                        if ui.link(name).clicked() {
+                            state.mod_target = Some((ModKind::Weapon, id));
+                        }
+                    }
+                });
+        }
+        ui.add_space(px(ui, 4.0));
+        ui.label(egui::RichText::new("apparel").weak());
+        for (group, title) in APPAREL_GROUPS.iter().enumerate() {
+            let rows: Vec<(i64, String)> = catalog(&view.names.apparel, &state.filter)
+                .into_iter()
+                .filter(|(id, _)| d.apparel_mod_slots.contains_key(id) && apparel_group(view, *id) == group)
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            egui::CollapsingHeader::new(format!("{title} ({})", rows.len()))
+                .id_salt(("mod_apparel_group", *title))
+                .default_open(!needle.is_empty())
+                .show(ui, |ui| {
+                    for (id, name) in rows {
+                        if ui.link(name).clicked() {
+                            state.mod_target = Some((ModKind::Apparel, id));
+                        }
+                    }
+                });
+        }
+    });
+}
+
+/// One item's slots, each with the mods that fit it and an add button.
+fn mod_slots_page(
+    ui: &mut egui::Ui,
+    view: &ItemsView,
+    state: &mut ItemsState,
+    kind: ModKind,
+    item: i64,
+    action: &mut Option<ItemAction>,
+) {
+    let d = view.details;
+    let (item_name, slots, carried) = match kind {
+        ModKind::Weapon => (
+            name_of(&view.names.weapons, item),
+            d.weapon_mod_slots.get(&item),
+            &view.record.weapon_mods,
+        ),
+        ModKind::Apparel => (
+            name_of(&view.names.apparel, item),
+            d.apparel_mod_slots.get(&item),
+            &view.record.apparel_mods,
+        ),
+    };
+    ui.horizontal(|ui| {
+        if ui.button("< back").clicked() {
+            state.mod_target = None;
+        }
+        ui.label(egui::RichText::new(format!("mods for {item_name}")).strong());
+    });
+    ui.separator();
+    let Some(slots) = slots else {
+        ui.label("this item takes no mods");
+        return;
+    };
+    egui::ScrollArea::vertical().id_salt("mod_slots_page").max_height(px(ui, 420.0)).show(ui, |ui| {
+        for slot in slots {
+            let slot_name = match kind {
+                ModKind::Weapon => weapon_slot_name(d, Some(slot.slot_id)),
+                ModKind::Apparel => apparel_slot_name(d, Some(slot.slot_id)),
+            };
+            ui.label(crate::widgets::header(ui, &slot_name));
+            if slot.mods.is_empty() {
+                ui.label(egui::RichText::new("no mods listed").weak());
+            }
+            for mod_id in &slot.mods {
+                let (name, what) = match kind {
+                    ModKind::Weapon => (weapon_mod_name(d, *mod_id), weapon_mod_summary(d, *mod_id)),
+                    ModKind::Apparel => (
+                        apparel_mod_name(d, *mod_id),
+                        d.apparel_mods.get(mod_id).map(apparel_mod_summary).unwrap_or_default(),
+                    ),
+                };
+                let have = carried
+                    .iter()
+                    .find(|c| c.mod_id == *mod_id && c.for_id == Some(item))
+                    .map(|c| c.quantity)
+                    .unwrap_or(0);
+                ui.horizontal(|ui| {
+                    if ui.small_button("add").clicked() {
+                        *action = Some(ItemAction::SetCarriedMod(kind, *mod_id, Some(item), have + 1));
+                    }
+                    ui.label(name);
+                    if have > 0 {
+                        ui.label(egui::RichText::new(format!("carried {have}")).weak());
+                    }
+                    if !what.is_empty() {
+                        ui.label(egui::RichText::new(what).weak());
+                    }
+                });
+            }
+            ui.add_space(px(ui, 4.0));
         }
     });
 }

@@ -6,7 +6,7 @@
 //! default "no player" and "no party" until moved.
 
 use fallout_core::{
-    Attribute, CharacterRecord, OwnedApparel, OwnedModule, Skill, SkillSet, SkilledChoice, Special,
+    Attribute, CarriedMod, CharacterRecord, OwnedApparel, OwnedModule, Skill, SkillSet, SkilledChoice, Special,
     TagSource, WeaponItem, INJURY_SLOTS,
 };
 use serde_json::{json, Map, Value};
@@ -86,6 +86,8 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "consumables": pairs(&r.consumables),
             "gear": pairs(&r.gear),
             "ammo": pairs(&r.ammo),
+            "weapon_mods": carried(&r.weapon_mods),
+            "apparel_mods": carried(&r.apparel_mods),
             "caps": r.caps,
             "misc": r.misc,
             "junk": r.junk,
@@ -100,7 +102,30 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
     serde_json::to_string_pretty(&doc).unwrap_or_default()
 }
 
+fn carried(items: &[CarriedMod]) -> Vec<Value> {
+    items
+        .iter()
+        .map(|m| json!({"id": m.mod_id, "for": m.for_id, "quantity": m.quantity}))
+        .collect()
+}
+
 // ------------------------------------------------------------------ import
+
+fn carried_list(c: &Value, key: &str) -> Result<Vec<CarriedMod>, DbError> {
+    let Some(items) = c.get(key) else {
+        return Ok(Vec::new());
+    };
+    let items = items.as_array().ok_or_else(|| bad(format!("\"{key}\" should be a list")))?;
+    let mut out = Vec::new();
+    for m in items {
+        out.push(CarriedMod {
+            mod_id: int(field(m, "id")?, "mod id")?,
+            for_id: m.get("for").and_then(Value::as_i64),
+            quantity: int(field(m, "quantity")?, "mod quantity")?.max(0) as u32,
+        });
+    }
+    Ok(out)
+}
 
 fn field<'a>(obj: &'a Value, key: &str) -> Result<&'a Value, DbError> {
     obj.get(key).ok_or_else(|| bad(format!("the file has no \"{key}\"")))
@@ -248,6 +273,9 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     r.consumables = pair_list(c, "consumables")?;
     r.gear = pair_list(c, "gear")?;
     r.ammo = pair_list(c, "ammo")?;
+    // carried mods arrived in 1.6.0; older files have none
+    r.weapon_mods = carried_list(c, "weapon_mods")?;
+    r.apparel_mods = carried_list(c, "apparel_mods")?;
 
     r.caps = int(field(c, "caps")?, "caps")?;
     r.misc = list(c, "misc")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
@@ -294,6 +322,8 @@ mod tests {
         r.flagged = vec![12];
         r.perk_choices = vec![(45, "x".into())];
         r.weapons = vec![WeaponItem { weapon_id: 5, mod_ids: vec![1, 2] }];
+        r.weapon_mods = vec![CarriedMod { mod_id: 3, for_id: Some(5), quantity: 2 }];
+        r.apparel_mods = vec![CarriedMod { mod_id: 9, for_id: None, quantity: 1 }];
         r.apparel = vec![OwnedApparel { apparel_id: 9, equipped: true, legendary: false }];
         r.modules = vec![OwnedModule { module_id: 2, equipped: false }];
         r.consumables = vec![(4, 3)];
@@ -323,6 +353,17 @@ mod tests {
         back.party_id = original.party_id.clone();
         back.version = original.version;
         assert_eq!(back, original);
+    }
+
+    #[test]
+    fn files_from_before_carried_mods_still_import() {
+        let mut doc: Value = serde_json::from_str(&export_character(&sample(), "", "")).unwrap();
+        let c = doc["character"].as_object_mut().unwrap();
+        c.remove("weapon_mods");
+        c.remove("apparel_mods");
+        let back = import_character(&doc.to_string()).unwrap();
+        assert!(back.weapon_mods.is_empty() && back.apparel_mods.is_empty());
+        assert_eq!(back.weapons.len(), 1);
     }
 
     #[test]

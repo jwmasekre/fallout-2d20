@@ -7,6 +7,7 @@
 
 use crate::attribute::{Attribute, Special};
 use crate::inventory::WeaponItem;
+use crate::mod_slots::CarriedMod;
 use crate::skill_plan::SkilledChoice;
 use crate::skills::{Skill, SkillSet, TagSource};
 
@@ -64,6 +65,9 @@ pub struct CharacterRecord {
     pub consumables: Vec<(i64, u32)>,
     pub gear: Vec<(i64, u32)>,
     pub ammo: Vec<(i64, u32)>,
+    /// Mods carried, not attached to anything.
+    pub weapon_mods: Vec<CarriedMod>,
+    pub apparel_mods: Vec<CarriedMod>,
 
     pub caps: i64,
     pub misc: Vec<String>,
@@ -111,6 +115,8 @@ impl CharacterRecord {
             consumables: Vec::new(),
             gear: Vec::new(),
             ammo: Vec::new(),
+            weapon_mods: Vec::new(),
+            apparel_mods: Vec::new(),
             caps: 0,
             misc: Vec::new(),
             junk: [0; 3],

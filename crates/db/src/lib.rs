@@ -18,14 +18,14 @@ mod transfer;
 mod repo;
 
 pub use catalog::{
-    new_id, AcceptStep, BackgroundExtras, BackgroundRow, BackgroundStep, ItemDetails, ItemNames, ModDetail, OriginRow, OriginStep, PartyRow, PerkStep, PlayerRow, SkillRow, SkillStep, SourcebookRow,
+    new_id, AcceptStep, ApparelModDetail, BackgroundExtras, BackgroundRow, BackgroundStep, ItemDetails, ItemNames, ModDetail, OriginRow, OriginStep, PartyRow, PerkStep, PlayerRow, SkillRow, SkillStep, SourcebookRow,
     SpecialRow, SpecialStep, TraitRow, WeaponDetail, NIL_ID,
 };
 pub use content::{input_to_cell, parse_csv, Cell, ColumnInfo, ColumnKind, ForeignKey, TableData};
 pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use owners::name_problem;
-pub use records::{CharacterSummary, StackKind};
+pub use records::{CharacterSummary, ModKind, StackKind};
 pub use transfer::{export_character, import_character, FORMAT_NAME};
 pub use migrate::{backup, migrate, needs_migration};
 pub use repo::BackgroundItems;

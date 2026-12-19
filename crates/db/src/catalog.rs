@@ -190,6 +190,22 @@ pub struct ModDetail {
     pub prefix: String,
     pub effects: Vec<String>,
     pub weight: i64,
+    /// `weapon_slots.id`
+    pub slot: Option<i64>,
+}
+
+/// An apparel mod, for the mods windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApparelModDetail {
+    pub id: i64,
+    pub name: String,
+    /// `apparel_slots.id`
+    pub slot: Option<i64>,
+    pub weight: i64,
+    pub phys_dr: i64,
+    pub enrg_dr: i64,
+    pub rads_dr: i64,
+    pub effects: Vec<String>,
 }
 
 /// Detail rows for the review page.
@@ -205,6 +221,13 @@ pub struct ItemDetails {
     pub module_weight: HashMap<i64, i64>,
     /// Damage effect and quality names, for applying weapon mods.
     pub effect_names: fallout_core::EffectNames,
+    pub apparel_mods: HashMap<i64, ApparelModDetail>,
+    pub weapon_slot_names: HashMap<i64, String>,
+    pub apparel_slot_names: HashMap<i64, String>,
+    /// Each moddable weapon's slots and the mods that fit them.
+    pub weapon_mod_slots: HashMap<i64, Vec<fallout_core::SlotOptions>>,
+    /// Each moddable piece of apparel's slots and the mods that fit them.
+    pub apparel_mod_slots: HashMap<i64, Vec<fallout_core::SlotOptions>>,
 }
 
 /// What accepting a character saves.
@@ -1089,7 +1112,7 @@ impl Db {
                 },
             );
         }
-        for r in &sqlx::query("SELECT id, name, prefix, effects, wgt FROM weapon_mods")
+        for r in &sqlx::query("SELECT id, name, prefix, effects, wgt, slot FROM weapon_mods")
             .fetch_all(&self.pool)
             .await?
         {
@@ -1102,10 +1125,88 @@ impl Db {
                     prefix: text(r, "prefix")?,
                     effects: parse_string_list(&text(r, "effects")?),
                     weight: int(r, "wgt")?,
+                    slot: r.try_get("slot")?,
                 },
             );
         }
+        for r in &sqlx::query(
+            "SELECT id, name, slot, wgt, phys_dr, enrg_dr, rads_dr, effects FROM apparel_mods",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        {
+            let id = int(r, "id")?;
+            let number = |col: &str| -> Result<i64, DbError> { Ok(r.try_get::<Option<i64>, _>(col)?.unwrap_or(0)) };
+            details.apparel_mods.insert(
+                id,
+                ApparelModDetail {
+                    id,
+                    name: text(r, "name")?,
+                    slot: r.try_get("slot")?,
+                    weight: number("wgt")?,
+                    phys_dr: number("phys_dr")?,
+                    enrg_dr: number("enrg_dr")?,
+                    rads_dr: number("rads_dr")?,
+                    effects: parse_string_list(&r.try_get::<Option<String>, _>("effects")?.unwrap_or_default())
+                        .iter()
+                        .map(|s| fallout_core::fix_newlines(s))
+                        .collect(),
+                },
+            );
+        }
+        details.weapon_slot_names = self.names_of("weapon_slots").await?;
+        details.apparel_slot_names = self.names_of("apparel_slots").await?;
+        details.weapon_mod_slots = self
+            .mod_slots("weapon_slot_available", "weapon_id", "weapon_mod_available", "weapon_mods")
+            .await?;
+        details.apparel_mod_slots = self
+            .mod_slots("apparel_slot_available", "apparel_id", "apparel_mod_available", "apparel_mods")
+            .await?;
         Ok(details)
+    }
+
+    /// Every item's slots and the mods that fit them, from the item's listed
+    /// slots and the slots of the mods available to it.
+    async fn mod_slots(
+        &self,
+        slot_table: &'static str,
+        item_column: &'static str,
+        available_table: &'static str,
+        mod_table: &'static str,
+    ) -> Result<HashMap<i64, Vec<fallout_core::SlotOptions>>, DbError> {
+        let mut listed: HashMap<i64, Vec<i64>> = HashMap::new();
+        for r in &sqlx::query(&format!("SELECT {item_column} AS item, slot_id FROM {slot_table}"))
+            .fetch_all(&self.pool)
+            .await?
+        {
+            let (Some(item), Some(slot)) = (r.try_get::<Option<i64>, _>("item")?, r.try_get::<Option<i64>, _>("slot_id")?) else {
+                continue;
+            };
+            listed.entry(item).or_default().push(slot);
+        }
+        let mut available: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
+        for r in &sqlx::query(&format!(
+            "SELECT a.{item_column} AS item, a.mod_id AS mod_id, m.slot AS slot \
+             FROM {available_table} a JOIN {mod_table} m ON m.id = a.mod_id"
+        ))
+        .fetch_all(&self.pool)
+        .await?
+        {
+            let (Some(item), Some(slot)) = (r.try_get::<Option<i64>, _>("item")?, r.try_get::<Option<i64>, _>("slot")?) else {
+                continue;
+            };
+            available.entry(item).or_default().push((int(r, "mod_id")?, slot));
+        }
+        let mut out = HashMap::new();
+        let items: std::collections::BTreeSet<i64> = available.keys().copied().collect();
+        for item in items {
+            let slots = fallout_core::build_slots(
+                listed.get(&item).map(Vec::as_slice).unwrap_or(&[]),
+                available.get(&item).map(Vec::as_slice).unwrap_or(&[]),
+            );
+            out.insert(item, slots);
+        }
+        Ok(out)
     }
 
     /// Finishes character creation: starting luck points and health, the

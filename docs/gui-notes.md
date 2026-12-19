@@ -439,3 +439,9 @@ what you see.
 - `background_page::offered`: a background with a `trait_id` is only listed for characters with that trait. When it is the only one offered (a Three Families pack) it is picked automatically; a picked pack that no longer matches the traits is dropped.
 - Origin page: each trait with a pack shows an "equipment: <pack>" expander listing what it gives (`background_page::equipment_summary`: fixed items, "one of: A / B" choices, ammo, mods, gear, notes and table rolls).
 - 1.4.2: weapon special rules (`weapons.eff`) show when hovering the weapon's name, above the mods; a name with something to show is marked with `*`.
+
+## Weapon mods (1.6.0)
+- Sheet weapons table: a "mods" button before each weapon that takes mods (`weapons_table(..., Some(&mut clicked))`; review and campaign pass `None`). Card layout puts it beside the name.
+- `mods_window.rs`: the weapon's slots on the left ("Receiver: Hardened", "-" when empty); the chosen slot on the right shows what is on it (remove) and the carried mods that fit it (attach, or "swap in" when the slot is taken). Mods on the weapon that fit none of its slots are listed under "other mods on it".
+- Items window, new "mods" tab: carried mods with -/+ quantities, then every weapon and piece of apparel that takes mods, grouped as on the weapons window and apparel tab. Picking one opens a page of its slots, each with the mods that fit and an add button; "< back" returns.
+- Carried mods are listed in the sheet inventory ("mods" table) and count toward carried weight.

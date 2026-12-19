@@ -3,7 +3,7 @@
 
 use fallout_core::perks::parse_string_list;
 use fallout_core::{
-    Attribute, CharacterRecord, OwnedApparel, OwnedModule, Skill, SkillSet, SkilledChoice, Special,
+    Attribute, CarriedMod, CharacterRecord, OwnedApparel, OwnedModule, Skill, SkillSet, SkilledChoice, Special,
     TagSource, WeaponItem, INJURY_SLOTS,
 };
 use sqlx::sqlite::SqliteRow;
@@ -301,6 +301,26 @@ impl Db {
                 }
             }
         }
+        for kind in [ModKind::Weapon, ModKind::Apparel] {
+            let (table, column) = kind.carried_table();
+            let rows = sqlx::query(&format!(
+                "SELECT mod_id, {column} AS for_id, quantity FROM {table} WHERE character_id = ?1 ORDER BY id"
+            ))
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?;
+            for r in &rows {
+                let carried = CarriedMod {
+                    mod_id: int(r, "mod_id")?,
+                    for_id: r.try_get("for_id")?,
+                    quantity: int(r, "quantity")?.max(0) as u32,
+                };
+                match kind {
+                    ModKind::Weapon => record.weapon_mods.push(carried),
+                    ModKind::Apparel => record.apparel_mods.push(carried),
+                }
+            }
+        }
         Ok(record)
     }
 
@@ -507,6 +527,20 @@ impl Db {
                 .bind(*item_id)
                 .bind(*quantity as i64)
                 .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        for (kind, items) in [(ModKind::Weapon, &record.weapon_mods), (ModKind::Apparel, &record.apparel_mods)] {
+            let (table, column) = kind.carried_table();
+            for m in items.iter().filter(|m| m.quantity > 0) {
+                sqlx::query(&format!(
+                    "INSERT INTO {table} (character_id, mod_id, {column}, quantity) VALUES (?1, ?2, ?3, ?4)"
+                ))
+                .bind(id)
+                .bind(m.mod_id)
+                .bind(m.for_id)
+                .bind(m.quantity as i64)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -753,6 +787,165 @@ impl Db {
         Ok(())
     }
 
+    // -------------------------------------------------------------- mods
+
+    /// Sets how many of a carried mod (picked for `for_id`) the character
+    /// has; 0 removes it. Duplicate rows for the same mod and item merge.
+    pub async fn set_carried_mod(
+        &self,
+        id: &str,
+        kind: ModKind,
+        mod_id: i64,
+        for_id: Option<i64>,
+        quantity: u32,
+    ) -> Result<(), DbError> {
+        let (table, column) = kind.carried_table();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(&format!("DELETE FROM {table} WHERE character_id = ?1 AND mod_id = ?2 AND {column} IS ?3"))
+            .bind(id)
+            .bind(mod_id)
+            .bind(for_id)
+            .execute(&mut *tx)
+            .await?;
+        if quantity > 0 {
+            sqlx::query(&format!(
+                "INSERT INTO {table} (character_id, mod_id, {column}, quantity) VALUES (?1, ?2, ?3, ?4)"
+            ))
+            .bind(id)
+            .bind(mod_id)
+            .bind(for_id)
+            .bind(quantity as i64)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// One more of a carried weapon mod, inside a transaction.
+    async fn carry_weapon_mod(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+        mod_id: i64,
+        for_id: Option<i64>,
+    ) -> Result<(), DbError> {
+        let done = sqlx::query(
+            "UPDATE character_carried_weapon_mods SET quantity = quantity + 1 \
+             WHERE id = (SELECT id FROM character_carried_weapon_mods \
+                         WHERE character_id = ?1 AND mod_id = ?2 AND weapon_id IS ?3 ORDER BY id LIMIT 1)",
+        )
+        .bind(id)
+        .bind(mod_id)
+        .bind(for_id)
+        .execute(&mut **tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            sqlx::query(
+                "INSERT INTO character_carried_weapon_mods (character_id, mod_id, weapon_id, quantity) \
+                 VALUES (?1, ?2, ?3, 1)",
+            )
+            .bind(id)
+            .bind(mod_id)
+            .bind(for_id)
+            .execute(&mut **tx)
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// The `character_weapons` row and weapon id of the `index`th weapon.
+    async fn weapon_row(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+        index: usize,
+    ) -> Result<(i64, i64), DbError> {
+        let row = sqlx::query(
+            "SELECT id, weapon_id FROM character_weapons WHERE character_id = ?1 ORDER BY id LIMIT 1 OFFSET ?2",
+        )
+        .bind(id)
+        .bind(index as i64)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| DbError::NotFound(format!("weapon {index} of {id}")))?;
+        Ok((int(&row, "id")?, int(&row, "weapon_id")?))
+    }
+
+    /// Puts a carried mod on the `index`th weapon. Whatever was in the same
+    /// slot comes off and goes back into the inventory. One transaction.
+    pub async fn attach_weapon_mod(
+        &self,
+        id: &str,
+        index: usize,
+        mod_id: i64,
+        carried_for: Option<i64>,
+    ) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let (row_id, weapon_id) = Self::weapon_row(&mut tx, id, index).await?;
+        // take one from the inventory
+        let done = sqlx::query(
+            "UPDATE character_carried_weapon_mods SET quantity = quantity - 1 \
+             WHERE id = (SELECT id FROM character_carried_weapon_mods \
+                         WHERE character_id = ?1 AND mod_id = ?2 AND weapon_id IS ?3 AND quantity > 0 \
+                         ORDER BY id LIMIT 1)",
+        )
+        .bind(id)
+        .bind(mod_id)
+        .bind(carried_for)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("carried mod {mod_id}")));
+        }
+        sqlx::query("DELETE FROM character_carried_weapon_mods WHERE character_id = ?1 AND quantity <= 0")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        // the mod already in that slot comes off
+        let replaced = sqlx::query(
+            "SELECT cwm.id AS id, cwm.mod_id AS mod_id FROM character_weapon_mods cwm \
+             JOIN weapon_mods m ON m.id = cwm.mod_id \
+             WHERE cwm.character_weapon_id = ?1 AND m.slot IS (SELECT slot FROM weapon_mods WHERE id = ?2)",
+        )
+        .bind(row_id)
+        .bind(mod_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for r in &replaced {
+            sqlx::query("DELETE FROM character_weapon_mods WHERE id = ?1")
+                .bind(int(r, "id")?)
+                .execute(&mut *tx)
+                .await?;
+            Self::carry_weapon_mod(&mut tx, id, int(r, "mod_id")?, Some(weapon_id)).await?;
+        }
+        sqlx::query("INSERT INTO character_weapon_mods (character_weapon_id, mod_id) VALUES (?1, ?2)")
+            .bind(row_id)
+            .bind(mod_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Takes a mod off the `index`th weapon and puts it in the inventory.
+    pub async fn detach_weapon_mod(&self, id: &str, index: usize, mod_id: i64) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let (row_id, weapon_id) = Self::weapon_row(&mut tx, id, index).await?;
+        let done = sqlx::query(
+            "DELETE FROM character_weapon_mods WHERE id = \
+             (SELECT id FROM character_weapon_mods WHERE character_weapon_id = ?1 AND mod_id = ?2 LIMIT 1)",
+        )
+        .bind(row_id)
+        .bind(mod_id)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("mod {mod_id} on weapon {index}")));
+        }
+        Self::carry_weapon_mod(&mut tx, id, mod_id, Some(weapon_id)).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Replaces the list of custom items.
     pub async fn set_misc(&self, id: &str, misc: &[String]) -> Result<(), DbError> {
         let text = serde_json::to_string(misc).unwrap_or_else(|_| "[]".to_string());
@@ -779,6 +972,23 @@ impl StackKind {
             StackKind::Consumable => ("character_consumables", "consumable_id"),
             StackKind::Gear => ("character_gear", "gear_id"),
             StackKind::Ammo => ("character_ammo", "ammo_id"),
+        }
+    }
+}
+
+/// Weapon mods or apparel mods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModKind {
+    Weapon,
+    Apparel,
+}
+
+impl ModKind {
+    /// The carried-mods table and its "picked for" column.
+    fn carried_table(self) -> (&'static str, &'static str) {
+        match self {
+            ModKind::Weapon => ("character_carried_weapon_mods", "weapon_id"),
+            ModKind::Apparel => ("character_carried_apparel_mods", "apparel_id"),
         }
     }
 }
