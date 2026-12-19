@@ -205,6 +205,8 @@ pub struct ApparelModDetail {
     pub phys_dr: i64,
     pub enrg_dr: i64,
     pub rads_dr: i64,
+    /// Extra health points (power armor).
+    pub health: i64,
     pub effects: Vec<String>,
 }
 
@@ -228,6 +230,22 @@ pub struct ItemDetails {
     pub weapon_mod_slots: HashMap<i64, Vec<fallout_core::SlotOptions>>,
     /// Each moddable piece of apparel's slots and the mods that fit them.
     pub apparel_mod_slots: HashMap<i64, Vec<fallout_core::SlotOptions>>,
+}
+
+impl ItemDetails {
+    /// An owned piece of apparel as worn: its own resistances plus those of
+    /// the mods on it.
+    pub fn worn_piece(&self, owned: &fallout_core::OwnedApparel) -> Option<ApparelPiece> {
+        let mut piece = self.apparel.get(&owned.apparel_id)?.clone();
+        for m in &owned.mod_ids {
+            if let Some(d) = self.apparel_mods.get(m) {
+                piece.physical += d.phys_dr as i32;
+                piece.energy += d.enrg_dr as i32;
+                piece.radiation += d.rads_dr as i32;
+            }
+        }
+        Some(piece)
+    }
 }
 
 /// What accepting a character saves.
@@ -1130,7 +1148,7 @@ impl Db {
             );
         }
         for r in &sqlx::query(
-            "SELECT id, name, slot, wgt, phys_dr, enrg_dr, rads_dr, effects FROM apparel_mods",
+            "SELECT id, name, slot, wgt, phys_dr, enrg_dr, rads_dr, health, effects FROM apparel_mods",
         )
         .fetch_all(&self.pool)
         .await?
@@ -1147,6 +1165,7 @@ impl Db {
                     phys_dr: number("phys_dr")?,
                     enrg_dr: number("enrg_dr")?,
                     rads_dr: number("rads_dr")?,
+                    health: number("health")?,
                     effects: parse_string_list(&r.try_get::<Option<String>, _>("effects")?.unwrap_or_default())
                         .iter()
                         .map(|s| fallout_core::fix_newlines(s))

@@ -276,3 +276,10 @@ $ git commit -m "1.6.1: data fixes, muzzle/bayonet/skill mod rules, shorter mods
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: apparel mods and book fixes (0019), 1.7.0 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.7.0: apparel mods; book fixes for power armor, slots, ammo and loot"
+$ git push
+(brought to your folder with a bundle, as before)
+

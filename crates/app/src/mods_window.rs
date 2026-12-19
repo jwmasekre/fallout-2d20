@@ -7,7 +7,7 @@ use eframe::egui;
 
 use crate::scale::px;
 use fallout_core::{attached_in_slot, carried_for_slot, closed_slots, CarriedMod, CharacterRecord, SlotOptions};
-use fallout_db::{ApparelModDetail, ItemDetails, ItemNames};
+use fallout_db::{ApparelModDetail, ItemDetails, ItemNames, ModKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModAction {
@@ -17,15 +17,17 @@ pub enum ModAction {
     Detach(i64),
 }
 
-/// Which weapon the window is for and which slot is chosen.
+/// Which weapon or piece of apparel the window is for, and which slot is chosen.
 pub struct ModsState {
-    pub weapon_index: usize,
+    pub kind: ModKind,
+    /// Index into the record's weapons or apparel.
+    pub index: usize,
     slot: Option<i64>,
 }
 
 impl ModsState {
-    pub fn new(weapon_index: usize) -> ModsState {
-        ModsState { weapon_index, slot: None }
+    pub fn new(kind: ModKind, index: usize) -> ModsState {
+        ModsState { kind, index, slot: None }
     }
 }
 
@@ -67,9 +69,9 @@ pub fn weapon_mod_summary(details: &ItemDetails, mod_id: i64) -> String {
 /// What an apparel mod does, as one line: resistances first, then effects.
 pub fn apparel_mod_summary(m: &ApparelModDetail) -> String {
     let mut parts: Vec<String> = Vec::new();
-    for (value, what) in [(m.phys_dr, "physical"), (m.enrg_dr, "energy"), (m.rads_dr, "radiation")] {
+    for (value, what) in [(m.phys_dr, "physical DR"), (m.enrg_dr, "energy DR"), (m.rads_dr, "radiation DR"), (m.health, "health")] {
         if value != 0 {
-            parts.push(format!("{value:+} {what} DR"));
+            parts.push(format!("{value:+} {what}"));
         }
     }
     parts.extend(m.effects.iter().cloned());
@@ -110,8 +112,19 @@ pub fn carried_rows(r: &CharacterRecord, details: &ItemDetails, names: &ItemName
     rows
 }
 
-/// What the carried (unattached) mods weigh.
+/// What carried mods and mods on apparel weigh (mods on weapons are counted
+/// with the weapon).
 pub fn carried_weight(r: &CharacterRecord, details: &ItemDetails) -> i64 {
+    let on_apparel: i64 = r
+        .apparel
+        .iter()
+        .flat_map(|a| a.mod_ids.iter())
+        .map(|m| details.apparel_mods.get(m).map(|d| d.weight).unwrap_or(0))
+        .sum();
+    on_apparel + carried_only_weight(r, details)
+}
+
+fn carried_only_weight(r: &CharacterRecord, details: &ItemDetails) -> i64 {
     let weapon: i64 = r
         .weapon_mods
         .iter()
@@ -155,95 +168,160 @@ pub fn openers(details: &ItemDetails, slots: &[SlotOptions], slot: i64) -> Vec<S
         .collect()
 }
 
+/// Names and effects of a weapon mod or an apparel mod.
+fn slot_name(details: &ItemDetails, kind: ModKind, slot: Option<i64>) -> String {
+    match kind {
+        ModKind::Weapon => weapon_slot_name(details, slot),
+        ModKind::Apparel => apparel_slot_name(details, slot),
+    }
+}
+
+fn mod_name(details: &ItemDetails, kind: ModKind, mod_id: i64) -> String {
+    match kind {
+        ModKind::Weapon => weapon_mod_name(details, mod_id),
+        ModKind::Apparel => apparel_mod_name(details, mod_id),
+    }
+}
+
+fn mod_summary(details: &ItemDetails, kind: ModKind, mod_id: i64) -> String {
+    match kind {
+        ModKind::Weapon => weapon_mod_summary(details, mod_id),
+        ModKind::Apparel => details.apparel_mods.get(&mod_id).map(apparel_mod_summary).unwrap_or_default(),
+    }
+}
+
+fn mod_slot(details: &ItemDetails, kind: ModKind, mod_id: i64) -> Option<i64> {
+    match kind {
+        ModKind::Weapon => details.mods.get(&mod_id).and_then(|d| d.slot),
+        ModKind::Apparel => details.apparel_mods.get(&mod_id).and_then(|d| d.slot),
+    }
+}
+
+/// The item the window is open on.
+struct Target<'a> {
+    kind: ModKind,
+    item_id: i64,
+    name: String,
+    attached: &'a [i64],
+    slots: &'a [SlotOptions],
+    carried: &'a [CarriedMod],
+    /// Slots closed right now (weapons only).
+    closed: Vec<i64>,
+}
+
+fn target<'a>(view: &ModsView<'a>, state: &ModsState) -> Option<Target<'a>> {
+    let d = view.details;
+    match state.kind {
+        ModKind::Weapon => {
+            let w = view.record.weapons.get(state.index)?;
+            Some(Target {
+                kind: ModKind::Weapon,
+                item_id: w.weapon_id,
+                name: d.weapons.get(&w.weapon_id).map(|x| x.name.clone()).unwrap_or_else(|| format!("weapon {}", w.weapon_id)),
+                attached: &w.mod_ids,
+                slots: d.weapon_mod_slots.get(&w.weapon_id).map(Vec::as_slice).unwrap_or(&[]),
+                carried: &view.record.weapon_mods,
+                closed: closed_weapon_slots(d, w.weapon_id, &w.mod_ids),
+            })
+        }
+        ModKind::Apparel => {
+            let a = view.record.apparel.get(state.index)?;
+            Some(Target {
+                kind: ModKind::Apparel,
+                item_id: a.apparel_id,
+                name: view.names.apparel.get(&a.apparel_id).cloned().unwrap_or_else(|| format!("apparel {}", a.apparel_id)),
+                attached: &a.mod_ids,
+                slots: d.apparel_mod_slots.get(&a.apparel_id).map(Vec::as_slice).unwrap_or(&[]),
+                carried: &view.record.apparel_mods,
+                closed: Vec::new(),
+            })
+        }
+    }
+}
+
 /// Returns `true` while the window should stay open.
 pub fn show(ctx: &egui::Context, view: &ModsView, state: &mut ModsState, action: &mut Option<ModAction>) -> bool {
-    let Some(weapon) = view.record.weapons.get(state.weapon_index) else {
+    let Some(t) = target(view, state) else {
         return false;
     };
     let details = view.details;
-    let weapon_name = details
-        .weapons
-        .get(&weapon.weapon_id)
-        .map(|d| d.name.clone())
-        .unwrap_or_else(|| format!("weapon {}", weapon.weapon_id));
-    let slots: &[SlotOptions] = details.weapon_mod_slots.get(&weapon.weapon_id).map(Vec::as_slice).unwrap_or(&[]);
-    let slot_of = |m: i64| details.mods.get(&m).and_then(|d| d.slot);
-    // mods on the weapon that none of its slots account for
-    let stray: Vec<i64> = weapon
-        .mod_ids
+    let slot_of = |m: i64| mod_slot(details, t.kind, m);
+    // mods on the item that none of its slots account for
+    let stray: Vec<i64> = t
+        .attached
         .iter()
         .copied()
-        .filter(|m| !slots.iter().any(|s| attached_in_slot(s, &[*m], slot_of).is_some()))
+        .filter(|m| !t.slots.iter().any(|s| attached_in_slot(s, &[*m], slot_of).is_some()))
         .collect();
     if state.slot.is_none() {
-        state.slot = slots.first().map(|s| s.slot_id);
+        state.slot = t.slots.first().map(|s| s.slot_id);
     }
-    let closed = closed_weapon_slots(details, weapon.weapon_id, &weapon.mod_ids);
 
     // the body scrolls; the window never grows past the screen, so the
     // close button stays in reach
     let screen = ctx.screen_rect().height();
     let body_height = (screen * 0.5).min(crate::scale::px_ctx(ctx, 380.0));
     let mut open = true;
-    egui::Window::new(format!("mods: {weapon_name}"))
-        .id(egui::Id::new("weapon_mods_window"))
+    egui::Window::new(format!("mods: {}", t.name))
+        .id(egui::Id::new("item_mods_window"))
         .collapsible(false)
         .resizable(true)
         .default_width(crate::scale::px_ctx(ctx, 640.0))
         .max_height(screen * 0.8)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
-            if slots.is_empty() {
-                ui.label("this weapon takes no mods");
+            if t.slots.is_empty() {
+                ui.label("this takes no mods");
             }
             let left = px(ui, 220.0).min(ui.available_width() * 0.4);
             egui::ScrollArea::vertical()
-                .id_salt("weapon_mods_body")
+                .id_salt("item_mods_body")
                 .max_height(body_height)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                // ---- slots
-                ui.allocate_ui_with_layout(egui::vec2(left, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-                    ui.set_width(left);
-                    ui.label(crate::widgets::header(ui, "slots"));
-                    for slot in slots {
-                        let on = attached_in_slot(slot, &weapon.mod_ids, slot_of)
-                            .map(|m| weapon_mod_name(details, m))
-                            .unwrap_or_else(|| "-".to_string());
-                        let shut = closed.contains(&slot.slot_id);
-                        let text = if shut {
-                            egui::RichText::new(format!("{}: closed", weapon_slot_name(details, Some(slot.slot_id)))).weak()
-                        } else {
-                            egui::RichText::new(format!("{}: {on}", weapon_slot_name(details, Some(slot.slot_id))))
-                        };
-                        if ui.selectable_label(state.slot == Some(slot.slot_id), text).clicked() {
-                            state.slot = Some(slot.slot_id);
-                        }
-                    }
-                    if !stray.is_empty() {
-                        ui.add_space(px(ui, 6.0));
-                        ui.label(egui::RichText::new("other mods on it").weak());
-                        for m in &stray {
-                            ui.horizontal(|ui| {
-                                if ui.small_button("remove").clicked() {
-                                    *action = Some(ModAction::Detach(*m));
+                    ui.horizontal_top(|ui| {
+                        // ---- slots
+                        ui.allocate_ui_with_layout(egui::vec2(left, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                            ui.set_width(left);
+                            ui.label(crate::widgets::header(ui, "slots"));
+                            for slot in t.slots {
+                                let on = attached_in_slot(slot, t.attached, slot_of)
+                                    .map(|m| mod_name(details, t.kind, m))
+                                    .unwrap_or_else(|| "-".to_string());
+                                let name = slot_name(details, t.kind, Some(slot.slot_id));
+                                let text = if t.closed.contains(&slot.slot_id) {
+                                    egui::RichText::new(format!("{name}: closed")).weak()
+                                } else {
+                                    egui::RichText::new(format!("{name}: {on}"))
+                                };
+                                if ui.selectable_label(state.slot == Some(slot.slot_id), text).clicked() {
+                                    state.slot = Some(slot.slot_id);
                                 }
-                                ui.label(weapon_mod_name(details, *m));
-                            });
-                        }
-                    }
-                });
-                ui.separator();
-                // ---- the chosen slot
-                ui.vertical(|ui| {
-                    let Some(slot) = slots.iter().find(|s| Some(s.slot_id) == state.slot) else {
-                        return;
-                    };
-                    let shut = closed.contains(&slot.slot_id).then(|| openers(details, slots, slot.slot_id));
-                    slot_ui(ui, view, weapon.weapon_id, &weapon.mod_ids, slot, shut, action);
-                });
-            });
+                            }
+                            if !stray.is_empty() {
+                                ui.add_space(px(ui, 6.0));
+                                ui.label(egui::RichText::new("other mods on it").weak());
+                                for m in &stray {
+                                    ui.horizontal(|ui| {
+                                        if ui.small_button("remove").clicked() {
+                                            *action = Some(ModAction::Detach(*m));
+                                        }
+                                        ui.label(mod_name(details, t.kind, *m));
+                                    });
+                                }
+                            }
+                        });
+                        ui.separator();
+                        // ---- the chosen slot
+                        ui.vertical(|ui| {
+                            let Some(slot) = t.slots.iter().find(|s| Some(s.slot_id) == state.slot) else {
+                                return;
+                            };
+                            let shut = (t.kind == ModKind::Weapon && t.closed.contains(&slot.slot_id))
+                                .then(|| openers(details, t.slots, slot.slot_id));
+                            slot_ui(ui, details, &t, slot, shut, action);
+                        });
+                    });
                 });
             ui.add_space(px(ui, 6.0));
             if ui.button("close").clicked() {
@@ -255,27 +333,25 @@ pub fn show(ctx: &egui::Context, view: &ModsView, state: &mut ModsState, action:
 
 fn slot_ui(
     ui: &mut egui::Ui,
-    view: &ModsView,
-    weapon_id: i64,
-    attached: &[i64],
+    details: &ItemDetails,
+    t: &Target,
     slot: &SlotOptions,
     // `Some(mods that open it)` when the slot is closed
     closed: Option<Vec<String>>,
     action: &mut Option<ModAction>,
 ) {
-    let details = view.details;
-    let slot_of = |m: i64| details.mods.get(&m).and_then(|d| d.slot);
-    ui.label(crate::widgets::header(ui, &weapon_slot_name(details, Some(slot.slot_id))));
-    let current = attached_in_slot(slot, attached, slot_of);
+    let slot_of = |m: i64| mod_slot(details, t.kind, m);
+    ui.label(crate::widgets::header(ui, &slot_name(details, t.kind, Some(slot.slot_id))));
+    let current = attached_in_slot(slot, t.attached, slot_of);
     match current {
         Some(m) => {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(weapon_mod_name(details, m)).strong());
+                ui.label(egui::RichText::new(mod_name(details, t.kind, m)).strong());
                 if ui.small_button("remove").clicked() {
                     *action = Some(ModAction::Detach(m));
                 }
             });
-            let what = weapon_mod_summary(details, m);
+            let what = mod_summary(details, t.kind, m);
             if !what.is_empty() {
                 ui.label(egui::RichText::new(what).weak());
             }
@@ -293,32 +369,47 @@ fn slot_ui(
     }
     ui.add_space(px(ui, 6.0));
     ui.label(egui::RichText::new("in the inventory").strong());
-    let carried = carried_for_slot(slot, weapon_id, &view.record.weapon_mods);
+    let carried = carried_for_slot(slot, t.item_id, t.carried);
     if carried.is_empty() {
         ui.label(
-            egui::RichText::new("no carried mods for this weapon fit this slot; add them from add / remove items, mods")
+            egui::RichText::new("no carried mods for this item fit this slot; add them from add / remove items, mods")
                 .weak(),
         );
     }
-    {
-        for m in carried {
-            ui.horizontal(|ui| {
-                let verb = if current.is_some() { "swap in" } else { "attach" };
-                if ui.add_enabled(closed.is_none(), egui::Button::new(verb).small()).clicked() {
-                    *action = Some(ModAction::Attach { mod_id: m.mod_id, for_id: m.for_id });
-                }
-                let mut text = weapon_mod_name(details, m.mod_id);
-                if m.quantity > 1 {
-                    text.push_str(&format!(" x{}", m.quantity));
-                }
-                ui.label(text);
-            });
-            let what = weapon_mod_summary(details, m.mod_id);
-            if !what.is_empty() {
-                ui.label(egui::RichText::new(what).weak());
+    for m in carried {
+        ui.horizontal(|ui| {
+            let verb = if current.is_some() { "swap in" } else { "attach" };
+            if ui.add_enabled(closed.is_none(), egui::Button::new(verb).small()).clicked() {
+                *action = Some(ModAction::Attach { mod_id: m.mod_id, for_id: m.for_id });
             }
+            let mut text = mod_name(details, t.kind, m.mod_id);
+            if m.quantity > 1 {
+                text.push_str(&format!(" x{}", m.quantity));
+            }
+            ui.label(text);
+        });
+        let what = mod_summary(details, t.kind, m.mod_id);
+        if !what.is_empty() {
+            ui.label(egui::RichText::new(what).weak());
         }
     }
+}
+
+/// Hover text for an owned piece of apparel: each mod and what it does.
+pub fn apparel_mods_tooltip(details: &ItemDetails, mod_ids: &[i64]) -> String {
+    mod_ids
+        .iter()
+        .map(|m| {
+            let slot = apparel_slot_name(details, details.apparel_mods.get(m).and_then(|d| d.slot));
+            let what = details.apparel_mods.get(m).map(apparel_mod_summary).unwrap_or_default();
+            if what.is_empty() {
+                format!("{slot}: {}", apparel_mod_name(details, *m))
+            } else {
+                format!("{slot}: {} ({what})", apparel_mod_name(details, *m))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -335,9 +426,10 @@ mod tests {
             phys_dr: 0,
             enrg_dr: 1,
             rads_dr: 3,
+            health: 2,
             effects: vec!["Weighs more".into()],
         };
-        assert_eq!(apparel_mod_summary(&m), "+1 energy DR, +3 radiation DR, Weighs more");
+        assert_eq!(apparel_mod_summary(&m), "+1 energy DR, +3 radiation DR, +2 health, Weighs more");
     }
 
     #[test]

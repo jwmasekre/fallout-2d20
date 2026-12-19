@@ -67,7 +67,9 @@ pub enum SheetAction {
     EditWeapons,
     EditItems,
     /// Open the mods window for this weapon (index into the record's weapons).
-    EditMods(usize),
+    EditWeaponMods(usize),
+    /// Open the mods window for this piece of apparel (index into the record's apparel).
+    EditApparelMods(usize),
 }
 
 /// [-] 3/5 [+]
@@ -171,14 +173,32 @@ fn skill_header_line() -> String {
     format!("T {:<width$}", "Skill", width = SKILL_NAME_WIDTH + 2 - 4) + "Rank"
 }
 
-fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[(String, String, bool)]) -> Option<usize> {
+/// One row of an equipment table.
+struct EquipRow {
+    name: String,
+    weight: String,
+    equipped: bool,
+    /// Show a "mods" button.
+    moddable: bool,
+    /// Hover text on the name (attached mods), if any.
+    hover: String,
+}
+
+/// What was clicked in an equipment table.
+enum EquipClick {
+    Toggle(usize),
+    Mods(usize),
+}
+
+fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> Option<EquipClick> {
     if rows.is_empty() {
         return None;
     }
     let [name_w, weight_w, last_w] = inv_widths(ui);
+    let any_mods = rows.iter().any(|r| r.moddable);
     let mut clicked = None;
     ui.add_space(px(ui, 4.0));
-    egui::Grid::new(("sheet_equip", id)).num_columns(3).striped(true).show(ui, |ui| {
+    egui::Grid::new(("sheet_equip", id)).num_columns(if any_mods { 4 } else { 3 }).striped(true).show(ui, |ui| {
         fixed_cell(ui, name_w, |ui| {
             ui.label(header(ui, title));
         });
@@ -188,19 +208,35 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[(String, String
         fixed_cell(ui, last_w, |ui| {
             ui.label(header(ui, "equipped"));
         });
+        if any_mods {
+            ui.label("");
+        }
         ui.end_row();
-        for (i, (name, weight, equipped)) in rows.iter().enumerate() {
+        for (i, row) in rows.iter().enumerate() {
             fixed_cell(ui, name_w, |ui| {
-                ui.label(name.as_str());
-            });
-            fixed_cell(ui, weight_w, |ui| {
-                ui.label(weight.as_str());
-            });
-            fixed_cell(ui, last_w, |ui| {
-                if ui.selectable_label(*equipped, if *equipped { "[x]" } else { "[ ]" }).clicked() {
-                    clicked = Some(i);
+                if row.hover.is_empty() {
+                    ui.label(row.name.as_str());
+                } else {
+                    let _ = ui.label(format!("{} *", row.name)).on_hover_text(&row.hover);
                 }
             });
+            fixed_cell(ui, weight_w, |ui| {
+                ui.label(row.weight.as_str());
+            });
+            fixed_cell(ui, last_w, |ui| {
+                if ui.selectable_label(row.equipped, if row.equipped { "[x]" } else { "[ ]" }).clicked() {
+                    clicked = Some(EquipClick::Toggle(i));
+                }
+            });
+            if any_mods {
+                if row.moddable {
+                    if ui.small_button("mods").clicked() {
+                        clicked = Some(EquipClick::Mods(i));
+                    }
+                } else {
+                    ui.label("");
+                }
+            }
             ui.end_row();
         }
     });
@@ -430,7 +466,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         let mut clicked = None;
         weapons_table(ui, "sheet", &r.weapons, v.facts, v.plan, v.details, v.names, Some(&mut clicked));
         if let Some(i) = clicked {
-            action = SheetAction::EditMods(i);
+            action = SheetAction::EditWeaponMods(i);
         }
     }
     if ui.button("add / remove weapons").clicked() {
@@ -489,40 +525,30 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         ApparelKind::Clothing,
     ] {
         let mut indexes: Vec<usize> = Vec::new();
-        let mut rows: Vec<(String, String, bool)> = Vec::new();
+        let mut rows: Vec<EquipRow> = Vec::new();
         for (i, a) in r.apparel.iter().enumerate() {
             let this_kind = v.details.apparel.get(&a.apparel_id).map(|p| p.kind);
             if this_kind != Some(kind) {
                 continue;
             }
             indexes.push(i);
-            rows.push((
-                name_of(&v.names.apparel, a.apparel_id, "apparel"),
-                v.details.apparel_weight.get(&a.apparel_id).copied().unwrap_or(0).to_string(),
-                a.equipped,
-            ));
+            rows.push(apparel_row(v, a));
         }
-        if let Some(clicked) = equip_table(ui, kind.label(), kind.label(), &rows) {
-            action = SheetAction::ToggleApparel(indexes[clicked]);
+        match equip_table(ui, kind.label(), kind.label(), &rows) {
+            Some(EquipClick::Toggle(i)) => action = SheetAction::ToggleApparel(indexes[i]),
+            Some(EquipClick::Mods(i)) => action = SheetAction::EditApparelMods(indexes[i]),
+            None => {}
         }
     }
     // anything whose type is not known is still listed
     let unknown: Vec<usize> = (0..r.apparel.len())
         .filter(|i| !v.details.apparel.contains_key(&r.apparel[*i].apparel_id))
         .collect();
-    let unknown_rows: Vec<(String, String, bool)> = unknown
-        .iter()
-        .map(|i| {
-            let a = &r.apparel[*i];
-            (
-                name_of(&v.names.apparel, a.apparel_id, "apparel"),
-                v.details.apparel_weight.get(&a.apparel_id).copied().unwrap_or(0).to_string(),
-                a.equipped,
-            )
-        })
-        .collect();
-    if let Some(clicked) = equip_table(ui, "other", "apparel", &unknown_rows) {
-        action = SheetAction::ToggleApparel(unknown[clicked]);
+    let unknown_rows: Vec<EquipRow> = unknown.iter().map(|i| apparel_row(v, &r.apparel[*i])).collect();
+    match equip_table(ui, "other", "apparel", &unknown_rows) {
+        Some(EquipClick::Toggle(i)) => action = SheetAction::ToggleApparel(unknown[i]),
+        Some(EquipClick::Mods(i)) => action = SheetAction::EditApparelMods(unknown[i]),
+        None => {}
     }
     if let Some(note) = v.equip_note {
         ui.colored_label(egui::Color32::from_rgb(255, 190, 80), note);
@@ -574,18 +600,18 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             }
         });
     }
-    let module_rows: Vec<(String, String, bool)> = r
+    let module_rows: Vec<EquipRow> = r
         .modules
         .iter()
-        .map(|m| {
-            (
-                name_of(&v.names.robot_modules, m.module_id, "module"),
-                v.details.module_weight.get(&m.module_id).copied().unwrap_or(0).to_string(),
-                m.equipped,
-            )
+        .map(|m| EquipRow {
+            name: name_of(&v.names.robot_modules, m.module_id, "module"),
+            weight: v.details.module_weight.get(&m.module_id).copied().unwrap_or(0).to_string(),
+            equipped: m.equipped,
+            moddable: false,
+            hover: String::new(),
         })
         .collect();
-    if let Some(i) = equip_table(ui, "modules", "module", &module_rows) {
+    if let Some(EquipClick::Toggle(i)) = equip_table(ui, "modules", "module", &module_rows) {
         action = SheetAction::ToggleModule(i);
     }
     inv_table(ui, "gear", "gear", stack_rows(&r.gear, &v.names.gear, &v.details.gear_weight, "gear"), "quantity");
@@ -678,5 +704,19 @@ mod tests {
         assert_eq!(block_columns(1), &[1]);
         assert_eq!(block_columns(2), &[0, 2]);
         assert_eq!(block_columns(3), &[0, 1, 2]);
+    }
+}
+
+/// A piece of apparel as an equipment row: weight with its mods, a mods
+/// button when it takes mods, and its mods on hover.
+fn apparel_row(v: &SheetView, a: &fallout_core::OwnedApparel) -> EquipRow {
+    let own = v.details.apparel_weight.get(&a.apparel_id).copied().unwrap_or(0);
+    let mods: i64 = a.mod_ids.iter().map(|m| v.details.apparel_mods.get(m).map(|d| d.weight).unwrap_or(0)).sum();
+    EquipRow {
+        name: v.names.apparel.get(&a.apparel_id).cloned().unwrap_or_else(|| format!("apparel {}", a.apparel_id)),
+        weight: (own + mods).to_string(),
+        equipped: a.equipped,
+        moddable: v.details.apparel_mod_slots.contains_key(&a.apparel_id),
+        hover: crate::mods_window::apparel_mods_tooltip(v.details, &a.mod_ids),
     }
 }

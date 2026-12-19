@@ -26,6 +26,7 @@ use tokio::runtime::Runtime;
 use crate::background_page::{BackgroundPage, BackgroundSnapshot, BackgroundView};
 use crate::items_window::{self, ItemAction, ItemsState, ItemsView, Mode};
 use crate::mods_window::{self, ModAction, ModsState, ModsView};
+use fallout_db::ModKind;
 use crate::levelup_flow::{self, FlowCtx, FlowResult, LevelFlow};
 use crate::perk_page::{self, PerkAction, PerkView};
 use crate::review_page::{self, ReviewView};
@@ -1754,7 +1755,7 @@ impl Creation {
             .apparel
             .iter()
             .filter(|a| a.equipped)
-            .filter_map(|a| self.catalog.details.apparel.get(&a.apparel_id).cloned())
+            .filter_map(|a| self.catalog.details.worn_piece(a))
             .collect();
         // exactly what the player has put on, not the best possible set
         let loadout = loadout_of(&worn_all, origin_kind);
@@ -2011,8 +2012,12 @@ impl Creation {
                 self.items_window = Some(ItemsState::new(Mode::Items));
                 Ok(())
             }
-            SheetAction::EditMods(i) => {
-                self.mods_window = Some(ModsState::new(i));
+            SheetAction::EditWeaponMods(i) => {
+                self.mods_window = Some(ModsState::new(ModKind::Weapon, i));
+                Ok(())
+            }
+            SheetAction::EditApparelMods(i) => {
+                self.mods_window = Some(ModsState::new(ModKind::Apparel, i));
                 Ok(())
             }
             SheetAction::None | SheetAction::Close | SheetAction::Export => Ok(()),
@@ -2097,16 +2102,20 @@ impl Creation {
         let Some(action) = action else {
             return;
         };
-        let Some(mut index) = self.mods_window.as_ref().map(|s| s.weapon_index) else {
+        let Some((kind, mut index)) = self.mods_window.as_ref().map(|s| (s.kind, s.index)) else {
             return;
         };
         let id = record.id.clone();
         let change = match action {
-            ModAction::Attach { mod_id, for_id } => fallout_db::WeaponModChange::Attach { mod_id, for_id },
-            ModAction::Detach(mod_id) => fallout_db::WeaponModChange::Detach(mod_id),
+            ModAction::Attach { mod_id, for_id } => fallout_db::ModChange::Attach { mod_id, for_id },
+            ModAction::Detach(mod_id) => fallout_db::ModChange::Detach(mod_id),
+        };
+        let changed = match kind {
+            ModKind::Weapon => runtime.block_on(db.change_weapon_mod(&id, index, change, &self.catalog.details)),
+            ModKind::Apparel => runtime.block_on(db.change_apparel_mod(&id, index, change)),
         };
         let result: Result<(), DbError> =
-            match runtime.block_on(db.change_weapon_mod(&id, index, change, &self.catalog.details)) {
+            match changed {
                 Ok(new_index) => {
                     index = new_index;
                     Ok(())
@@ -2114,7 +2123,7 @@ impl Creation {
                 Err(e) => Err(e),
             };
         if let Some(state) = self.mods_window.as_mut() {
-            state.weapon_index = index;
+            state.index = index;
         }
         match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
             Ok(record) => {

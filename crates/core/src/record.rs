@@ -16,6 +16,8 @@ pub struct OwnedApparel {
     pub apparel_id: i64,
     pub equipped: bool,
     pub legendary: bool,
+    /// Attached mods (`apparel_mods.id`).
+    pub mod_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

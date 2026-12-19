@@ -81,7 +81,7 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "flagged": r.flagged,
             "perk_choices": r.perk_choices.iter().map(|(id, s)| json!([id, s])).collect::<Vec<_>>(),
             "weapons": r.weapons.iter().map(|w| json!({"id": w.weapon_id, "mods": w.mod_ids})).collect::<Vec<_>>(),
-            "apparel": r.apparel.iter().map(|a| json!({"id": a.apparel_id, "equipped": a.equipped, "legendary": a.legendary})).collect::<Vec<_>>(),
+            "apparel": r.apparel.iter().map(|a| json!({"id": a.apparel_id, "equipped": a.equipped, "legendary": a.legendary, "mods": a.mod_ids})).collect::<Vec<_>>(),
             "modules": r.modules.iter().map(|m| json!({"id": m.module_id, "equipped": m.equipped})).collect::<Vec<_>>(),
             "consumables": pairs(&r.consumables),
             "gear": pairs(&r.gear),
@@ -262,6 +262,8 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
             apparel_id: int(field(a, "id")?, "apparel id")?,
             equipped: field(a, "equipped")?.as_bool().unwrap_or(false),
             legendary: field(a, "legendary")?.as_bool().unwrap_or(false),
+            // apparel mods arrived in 1.7.0; older files have none
+            mod_ids: if a.get("mods").is_some() { ints(a, "mods")? } else { Vec::new() },
         });
     }
     for m in list(c, "modules")? {
@@ -324,7 +326,7 @@ mod tests {
         r.weapons = vec![WeaponItem { weapon_id: 5, mod_ids: vec![1, 2] }];
         r.weapon_mods = vec![CarriedMod { mod_id: 3, for_id: Some(5), quantity: 2 }];
         r.apparel_mods = vec![CarriedMod { mod_id: 9, for_id: None, quantity: 1 }];
-        r.apparel = vec![OwnedApparel { apparel_id: 9, equipped: true, legendary: false }];
+        r.apparel = vec![OwnedApparel { apparel_id: 9, equipped: true, legendary: false, mod_ids: vec![4, 30] }];
         r.modules = vec![OwnedModule { module_id: 2, equipped: false }];
         r.consumables = vec![(4, 3)];
         r.gear = vec![(8, 1)];

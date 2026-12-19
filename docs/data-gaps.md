@@ -24,6 +24,22 @@ All done except the .45-70 Receiver, which is still unlinked (question for the b
 
 ## B. Needs the book
 
+Answered 2026-12-19 and fixed in 0019:
+- **5:** power armor set from the book table (weight and cost, plus DR, health and rarity); Frame 150 / 4500.
+- **6:** stray slots removed; the Plasma Gun takes the Laser Gun's Sharpshooter's grip.
+- **9:** a background gun with no ammo gets one roll of its ammo.
+- **10:** the Mesmetron uses Fusion Cells.
+- **11:** BBs added (14+7CD, weight 0, cost 1, rarity 0, Custom) for the Red Ryder.
+- **12:** armor loot roll 16 is the Vault-Tec Head.
+- **13:** Inaccurate's text is rewritten.
+
+Still open:
+- **7:** list at the end of this file.
+- **8:** with crafting.
+- **13:** Targeting's text.
+- **Fat Man:** custom mods may come back.
+- **.45-70 Receiver:** custom data to find.
+
 5. **Core power armor weight and cost:**
    - Raider, T-45, T-51, T-60 and X-01 look swapped (e.g. T-60 Torso weight 750, cost 20).
    - T-51 legs read weight 10, cost 15, which doesn't match the other T-51 pieces either way.
@@ -93,3 +109,94 @@ The parser understands every weapon mod effect. These 14 are rules text and show
 - Add Bayonet weapon
 - Weapon type becomes Explosives (Party Favor; the skill isn't switched yet)
 - and similar
+
+## Mods with no crafting perk (item 7)
+
+Some need none. Check before crafting.
+
+### Weapon mods with no crafting perk (53)
+
+| id | mod | slot | weapons |
+|---|---|---|---|
+| 1 | Hardened | Receiver | .44 Pistol, 10mm Pistol, Assault Rifle, Combat Rifle +36 more |
+| 4 | Calibrated | Receiver | 10mm Pistol, Assault Rifle, Combat Rifle, Hunting Rifle +20 more |
+| 151 | M79 Launcher | Receiver | Broadsider |
+| 15 | Snubnose | Barrel | .44 Pistol |
+| 18 | Long (Energy Weapons) | Barrel | Institute Laser, Laser Musket, Laser Gun, LAER +1 more |
+| 19 | Long (Flamer) | Barrel | Flamer |
+| 23 | Sawed-Off | Barrel | Submachine Gun, Double-Barrel Shotgun, Pipe Bolt-Action, Syringer +8 more |
+| 24 | Shielded | Barrel | Gauss Rifle, Gauss Pistol, Gauss Shotgun |
+| 26 | Bracketed Short | Barrel | Laser Musket |
+| 27 | Splitter | Barrel | Plasma Gun |
+| 152 | Crystallizing | Barrel | Cryolator |
+| 43 | Full (Small Guns) | Stock | Assault Rifle, Combat Rifle, Hunting Rifle, Submachine Gun +15 more |
+| 44 | Full (Energy Weapons) | Stock | Laser Musket, Recharger Rifle, Laser RCW, Multiplas Rifle +1 more |
+| 47 | Recoil Compensating (Junk Jet, Cryolator) | Stock | Cryolator |
+| 48 | Standard | Stock | Pipe Bolt-Action, Pipe Gun, Pipe Revolver, Institute Laser +3 more |
+| 156 | Recoil Compensating (Harpoon Gun) | Stock | Harpoon Gun |
+| 41 | Comfort (Small Guns) | Grip | .44 Pistol, 10mm Pistol, 5.56mm Pistol, 14mm Pistol +5 more |
+| 229 | Tactical | Grip | Tear Gas Launcher |
+| 153 | Fusion (Cryolator) | Magazine | Cryolator |
+| 154 | Barbed Harpoon | Magazine | Harpoon Gun |
+| 49 | Reflex (Small Guns, Energy Weapons, Cryolator) | Sights | .44 Pistol, 10mm Pistol, Assault Rifle, Combat Rifle +47 more |
+| 51 | Short Scope (Small Guns, Energy Weapons) | Sights | .44 Pistol, Assault Rifle, Combat Rifle, Gauss Rifle +24 more |
+| 56 | Gunner (Junk Jet) | Sights | Junk Jet |
+| 57 | Gunner (Minigun) | Sights | Minigun, Gauss Minigun |
+| 157 | Gunner (Harpoon Gun) | Sights | Harpoon Gun |
+| 61 | Bayonet | Muzzle | Combat Rifle, Hunting Rifle, Combat Shotgun, Pipe Bolt-Action +10 more |
+| 76 | Beta Wave Tuner (Energy Weapons) | Capacitors | Institute Laser, Laser Gun, Plasma Gun, LAER |
+| 77 | Beta Wave Tuner (Gatling Laser) | Capacitors | Gatling Laser |
+| 78 | Boosted Capacitor (Energy Weapons) | Capacitors | Institute Laser, Laser Gun, Plasma Gun, Pulse Gun +1 more |
+| 79 | Boosted Capacitor (Gatling Laser) | Capacitors | Gatling Laser |
+| 84 | Three-Crank | Capacitors | Laser Musket |
+| 89 | Napalm | Fuel | Flamer |
+| 141 | Caustic | Fuel | Acid Soaker |
+| 90 | Large (Flamer) | Tank | Flamer, Cryojet |
+| 91 | Huge (Flamer) | Tank | Flamer, Cryojet |
+| 142 | Large Ampoule | Tank | Acid Soaker |
+| 143 | Large Vial | Tank | Acid Soaker |
+| 92 | Compression | Nozzle | Flamer |
+| 93 | Vaporization | Nozzle | Flamer |
+| 94 | Beam Focuser (Gatling Laser) | Nozzle | Gatling Laser |
+| 103 | Curved | Blade | Ripper |
+| 106 | Extra Claw | Blade | Deathclaw Gauntlet |
+| 107 | Barbed (Bat) | Blunt | Baseball Bat, Aluminum Baseball Bat |
+| 109 | Barbed (Cane) | Blunt | Walking Cane |
+| 110 | Spiked (Bat) | Blunt | Baseball Bat, Aluminum Baseball Bat |
+| 111 | Spiked (Board) | Blunt | Board |
+| 112 | Spiked (Lead Pipe) | Blunt | Lead Pipe |
+| 113 | Spiked (Rolling Pin, Cane) | Blunt | Rolling Pin, Walking Cane |
+| 114 | Spiked (Boxing Glove, Knuckles) | Blunt | Boxing Glove, Knuckles, Dusters |
+| 115 | Sharp (Bat) | Blunt | Baseball Bat, Aluminum Baseball Bat |
+| 116 | Sharp (Pool Cue, Rolling Pin) | Blunt | Pool Cue, Rolling Pin |
+| 117 | Sharp (Knuckles) | Blunt | Knuckles, Dusters |
+| 131 | Hooked | Blunt | Pipe Wrench |
+
+### Apparel mods with no crafting perk (24)
+
+| id | mod | slot | apparel |
+|---|---|---|---|
+| 170 | Ballistic Weave | Weave | Casual Clothing, Military Fatigues, Formal Clothing +6 more |
+| 175 | Insulated Jumpsuit Lining | Jumpsuit | Vault Jumpsuit |
+| 1 | Welded | Material | Raider Torso, Raider Left Leg, Raider Right Leg +12 more |
+| 2 | Tempered | Material | Raider Torso, Raider Left Leg, Raider Right Leg +12 more |
+| 5 | Boiled | Material | Leather Torso, Leather Left Leg, Leather Right Leg +12 more |
+| 6 | Girded | Material | Leather Torso, Leather Left Leg, Leather Right Leg +12 more |
+| 10 | Painted | Material | Metal Head, Metal Torso, Metal Left Leg +33 more |
+| 15 | Reinforced | Material | Combat Head, Combat Torso, Combat Left Leg +24 more |
+| 19 | Laminated | Material | Synth Head, Synth Torso, Synth Left Leg +15 more |
+| 156 | Reinforced Legion | Material | Legionary Recruit Torso, Legionary Recruit Left Arm, Legionary Recruit Right Arm +16 more |
+| 160 | Welded Marine | Material | Marine Armor Torso, Marine Armor Left Arm, Marine Armor Right Arm +3 more |
+| 164 | Reinforced Scout | Material | Scout Torso, Scout Left Arm, Scout Right Arm +2 more |
+| 180 | Reinforced (Legionary) | Material | Legionary Head, Legionary Torso, Legionary Left Arm +3 more |
+| 23 | Laminated Upgrade | Upgrade | Raider Torso, Raider Left Leg, Raider Right Leg +79 more |
+| 26 | Padded | Upgrade | Raider Torso, Raider, Sturdy Torso, Raider, Heavy Torso +22 more |
+| 83 | T-60b Helm | Upgrade | T-60 Head |
+| 84 | T-60b Chest | Upgrade | T-60 Torso |
+| 85 | T-60b Arm | Upgrade | T-60 Left Arm, T-60 Right Arm |
+| 86 | T-60b Leg | Upgrade | T-60 Left Leg, T-60 Right Leg |
+| 103 | X-01 Mk II Helm | Upgrade | X-01 Head |
+| 104 | X-01 Mk II Chest | Upgrade | X-01 Torso |
+| 105 | X-01 Mk II Arm | Upgrade | X-01 Left Arm, X-01 Right Arm |
+| 106 | X-01 Mk II Leg | Upgrade | X-01 Left Leg, X-01 Right Leg |
+| 152 | Treated Lining | Upgrade | Underarmor Suit |

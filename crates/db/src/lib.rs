@@ -25,7 +25,7 @@ pub use content::{input_to_cell, parse_csv, Cell, ColumnInfo, ColumnKind, Foreig
 pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use owners::name_problem;
-pub use records::{CharacterSummary, ModKind, StackKind, WeaponModChange};
+pub use records::{CharacterSummary, ModKind, StackKind, ModChange};
 pub use transfer::{export_character, import_character, FORMAT_NAME};
 pub use migrate::{backup, migrate, needs_migration};
 pub use repo::BackgroundItems;

@@ -573,7 +573,7 @@ async fn carried_mods_attach_swap_and_come_back_off() {
 #[tokio::test]
 #[ignore]
 async fn bayonets_come_and_go_and_muzzles_close() {
-    use fallout_db::{ModKind, WeaponModChange};
+    use fallout_db::{ModKind, ModChange};
     let path = temp_copy("mod_rules");
     let db = Db::open_and_migrate(&path).await.unwrap();
     let details = db.load_item_details().await.unwrap();
@@ -594,7 +594,7 @@ async fn bayonets_come_and_go_and_muzzles_close() {
 
     // attaching the bayonet mod brings a Bayonet weapon
     let at = db
-        .change_weapon_mod(&id, index, WeaponModChange::Attach { mod_id: wmod("Bayonet"), for_id: Some(rifle) }, &details)
+        .change_weapon_mod(&id, index, ModChange::Attach { mod_id: wmod("Bayonet"), for_id: Some(rifle) }, &details)
         .await
         .unwrap();
     assert_eq!(at, index);
@@ -606,7 +606,7 @@ async fn bayonets_come_and_go_and_muzzles_close() {
     // before the rifle, so the rifle's index moves down
     db.remove_weapon(&id, r.weapons.len() - 1).await.unwrap();
     let at = db
-        .change_weapon_mod(&id, index, WeaponModChange::Detach(wmod("Bayonet")), &details)
+        .change_weapon_mod(&id, index, ModChange::Detach(wmod("Bayonet")), &details)
         .await
         .unwrap();
     assert_eq!(at, index - 1);
@@ -623,17 +623,69 @@ async fn bayonets_come_and_go_and_muzzles_close() {
     let (barrel, muzzle) = (wmod("Bracketed Short"), wmod("Beam Splitter (Energy Weapons)"));
     db.set_carried_mod(&id, ModKind::Weapon, barrel, Some(musket), 1).await.unwrap();
     db.set_carried_mod(&id, ModKind::Weapon, muzzle, Some(musket), 1).await.unwrap();
-    db.change_weapon_mod(&id, index, WeaponModChange::Attach { mod_id: barrel, for_id: Some(musket) }, &details)
+    db.change_weapon_mod(&id, index, ModChange::Attach { mod_id: barrel, for_id: Some(musket) }, &details)
         .await
         .unwrap();
-    db.change_weapon_mod(&id, index, WeaponModChange::Attach { mod_id: muzzle, for_id: Some(musket) }, &details)
+    db.change_weapon_mod(&id, index, ModChange::Attach { mod_id: muzzle, for_id: Some(musket) }, &details)
         .await
         .unwrap();
     assert_eq!(db.load_character(&id).await.unwrap().weapons[index].mod_ids.len(), 2);
-    db.change_weapon_mod(&id, index, WeaponModChange::Detach(barrel), &details).await.unwrap();
+    db.change_weapon_mod(&id, index, ModChange::Detach(barrel), &details).await.unwrap();
     let r = db.load_character(&id).await.unwrap();
     assert!(r.weapons[index].mod_ids.is_empty(), "the muzzle came off with the barrel");
     assert!(r.weapon_mods.iter().any(|m| m.mod_id == muzzle && m.quantity == 1));
     assert!(r.weapon_mods.iter().any(|m| m.mod_id == barrel && m.quantity == 1));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn apparel_mods_add_resistance_and_come_back_off() {
+    use fallout_db::{ModChange, ModKind};
+    let path = temp_copy("apparel_mods");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let details = db.load_item_details().await.unwrap();
+    let piece = |name: &str| *db_names(&details, name).first().unwrap();
+    fn db_names(d: &fallout_db::ItemDetails, name: &str) -> Vec<i64> {
+        let mut v: Vec<i64> = d.apparel.values().filter(|p| p.name == name).map(|p| p.id).collect();
+        v.sort();
+        v
+    }
+    let amod = |name: &str| details.apparel_mods.values().find(|m| m.name == name).unwrap().id;
+    let (id,): (String,) = sqlx::query_as("SELECT id FROM characters LIMIT 1").fetch_one(db.pool()).await.unwrap();
+    let leg = piece("Leather Right Leg");
+    let (boiled, girded) = (amod("Boiled"), amod("Girded"));
+
+    db.add_apparel(&id, leg).await.unwrap();
+    let index = db.load_character(&id).await.unwrap().apparel.len() - 1;
+    db.set_carried_mod(&id, ModKind::Apparel, boiled, Some(leg), 1).await.unwrap();
+    db.set_carried_mod(&id, ModKind::Apparel, girded, Some(leg), 1).await.unwrap();
+
+    let plain = details.apparel[&leg].clone();
+    db.change_apparel_mod(&id, index, ModChange::Attach { mod_id: boiled, for_id: Some(leg) }).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.apparel[index].mod_ids, vec![boiled]);
+    let worn = details.worn_piece(&r.apparel[index]).unwrap();
+    assert_eq!(worn.physical, plain.physical + 1);
+    assert_eq!(worn.energy, plain.energy + 1);
+
+    // same slot (Material): Boiled comes off into the inventory
+    db.change_apparel_mod(&id, index, ModChange::Attach { mod_id: girded, for_id: Some(leg) }).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.apparel[index].mod_ids, vec![girded]);
+    assert!(r.apparel_mods.iter().any(|m| m.mod_id == boiled && m.for_id == Some(leg) && m.quantity == 1));
+    assert_eq!(details.worn_piece(&r.apparel[index]).unwrap().physical, plain.physical + 2);
+
+    // a mod made for another piece does not go on this one
+    assert!(db.attach_mod(ModKind::Apparel, &id, index, boiled, Some(leg + 1)).await.is_err());
+
+    // duplicating keeps attached apparel mods
+    let copy = db.duplicate_character(&id).await.unwrap();
+    assert_eq!(db.load_character(&copy).await.unwrap().apparel[index].mod_ids, vec![girded]);
+
+    // removing the piece puts its mod in the inventory
+    db.remove_apparel(&id, index).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert!(r.apparel_mods.iter().any(|m| m.mod_id == girded && m.for_id == Some(leg) && m.quantity == 1));
     let _ = std::fs::remove_file(&path);
 }

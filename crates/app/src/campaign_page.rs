@@ -164,7 +164,7 @@ impl CampaignPage {
             .apparel
             .iter()
             .filter(|a| a.equipped)
-            .filter_map(|a| self.details.apparel.get(&a.apparel_id).cloned())
+            .filter_map(|a| self.details.worn_piece(a))
             .collect();
         let player = self
             .players
