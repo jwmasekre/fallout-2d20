@@ -170,3 +170,9 @@ $ git add crates/db/migrations/0009_fix_mod_perk_ids.sql docs/perk-fix-0009.md d
 
 $ git commit -m "Fix mod perk requirements pointing one perk too low"
 
+## 2026-12-19: New Vegas big guns and melee
+
+$ git add crates/db/migrations/0010_new_vegas_big_guns_melee.sql docs/db-notes.md
+
+$ git commit -m "New Vegas: big guns, melee and unarmed weapons data"
+
