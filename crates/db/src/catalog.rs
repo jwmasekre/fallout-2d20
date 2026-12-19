@@ -230,9 +230,82 @@ pub struct ItemDetails {
     pub weapon_mod_slots: HashMap<i64, Vec<fallout_core::SlotOptions>>,
     /// Each moddable piece of apparel's slots and the mods that fit them.
     pub apparel_mod_slots: HashMap<i64, Vec<fallout_core::SlotOptions>>,
+    /// Apparel that is a power armor frame.
+    pub frames: std::collections::HashSet<i64>,
+    /// Apparel health points (power armor pieces).
+    pub apparel_health: HashMap<i64, i64>,
+    pub weapon_legendary: Vec<Legendary>,
+    pub armor_legendary: Vec<Legendary>,
+}
+
+/// A legendary effect, and which kinds of item it can be on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Legendary {
+    pub id: i64,
+    pub name: String,
+    pub effect: String,
+    /// Weapons: skills (`skills.id`) it can roll for; apparel: locations
+    /// ("head", "arm", "torso", "leg").
+    pub fits: Vec<String>,
 }
 
 impl ItemDetails {
+    /// What the character has on, for damage resistance: in power armor,
+    /// the pieces on that frame (and nothing else); otherwise the worn
+    /// apparel, leaving out frames and pieces sitting on a frame.
+    pub fn worn_set(&self, apparel: &[fallout_core::OwnedApparel]) -> Vec<ApparelPiece> {
+        if let Some(frame) = self.frame_worn(apparel) {
+            return apparel
+                .iter()
+                .filter(|a| a.on_frame == Some(frame))
+                .filter_map(|a| self.worn_piece(a))
+                .collect();
+        }
+        apparel
+            .iter()
+            .filter(|a| a.equipped && a.on_frame.is_none() && !self.frames.contains(&a.apparel_id))
+            .filter_map(|a| self.worn_piece(a))
+            .collect()
+    }
+
+    /// The frame (index into `apparel`) the character is in, if any.
+    pub fn frame_worn(&self, apparel: &[fallout_core::OwnedApparel]) -> Option<usize> {
+        apparel.iter().position(|a| a.equipped && self.frames.contains(&a.apparel_id))
+    }
+
+    /// A piece's health points with its mods.
+    pub fn piece_health(&self, owned: &fallout_core::OwnedApparel) -> i64 {
+        let own = self.apparel_health.get(&owned.apparel_id).copied().unwrap_or(0);
+        own + owned.mod_ids.iter().filter_map(|m| self.apparel_mods.get(m)).map(|d| d.health).sum::<i64>()
+    }
+
+    /// The legendary effects that fit a weapon (by its skill) or a piece of
+    /// apparel (by where it goes). Everything when none fit.
+    pub fn legendary_options(&self, kind_weapon: bool, item_id: i64) -> Vec<&Legendary> {
+        let (list, keys): (&[Legendary], Vec<String>) = if kind_weapon {
+            let skill = self.weapons.get(&item_id).map(|w| w.skill_id.to_string()).unwrap_or_default();
+            (&self.weapon_legendary, vec![skill])
+        } else {
+            let covers = self.apparel.get(&item_id).map(|p| p.covers.clone()).unwrap_or_default();
+            let keys = covers
+                .iter()
+                .map(|l| {
+                    let n = l.name().to_lowercase();
+                    if n.contains("arm") {
+                        "arm".to_string()
+                    } else if n.contains("leg") {
+                        "leg".to_string()
+                    } else {
+                        n
+                    }
+                })
+                .collect();
+            (&self.armor_legendary, keys)
+        };
+        let fitting: Vec<&Legendary> = list.iter().filter(|l| l.fits.iter().any(|f| keys.contains(f))).collect();
+        if fitting.is_empty() { list.iter().collect() } else { fitting }
+    }
+
     /// An owned piece of apparel as worn: its own resistances plus those of
     /// the mods on it.
     pub fn worn_piece(&self, owned: &fallout_core::OwnedApparel) -> Option<ApparelPiece> {
@@ -1172,6 +1245,55 @@ impl Db {
                         .collect(),
                 },
             );
+        }
+        for r in &sqlx::query("SELECT id, base_health, is_frame FROM apparel").fetch_all(&self.pool).await? {
+            let id = int(r, "id")?;
+            details.apparel_health.insert(id, r.try_get::<Option<i64>, _>("base_health")?.unwrap_or(0));
+            if r.try_get::<Option<i64>, _>("is_frame")?.unwrap_or(0) != 0 {
+                details.frames.insert(id);
+            }
+        }
+        // weapon legendary effects fit by skill
+        for r in &sqlx::query("SELECT id, name, eff, sg_roll, ew_roll, bg_roll, mw_roll, u_roll FROM weapon_legendary ORDER BY id")
+            .fetch_all(&self.pool)
+            .await?
+        {
+            let mut fits = Vec::new();
+            use fallout_core::Skill;
+            for (col, skill) in [
+                ("sg_roll", Skill::SmallGuns.id()),
+                ("ew_roll", Skill::EnergyWeapons.id()),
+                ("bg_roll", Skill::BigGuns.id()),
+                ("mw_roll", Skill::MeleeWeapons.id()),
+                ("u_roll", Skill::Unarmed.id()),
+            ] {
+                if r.try_get::<Option<i64>, _>(col)?.unwrap_or(0) > 0 {
+                    fits.push(skill.to_string());
+                }
+            }
+            details.weapon_legendary.push(Legendary {
+                id: int(r, "id")?,
+                name: text(r, "name")?,
+                effect: text(r, "eff")?,
+                fits,
+            });
+        }
+        for r in &sqlx::query("SELECT id, name, eff, head_roll, arm_roll, torso_roll, leg_roll FROM armor_legendary ORDER BY id")
+            .fetch_all(&self.pool)
+            .await?
+        {
+            let mut fits = Vec::new();
+            for (col, place) in [("head_roll", "head"), ("arm_roll", "arm"), ("torso_roll", "torso"), ("leg_roll", "leg")] {
+                if r.try_get::<Option<i64>, _>(col)?.unwrap_or(0) > 0 {
+                    fits.push(place.to_string());
+                }
+            }
+            details.armor_legendary.push(Legendary {
+                id: int(r, "id")?,
+                name: text(r, "name")?,
+                effect: text(r, "eff")?,
+                fits,
+            });
         }
         details.weapon_slot_names = self.names_of("weapon_slots").await?;
         details.apparel_slot_names = self.names_of("apparel_slots").await?;

@@ -75,6 +75,10 @@ pub enum SheetAction {
     EditWeaponMods(usize),
     /// Open the mods window for this piece of apparel (index into the record's apparel).
     EditApparelMods(usize),
+    /// Open the frame window for this power armor frame.
+    EditFrame(usize),
+    WeaponLegendary(usize),
+    ApparelLegendary(usize),
 }
 
 /// [-] 3/5 [+]
@@ -183,16 +187,25 @@ struct EquipRow {
     name: String,
     weight: String,
     equipped: bool,
-    /// Show a "mods" button.
-    moddable: bool,
-    /// Hover text on the name (attached mods), if any.
+    /// A button in place of the [x] toggle ("get in" for a frame), or text
+    /// when it can't be toggled ("on frame").
+    toggle: Toggle,
+    /// Extra buttons after the row ("mods", "pieces", "legendary").
+    buttons: Vec<&'static str>,
+    /// Hover text on the name (attached mods, legendary effect), if any.
     hover: String,
+}
+
+enum Toggle {
+    Check,
+    Button(&'static str),
+    Locked(&'static str),
 }
 
 /// What was clicked in an equipment table.
 enum EquipClick {
     Toggle(usize),
-    Mods(usize),
+    Button(usize, &'static str),
 }
 
 fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> Option<EquipClick> {
@@ -200,10 +213,10 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
         return None;
     }
     let [name_w, weight_w, last_w] = inv_widths(ui);
-    let any_mods = rows.iter().any(|r| r.moddable);
+    let any_buttons = rows.iter().any(|r| !r.buttons.is_empty());
     let mut clicked = None;
     ui.add_space(px(ui, 4.0));
-    egui::Grid::new(("sheet_equip", id)).num_columns(if any_mods { 4 } else { 3 }).striped(true).show(ui, |ui| {
+    egui::Grid::new(("sheet_equip", id)).num_columns(if any_buttons { 4 } else { 3 }).striped(true).show(ui, |ui| {
         fixed_cell(ui, name_w, |ui| {
             ui.label(header(ui, title));
         });
@@ -213,7 +226,7 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
         fixed_cell(ui, last_w, |ui| {
             ui.label(header(ui, "equipped"));
         });
-        if any_mods {
+        if any_buttons {
             ui.label("");
         }
         ui.end_row();
@@ -228,24 +241,46 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
             fixed_cell(ui, weight_w, |ui| {
                 ui.label(row.weight.as_str());
             });
-            fixed_cell(ui, last_w, |ui| {
-                if ui.selectable_label(row.equipped, if row.equipped { "[x]" } else { "[ ]" }).clicked() {
-                    clicked = Some(EquipClick::Toggle(i));
+            fixed_cell(ui, last_w, |ui| match row.toggle {
+                Toggle::Check => {
+                    if ui.selectable_label(row.equipped, if row.equipped { "[x]" } else { "[ ]" }).clicked() {
+                        clicked = Some(EquipClick::Toggle(i));
+                    }
+                }
+                Toggle::Button(label) => {
+                    if ui.small_button(label).clicked() {
+                        clicked = Some(EquipClick::Toggle(i));
+                    }
+                }
+                Toggle::Locked(text) => {
+                    ui.label(egui::RichText::new(text).weak());
                 }
             });
-            if any_mods {
-                if row.moddable {
-                    if ui.small_button("mods").clicked() {
-                        clicked = Some(EquipClick::Mods(i));
+            if any_buttons {
+                ui.horizontal(|ui| {
+                    for label in &row.buttons {
+                        if ui.small_button(*label).clicked() {
+                            clicked = Some(EquipClick::Button(i, label));
+                        }
                     }
-                } else {
-                    ui.label("");
-                }
+                });
             }
             ui.end_row();
         }
     });
     clicked
+}
+
+/// The sheet action for a click in an apparel table (`indexes` maps rows
+/// to the record's apparel).
+fn apparel_click(click: Option<EquipClick>, indexes: &[usize]) -> Option<SheetAction> {
+    match click? {
+        EquipClick::Toggle(i) => Some(SheetAction::ToggleApparel(indexes[i])),
+        EquipClick::Button(i, "mods") => Some(SheetAction::EditApparelMods(indexes[i])),
+        EquipClick::Button(i, "pieces") => Some(SheetAction::EditFrame(indexes[i])),
+        EquipClick::Button(i, "legendary") => Some(SheetAction::ApparelLegendary(indexes[i])),
+        EquipClick::Button(..) => None,
+    }
 }
 
 pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
@@ -488,8 +523,10 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     } else {
         let mut clicked = None;
         weapons_table(ui, "sheet", &r.weapons, v.facts, v.plan, v.details, v.names, Some(&mut clicked));
-        if let Some(i) = clicked {
-            action = SheetAction::EditWeaponMods(i);
+        match clicked {
+            Some((i, crate::review_page::WeaponButton::Mods)) => action = SheetAction::EditWeaponMods(i),
+            Some((i, crate::review_page::WeaponButton::Legendary)) => action = SheetAction::WeaponLegendary(i),
+            None => {}
         }
     }
     if ui.button("add / remove weapons").clicked() {
@@ -557,10 +594,8 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             indexes.push(i);
             rows.push(apparel_row(v, a));
         }
-        match equip_table(ui, kind.label(), kind.label(), &rows) {
-            Some(EquipClick::Toggle(i)) => action = SheetAction::ToggleApparel(indexes[i]),
-            Some(EquipClick::Mods(i)) => action = SheetAction::EditApparelMods(indexes[i]),
-            None => {}
+        if let Some(a) = apparel_click(equip_table(ui, kind.label(), kind.label(), &rows), &indexes) {
+            action = a;
         }
     }
     // anything whose type is not known is still listed
@@ -568,10 +603,8 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         .filter(|i| !v.details.apparel.contains_key(&r.apparel[*i].apparel_id))
         .collect();
     let unknown_rows: Vec<EquipRow> = unknown.iter().map(|i| apparel_row(v, &r.apparel[*i])).collect();
-    match equip_table(ui, "other", "apparel", &unknown_rows) {
-        Some(EquipClick::Toggle(i)) => action = SheetAction::ToggleApparel(unknown[i]),
-        Some(EquipClick::Mods(i)) => action = SheetAction::EditApparelMods(unknown[i]),
-        None => {}
+    if let Some(a) = apparel_click(equip_table(ui, "other", "apparel", &unknown_rows), &unknown) {
+        action = a;
     }
     if let Some(note) = v.equip_note {
         ui.colored_label(egui::Color32::from_rgb(255, 190, 80), note);
@@ -630,7 +663,8 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             name: name_of(&v.names.robot_modules, m.module_id, "module"),
             weight: v.details.module_weight.get(&m.module_id).copied().unwrap_or(0).to_string(),
             equipped: m.equipped,
-            moddable: false,
+            toggle: Toggle::Check,
+            buttons: Vec::new(),
             hover: String::new(),
         })
         .collect();
@@ -730,16 +764,48 @@ mod tests {
     }
 }
 
-/// A piece of apparel as an equipment row: weight with its mods, a mods
-/// button when it takes mods, and its mods on hover.
+/// A piece of apparel as an equipment row: weight with its mods, its
+/// buttons (mods, legendary; a frame's pieces and get in / out), and its
+/// mods and legendary effect on hover.
 fn apparel_row(v: &SheetView, a: &fallout_core::OwnedApparel) -> EquipRow {
-    let own = v.details.apparel_weight.get(&a.apparel_id).copied().unwrap_or(0);
-    let mods: i64 = a.mod_ids.iter().map(|m| v.details.apparel_mods.get(m).map(|d| d.weight).unwrap_or(0)).sum();
+    let d = v.details;
+    let own = d.apparel_weight.get(&a.apparel_id).copied().unwrap_or(0);
+    let mods: i64 = a.mod_ids.iter().map(|m| d.apparel_mods.get(m).map(|x| x.weight).unwrap_or(0)).sum();
+    let legendary = a.legendary_id.and_then(|l| d.armor_legendary.iter().find(|x| x.id == l));
+    let base = v.names.apparel.get(&a.apparel_id).cloned().unwrap_or_else(|| format!("apparel {}", a.apparel_id));
+    let name = match legendary {
+        Some(l) => format!("{} {base}", l.name),
+        None => base,
+    };
+    let mut hover = crate::mods_window::apparel_mods_tooltip(d, &a.mod_ids);
+    if let Some(l) = legendary {
+        if !hover.is_empty() {
+            hover.push('\n');
+        }
+        hover.push_str(&format!("legendary: {}: {}", l.name, l.effect));
+    }
+    let frame = d.frames.contains(&a.apparel_id);
+    let mut buttons = Vec::new();
+    if frame {
+        buttons.push("pieces");
+    } else {
+        if d.apparel_mod_slots.contains_key(&a.apparel_id) {
+            buttons.push("mods");
+        }
+        buttons.push("legendary");
+    }
     EquipRow {
-        name: v.names.apparel.get(&a.apparel_id).cloned().unwrap_or_else(|| format!("apparel {}", a.apparel_id)),
+        name,
         weight: (own + mods).to_string(),
         equipped: a.equipped,
-        moddable: v.details.apparel_mod_slots.contains_key(&a.apparel_id),
-        hover: crate::mods_window::apparel_mods_tooltip(v.details, &a.mod_ids),
+        toggle: if frame {
+            Toggle::Button(if a.equipped { "get out" } else { "get in" })
+        } else if a.on_frame.is_some() {
+            Toggle::Locked("on frame")
+        } else {
+            Toggle::Check
+        },
+        buttons,
+        hover,
     }
 }

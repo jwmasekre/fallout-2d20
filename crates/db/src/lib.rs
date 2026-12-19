@@ -22,7 +22,7 @@ mod transfer;
 mod repo;
 
 pub use catalog::{
-    new_id, AcceptStep, ApparelModDetail, BackgroundExtras, BackgroundRow, BackgroundStep, ItemDetails, ItemNames, ModDetail, OriginRow, OriginStep, PartyRow, PerkStep, PlayerRow, SkillRow, SkillStep, SourcebookRow,
+    new_id, AcceptStep, ApparelModDetail, BackgroundExtras, BackgroundRow, BackgroundStep, ItemDetails, ItemNames, Legendary, ModDetail, OriginRow, OriginStep, PartyRow, PerkStep, PlayerRow, SkillRow, SkillStep, SourcebookRow,
     SpecialRow, SpecialStep, TraitRow, WeaponDetail, NIL_ID,
 };
 pub use conditions::{addictions_by_type, AddictionType, Conditions, Disease};

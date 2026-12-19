@@ -9,6 +9,8 @@ use crate::loot::Found;
 pub struct WeaponItem {
     pub weapon_id: i64,
     pub mod_ids: Vec<i64>,
+    /// `weapon_legendary.id`
+    pub legendary_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -42,6 +44,7 @@ impl Inventory {
         self.weapons.push(WeaponItem {
             weapon_id,
             mod_ids: mod_id.into_iter().collect(),
+            legendary_id: None,
         });
     }
 

@@ -6,6 +6,7 @@ mod conditions_window;
 mod content_page;
 mod creation;
 mod files;
+mod gear_windows;
 mod crt;
 mod items_window;
 mod layout;

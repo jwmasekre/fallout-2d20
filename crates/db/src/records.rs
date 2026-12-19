@@ -266,18 +266,26 @@ impl Db {
             {
                 mod_ids.push(int(m, "mod_id")?);
             }
+            let legendary_id: Option<i64> = sqlx::query_scalar(
+                "SELECT legendary_id FROM character_weapon_legendary WHERE character_weapon_id = ?1 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(row_id)
+            .fetch_optional(&self.pool)
+            .await?;
             record.weapons.push(WeaponItem {
                 weapon_id: int(r, "weapon_id")?,
                 mod_ids,
+                legendary_id,
             });
         }
-        for r in &sqlx::query(
-            "SELECT id, apparel_id, equipped, legendary FROM character_apparel WHERE character_id = ?1 ORDER BY id",
+        let apparel_rows = sqlx::query(
+            "SELECT id, apparel_id, equipped, legendary, frame_id FROM character_apparel WHERE character_id = ?1 ORDER BY id",
         )
         .bind(id)
         .fetch_all(&self.pool)
-        .await?
-        {
+        .await?;
+        let row_ids: Vec<i64> = apparel_rows.iter().map(|r| int(r, "id")).collect::<Result<_, _>>()?;
+        for r in &apparel_rows {
             let mut mod_ids = Vec::new();
             for m in &sqlx::query("SELECT mod_id FROM character_apparel_mods WHERE character_apparel_id = ?1 ORDER BY id")
                 .bind(int(r, "id")?)
@@ -286,11 +294,20 @@ impl Db {
             {
                 mod_ids.push(int(m, "mod_id")?);
             }
+            let legendary_id: Option<i64> = sqlx::query_scalar(
+                "SELECT legendary_id FROM character_armor_legendary WHERE character_apparel_id = ?1 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(int(r, "id")?)
+            .fetch_optional(&self.pool)
+            .await?;
+            let frame: Option<i64> = r.try_get("frame_id")?;
             record.apparel.push(OwnedApparel {
                 apparel_id: int(r, "apparel_id")?,
                 equipped: int(r, "equipped")? != 0,
-                legendary: int(r, "legendary")? != 0,
+                legendary: int(r, "legendary")? != 0 || legendary_id.is_some(),
                 mod_ids,
+                on_frame: frame.and_then(|f| row_ids.iter().position(|x| *x == f)),
+                legendary_id,
             });
         }
         for r in &sqlx::query("SELECT module_id, equipped FROM character_robot_modules WHERE character_id = ?1 ORDER BY id")
@@ -531,7 +548,15 @@ impl Db {
                     .execute(&mut *tx)
                     .await?;
             }
+            if let Some(l) = weapon.legendary_id {
+                sqlx::query("INSERT INTO character_weapon_legendary (character_weapon_id, legendary_id) VALUES (?1, ?2)")
+                    .bind(row_id)
+                    .bind(l)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
+        let mut apparel_rows: Vec<i64> = Vec::new();
         for item in &record.apparel {
             let result = sqlx::query(
                 "INSERT INTO character_apparel (apparel_id, character_id, equipped, legendary) VALUES (?1, ?2, ?3, ?4)",
@@ -543,10 +568,28 @@ impl Db {
             .execute(&mut *tx)
             .await?;
             let row_id = result.last_insert_rowid();
+            apparel_rows.push(row_id);
             for mod_id in &item.mod_ids {
                 sqlx::query("INSERT INTO character_apparel_mods (character_apparel_id, mod_id) VALUES (?1, ?2)")
                     .bind(row_id)
                     .bind(*mod_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            if let Some(l) = item.legendary_id {
+                sqlx::query("INSERT INTO character_armor_legendary (character_apparel_id, legendary_id) VALUES (?1, ?2)")
+                    .bind(row_id)
+                    .bind(l)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        // pieces onto their frames, now every row has its id
+        for (i, item) in record.apparel.iter().enumerate() {
+            if let Some(frame) = item.on_frame.and_then(|f| apparel_rows.get(f)) {
+                sqlx::query("UPDATE character_apparel SET frame_id = ?1 WHERE id = ?2")
+                    .bind(*frame)
+                    .bind(apparel_rows[i])
                     .execute(&mut *tx)
                     .await?;
             }
@@ -846,6 +889,22 @@ impl Db {
             .bind(row_id)
             .execute(&mut *tx)
             .await?;
+        if kind == ModKind::Apparel {
+            // pieces on a frame that goes stay in the inventory, off it
+            sqlx::query("UPDATE character_apparel SET frame_id = NULL WHERE frame_id = ?1")
+                .bind(row_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM character_armor_legendary WHERE character_apparel_id = ?1")
+                .bind(row_id)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query("DELETE FROM character_weapon_legendary WHERE character_weapon_id = ?1")
+                .bind(row_id)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query(&format!("DELETE FROM {} WHERE id = ?1", t.owned))
             .bind(row_id)
             .execute(&mut *tx)
@@ -1161,6 +1220,101 @@ impl Db {
             self.add_weapon(id, extra).await?;
         }
         Ok(index)
+    }
+
+    // -------------------------------------------------------- power armor
+
+    /// Puts the `piece`th apparel item on the `frame`th (both load order).
+    /// A piece already in that location on the frame comes off; the piece
+    /// is no longer worn on its own.
+    pub async fn attach_to_frame(&self, id: &str, piece: usize, frame: usize, replacing: Option<usize>) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let (piece_row, _) = Self::owned_row(&mut tx, ModKind::Apparel, id, piece).await?;
+        let (frame_row, _) = Self::owned_row(&mut tx, ModKind::Apparel, id, frame).await?;
+        if let Some(old) = replacing {
+            let (old_row, _) = Self::owned_row(&mut tx, ModKind::Apparel, id, old).await?;
+            sqlx::query("UPDATE character_apparel SET frame_id = NULL WHERE id = ?1 AND frame_id = ?2")
+                .bind(old_row)
+                .bind(frame_row)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("UPDATE character_apparel SET frame_id = ?1, equipped = 0 WHERE id = ?2")
+            .bind(frame_row)
+            .bind(piece_row)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Takes the `piece`th apparel item off its frame.
+    pub async fn detach_from_frame(&self, id: &str, piece: usize) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let (piece_row, _) = Self::owned_row(&mut tx, ModKind::Apparel, id, piece).await?;
+        sqlx::query("UPDATE character_apparel SET frame_id = NULL WHERE id = ?1")
+            .bind(piece_row)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Gets in (or out of) the `frame`th apparel item. Getting in one frame
+    /// gets out of any other.
+    pub async fn set_in_frame(&self, id: &str, frame: usize, inside: bool) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let (frame_row, _) = Self::owned_row(&mut tx, ModKind::Apparel, id, frame).await?;
+        if inside {
+            sqlx::query(
+                "UPDATE character_apparel SET equipped = 0 WHERE character_id = ?1 AND id != ?2 \
+                 AND apparel_id IN (SELECT id FROM apparel WHERE is_frame = 1)",
+            )
+            .bind(id)
+            .bind(frame_row)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("UPDATE character_apparel SET equipped = ?1 WHERE id = ?2")
+            .bind(inside as i64)
+            .bind(frame_row)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------- legendary
+
+    /// Sets (or clears) the one legendary effect on the `index`th weapon or
+    /// piece of apparel.
+    pub async fn set_legendary(&self, kind: ModKind, id: &str, index: usize, legendary: Option<i64>) -> Result<(), DbError> {
+        let (table, owner) = match kind {
+            ModKind::Weapon => ("character_weapon_legendary", "character_weapon_id"),
+            ModKind::Apparel => ("character_armor_legendary", "character_apparel_id"),
+        };
+        let mut tx = self.pool.begin().await?;
+        let (row_id, _) = Self::owned_row(&mut tx, kind, id, index).await?;
+        sqlx::query(&format!("DELETE FROM {table} WHERE {owner} = ?1"))
+            .bind(row_id)
+            .execute(&mut *tx)
+            .await?;
+        if let Some(l) = legendary {
+            sqlx::query(&format!("INSERT INTO {table} ({owner}, legendary_id) VALUES (?1, ?2)"))
+                .bind(row_id)
+                .bind(l)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if kind == ModKind::Apparel {
+            sqlx::query("UPDATE character_apparel SET legendary = ?1 WHERE id = ?2")
+                .bind(legendary.is_some() as i64)
+                .bind(row_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Saves hunger, thirst, sleep, exposure and their Fatigue.

@@ -160,12 +160,7 @@ impl CampaignPage {
         let perks = &self.perks;
         let facts = record.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone()));
         let plan = record.plan();
-        let worn: Vec<ApparelPiece> = record
-            .apparel
-            .iter()
-            .filter(|a| a.equipped)
-            .filter_map(|a| self.details.worn_piece(a))
-            .collect();
+        let worn: Vec<ApparelPiece> = self.details.worn_set(&record.apparel);
         let player = self
             .players
             .iter()

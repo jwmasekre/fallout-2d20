@@ -80,8 +80,8 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "perks": pairs(&r.perks),
             "flagged": r.flagged,
             "perk_choices": r.perk_choices.iter().map(|(id, s)| json!([id, s])).collect::<Vec<_>>(),
-            "weapons": r.weapons.iter().map(|w| json!({"id": w.weapon_id, "mods": w.mod_ids})).collect::<Vec<_>>(),
-            "apparel": r.apparel.iter().map(|a| json!({"id": a.apparel_id, "equipped": a.equipped, "legendary": a.legendary, "mods": a.mod_ids})).collect::<Vec<_>>(),
+            "weapons": r.weapons.iter().map(|w| json!({"id": w.weapon_id, "mods": w.mod_ids, "legendary": w.legendary_id})).collect::<Vec<_>>(),
+            "apparel": r.apparel.iter().map(|a| json!({"id": a.apparel_id, "equipped": a.equipped, "legendary": a.legendary, "mods": a.mod_ids, "frame": a.on_frame, "legendary_id": a.legendary_id})).collect::<Vec<_>>(),
             "modules": r.modules.iter().map(|m| json!({"id": m.module_id, "equipped": m.equipped})).collect::<Vec<_>>(),
             "consumables": pairs(&r.consumables),
             "gear": pairs(&r.gear),
@@ -258,6 +258,7 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
         r.weapons.push(WeaponItem {
             weapon_id: int(field(w, "id")?, "weapon id")?,
             mod_ids: ints(w, "mods")?,
+            legendary_id: w.get("legendary").and_then(Value::as_i64),
         });
     }
     for a in list(c, "apparel")? {
@@ -267,6 +268,9 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
             legendary: field(a, "legendary")?.as_bool().unwrap_or(false),
             // apparel mods arrived in 1.7.0; older files have none
             mod_ids: if a.get("mods").is_some() { ints(a, "mods")? } else { Vec::new() },
+            // frames and legendary effects arrived in 1.8.0
+            on_frame: a.get("frame").and_then(Value::as_u64).map(|i| i as usize),
+            legendary_id: a.get("legendary_id").and_then(Value::as_i64),
         });
     }
     for m in list(c, "modules")? {
@@ -274,6 +278,13 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
             module_id: int(field(m, "id")?, "module id")?,
             equipped: field(m, "equipped")?.as_bool().unwrap_or(false),
         });
+    }
+    // a piece can only sit on a frame the file has
+    let count = r.apparel.len();
+    for a in &mut r.apparel {
+        if a.on_frame.is_some_and(|f| f >= count) {
+            a.on_frame = None;
+        }
     }
     r.consumables = pair_list(c, "consumables")?;
     r.gear = pair_list(c, "gear")?;
@@ -337,12 +348,15 @@ mod tests {
         r.perks = vec![(45, 2), (12, 1)];
         r.flagged = vec![12];
         r.perk_choices = vec![(45, "x".into())];
-        r.weapons = vec![WeaponItem { weapon_id: 5, mod_ids: vec![1, 2] }];
+        r.weapons = vec![WeaponItem { weapon_id: 5, mod_ids: vec![1, 2], legendary_id: Some(3) }];
         r.weapon_mods = vec![CarriedMod { mod_id: 3, for_id: Some(5), quantity: 2 }];
         r.apparel_mods = vec![CarriedMod { mod_id: 9, for_id: None, quantity: 1 }];
         r.addictions = vec![173, 170];
         r.diseases = vec![3, 3];
-        r.apparel = vec![OwnedApparel { apparel_id: 9, equipped: true, legendary: false, mod_ids: vec![4, 30] }];
+        r.apparel = vec![
+            OwnedApparel { apparel_id: 127, equipped: true, legendary: false, mod_ids: vec![], on_frame: None, legendary_id: None },
+            OwnedApparel { apparel_id: 197, equipped: false, legendary: true, mod_ids: vec![4, 30], on_frame: Some(0), legendary_id: Some(2) },
+        ];
         r.modules = vec![OwnedModule { module_id: 2, equipped: false }];
         r.consumables = vec![(4, 3)];
         r.gear = vec![(8, 1)];

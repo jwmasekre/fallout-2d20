@@ -18,6 +18,11 @@ pub struct OwnedApparel {
     pub legendary: bool,
     /// Attached mods (`apparel_mods.id`).
     pub mod_ids: Vec<i64>,
+    /// A power armor piece on a frame: the frame's index in the record's
+    /// apparel.
+    pub on_frame: Option<usize>,
+    /// `armor_legendary.id`
+    pub legendary_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

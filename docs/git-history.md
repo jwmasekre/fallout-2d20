@@ -297,3 +297,10 @@ $ git commit -m "1.7.2: fatigue, addictions and diseases"
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: power armor frames, legendary effects, 1.8.0 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.8.0: power armor frames and legendary effects"
+$ git push
+(brought to your folder with a bundle, as before)
+

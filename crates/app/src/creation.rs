@@ -25,6 +25,7 @@ use tokio::runtime::Runtime;
 
 use crate::background_page::{BackgroundPage, BackgroundSnapshot, BackgroundView};
 use crate::items_window::{self, ItemAction, ItemsState, ItemsView, Mode};
+use crate::gear_windows::{self, FrameAction, GearView, LegendaryWindow};
 use crate::conditions_window::{self, AddictionPrompt, ConditionAction, ConditionsView, ConditionsWindow, PromptOutcome};
 use crate::mods_window::{self, ModAction, ModsState, ModsView};
 use fallout_db::ModKind;
@@ -238,6 +239,9 @@ pub struct Creation {
     /// Addiction kinds and diseases, loaded with the consumables.
     conditions: fallout_db::Conditions,
     conditions_window: Option<ConditionsWindow>,
+    /// The frame window, for this power armor frame (apparel index).
+    frame_window: Option<usize>,
+    legendary_window: Option<LegendaryWindow>,
     addiction_prompt: Option<AddictionPrompt>,
     character_id: Option<String>,
     error: Option<String>,
@@ -327,6 +331,8 @@ impl Creation {
             consumable_info: HashMap::new(),
             conditions: fallout_db::Conditions::default(),
             conditions_window: None,
+            frame_window: None,
+            legendary_window: None,
             addiction_prompt: None,
             character_id: None,
             error: None,
@@ -1763,12 +1769,8 @@ impl Creation {
         if let Some(ranks) = &record.skill_ranks {
             plan.restore(ranks, &record.tags, &record.skilled);
         }
-        let worn_all: Vec<ApparelPiece> = record
-            .apparel
-            .iter()
-            .filter(|a| a.equipped)
-            .filter_map(|a| self.catalog.details.worn_piece(a))
-            .collect();
+        // in power armor: the frame's pieces; otherwise what is worn
+        let worn_all: Vec<ApparelPiece> = self.catalog.details.worn_set(&record.apparel);
         // exactly what the player has put on, not the best possible set
         let loadout = loadout_of(&worn_all, origin_kind);
         let worn = worn_all;
@@ -1820,6 +1822,8 @@ impl Creation {
                 self.mods_window = None;
                 self.conditions_window = None;
                 self.addiction_prompt = None;
+                self.frame_window = None;
+                self.legendary_window = None;
                 *exit = Exit::MainMenu;
             }
             SheetAction::None => {}
@@ -1882,6 +1886,7 @@ impl Creation {
         self.mods_window_ui(ui.ctx(), runtime, db);
         self.conditions_window_ui(ui.ctx(), runtime, db);
         self.addiction_prompt_ui(ui.ctx(), runtime, db);
+        self.gear_windows_ui(ui.ctx(), runtime, db);
     }
 
     /// Carries out a button on the sheet: write to the database first, then
@@ -1936,17 +1941,46 @@ impl Creation {
                     return;
                 };
                 let now = !item.equipped;
+                let details = &self.catalog.details;
+                let kind = OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL));
+                // a frame: get in or out
+                if details.frames.contains(&item.apparel_id) {
+                    if now {
+                        if let Some(block) = record
+                            .apparel
+                            .iter()
+                            .filter(|a| a.on_frame == Some(i))
+                            .filter_map(|a| details.apparel.get(&a.apparel_id))
+                            .find_map(|p| can_equip(&[], p, kind).err())
+                        {
+                            self.equip_note = Some(block.message());
+                            return;
+                        }
+                    }
+                    let r = runtime.block_on(db.set_in_frame(&id, i, now));
+                    if r.is_ok() {
+                        for (j, a) in record.apparel.iter_mut().enumerate() {
+                            if details.frames.contains(&a.apparel_id) {
+                                a.equipped = j == i && now;
+                            }
+                        }
+                    }
+                    if let Err(e) = r {
+                        self.sheet_note = Some(format!("could not save that: {e}"));
+                    }
+                    return;
+                }
+                if item.on_frame.is_some() {
+                    self.equip_note = Some("that piece is on a frame; take it off the frame first".to_string());
+                    return;
+                }
                 if now {
-                    let kind = OriginKind::from_origin(
-                        record.origin_id,
-                        record.trait_ids.contains(&ids::traits::GHOUL),
-                    );
                     let worn: Vec<ApparelPiece> = record
                         .apparel
                         .iter()
                         .enumerate()
-                        .filter(|(j, a)| *j != i && a.equipped)
-                        .filter_map(|(_, a)| self.catalog.details.apparel.get(&a.apparel_id).cloned())
+                        .filter(|(j, a)| *j != i && a.equipped && a.on_frame.is_none() && !details.frames.contains(&a.apparel_id))
+                        .filter_map(|(_, a)| details.apparel.get(&a.apparel_id).cloned())
                         .collect();
                     if let Some(piece) = self.catalog.details.apparel.get(&item.apparel_id) {
                         if let Err(block) = can_equip(&worn, piece, kind) {
@@ -2043,6 +2077,18 @@ impl Creation {
             }
             SheetAction::EditItems => {
                 self.items_window = Some(ItemsState::new(Mode::Items));
+                Ok(())
+            }
+            SheetAction::EditFrame(i) => {
+                self.frame_window = Some(i);
+                Ok(())
+            }
+            SheetAction::WeaponLegendary(i) => {
+                self.legendary_window = Some(LegendaryWindow::new(ModKind::Weapon, i));
+                Ok(())
+            }
+            SheetAction::ApparelLegendary(i) => {
+                self.legendary_window = Some(LegendaryWindow::new(ModKind::Apparel, i));
                 Ok(())
             }
             SheetAction::OpenFatigue => {
@@ -2210,6 +2256,71 @@ impl Creation {
                 ConditionAction::RemoveDisease(i) => db.remove_disease(&id, i).await,
             }
         });
+        match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
+            Ok(record) => {
+                self.sheet = Some(record);
+                self.sheet_note = None;
+            }
+            Err(e) => self.sheet_note = Some(format!("could not save that: {e}")),
+        }
+    }
+
+    /// The power armor frame and legendary effect windows. Each change is
+    /// written, then the character is read back.
+    fn gear_windows_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let Some(record) = self.sheet.as_ref() else {
+            return;
+        };
+        let id = record.id.clone();
+        let view = GearView { record, details: &self.catalog.details, names: &self.catalog.names };
+        let mut frame_action: Option<FrameAction> = None;
+        let mut legendary_action: gear_windows::LegendaryAction = None;
+        let mut close_frame = false;
+        let mut close_legendary = false;
+        if let Some(frame) = self.frame_window {
+            close_frame = !gear_windows::frame_window(ctx, &view, frame, &mut frame_action);
+        }
+        if let Some(w) = self.legendary_window.as_mut() {
+            close_legendary = !gear_windows::legendary_window(ctx, &view, w, &mut legendary_action);
+        }
+        // getting in checks the pieces can be worn by this character
+        let kind = OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL));
+        let blocked = match (self.frame_window, frame_action) {
+            (Some(frame), Some(FrameAction::SetIn(true))) => record
+                .apparel
+                .iter()
+                .filter(|a| a.on_frame == Some(frame))
+                .filter_map(|a| self.catalog.details.apparel.get(&a.apparel_id))
+                .find_map(|p| can_equip(&[], p, kind).err())
+                .map(|b| b.message()),
+            _ => None,
+        };
+        if close_frame {
+            self.frame_window = None;
+        }
+        if close_legendary {
+            self.legendary_window = None;
+        }
+        if let Some(message) = blocked {
+            self.equip_note = Some(message);
+            return;
+        }
+        let result: Option<Result<(), DbError>> = match (self.frame_window, frame_action) {
+            (Some(frame), Some(FrameAction::Attach { piece, replacing })) => {
+                Some(runtime.block_on(db.attach_to_frame(&id, piece, frame, replacing)))
+            }
+            (Some(_), Some(FrameAction::Detach(piece))) => Some(runtime.block_on(db.detach_from_frame(&id, piece))),
+            (Some(frame), Some(FrameAction::SetIn(inside))) => Some(runtime.block_on(db.set_in_frame(&id, frame, inside))),
+            _ => None,
+        }
+        .or_else(|| {
+            let w = self.legendary_window.as_ref()?;
+            let chosen = legendary_action?;
+            Some(runtime.block_on(db.set_legendary(w.kind, &id, w.index, chosen)))
+        });
+        let Some(result) = result else {
+            return;
+        };
         match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
             Ok(record) => {
                 self.sheet = Some(record);

@@ -755,3 +755,78 @@ async fn fatigue_addictions_and_diseases_are_kept() {
     assert_eq!((d.needs, d.addictions.clone(), d.diseases.clone()), (r.needs, r.addictions.clone(), r.diseases.clone()));
     let _ = std::fs::remove_file(&path);
 }
+
+#[tokio::test]
+#[ignore]
+async fn power_armor_frames_and_legendary_effects() {
+    use fallout_db::ModKind;
+    let path = temp_copy("power_armor");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let details = db.load_item_details().await.unwrap();
+    let piece = |name: &str| details.apparel.values().filter(|p| p.name == name).map(|p| p.id).min().unwrap();
+    let (frame_id, torso, torso2, helm) = (piece("Power Armor Frame"), piece("T-45 Torso"), piece("T-60 Torso"), piece("T-45 Head"));
+    assert!(details.frames.contains(&frame_id));
+    let (id,): (String,) = sqlx::query_as("SELECT id FROM characters LIMIT 1").fetch_one(db.pool()).await.unwrap();
+    let start = db.load_character(&id).await.unwrap().apparel.len();
+    for a in [frame_id, torso, helm, torso2] {
+        db.add_apparel(&id, a).await.unwrap();
+    }
+    let (frame, t45, head, t60) = (start, start + 1, start + 2, start + 3);
+
+    db.attach_to_frame(&id, t45, frame, None).await.unwrap();
+    db.attach_to_frame(&id, head, frame, None).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.apparel[t45].on_frame, Some(frame));
+    assert_eq!(r.apparel[head].on_frame, Some(frame));
+
+    // out of the armor: the pieces on the frame don't count
+    let before = details.worn_set(&r.apparel);
+    assert!(!before.iter().any(|p| p.id == torso || p.id == frame_id));
+    // in it: only the frame's pieces count
+    db.set_in_frame(&id, frame, true).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(details.frame_worn(&r.apparel), Some(frame));
+    let worn: Vec<i64> = details.worn_set(&r.apparel).iter().map(|p| p.id).collect();
+    assert_eq!(worn.len(), 2);
+    assert!(worn.contains(&torso) && worn.contains(&helm));
+    assert_eq!(details.piece_health(&r.apparel[t45]), 14);
+
+    // swapping the torso takes the old one off the frame
+    db.attach_to_frame(&id, t60, frame, Some(t45)).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.apparel[t45].on_frame, None);
+    assert_eq!(r.apparel[t60].on_frame, Some(frame));
+
+    // duplicating keeps pieces on their frame
+    let copy = db.duplicate_character(&id).await.unwrap();
+    let c = db.load_character(&copy).await.unwrap();
+    assert_eq!(c.apparel[t60].on_frame, Some(frame));
+    assert!(c.apparel[frame].equipped);
+
+    // removing the frame leaves its pieces in the inventory
+    db.remove_apparel(&id, frame).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert!(r.apparel.iter().all(|a| a.on_frame.is_none()));
+    assert_eq!(r.apparel.len(), start + 3);
+
+    // one legendary effect at a time
+    let w = details.weapon_legendary[0].id;
+    let w2 = details.weapon_legendary[1].id;
+    db.set_legendary(ModKind::Weapon, &id, 0, Some(w)).await.unwrap();
+    db.set_legendary(ModKind::Weapon, &id, 0, Some(w2)).await.unwrap();
+    assert_eq!(db.load_character(&id).await.unwrap().weapons[0].legendary_id, Some(w2));
+    let a = details.armor_legendary[0].id;
+    db.set_legendary(ModKind::Apparel, &id, 0, Some(a)).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.apparel[0].legendary_id, Some(a));
+    assert!(r.apparel[0].legendary);
+    db.set_legendary(ModKind::Apparel, &id, 0, None).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.apparel[0].legendary_id, None);
+    assert!(!r.apparel[0].legendary);
+    // the options fit the item: no Explosive on a melee weapon
+    let knife = details.weapons.values().find(|x| x.name == "Combat Knife").unwrap().id;
+    assert!(!details.legendary_options(true, knife).iter().any(|l| l.name == "Explosive"));
+    assert!(details.legendary_options(true, knife).iter().any(|l| l.name == "Berserker’s"));
+    let _ = std::fs::remove_file(&path);
+}
