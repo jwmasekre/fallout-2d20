@@ -244,3 +244,7 @@ $ git commit -m "Royal Flush: backgrounds and new equipment"
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: Cargo.lock after your 1.4.2 build
+
+$ git commit -m "Update Cargo.lock for 1.4.2"
+

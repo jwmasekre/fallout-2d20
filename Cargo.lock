@@ -1186,7 +1186,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_app"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "dirs",
  "eframe",
@@ -1200,11 +1200,11 @@ dependencies = [
 
 [[package]]
 name = "fallout_core"
-version = "1.4.1"
+version = "1.4.2"
 
 [[package]]
 name = "fallout_db"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "fallout_core",
  "serde_json",
