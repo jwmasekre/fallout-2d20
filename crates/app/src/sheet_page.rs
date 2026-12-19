@@ -40,6 +40,8 @@ pub struct SheetView<'a> {
     /// Consumable effects that last until ended.
     pub effects: &'a [fallout_db::ActiveEffect],
     pub consumables: &'a HashMap<i64, fallout_core::ConsumableInfo>,
+    /// Addiction kinds, to count addictions.
+    pub conditions: &'a fallout_db::Conditions,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,9 @@ pub enum SheetAction {
     DeLevel,
     EditWeapons,
     EditItems,
+    OpenFatigue,
+    OpenAddictions,
+    OpenDiseases,
     /// Open the mods window for this weapon (index into the record's weapons).
     EditWeaponMods(usize),
     /// Open the mods window for this piece of apparel (index into the record's apparel).
@@ -354,6 +359,24 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         if let Some(d) = delta {
             action = SheetAction::Luck(d);
         }
+        // addictions, diseases and fatigue, on the right
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let fatigue = r.needs.total_fatigue();
+            if ui
+                .button(format!("Fatigue: {fatigue}"))
+                .on_hover_text("hunger, thirst, sleep and exposure")
+                .clicked()
+            {
+                action = SheetAction::OpenFatigue;
+            }
+            if ui.button(format!("Diseases: {}", r.diseases.len())).clicked() {
+                action = SheetAction::OpenDiseases;
+            }
+            let addictions = fallout_db::addictions_by_type(v.conditions, &r.addictions).len();
+            if ui.button(format!("Addictions: {addictions}")).clicked() {
+                action = SheetAction::OpenAddictions;
+            }
+        });
     });
     if adrenaline_active(v.facts) {
         ui.label(egui::RichText::new("* adrenaline rush: strength counts as 10 while hurt").weak());

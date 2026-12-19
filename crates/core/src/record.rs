@@ -70,6 +70,10 @@ pub struct CharacterRecord {
     /// Mods carried, not attached to anything.
     pub weapon_mods: Vec<CarriedMod>,
     pub apparel_mods: Vec<CarriedMod>,
+    /// Addictions, by the consumable that caused them.
+    pub addictions: Vec<i64>,
+    /// Diseases (`diseases.id`), one entry each time one was caught.
+    pub diseases: Vec<i64>,
 
     pub caps: i64,
     pub misc: Vec<String>,
@@ -81,8 +85,8 @@ pub struct CharacterRecord {
     pub current_health: i64,
     pub rad_points: i64,
     pub injuries: [i64; INJURY_SLOTS],
-    /// hunger, thirst, sleep, exposure
-    pub needs: [i64; 4],
+    /// Hunger, thirst and sleep states, their Fatigue, and exposure.
+    pub needs: crate::needs::Needs,
 
     pub version: (i64, i64, i64),
     pub prerelease: Option<(String, i64)>,
@@ -119,6 +123,8 @@ impl CharacterRecord {
             ammo: Vec::new(),
             weapon_mods: Vec::new(),
             apparel_mods: Vec::new(),
+            addictions: Vec::new(),
+            diseases: Vec::new(),
             caps: 0,
             misc: Vec::new(),
             junk: [0; 3],
@@ -127,7 +133,7 @@ impl CharacterRecord {
             current_health: 0,
             rad_points: 0,
             injuries: [0; INJURY_SLOTS],
-            needs: [0; 4],
+            needs: crate::needs::Needs::default(),
             version: (0, 0, 0),
             prerelease: None,
         }

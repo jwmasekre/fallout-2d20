@@ -91,6 +91,43 @@ pub fn use_consumable(info: &ConsumableInfo, health: i64, max_health: i64, rads:
     UseOutcome { health: new_health, rads: new_rads, lasting, notes }
 }
 
+/// An addiction roll: one combat die per dose taken this session; the
+/// character is addicted when the Effects rolled reach the consumable's
+/// addiction rating.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddictionRoll {
+    /// Face index of each die (0..6; see `combat_face_label`).
+    pub faces: Vec<usize>,
+    pub effects: u32,
+    pub rating: i64,
+    pub addicted: bool,
+}
+
+pub fn roll_addiction(rng: &mut crate::Rng, doses: u32, rating: i64) -> AddictionRoll {
+    let faces: Vec<usize> = (0..doses.max(1)).map(|_| rng.below(6) as usize).collect();
+    addiction_result(faces, rating)
+}
+
+/// What a set of faces means for an addiction rating.
+pub fn addiction_result(faces: Vec<usize>, rating: i64) -> AddictionRoll {
+    let effects = faces.iter().filter(|f| combat_face_is_effect(**f)).count() as u32;
+    AddictionRoll { addicted: rating > 0 && effects as i64 >= rating, faces, effects, rating }
+}
+
+/// Combat die faces: 1, 2, blank, blank, 1 with an Effect, 1 with an Effect.
+pub fn combat_face_is_effect(face: usize) -> bool {
+    face >= 4
+}
+
+pub fn combat_face_label(face: usize) -> &'static str {
+    match face {
+        0 => "1",
+        1 => "2",
+        2 | 3 => "0",
+        _ => "1E",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +182,19 @@ mod tests {
         assert_eq!(duration_label("B"), "brief");
         assert_eq!(duration_label("I"), "instant");
         assert_eq!(duration_label("0"), "until ended");
+    }
+
+    #[test]
+    fn addiction_needs_enough_effects() {
+        let r = addiction_result(vec![4, 0, 5], 2);
+        assert_eq!(r.effects, 2);
+        assert!(r.addicted);
+        assert!(!addiction_result(vec![4, 1, 2], 2).addicted);
+        assert!(!addiction_result(vec![5, 5], 0).addicted);
+        let mut rng = crate::Rng::new(7);
+        let r = roll_addiction(&mut rng, 3, 3);
+        assert_eq!(r.faces.len(), 3);
+        assert_eq!(r.addicted, r.effects >= 3);
+        assert_eq!(combat_face_label(5), "1E");
     }
 }

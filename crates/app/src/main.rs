@@ -2,6 +2,7 @@ mod about;
 mod background_page;
 mod app;
 mod campaign_page;
+mod conditions_window;
 mod content_page;
 mod creation;
 mod files;

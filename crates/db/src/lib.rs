@@ -7,7 +7,11 @@
 //! Queries are runtime-checked (`sqlx::query`, not `query!`), so the crate
 //! builds without a `DATABASE_URL`.
 
+// the character export is one large `json!` literal
+#![recursion_limit = "256"]
+
 mod catalog;
+mod conditions;
 mod content;
 mod effects;
 mod owners;
@@ -21,6 +25,7 @@ pub use catalog::{
     new_id, AcceptStep, ApparelModDetail, BackgroundExtras, BackgroundRow, BackgroundStep, ItemDetails, ItemNames, ModDetail, OriginRow, OriginStep, PartyRow, PerkStep, PlayerRow, SkillRow, SkillStep, SourcebookRow,
     SpecialRow, SpecialStep, TraitRow, WeaponDetail, NIL_ID,
 };
+pub use conditions::{addictions_by_type, AddictionType, Conditions, Disease};
 pub use content::{input_to_cell, parse_csv, Cell, ColumnInfo, ColumnKind, ForeignKey, TableData};
 pub use effects::ActiveEffect;
 pub use error::DbError;

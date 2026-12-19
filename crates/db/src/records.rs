@@ -15,7 +15,13 @@ const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
     "head_inj", "la_inj", "ra_inj", "torso_inj", "ll_inj", "rl_inj", "optic_inj", "body_inj",
     "a1_inj", "a2_inj", "a3_inj", "thrust_inj", "lt_inj", "rt_inj", "wheel_inj",
 ];
-const NEED_COLUMNS: [&str; 4] = ["hunger", "thirst", "sleep", "exposure"];
+const NEED_COLUMNS: [&str; 7] =
+    ["hunger", "thirst", "sleep", "exposure", "hunger_fatigue", "thirst_fatigue", "sleep_fatigue"];
+
+/// The needs in `NEED_COLUMNS` order.
+fn need_values(n: &fallout_core::Needs) -> [i64; 7] {
+    [n.states[0], n.states[1], n.states[2], n.exposure, n.fatigue[0], n.fatigue[1], n.fatigue[2]]
+}
 
 /// One line of the manage characters list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,9 +110,16 @@ impl Db {
         for (slot, column) in INJURY_COLUMNS.iter().enumerate() {
             record.injuries[slot] = int(&row, column)?;
         }
-        for (slot, column) in NEED_COLUMNS.iter().enumerate() {
-            record.needs[slot] = int(&row, column)?;
+        // needs never set read as the starting states
+        for (slot, column) in ["hunger", "thirst", "sleep"].iter().enumerate() {
+            if let Some(state) = row.try_get::<Option<i64>, _>(*column)? {
+                record.needs.states[slot] = fallout_core::Need::ALL[slot].clamp(state);
+            }
         }
+        for (slot, column) in ["hunger_fatigue", "thirst_fatigue", "sleep_fatigue"].iter().enumerate() {
+            record.needs.fatigue[slot] = int(&row, column)?.max(0);
+        }
+        record.needs.exposure = int(&row, "exposure")?.max(0);
         record.version = (int(&row, "version_maj")?, int(&row, "version_min")?, int(&row, "version_pat")?);
         record.prerelease = match row.try_get::<Option<String>, _>("prerelease")? {
             Some(label) if !label.is_empty() => Some((label, int(&row, "prerelease_ver")?)),
@@ -330,6 +343,20 @@ impl Db {
                 }
             }
         }
+        for r in &sqlx::query("SELECT consumable_id FROM character_addictions WHERE character_id = ?1 ORDER BY id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.addictions.push(int(r, "consumable_id")?);
+        }
+        for r in &sqlx::query("SELECT disease_id FROM character_diseases WHERE character_id = ?1 ORDER BY id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.diseases.push(int(r, "disease_id")?);
+        }
         Ok(record)
     }
 
@@ -381,7 +408,7 @@ impl Db {
         for value in record.injuries {
             query = query.bind(value);
         }
-        for value in record.needs {
+        for value in need_values(&record.needs) {
             query = query.bind(value);
         }
         query.execute(&mut *tx).await?;
@@ -561,6 +588,20 @@ impl Db {
                 .execute(&mut *tx)
                 .await?;
             }
+        }
+        for c in &record.addictions {
+            sqlx::query("INSERT INTO character_addictions (character_id, consumable_id) VALUES (?1, ?2)")
+                .bind(id)
+                .bind(*c)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for d in &record.diseases {
+            sqlx::query("INSERT INTO character_diseases (character_id, disease_id) VALUES (?1, ?2)")
+                .bind(id)
+                .bind(*d)
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(())
@@ -1120,6 +1161,21 @@ impl Db {
             self.add_weapon(id, extra).await?;
         }
         Ok(index)
+    }
+
+    /// Saves hunger, thirst, sleep, exposure and their Fatigue.
+    pub async fn set_needs(&self, id: &str, needs: &fallout_core::Needs) -> Result<(), DbError> {
+        let sets: Vec<String> = NEED_COLUMNS.iter().enumerate().map(|(i, c)| format!("{c} = ?{}", i + 1)).collect();
+        let sql = format!("UPDATE characters SET {} WHERE id = ?{}", sets.join(", "), NEED_COLUMNS.len() + 1);
+        let mut query = sqlx::query(&sql);
+        for v in need_values(needs) {
+            query = query.bind(v);
+        }
+        let done = query.bind(id).execute(&self.pool).await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("character {id}")));
+        }
+        Ok(())
     }
 
     /// Replaces the list of custom items.

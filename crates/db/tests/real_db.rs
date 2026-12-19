@@ -14,6 +14,11 @@ use fallout_db::{migrate, BackgroundItems, Db};
 fn temp_copy(name: &str) -> PathBuf {
     let src = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB to the path of fallout_2d20.db");
     let dst = std::env::temp_dir().join(format!("fallout_db_test_{name}.db"));
+    // a write-ahead log left by an earlier run would be replayed into the
+    // fresh copy and corrupt it
+    for side in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{side}", dst.display()));
+    }
     std::fs::copy(src, &dst).expect("copy db");
     dst
 }
@@ -687,5 +692,66 @@ async fn apparel_mods_add_resistance_and_come_back_off() {
     db.remove_apparel(&id, index).await.unwrap();
     let r = db.load_character(&id).await.unwrap();
     assert!(r.apparel_mods.iter().any(|m| m.mod_id == girded && m.for_id == Some(leg) && m.quantity == 1));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn fatigue_addictions_and_diseases_are_kept() {
+    use fallout_core::{Need, Needs};
+    let path = temp_copy("conditions");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let c = db.load_conditions().await.unwrap();
+    let (id,): (String,) = sqlx::query_as("SELECT id FROM characters LIMIT 1").fetch_one(db.pool()).await.unwrap();
+
+    // characters start sated, hydrated and rested
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.needs, Needs::default());
+    let mut needs = r.needs;
+    for _ in 0..3 {
+        needs.step(Need::Hunger, 1);
+    }
+    needs.adjust_exposure(2);
+    db.set_needs(&id, &needs).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.needs, needs);
+    assert_eq!(r.needs.total_fatigue(), 3);
+
+    // Berry Mentats and Mentats are one addiction; Ultra Jet can't be cured
+    let mut ids = Vec::new();
+    for name in ["Berry Mentats", "Mentats", "Ultra Jet"] {
+        let (cid,): (i64,) = sqlx::query_as("SELECT id FROM consumables WHERE name = ?1 AND sourcebook_id = 1")
+            .bind(name)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        ids.push(cid);
+    }
+    let (berry, mentats, ultra) = (ids[0], ids[1], ids[2]);
+    assert_eq!(c.addiction_type_of(berry).unwrap().name, "Mentat Addiction");
+    assert_eq!(c.addiction_of[&berry], c.addiction_of[&mentats]);
+    assert!(c.addiction_type_of(ultra).unwrap().permanent);
+    db.add_addiction(&id, berry).await.unwrap();
+    db.add_addiction(&id, berry).await.unwrap(); // once only
+    db.add_addiction(&id, mentats).await.unwrap();
+    db.add_addiction(&id, ultra).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.addictions.len(), 3);
+    assert_eq!(fallout_db::addictions_by_type(&c, &r.addictions).len(), 2);
+    db.remove_addictions(&id, &[berry, mentats]).await.unwrap();
+    assert_eq!(db.load_character(&id).await.unwrap().addictions, vec![ultra]);
+
+    // diseases: the core table has 20, one per d20 result
+    assert_eq!(c.core_diseases().len(), 20);
+    db.add_disease(&id, c.diseases[2].id).await.unwrap();
+    db.add_disease(&id, c.diseases[4].id).await.unwrap();
+    db.remove_disease(&id, 0).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!(r.diseases, vec![c.diseases[4].id]);
+
+    // all of it survives duplicating
+    let copy = db.duplicate_character(&id).await.unwrap();
+    let d = db.load_character(&copy).await.unwrap();
+    assert_eq!((d.needs, d.addictions.clone(), d.diseases.clone()), (r.needs, r.addictions.clone(), r.diseases.clone()));
     let _ = std::fs::remove_file(&path);
 }

@@ -17,6 +17,7 @@ pub mod inventory;
 pub mod levelup;
 pub mod loot;
 pub mod mod_slots;
+pub mod needs;
 pub mod origin_traits;
 pub mod perk_effects;
 pub mod perk_filter;
@@ -29,13 +30,17 @@ pub mod text;
 pub mod weapon_mods;
 
 pub use attribute::{Attribute, Special};
-pub use consumables::{duration_label, use_consumable, ConsumableInfo, NewEffect, UseOutcome};
+pub use consumables::{
+    addiction_result, combat_face_is_effect, combat_face_label, duration_label, roll_addiction, use_consumable, AddictionRoll,
+    ConsumableInfo, NewEffect, UseOutcome,
+};
 pub use choices::{resolve_choices, ChoiceGroup, ChoiceItem, ChoiceOption, ChoiceRow, ItemKind, ResolvedChoices};
 pub use creation::{origin_enabled, OriginDraft};
 pub use dice::{parse_quantity, roll_combat_dice, roll_d20s, roll_quantity, Quantity, Rng};
 pub use inventory::{Inventory, WeaponItem};
 pub use levelup::{droppable_perks, lowerable_skills, perks_owed, raisable_skills, takeable_perks};
 pub use mod_slots::{attached_in_slot, build_slots, carried_for_slot, closed_slots, weapon_added_by, CarriedMod, SlotOptions};
+pub use needs::{fatigue_hp_loss, Need, Needs};
 pub use loot::{Found, LootTables, RollTable, Rolled};
 pub use derived::{derive, DamageResistance, DerivedStats};
 pub use equipment::{best_loadout, can_equip, loadout_of, ApparelKind, ApparelPiece, EquipBlock, Loadout, Resistance};

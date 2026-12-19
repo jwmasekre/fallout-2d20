@@ -88,6 +88,8 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "ammo": pairs(&r.ammo),
             "weapon_mods": carried(&r.weapon_mods),
             "apparel_mods": carried(&r.apparel_mods),
+            "addictions": r.addictions,
+            "diseases": r.diseases,
             "caps": r.caps,
             "misc": r.misc,
             "junk": r.junk,
@@ -96,7 +98,8 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "current_health": r.current_health,
             "rad_points": r.rad_points,
             "injuries": r.injuries,
-            "needs": r.needs,
+            "needs": [r.needs.states[0], r.needs.states[1], r.needs.states[2], r.needs.exposure],
+            "fatigue": r.needs.fatigue,
         }
     });
     serde_json::to_string_pretty(&doc).unwrap_or_default()
@@ -278,6 +281,9 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     // carried mods arrived in 1.6.0; older files have none
     r.weapon_mods = carried_list(c, "weapon_mods")?;
     r.apparel_mods = carried_list(c, "apparel_mods")?;
+    // addictions and diseases arrived in 1.8.0
+    r.addictions = if c.get("addictions").is_some() { ints(c, "addictions")? } else { Vec::new() };
+    r.diseases = if c.get("diseases").is_some() { ints(c, "diseases")? } else { Vec::new() };
 
     r.caps = int(field(c, "caps")?, "caps")?;
     r.misc = list(c, "misc")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
@@ -287,7 +293,15 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     r.current_health = int(field(c, "current_health")?, "current_health")?;
     r.rad_points = int(field(c, "rad_points")?, "rad_points")?;
     r.injuries = fixed::<INJURY_SLOTS>(c, "injuries")?;
-    r.needs = fixed::<4>(c, "needs")?;
+    let needs = fixed::<4>(c, "needs")?;
+    for (i, need) in fallout_core::Need::ALL.iter().enumerate() {
+        r.needs.states[i] = need.clamp(needs[i]);
+    }
+    r.needs.exposure = needs[3].max(0);
+    // Fatigue per track arrived in 1.8.0; older files have none
+    if c.get("fatigue").is_some() {
+        r.needs.fatigue = fixed::<3>(c, "fatigue")?;
+    }
 
     let mut parts = doc
         .get("app_version")
@@ -326,6 +340,8 @@ mod tests {
         r.weapons = vec![WeaponItem { weapon_id: 5, mod_ids: vec![1, 2] }];
         r.weapon_mods = vec![CarriedMod { mod_id: 3, for_id: Some(5), quantity: 2 }];
         r.apparel_mods = vec![CarriedMod { mod_id: 9, for_id: None, quantity: 1 }];
+        r.addictions = vec![173, 170];
+        r.diseases = vec![3, 3];
         r.apparel = vec![OwnedApparel { apparel_id: 9, equipped: true, legendary: false, mod_ids: vec![4, 30] }];
         r.modules = vec![OwnedModule { module_id: 2, equipped: false }];
         r.consumables = vec![(4, 3)];
@@ -338,7 +354,7 @@ mod tests {
         r.luck_points = 4;
         r.current_health = 11;
         r.injuries[3] = 1;
-        r.needs = [0, 1, 0, 2];
+        r.needs = fallout_core::Needs { states: [0, 1, 4], fatigue: [0, 0, 2], exposure: 1 };
         r
     }
 

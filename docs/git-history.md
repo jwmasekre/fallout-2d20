@@ -290,3 +290,10 @@ $ git commit -m "1.7.1: Targeting reads as the Targeting Computer; weapon names 
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: fatigue, addictions, diseases, 1.7.2 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.7.2: fatigue, addictions and diseases"
+$ git push
+(brought to your folder with a bundle, as before)
+

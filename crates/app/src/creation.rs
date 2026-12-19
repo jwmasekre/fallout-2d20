@@ -25,6 +25,7 @@ use tokio::runtime::Runtime;
 
 use crate::background_page::{BackgroundPage, BackgroundSnapshot, BackgroundView};
 use crate::items_window::{self, ItemAction, ItemsState, ItemsView, Mode};
+use crate::conditions_window::{self, AddictionPrompt, ConditionAction, ConditionsView, ConditionsWindow, PromptOutcome};
 use crate::mods_window::{self, ModAction, ModsState, ModsView};
 use fallout_db::ModKind;
 use crate::levelup_flow::{self, FlowCtx, FlowResult, LevelFlow};
@@ -234,6 +235,10 @@ pub struct Creation {
     effects_for: Option<String>,
     /// Consumable details, loaded with the first sheet.
     consumable_info: HashMap<i64, fallout_core::ConsumableInfo>,
+    /// Addiction kinds and diseases, loaded with the consumables.
+    conditions: fallout_db::Conditions,
+    conditions_window: Option<ConditionsWindow>,
+    addiction_prompt: Option<AddictionPrompt>,
     character_id: Option<String>,
     error: Option<String>,
 }
@@ -320,6 +325,9 @@ impl Creation {
             effects: Vec::new(),
             effects_for: None,
             consumable_info: HashMap::new(),
+            conditions: fallout_db::Conditions::default(),
+            conditions_window: None,
+            addiction_prompt: None,
             character_id: None,
             error: None,
         })
@@ -1703,6 +1711,10 @@ impl Creation {
                         Ok(info) => self.consumable_info = info,
                         Err(e) => self.sheet_note = Some(format!("could not load consumables: {e}")),
                     }
+                    match runtime.block_on(db.load_conditions()) {
+                        Ok(c) => self.conditions = c,
+                        Err(e) => self.sheet_note = Some(format!("could not load addictions and diseases: {e}")),
+                    }
                 }
                 match runtime.block_on(db.load_effects(&id)) {
                     Ok(list) => self.effects = list,
@@ -1796,6 +1808,7 @@ impl Creation {
             equip_note: self.equip_note.as_deref(),
             effects: &self.effects,
             consumables: &self.consumable_info,
+            conditions: &self.conditions,
         };
         let action = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -1805,6 +1818,8 @@ impl Creation {
         match action {
             SheetAction::Close => {
                 self.mods_window = None;
+                self.conditions_window = None;
+                self.addiction_prompt = None;
                 *exit = Exit::MainMenu;
             }
             SheetAction::None => {}
@@ -1865,6 +1880,8 @@ impl Creation {
         self.level_flow_ui(ui.ctx(), runtime, db);
         self.items_window_ui(ui.ctx(), runtime, db);
         self.mods_window_ui(ui.ctx(), runtime, db);
+        self.conditions_window_ui(ui.ctx(), runtime, db);
+        self.addiction_prompt_ui(ui.ctx(), runtime, db);
     }
 
     /// Carries out a button on the sheet: write to the database first, then
@@ -1960,6 +1977,22 @@ impl Creation {
                         if !out.notes.is_empty() {
                             self.sheet_note = Some(format!("{}: {}", info.name, out.notes.join(", ")));
                         }
+                        // Addictol cures every addiction that can be cured
+                        if info.effects.iter().any(|e| e.to_lowercase().contains("remove all addictions")) {
+                            let curable: Vec<i64> = record
+                                .addictions
+                                .iter()
+                                .copied()
+                                .filter(|c| !self.conditions.addiction_type_of(*c).is_some_and(|t| t.permanent))
+                                .collect();
+                            if runtime.block_on(db.remove_addictions(&id, &curable)).is_ok() {
+                                record.addictions.retain(|c| !curable.contains(c));
+                            }
+                        }
+                        // an addictive one asks for the addiction roll
+                        if info.addiction > 0 {
+                            self.addiction_prompt = Some(AddictionPrompt::new(cid, info.name.clone(), info.addiction));
+                        }
                         // read the effects back on the next frame
                         self.effects_for = None;
                     }
@@ -2010,6 +2043,18 @@ impl Creation {
             }
             SheetAction::EditItems => {
                 self.items_window = Some(ItemsState::new(Mode::Items));
+                Ok(())
+            }
+            SheetAction::OpenFatigue => {
+                self.conditions_window = Some(ConditionsWindow::Fatigue);
+                Ok(())
+            }
+            SheetAction::OpenAddictions => {
+                self.conditions_window = Some(ConditionsWindow::Addictions { pick: None });
+                Ok(())
+            }
+            SheetAction::OpenDiseases => {
+                self.conditions_window = Some(ConditionsWindow::Diseases { rolled: None, pick: None });
                 Ok(())
             }
             SheetAction::EditWeaponMods(i) => {
@@ -2131,6 +2176,72 @@ impl Creation {
                 self.sheet_note = None;
             }
             Err(e) => self.sheet_note = Some(format!("could not change the mods: {e}")),
+        }
+    }
+
+    /// The fatigue, addictions or diseases window. Each change is written,
+    /// then the character is read back.
+    fn conditions_window_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let mut action: Option<ConditionAction> = None;
+        let (open, id) = {
+            let (Some(window), Some(record)) = (self.conditions_window.as_mut(), self.sheet.as_ref()) else {
+                return;
+            };
+            let view = ConditionsView {
+                record,
+                conditions: &self.conditions,
+                names: &self.catalog.names,
+                effects: &self.effects,
+            };
+            (conditions_window::show(ctx, &view, window, &mut action), record.id.clone())
+        };
+        if !open {
+            self.conditions_window = None;
+        }
+        let Some(action) = action else {
+            return;
+        };
+        let result = runtime.block_on(async {
+            match action {
+                ConditionAction::SetNeeds(needs) => db.set_needs(&id, &needs).await,
+                ConditionAction::AddAddiction(c) => db.add_addiction(&id, c).await,
+                ConditionAction::RemoveAddictions(list) => db.remove_addictions(&id, &list).await,
+                ConditionAction::AddDisease(d) => db.add_disease(&id, d).await,
+                ConditionAction::RemoveDisease(i) => db.remove_disease(&id, i).await,
+            }
+        });
+        match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
+            Ok(record) => {
+                self.sheet = Some(record);
+                self.sheet_note = None;
+            }
+            Err(e) => self.sheet_note = Some(format!("could not save that: {e}")),
+        }
+    }
+
+    /// The addiction roll after using an addictive consumable.
+    fn addiction_prompt_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let Some(prompt) = self.addiction_prompt.as_mut() else {
+            return;
+        };
+        let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) else {
+            self.addiction_prompt = None;
+            return;
+        };
+        match conditions_window::prompt(ctx, prompt) {
+            PromptOutcome::Open => {}
+            PromptOutcome::NotAddicted => self.addiction_prompt = None,
+            PromptOutcome::Addicted => {
+                let cid = prompt.consumable_id;
+                self.addiction_prompt = None;
+                match runtime
+                    .block_on(db.add_addiction(&id, cid))
+                    .and_then(|()| runtime.block_on(db.load_character(&id)))
+                {
+                    Ok(record) => self.sheet = Some(record),
+                    Err(e) => self.sheet_note = Some(format!("could not save the addiction: {e}")),
+                }
+            }
         }
     }
 
