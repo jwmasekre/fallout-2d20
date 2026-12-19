@@ -115,3 +115,41 @@ ccce8c4 First commit: fallout_2d20 1.4.0
 
 (the history file itself is amended into the commit, so it records the commit that contains it)
 
+Final first commit after the amend: `a677287`.
+
+### Pushing
+
+Your folder's computer has your files but not the GitHub login; Claude's
+workspace has the login but not your files. So the commit travels as a git
+bundle (one file holding the commits):
+
+$ git bundle create first.bundle main   # in your folder
+(first.bundle copied to Claude's workspace, then deleted from your folder)
+
+In Claude's workspace, in a clone of jwmasekre/fallout-2d20:
+
+$ git fetch first.bundle main
+$ git reset --hard FETCH_HEAD
+$ git push -u origin main
+ * [new branch]      main -> main
+
+Back in your folder, so it knows about GitHub:
+
+$ git remote add origin https://github.com/jwmasekre/fallout-2d20.git
+
+$ git update-ref refs/remotes/origin/main main
+
+$ git branch --set-upstream-to=origin/main main
+Branch 'main' set up to track remote branch 'main' from 'origin'.
+
+$ git status -sb
+## main...origin/main
+ M docs/git-history.md
+
+## 2026-12-19: logging the push
+
+$ git add docs/git-history.md
+$ git commit -m "Log the first push in the git history"
+$ git bundle create update.bundle origin/main..main   # only the new commits
+(pushed from Claude's workspace as above, then origin/main moved to match)
+
