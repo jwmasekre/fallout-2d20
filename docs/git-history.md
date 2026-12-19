@@ -213,3 +213,10 @@ $ git add Cargo.lock docs/git-history.md
 
 $ git commit -m "Update Cargo.lock for 1.4.1"
 
+## 2026-12-19: README (made in Claude's workspace)
+
+$ git add README.md docs/git-history.md
+$ git commit -m "Add README"
+$ git push
+(brought to your folder with a bundle, as before)
+

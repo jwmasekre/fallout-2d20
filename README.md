@@ -1,0 +1,101 @@
+# fallout_2d20
+
+A desktop character creator and manager for Modiphius' **Fallout: The
+Roleplaying Game** (2d20 system), with tools for the GM. Written in Rust with
+[egui](https://github.com/emilk/egui), for Windows and Linux.
+
+> Unofficial fan project. Not affiliated with or endorsed by Modiphius
+> Entertainment or Bethesda. No rulebook content is included in this
+> repository; the game data lives in a database you supply.
+
+## Features
+
+**Character creation**: a step-by-step flow: origin and traits, SPECIAL,
+skills and tags, perks, background equipment (with its either/or choices and
+loot-table rolls), and a review page. Sourcebooks can be switched on or off
+per party.
+
+**Character sheet**
+- Health, luck, rads, XP and caps steppers; level up and de-level.
+- Damage resistance per body location, showing what is worn there.
+- Perk effects applied to the numbers (Adrenaline Rush, Nerd Rage!, Toughness,
+  Commando, Rifleman, Junk Shield and more) and to each weapon.
+- Weapon mods applied to damage, rate, range, effects and qualities.
+- Inventory: add and remove items, equip apparel, use consumables. Active
+  consumable effects are listed until ended.
+- Export and import characters as JSON.
+
+**Management**: characters, players and parties: assign characters to
+players and parties, and choose which sourcebooks each party may use.
+
+**Campaign (GM tools)**: a view of a party with each character's combat
+stats, SPECIAL and skills, and gear. Party and GM action point pools; HP,
+luck and rads for everyone; XP and caps awards to several characters at once.
+
+**Database content editor**: browse and edit any table, and import rows from
+CSV, for entering sourcebook material without a separate database tool.
+
+**Look and feel**: six themes, an optional CRT shader, a custom title bar,
+system file dialogs, keyboard navigation, and a layout that scales with the
+font size and window width.
+
+## Building
+
+You need a stable [Rust toolchain](https://rustup.rs/).
+
+```sh
+cargo build --release
+```
+
+The executable is `target/release/fallout_2d20` (`fallout_2d20.exe` on
+Windows).
+
+On Linux the file dialogs use the desktop portal, so a portal implementation
+(for example `xdg-desktop-portal-gtk` or `-kde`) should be installed.
+
+## Running
+
+The app needs two things that are **not** in this repository:
+
+- **The database**: `fallout_2d20.db`, the SQLite file with the game data.
+  By default the app looks for it in the folder it is started from; the path
+  can be changed in settings. On first start with a new build the app applies
+  any pending migrations, after copying the file to `fallout_2d20.db.bak-<time>`.
+- **A font** (optional): any `.ttf` or `.otf` can be chosen in settings; with
+  none chosen, egui's built-in font is used.
+
+Settings are saved in your configuration folder under
+`fallout_2d20/settings.json` (`%APPDATA%` on Windows, `~/.config` on Linux).
+
+## Tests
+
+```sh
+cargo test
+```
+
+Tests that need a real database are marked `#[ignore]`. Run them against a
+**copy** of the database:
+
+```sh
+FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -- --ignored
+```
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `crates/core` | The rules: SPECIAL, skills, perks and their effects, derived stats, equipment, weapon mods, consumables, level-up. No I/O. |
+| `crates/db` | SQLite access (sqlx): loading the catalog, saving characters, players and parties, the content editor. |
+| `crates/db/migrations` | Schema changes and data entry for new sourcebooks, applied in order. |
+| `crates/app` | The egui application. |
+| `docs/` | Design notes per crate, and `git-history.md`, a log of every git command run on this repository. |
+| `application.md` | The original specification and roadmap. |
+| `perk_effects.md` | The perk effects the app applies. |
+| `tools/` | One-off scripts used to build migrations. |
+
+## Status
+
+Version 1.4.1. Character creation, the sheet, management and the first GM
+tools are done; the New Vegas sourcebook's weapons, apparel and equipment
+packs are entered. See `application.md` for the roadmap (crafting, weapon
+mods on characters, addictions and diseases, and more).
