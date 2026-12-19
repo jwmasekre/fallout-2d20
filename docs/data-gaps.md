@@ -31,12 +31,11 @@ Answered 2026-12-19 and fixed in 0019:
 - **10:** the Mesmetron uses Fusion Cells.
 - **11:** BBs added (14+7CD, weight 0, cost 1, rarity 0, Custom) for the Red Ryder.
 - **12:** armor loot roll 16 is the Vault-Tec Head.
-- **13:** Inaccurate's text is rewritten.
+- **13:** Inaccurate's text is rewritten; Targeting reads as the Targeting Computer sight (0020).
 
 Still open:
 - **7:** list at the end of this file.
 - **8:** with crafting.
-- **13:** Targeting's text.
 - **Fat Man:** custom mods may come back.
 - **.45-70 Receiver:** custom data to find.
 

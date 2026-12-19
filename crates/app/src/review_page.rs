@@ -87,6 +87,32 @@ fn skill_short(skill: Skill) -> &'static str {
 /// a space.
 const QUALITY_LINE: usize = 16;
 
+/// Widest line of a weapon's name in the table (prefixes from mods make
+/// names like "Hair Trigger Long High Capacity 25mm Grenade APW").
+const NAME_LINE: usize = 24;
+
+/// Packs words onto lines of at most `width` characters (a word longer
+/// than that gets a line of its own).
+fn wrap_words(text: &str, width: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if line.is_empty() {
+            line = word.to_string();
+        } else if line.chars().count() + 1 + word.chars().count() <= width {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut line));
+            line = word.to_string();
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
 /// Packs names onto lines of at most `width` characters, comma separated,
 /// so a long list wraps between names rather than inside one.
 fn wrap_list(items: &[String], width: usize) -> String {
@@ -349,10 +375,10 @@ pub fn weapons_table(
                     }
                 }
                 let name = if row.mods.is_empty() {
-                    ui.label(&row.name)
+                    ui.label(wrap_words(&row.name, NAME_LINE))
                 } else {
                     // a marker that hovering shows more
-                    ui.label(format!("{} *", row.name))
+                    ui.label(wrap_words(&format!("{} *", row.name), NAME_LINE))
                 };
                 if !row.mods.is_empty() {
                     let _ = name.on_hover_text(&row.mods);
@@ -671,6 +697,15 @@ mod tests {
         assert_eq!(wrap_list(&list(&["Accurate", "Recon"]), 16), "Accurate, Recon");
         assert_eq!(wrap_list(&list(&[]), 16), "");
         assert_eq!(wrap_list(&list(&["Two-Handed"]), 16), "Two-Handed");
+    }
+
+    #[test]
+    fn long_weapon_names_wrap_between_words() {
+        assert_eq!(
+            wrap_words("Hair Trigger Long High Capacity 25mm Grenade APW *", NAME_LINE),
+            "Hair Trigger Long High\nCapacity 25mm Grenade\nAPW *"
+        );
+        assert_eq!(wrap_words("Combat Knife", NAME_LINE), "Combat Knife");
     }
 
     #[test]

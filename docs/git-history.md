@@ -283,3 +283,10 @@ $ git commit -m "1.7.0: apparel mods; book fixes for power armor, slots, ammo an
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: Targeting text, wrapped weapon names, 1.7.1 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.7.1: Targeting reads as the Targeting Computer; weapon names wrap"
+$ git push
+(brought to your folder with a bundle, as before)
+

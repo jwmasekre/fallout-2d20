@@ -447,3 +447,4 @@ what you see.
 - Carried mods are listed in the sheet inventory ("mods" table) and count toward carried weight.
 - 1.6.1: the mods window body scrolls and is capped at half the screen (380 px at most), so the close button stays in reach. Closed slots show "Slot: closed" and say which mod opens them; attach is disabled there. The items window's slot page notes "only with ... on" for such slots.
 - 1.7.0: the sheet's apparel tables have a "mods" button for pieces that take mods; names with mods are marked `*` and list them on hover; weight includes the mods. The mods window serves weapons and apparel (`ModsState { kind, index }`).
+- 1.7.1: weapon names in the weapons table wrap between words at 24 characters (`wrap_words`).
