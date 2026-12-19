@@ -197,3 +197,13 @@ commit brings the same file)
 $ git fetch update.bundle main
 $ git merge --ff-only FETCH_HEAD
 
+## 2026-12-19: New Vegas pack items (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "New Vegas packs: grenade launcher, Dusters and White Glove mask"
+$ git push
+$ git bundle create update.bundle HEAD~1..main
+(in your folder)
+$ git fetch update.bundle main
+$ git merge --ff-only FETCH_HEAD
+
