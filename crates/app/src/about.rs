@@ -14,6 +14,6 @@ pub fn show(ctx: &egui::Context, open: &mut bool) {
             ui.label(format!("version {}", env!("CARGO_PKG_VERSION")));
             ui.add_space(px(ui, 8.0));
             ui.label("A character creator and manager for the 2d20 Fallout tabletop RPG.");
-            ui.label("(about text goes here)");
+            ui.label("overall design by josh, work by claude");
         });
 }
