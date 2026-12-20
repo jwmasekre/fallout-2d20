@@ -449,3 +449,10 @@ $ git add -A
 $ git commit -m "Wanderer's Guide Legion and raiders; Clint's level"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Winter of Atom NPCs; second Thermic Lance (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Winter of Atom questbook NPCs; Minion rank; Wanderer's Guide Thermic Lance"
+$ git push origin main
+(brought to your folder with a bundle)

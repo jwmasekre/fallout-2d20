@@ -202,13 +202,41 @@ def m0035():
     out += [character_insert(p, 4) for p in w.P]
     return "\n".join(out)
 
+def m0036():
+    import atom as a
+    out = ["""-- 0036_atom_npcs
+-- Winter of Atom (sourcebook 5) questbook NPCs, a Minion character rank, and
+-- the Wanderer's Guide Thermic Lance (a second weapon of that name, book 4:
+-- 6CD Energy, Piercing 1, Stun, Recoil (7), Parry, Two-Handed, 20 / 150 / 4).
+-- Repeated pages are one entry (variants as options); the two Children of
+-- Atom Fanatic loadouts are two entries. Brahmin, Yao Guai and Machine Gun
+-- Turret Mk I reprints are not added. The questbook marks no tag skills.
+INSERT INTO character_types (id, name) SELECT 4, 'Minion' WHERE NOT EXISTS (SELECT 1 FROM character_types WHERE id = 4);
+INSERT INTO weapons (name, type, dam, dtype, rate, range, wgt, cost, rarity, ammo, sourcebook_id, eff)
+SELECT name, type, '6', 'En', 0, range, 20, 150, 4, NULL, 4, '[]' FROM weapons
+WHERE name = 'Thermic Lance' AND sourcebook_id = 6
+  AND NOT EXISTS (SELECT 1 FROM weapons WHERE name = 'Thermic Lance' AND sourcebook_id = 4);
+INSERT INTO weapon_effects (weapon_id, effect_id, effect_val)
+SELECT w.id, e.effect_id, e.effect_val FROM weapons w, (SELECT 4 AS effect_id, 1 AS effect_val UNION ALL SELECT 7, NULL) e
+WHERE w.name = 'Thermic Lance' AND w.sourcebook_id = 4
+  AND NOT EXISTS (SELECT 1 FROM weapon_effects x WHERE x.weapon_id = w.id);
+INSERT INTO weapon_quals (weapon_id, qual_id, qual_val)
+SELECT w.id, q.qual_id, q.qual_val FROM weapons w, (SELECT 15 AS qual_id, NULL AS qual_val UNION ALL SELECT 10, NULL UNION ALL SELECT 22, 7) q
+WHERE w.name = 'Thermic Lance' AND w.sourcebook_id = 4
+  AND NOT EXISTS (SELECT 1 FROM weapon_quals x WHERE x.weapon_id = w.id);
+"""]
+    out += [creature_insert(c, 5) for c in a.C]
+    out += [character_insert(p, 5) for p in a.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
+    sql = {"0036": m0036, "0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
     names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql",
              "0030": "0030_settlers_npcs.sql", "0031": "0031_settlers_npcs_2.sql",
              "0032": "0032_wanderers_creatures.sql", "0033": "0033_wanderers_npcs_2.sql",
              "0034": "0034_wanderers_npcs_3.sql",
-             "0035": "0035_wanderers_npcs_4.sql"}
+             "0035": "0035_wanderers_npcs_4.sql",
+             "0036": "0036_atom_npcs.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

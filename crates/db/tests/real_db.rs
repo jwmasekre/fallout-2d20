@@ -904,6 +904,11 @@ async fn core_creatures_are_loaded_with_json_stat_blocks() {
         .await
         .unwrap();
     assert!(n >= 18, "core characters: {n}");
+    let (lances,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM weapons WHERE name = 'Thermic Lance'")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(lances, 2);
 
     let (torso_rads, note): (i64, String) =
         sqlx::query_as("SELECT torso_rads_dr, special_note FROM npc_characters WHERE name = 'Paladin'")
@@ -921,7 +926,9 @@ async fn the_codex_lists_and_loads_every_npc() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let list = db.list_npcs().await.unwrap();
-    assert!(list.len() >= 161, "npcs: {}", list.len());
+    assert!(list.len() >= 176, "npcs: {}", list.len());
+    let fanatic = list.iter().find(|s| s.name == "Children of Atom Fanatic (Shotgun)").unwrap();
+    assert_eq!((fanatic.rank.as_str(), fanatic.sourcebook.as_str()), ("Minion Character", "Atom"));
     let vengeful = list.iter().find(|s| s.name == "Vengeful Mothman").unwrap();
     assert_eq!((vengeful.kind, vengeful.rank.as_str()), (NpcKind::Creature, "Major Character"));
     assert!(list.iter().any(|s| s.name == "Deacon" && s.sourcebook == "Settlers"));

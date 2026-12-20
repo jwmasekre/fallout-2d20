@@ -160,10 +160,15 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Power armor wearers (Hellfire Trooper, Enclave Soldier / Tesla Soldier, Gunner Commander, Clint) print STR "7 (11)", HP with piece values and carry "220 (260)": base values stored, the rest in notes.
   - Enclave Soldier HP 11 at level 5 with END 8 (8 + 5 = 13); Gunner Sergeant Let Rip says "the Gunner conscript".
 - **Wanderer's Guide part 4 (0035)**:
-  - **Thermic Lance**: the Wanderer's Guide prints 6CD, Piercing 1, Stun, Energy, Recoil (7), Parry, Two-Handed, 20 wgt, 150 caps, rarity 4; the weapons table has the New Vegas one (9CD, 25 wgt, 500, rarity 5). Not added as a weapon yet (kept as a note on the Centurion). The Harpoon Gun already matches (Settler's).
+  - **Thermic Lance**: the Wanderer's Guide version is a second weapon of that name (0036); the New Vegas one stays. The Harpoon Gun already matches (Settler's).
   - Legate Lanius: Rad. and Poison DR "3 (Head)" only; Poison by location isn't a column, so it's in the DR note.
   - Stalking Trapper Harpoon Gun TN 7 (END 6 + Big Guns 1); melee bonus and luck printed 0. Trapper's type line reads "Human, Raider Normal".
   - Caesar's inventory says Dispatcher Glove, his attack Displacer Glove.
+- **Winter of Atom questbook (0036)**:
+  - Skipped as reprints: Brahmin (Headbutt TN 7, butchery 1 meat + 2 uncommon), Yao Guai (HP 46 where the core has 37), Machine Gun Turret Mk I.
+  - Children of Atom is printed four times: one calls the Gamma Gun "Tire Iron", one says Rad Resistant gives DR 4, one has HP 10 / Initiative 12 / Unarmed Strike. Minuteman Rifleman is printed twice (once as "Rioweman", EW 4, Unarmed Strike, musket TN 11). Mutated Mariner twice (same).
+  - No tag skills are marked on any questbook block. The Fanatics are "Minion Characters" (HP 1); the Mutated Mariner is a Minion with a creature block.
+  - Brother Schumaker's staff TN 6 (STR 6 + Melee 3 = 9); Regina Unarmed TN 5 (6 + 1); Scrapjaw's inventory says "Plasma Rifles", his attack "Plasma Gun".
 - **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
