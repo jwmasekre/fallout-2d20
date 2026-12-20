@@ -116,8 +116,10 @@ recipes, addictions, diseases, power armor and publications read.
 
 `transfer.rs`: `export_character` / `import_character` (JSON, see gui-notes).
 
-## Content access (0.7.0): `content.rs`
-`content_tables`, `content_columns` (types, keys, foreign keys), `content_rows` (search, paging, by rowid), `content_options` (foreign key choices), `content_insert` / `content_update` / `content_delete`, `content_import_csv` (transaction), `checkpoint`. `input_to_cell` and `parse_csv` are pure and tested.
+## NPCs (2.1): `npcs.rs`
+`list_npcs` (creatures and characters with rank, keywords, family and book, sorted by name) and `npc_block` (the full stat block: creature attributes or SPECIAL / skills with tags, HP, initiative, defense, DR overall and by location, attacks, abilities, options, items, and butchery / salvage / scavenging / junk / loot notes). `NpcAttack::test` / `damage_line` and `dr_cell` turn the stored data into the book's wording ("STR + Unarmed (TN 9)", "5CD Piercing 1 Energy damage, Range M, Fire Rate 2, Two-Handed", "3 (Arms, Legs, Torso); 0 (Head)").
+
+The generic content editor (`content.rs`, 0.7.0) is gone; data changes go through migrations.
 
 ## Players and parties (0.8.0): `owners.rs`
 `add_player` / `add_party` (name checks via `name_problem`), `rename_player` / `rename_party`, `delete_player` / `delete_party` (one transaction: characters, and for parties `party_membership`, move to `NIL_ID`; returns how many moved), `set_party_sourcebooks`. `CharacterSummary` now carries `player_id` and `party_id`.

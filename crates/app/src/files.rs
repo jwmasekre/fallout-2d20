@@ -11,7 +11,6 @@ pub struct FileKind {
 pub const JSON: FileKind = FileKind { name: "character JSON", extensions: &["json"] };
 pub const DATABASE: FileKind = FileKind { name: "SQLite database", extensions: &["db", "sqlite", "sqlite3"] };
 pub const FONT: FileKind = FileKind { name: "font", extensions: &["ttf", "otf"] };
-pub const CSV: FileKind = FileKind { name: "CSV", extensions: &["csv"] };
 
 fn start_dir(current: &str) -> Option<std::path::PathBuf> {
     let path = Path::new(current.trim());

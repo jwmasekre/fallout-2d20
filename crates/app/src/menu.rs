@@ -20,7 +20,7 @@ pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str) -> MenuA
         ("manage parties", Some(Screen::ManageParties)),
         ("manage players", Some(Screen::ManagePlayers)),
         ("manage campaign", Some(Screen::Campaign)),
-        ("database content", Some(Screen::Content)),
+        ("npc codex", Some(Screen::Npcs)),
         ("exit", None),
     ];
     let mut action = MenuAction::None;

@@ -398,3 +398,11 @@ $ git add -A
 $ git commit -m "Core wastelanders and intro quest NPCs; core book NPCs complete"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: NPC codex replaces the database editor (made in Claude's workspace)
+
+$ git rm crates/db/src/content.rs crates/app/src/content_page.rs
+$ git add -A
+$ git commit -m "NPC codex on the main menu; database content editor removed"
+$ git push origin main
+(brought to your folder with a bundle)

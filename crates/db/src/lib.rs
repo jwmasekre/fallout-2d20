@@ -12,11 +12,11 @@
 
 mod catalog;
 mod conditions;
-mod content;
 mod effects;
 mod owners;
 mod error;
 mod migrate;
+mod npcs;
 mod records;
 mod transfer;
 mod repo;
@@ -26,7 +26,7 @@ pub use catalog::{
     SpecialRow, SpecialStep, TraitRow, WeaponDetail, NIL_ID,
 };
 pub use conditions::{addictions_by_type, AddictionType, Conditions, Disease};
-pub use content::{input_to_cell, parse_csv, Cell, ColumnInfo, ColumnKind, ForeignKey, TableData};
+pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAttack, NpcBlock, NpcKind, NpcStats, NpcSummary, IMMUNE};
 pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use owners::name_problem;

@@ -912,3 +912,32 @@ async fn core_creatures_are_loaded_with_json_stat_blocks() {
             .unwrap();
     assert_eq!((torso_rads, note.as_str()), (9, "STR 11 in power armor"));
 }
+
+#[tokio::test]
+#[ignore]
+async fn the_codex_lists_and_loads_every_npc() {
+    use fallout_db::{dr_cell, NpcKind, NpcStats};
+    let path = temp_copy("codex");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let list = db.list_npcs().await.unwrap();
+    assert!(list.len() >= 68, "npcs: {}", list.len());
+    for s in &list {
+        let block = db.npc_block(s).await.unwrap_or_else(|e| panic!("{}: {e}", s.name));
+        assert!(!block.attacks.is_empty() || s.name.is_empty(), "{} has no attacks", s.name);
+        assert!(block.health.is_some(), "{} has no HP", s.name);
+    }
+    let paladin = list.iter().find(|s| s.name == "Paladin").unwrap();
+    assert_eq!((paladin.kind, paladin.rank.as_str(), paladin.sourcebook.as_str()), (NpcKind::Character, "Notable Character", "Core"));
+    let block = db.npc_block(paladin).await.unwrap();
+    assert_eq!(dr_cell(block.phys_dr, &block.phys_by_location), "9 (Torso); 7 (Head); 6 (Arms, Legs)");
+    let NpcStats::Character { special, skills, melee_bonus, .. } = &block.stats else { panic!("not a character") };
+    assert_eq!(special[0], 7);
+    assert_eq!(*melee_bonus, Some(3));
+    assert!(skills.contains(&("Unarmed".to_string(), 3, true)));
+    let queen = list.iter().find(|s| s.name == "Mirelurk Queen").unwrap();
+    let block = db.npc_block(queen).await.unwrap();
+    assert_eq!(block.summary.rank, "Normal Creature");
+    assert!(block.loot.iter().any(|n| n.name.as_deref() == Some("Scavenging")));
+    assert_eq!(block.caps.as_deref(), Some("4d20"));
+}

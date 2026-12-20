@@ -24,7 +24,7 @@ pub enum Screen {
     ManageCharacters,
     ManageParties,
     ManagePlayers,
-    Content,
+    Npcs,
     Campaign,
 }
 
@@ -85,7 +85,7 @@ pub struct App {
     applied_font_size: Option<f32>,
     /// Set once the window has been checked against the monitor.
     window_fitted: bool,
-    content: crate::content_page::ContentPage,
+    npcs: crate::npc_page::NpcPage,
     players_page: crate::owners_page::OwnersPage,
     parties_page: crate::owners_page::OwnersPage,
     campaign: crate::campaign_page::CampaignPage,
@@ -114,7 +114,7 @@ impl App {
             applied_font_path: None,
             applied_font_size: None,
             window_fitted: false,
-            content: crate::content_page::ContentPage::new(),
+            npcs: crate::npc_page::NpcPage::new(),
             players_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Players),
             parties_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Parties),
             campaign: crate::campaign_page::CampaignPage::new(),
@@ -160,8 +160,8 @@ impl App {
                         if screen == Screen::NewCharacter {
                             self.creation = None;
                         }
-                        if screen == Screen::Content {
-                            self.content = crate::content_page::ContentPage::new();
+                        if screen == Screen::Npcs {
+                            self.npcs = crate::npc_page::NpcPage::new();
                         }
                         if screen == Screen::Campaign {
                             self.campaign = crate::campaign_page::CampaignPage::new();
@@ -180,7 +180,7 @@ impl App {
                     MenuAction::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
                 }
             }
-            Screen::Content => self.content_ui(ui),
+            Screen::Npcs => self.npcs_ui(ui),
             Screen::Campaign => self.campaign_ui(ui),
             Screen::NewCharacter => self.new_character_ui(ui),
             Screen::ManageCharacters => self.manage_ui(ui),
@@ -264,9 +264,9 @@ impl App {
         }
     }
 
-    fn content_ui(&mut self, ui: &mut egui::Ui) {
+    fn npcs_ui(&mut self, ui: &mut egui::Ui) {
         let DbState::Ready(db) = &self.db else {
-            ui.heading("database content");
+            ui.heading("npc codex");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
             if ui.button("back").clicked() {
@@ -275,8 +275,7 @@ impl App {
             }
             return;
         };
-        let path = self.settings.db_file();
-        if let crate::content_page::ContentAction::Back = self.content.show(ui, &self.runtime, db, &path) {
+        if let crate::npc_page::NpcAction::Back = self.npcs.show(ui, &self.runtime, db) {
             self.screen = Screen::MainMenu;
             self.focus_menu = true;
         }
