@@ -169,6 +169,11 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Children of Atom is printed four times: one calls the Gamma Gun "Tire Iron", one says Rad Resistant gives DR 4, one has HP 10 / Initiative 12 / Unarmed Strike. Minuteman Rifleman is printed twice (once as "Rioweman", EW 4, Unarmed Strike, musket TN 11). Mutated Mariner twice (same).
   - No tag skills are marked on any questbook block. The Fanatics are "Minion Characters" (HP 1); the Mutated Mariner is a Minion with a creature block.
   - Brother Schumaker's staff TN 6 (STR 6 + Melee 3 = 9); Regina Unarmed TN 5 (6 + 1); Scrapjaw's inventory says "Plasma Rifles", his attack "Plasma Gun".
+- **Winter of Atom part 2 (0037)**:
+  - Repeats: Mirage Security Guard (twice, same), Children of Atom Soldier (twice: Rad. DR 3 with Rad Resistant, or Immune with Immunities; the second is an option), Children of Atom Fanatic (Shotgun, luck printed "-" here and 3 in 0036), Minuteman Rifleman (luck 3 here, "-" in 0036).
+  - Copy slips kept as printed: Radiod Freak's Immunities says "The brahmin"; the Super Mutant's ability names Thrash; Shock Trooper has Rad. DR Immune but Rad Resistant says DR 5.
+  - Memorial Battle Armor Plating (Phys 5, Energy 5, All, carry +30, 300 caps, Armorer 2) isn't in the robot armor table: robot armor is per location there, so how to split it is open.
+  - Gigapede is labelled "Legendary Character" with a creature block; Radiod Freak Forked Tongue TN 7 (Body 8 + 3 = 11); Sister Dawn Debris Throw TN 12 (Guns -).
 - **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.

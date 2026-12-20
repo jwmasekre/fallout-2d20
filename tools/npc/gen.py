@@ -229,14 +229,26 @@ WHERE w.name = 'Thermic Lance' AND w.sourcebook_id = 4
     out += [character_insert(p, 5) for p in a.P]
     return "\n".join(out)
 
+def m0037():
+    import atom2 as a
+    out = ["""-- 0037_atom_npcs_2
+-- Winter of Atom (sourcebook 5) questbook NPCs, part 2, and its Yao Guai
+-- (HP 46, an entry of its own). Repeated pages are one entry; the Children of
+-- Atom Fanatic (Shotgun) and Minuteman Rifleman pages repeat 0036 entries.
+"""]
+    out += [creature_insert(c, 5) for c in a.C]
+    out += [character_insert(p, 5) for p in a.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0036": m0036, "0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
+    sql = {"0037": m0037, "0036": m0036, "0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
     names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql",
              "0030": "0030_settlers_npcs.sql", "0031": "0031_settlers_npcs_2.sql",
              "0032": "0032_wanderers_creatures.sql", "0033": "0033_wanderers_npcs_2.sql",
              "0034": "0034_wanderers_npcs_3.sql",
              "0035": "0035_wanderers_npcs_4.sql",
-             "0036": "0036_atom_npcs.sql"}
+             "0036": "0036_atom_npcs.sql",
+             "0037": "0037_atom_npcs_2.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

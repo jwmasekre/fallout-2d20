@@ -456,3 +456,10 @@ $ git add -A
 $ git commit -m "Winter of Atom questbook NPCs; Minion rank; Wanderer's Guide Thermic Lance"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Winter of Atom NPCs, part 2 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Winter of Atom questbook NPCs part 2; its Yao Guai"
+$ git push origin main
+(brought to your folder with a bundle)
