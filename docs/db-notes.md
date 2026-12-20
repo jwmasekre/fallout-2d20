@@ -187,3 +187,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `npc_reputation` (party NPC, character): `rank` 0-5 (default 2 Neutral when there's no row), `negative` influences (each +1 complication range), `notes`. Only characters in the NPC's party.
 - `PartyNpc::level_companion_to` (Settler's Guide): +1 HP per level; +1 Body / Mind or S.P.E.C.I.A.L. at 3 and every odd level; characters +1 skill per level; a perk at 5 and every 5. `spend_attribute` (Body / END also +1 HP, re-derives Initiative etc. but not HP), `spend_skill`, `add_companion_perk`, `recover` (defeated at 0 HP, back to 1).
 - `companion_perks` (17, Settler's Guide). `robot_parts` (torsos, legs, heads, arms, arm attachments, Shock / Stun mods with complexity, perks, rarity, stats; attachments' and mods' `note` is the crafting skill). `robot_plating()` reads the core "Robot" / "Robot, Sturdy" / "Robot, Heavy" apparel.
+
+## Encounters (2.4.0): migration 0046, `encounters.rs`, core `combat.rs`
+- Tables are `combat_*` because the original schema already has empty `encounters` / `encounter_tables` (random encounters, for later); those are left alone.
+- `combat_encounters` (party, name, `round` (0 = not started / the initiator's turn), `current` combatant, `initiator`, `range_mode` zones / pairs, `ended`, notes). `combat_combatants`: kind character / party_npc / npc; npc ones carry their own `draft` and live HP / Luck / injuries; `initiative`, `tiebreak` (GM's order within a tie), `follows` (acts on that combatant's turn), `zone_id`, `hit_table`, `dying`, `dead`. `combat_zones`, `combat_zone_distances` (1, 2, 3+; unset = 1), `combat_ranges` (pairs mode, band 0-3).
+- Characters' HP, Luck, rads, injuries (`set_injuries`, `INJURY_COLUMNS` now public) and ammo are written to the character; party NPCs' to `party_npcs`.
+- `turn_order` (initiative desc, tiebreak, added order; followers after their leader), `ties`, `Ranges::between`.
+- `fallout_core::combat`: range bands and difficulty, hit location tables (humanoid, quadruped, flying insect, Mister Handy), injury effects, `resolve_hit` (DR, Piercing, immune, critical at 5+), `injuries_from_hit`, `dying_test`.

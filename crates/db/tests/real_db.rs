@@ -1090,3 +1090,70 @@ async fn party_npcs_companions_and_reputation() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore]
+async fn encounters_combatants_and_ranges() {
+    use fallout_core::combat::RangeBand;
+    use fallout_db::{turn_order, Combatant, RangeMode, Source};
+    let path = temp_copy("encounters");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let party = db.load_parties().await.unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).unwrap();
+    let members = db.party_members(&party.id).await.unwrap();
+    assert!(db.create_encounter(&party.id, "  ").await.is_err());
+    let mut enc = db.create_encounter(&party.id, "ambush").await.unwrap();
+    assert_eq!(db.encounters(&party.id).await.unwrap().len(), 1);
+    // a character and two raiders
+    let c = Combatant::for_character(&enc.id, &members[0].id, &members[0].name, 9);
+    db.save_combatant(&c).await.unwrap();
+    let npc = db.list_npcs().await.unwrap().into_iter().find(|n| n.name.contains("Raider")).unwrap();
+    let draft = db.npc_draft(npc.kind, &npc.id).await.unwrap();
+    let r1 = Combatant::for_npc(&enc.id, draft.clone(), "Raider 1");
+    let r2 = Combatant::for_npc(&enc.id, draft, "Raider 2");
+    db.save_combatant(&r1).await.unwrap();
+    db.save_combatant(&r2).await.unwrap();
+    let mut list = db.combatants(&enc.id).await.unwrap();
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[1].name, r1.name);
+    assert_eq!(list[1].draft, r1.draft);
+    assert_eq!(list[1].sort, 1);
+    // live state round trip
+    list[2].current_health = 1;
+    list[2].injuries.push("Head".into());
+    list[2].dying = true;
+    db.save_combatant(&list[2]).await.unwrap();
+    assert_eq!(db.combatants(&enc.id).await.unwrap()[2], list[2]);
+    assert_eq!(turn_order(&list).len(), 3);
+    // zones and pairs
+    let z1 = db.add_zone(&enc.id, "bridge").await.unwrap();
+    let z2 = db.add_zone(&enc.id, "ridge").await.unwrap();
+    db.set_zone_distance(&enc.id, &z2.id, &z1.id, 2).await.unwrap();
+    list[0].zone = Some(z1.id.clone());
+    list[1].zone = Some(z2.id.clone());
+    db.save_combatant(&list[0]).await.unwrap();
+    db.save_combatant(&list[1]).await.unwrap();
+    db.set_pair_range(&enc.id, &list[1].id, &list[0].id, RangeBand::Extreme).await.unwrap();
+    let ranges = db.ranges(&enc.id).await.unwrap();
+    let list = db.combatants(&enc.id).await.unwrap();
+    assert_eq!(ranges.between(RangeMode::Zones, &list[0], &list[1]), Some(RangeBand::Long));
+    assert_eq!(ranges.between(RangeMode::Pairs, &list[0], &list[1]), Some(RangeBand::Extreme));
+    db.remove_zone(&z1.id).await.unwrap();
+    assert!(db.combatants(&enc.id).await.unwrap()[0].zone.is_none());
+    // the encounter's state
+    enc.round = 2;
+    enc.current = Some(list[1].id.clone());
+    enc.range_mode = RangeMode::Pairs;
+    db.save_encounter(&enc).await.unwrap();
+    assert_eq!(db.encounter(&enc.id).await.unwrap(), enc);
+    db.remove_combatant(&enc, &list[1].id).await.unwrap();
+    assert!(db.ranges(&enc.id).await.unwrap().pairs.is_empty());
+    // character injuries
+    let mut inj = [0i64; fallout_core::INJURY_SLOTS];
+    inj[3] = 2;
+    db.set_injuries(&members[0].id, &inj).await.unwrap();
+    assert_eq!(db.load_character(&members[0].id).await.unwrap().injuries, inj);
+    assert!(matches!(db.combatants(&enc.id).await.unwrap()[0].source, Source::Character(_)));
+    db.delete_encounter(&enc.id).await.unwrap();
+    assert!(db.encounters(&party.id).await.unwrap().is_empty());
+}

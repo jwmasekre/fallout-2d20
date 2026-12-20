@@ -11,7 +11,7 @@ use sqlx::Row;
 
 use crate::{new_id, Db, DbError, PerkStep};
 
-const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
+pub const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
     "head_inj", "la_inj", "ra_inj", "torso_inj", "ll_inj", "rl_inj", "optic_inj", "body_inj",
     "a1_inj", "a2_inj", "a3_inj", "thrust_inj", "lt_inj", "rt_inj", "wheel_inj",
 ];

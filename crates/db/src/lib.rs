@@ -13,6 +13,7 @@
 mod catalog;
 mod conditions;
 mod effects;
+mod encounters;
 mod owners;
 mod error;
 mod migrate;
@@ -38,7 +39,8 @@ pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAtt
 pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use owners::name_problem;
-pub use records::{CharacterSummary, ModKind, StackKind, ModChange};
+pub use encounters::{ties, turn_order, Combatant, Encounter, RangeMode, Ranges, Source, Zone};
+pub use records::{INJURY_COLUMNS, CharacterSummary, ModKind, StackKind, ModChange};
 pub use transfer::{export_character, import_character, FORMAT_NAME};
 pub use migrate::{backup, migrate, needs_migration};
 pub use repo::BackgroundItems;

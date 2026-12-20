@@ -55,6 +55,10 @@ pub struct Builder {
     allow_once: bool,
     /// Editing a party's copy (2.3.0): saving writes it back to the party.
     party: Option<PartyNpc>,
+    /// Building an NPC for an encounter (2.4.0): saving hands the draft back
+    /// in `result` instead of writing to the codex.
+    pub detached: bool,
+    pub result: Option<NpcDraft>,
     saved: Option<(NpcKind, String)>,
     dirty: bool,
 }
@@ -219,6 +223,8 @@ impl Builder {
             template_notes: Vec::new(),
             allow_once: false,
             party: None,
+            detached: false,
+            result: None,
             saved: None,
             dirty: false,
         };
@@ -344,6 +350,11 @@ impl Builder {
                     this.flash = Some("give the npc a name first".into());
                     return false;
                 }
+                if this.detached {
+                    this.result = Some(this.draft.clone());
+                    this.dirty = false;
+                    return true;
+                }
                 if let Some(p) = this.party.as_mut() {
                     p.draft = this.draft.clone();
                     p.current_health = p.current_health.min(p.max_health());
@@ -373,13 +384,19 @@ impl Builder {
                     }
                 }
             };
-            if ui.button("save").clicked() {
-                save(self);
+            if self.detached {
+                if ui.button("add to the encounter").clicked() && save(self) {
+                    action = BuilderAction::Close(None);
+                }
+            } else {
+                if ui.button("save").clicked() {
+                    save(self);
+                }
+                if ui.button("save and close").clicked() && save(self) {
+                    action = BuilderAction::Close(self.saved.clone());
+                }
             }
-            if ui.button("save and close").clicked() && save(self) {
-                action = BuilderAction::Close(self.saved.clone());
-            }
-            let close_label = if self.dirty { "close without saving" } else { "close" };
+            let close_label = if self.dirty && !self.detached { "close without saving" } else if self.detached { "cancel" } else { "close" };
             if ui.button(close_label).clicked() {
                 action = BuilderAction::Close(self.saved.clone());
             }

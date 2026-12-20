@@ -6,6 +6,7 @@
 
 pub mod attribute;
 pub mod choices;
+pub mod combat;
 pub mod consumables;
 pub mod creation;
 pub mod derived;

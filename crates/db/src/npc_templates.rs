@@ -523,7 +523,7 @@ impl NpcDraft {
         self.npc_type = p.to.id();
         if self.is_creature() {
             let (_, hi) = rules::CREATURE_ATTRIBUTE_RANGE;
-            let mut give = |d: &mut NpcDraft, body: bool, n: i64| {
+            let give = |d: &mut NpcDraft, body: bool, n: i64| {
                 let (a, b) = if body { (&mut d.body, &mut d.mind) } else { (&mut d.mind, &mut d.body) };
                 let fit = n.min(hi - *a).max(0);
                 *a += fit;

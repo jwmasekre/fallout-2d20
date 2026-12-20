@@ -18,6 +18,7 @@ mod manage_page;
 mod menu;
 mod mods_window;
 mod automatron;
+mod encounter_page;
 mod npc_builder;
 mod party_roster;
 mod npc_page;

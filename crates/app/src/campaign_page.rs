@@ -63,14 +63,21 @@ impl Panel {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum View {
+    Characters,
+    PartyNpcs,
+    Encounters,
+}
+
 /// One character in the party, with what its cards need.
-struct Member {
-    record: CharacterRecord,
+pub(crate) struct Member {
+    pub(crate) record: CharacterRecord,
     /// `None` while the character has no SPECIAL (still in creation).
-    facts: Option<CharacterFacts>,
-    plan: Option<SkillPlan>,
-    worn: Vec<ApparelPiece>,
-    player: String,
+    pub(crate) facts: Option<CharacterFacts>,
+    pub(crate) plan: Option<SkillPlan>,
+    pub(crate) worn: Vec<ApparelPiece>,
+    pub(crate) player: String,
 }
 
 /// A change to make once the frame is drawn.
@@ -97,9 +104,10 @@ pub struct CampaignPage {
     xp_text: String,
     caps_text: String,
     message: Option<(bool, String)>,
-    /// Showing the party's NPCs instead of the character cards.
-    show_npcs: bool,
+    /// Which view: characters, party NPCs or encounters.
+    view: View,
     roster: Option<crate::party_roster::Roster>,
+    encounters: Option<crate::encounter_page::EncounterTab>,
 }
 
 impl CampaignPage {
@@ -119,8 +127,9 @@ impl CampaignPage {
             xp_text: String::new(),
             caps_text: String::new(),
             message: None,
-            show_npcs: false,
+            view: View::Characters,
             roster: None,
+            encounters: None,
         }
     }
 
@@ -161,7 +170,7 @@ impl CampaignPage {
         }
     }
 
-    fn member_of(&self, record: CharacterRecord) -> Member {
+    pub(crate) fn member_of(&self, record: CharacterRecord) -> Member {
         let perks = &self.perks;
         let facts = record.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone()));
         let plan = record.plan();
@@ -374,27 +383,43 @@ impl CampaignPage {
         ui.separator();
 
         ui.horizontal(|ui| {
-            if ui.selectable_label(!self.show_npcs, "characters").clicked() {
-                self.show_npcs = false;
-            }
-            if ui.selectable_label(self.show_npcs, "party NPCs").on_hover_text("companions, allies and recurring NPCs").clicked() {
-                self.show_npcs = true;
+            for (v, label, tip) in [
+                (View::Characters, "characters", "the party's characters"),
+                (View::PartyNpcs, "party NPCs", "companions, allies and recurring NPCs"),
+                (View::Encounters, "encounters", "combat: turn order, range, damage"),
+            ] {
+                if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
+                    self.view = v;
+                }
             }
         });
         ui.separator();
-        if self.show_npcs {
+        if self.view != View::Characters {
             if let Some(party) = self.party_id.clone() {
-                if self.roster.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
-                    self.roster = Some(crate::party_roster::Roster::new(&party, None));
-                }
-                let roster = self.roster.as_mut().expect("just set");
-                if roster.editing() {
-                    // the builder lays out its own scrolling columns
-                    roster.show(ui, runtime, db);
-                } else {
-                    egui::ScrollArea::vertical().id_salt("party_npcs").auto_shrink([false, false]).show(ui, |ui| {
+                if self.view == View::PartyNpcs {
+                    if self.roster.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        self.roster = Some(crate::party_roster::Roster::new(&party, None));
+                    }
+                    let roster = self.roster.as_mut().expect("just set");
+                    if roster.editing() {
+                        // the builder lays out its own scrolling columns
                         roster.show(ui, runtime, db);
-                    });
+                    } else {
+                        egui::ScrollArea::vertical().id_salt("party_npcs").auto_shrink([false, false]).show(ui, |ui| {
+                            roster.show(ui, runtime, db);
+                        });
+                    }
+                } else {
+                    if self.encounters.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        self.encounters = Some(crate::encounter_page::EncounterTab::new(&party));
+                    }
+                    let tab = self.encounters.as_mut().expect("just set");
+                    let mut ctx = crate::encounter_page::Ctx {
+                        members: &mut self.members,
+                        details: &self.details,
+                        names: &self.names,
+                    };
+                    tab.show(ui, runtime, db, &mut ctx);
                 }
             }
             if let Some(id) = pick {
@@ -523,7 +548,7 @@ fn resistance(value: i32) -> String {
     }
 }
 
-fn combat_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
+pub(crate) fn combat_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
     let stats = derive(&effective_facts(facts));
     let d = defences(facts, &m.worn);
     ui.horizontal_wrapped(|ui| {
@@ -560,7 +585,7 @@ fn combat_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
     });
 }
 
-fn special_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
+pub(crate) fn special_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
     let eff = effective_facts(facts);
     let values: Vec<(Attribute, i32)> = Attribute::ALL.iter().map(|a| (*a, eff.special[*a])).collect();
     special_strip(ui, &values);
@@ -590,7 +615,7 @@ fn special_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
     });
 }
 
-fn gear_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts, details: &ItemDetails, names: &ItemNames) {
+pub(crate) fn gear_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts, details: &ItemDetails, names: &ItemNames) {
     if let Some(plan) = m.plan.as_ref() {
         weapons_table(ui, &format!("campaign_{}", m.record.id), &m.record.weapons, facts, plan, details, names, None);
     }

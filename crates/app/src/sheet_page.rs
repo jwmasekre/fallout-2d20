@@ -137,6 +137,15 @@ fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) -> Option<SheetActio
             ui.label(egui::RichText::new(limb.name()).strong());
             let r = defences(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
             ui.label(format!("P: {}  E: {}  R: {}", r.physical, r.energy, resistance(r.radiation)));
+            // injuries (2.4.0, set from encounters)
+            if let Some(slot) = crate::encounter_page::INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name()) {
+                let n = v.record.injuries[slot];
+                if n > 0 {
+                    let text = if n > 1 { format!("injured x{n}") } else { "injured".to_string() };
+                    ui.colored_label(egui::Color32::from_rgb(255, 150, 110), text)
+                        .on_hover_text(fallout_core::combat::InjuryKind::of(limb.name()).effect());
+                }
+            }
             let d = v.details;
             let rec = v.record;
             if let Some(frame) = d.frame_worn(&rec.apparel) {
