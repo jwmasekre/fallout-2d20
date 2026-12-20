@@ -179,6 +179,7 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Not added again: Caesar and Legate Lanius (same as the Wanderer's Guide), Craig Boone (same as the Settler's Guide, plus 6+3CD .308 rounds).
   - Added as New Vegas versions: Centurion (Javelin TN 13, Thermic Lance OR Anti-Material Rifle) and NCR Trooper (Initiative 10, Gun Bash / Knife TN 7).
   - Veteran Ranger's Anti-Material Rifle is printed "AGI + Melee Weapons"; Colonel Hsu's Colonel ability says "When Tsu Mutates"; Rex has Rad. DR 0 (not Immune) as a robotic dog.
+- **New Vegas part 2 (0040)**: Robert House has no attacks and AGI "-" (stored 0). Benny's Unarmed Strike is printed "STR + Melee Weapons". Victor and Yes Man's 9mm SMG is "BODY + Guns" on a character block; their Gatling Laser TN 7 (PER 7 + EW 0). Boomer DR: Phys 2 everywhere, Energy and Rad 1 / 2 except the head.
 - **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.

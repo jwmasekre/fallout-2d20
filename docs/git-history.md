@@ -477,3 +477,10 @@ $ git add -A
 $ git commit -m "New Vegas NPCs: animals, Legion, companions, NCR; Spore Infection"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: New Vegas NPCs, part 2; Boone's ammo (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "New Vegas NPCs part 2: the Strip, Securitrons, tribes, super mutants; Boone's .308 rounds"
+$ git push origin main
+(brought to your folder with a bundle)
