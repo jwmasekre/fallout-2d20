@@ -484,3 +484,10 @@ $ git add -A
 $ git commit -m "New Vegas NPCs part 2: the Strip, Securitrons, tribes, super mutants; Boone's .308 rounds"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: Royal Flush NPCs (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Royal Flush questbook NPCs"
+$ git push origin main
+(brought to your folder with a bundle)
