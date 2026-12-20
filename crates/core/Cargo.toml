@@ -1,6 +1,6 @@
 [package]
 name = "fallout_core"
-version = "2.0.1"
+version = "2.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "Rules engine for the 2d20 Fallout character creator (no UI, no database)"

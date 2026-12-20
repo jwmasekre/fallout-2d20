@@ -498,3 +498,10 @@ $ git add -A
 $ git commit -m "Royal Flush questbook NPCs part 2"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: version 2.1.0 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.1.0: NPC codex and NPC data from seven books"
+$ git push origin main
+(brought to your folder with a bundle; tag v2.1.0 from your machine)
