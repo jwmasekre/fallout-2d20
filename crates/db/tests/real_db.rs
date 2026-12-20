@@ -921,7 +921,9 @@ async fn the_codex_lists_and_loads_every_npc() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let list = db.list_npcs().await.unwrap();
-    assert!(list.len() >= 122, "npcs: {}", list.len());
+    assert!(list.len() >= 139, "npcs: {}", list.len());
+    let vengeful = list.iter().find(|s| s.name == "Vengeful Mothman").unwrap();
+    assert_eq!((vengeful.kind, vengeful.rank.as_str()), (NpcKind::Creature, "Major Character"));
     assert!(list.iter().any(|s| s.name == "Deacon" && s.sourcebook == "Settlers"));
     for s in &list {
         let block = db.npc_block(s).await.unwrap_or_else(|e| panic!("{}: {e}", s.name));

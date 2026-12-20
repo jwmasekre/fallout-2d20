@@ -427,3 +427,10 @@ $ git add -A
 $ git commit -m "Wanderer's Guide creatures"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Wanderer's Guide cryptids, humanoids and robots (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Wanderer's Guide cryptids, mutated humanoids and robots"
+$ git push origin main
+(brought to your folder with a bundle)

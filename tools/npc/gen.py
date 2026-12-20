@@ -27,6 +27,7 @@ def creature_insert(c, book):
            "description": c["description"], "family": c.get("family"), "family_text": c.get("family_text"),
            "defense_note": c.get("defense_note"), "dr_note": c.get("dr_note"), "options": c.get("options", [])}
     if c.get("items"): row["items"] = c["items"]
+    if c.get("rank"): row["rank"] = c["rank"]
     return (f"INSERT INTO npc_creatures ({', '.join(row)})\nSELECT {', '.join(q(v) for v in row.values())}\n"
             f"WHERE NOT EXISTS (SELECT 1 FROM npc_creatures WHERE name = {q(c['name'])} AND sourcebook_id = {book});\n")
 
@@ -168,11 +169,23 @@ def m0032():
     out += [creature_insert(c, 4) for c in w.C]
     return "\n".join(out)
 
+def m0033():
+    import wanderers2 as w
+    out = ["""-- 0033_wanderers_npcs_2
+-- Wanderer's Guide (sourcebook 4) cryptids, mutated humanoids and robots.
+-- `npc_creatures.rank` overrides the "<type> Creature" label (the Vengeful
+-- Mothman is printed as a Major Character with a creature stat block).
+ALTER TABLE npc_creatures ADD COLUMN rank TEXT;
+"""]
+    out += [creature_insert(c, 4) for c in w.C]
+    out += [character_insert(p, 4) for p in w.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032}[which]()
+    sql = {"0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
     names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql",
              "0030": "0030_settlers_npcs.sql", "0031": "0031_settlers_npcs_2.sql",
-             "0032": "0032_wanderers_creatures.sql"}
+             "0032": "0032_wanderers_creatures.sql", "0033": "0033_wanderers_npcs_2.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

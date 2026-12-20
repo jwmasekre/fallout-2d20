@@ -253,7 +253,7 @@ impl Db {
     pub async fn list_npcs(&self) -> Result<Vec<NpcSummary>, DbError> {
         let mut out = Vec::new();
         let rows = sqlx::query(
-            "SELECT n.id, n.name, n.lvl, t.name AS rank, n.keywords, n.family, n.sourcebook_id, s.name AS book
+            "SELECT n.id, n.name, n.lvl, t.name AS rank, n.rank AS rank_override, n.keywords, n.family, n.sourcebook_id, s.name AS book
              FROM npc_creatures n
              LEFT JOIN creature_types t ON t.id = n.type
              LEFT JOIN sourcebooks s ON s.id = n.sourcebook_id",
@@ -266,7 +266,10 @@ impl Db {
                 id: r.get::<i64, _>("id").to_string(),
                 name: r.get::<Option<String>, _>("name").unwrap_or_default(),
                 level: r.get::<Option<i64>, _>("lvl").unwrap_or(0),
-                rank: format!("{} Creature", r.get::<Option<String>, _>("rank").unwrap_or_else(|| "Normal".into())),
+                // a few blocks are printed with a character rank (0033)
+                rank: r.get::<Option<String>, _>("rank_override").filter(|s| !s.is_empty()).unwrap_or_else(|| {
+                    format!("{} Creature", r.get::<Option<String>, _>("rank").unwrap_or_else(|| "Normal".into()))
+                }),
                 keywords: json_list(r.get("keywords")),
                 family: r.get("family"),
                 sourcebook_id: r.get::<Option<i64>, _>("sourcebook_id").unwrap_or(0),
