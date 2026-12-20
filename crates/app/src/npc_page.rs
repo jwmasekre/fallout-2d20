@@ -224,14 +224,14 @@ impl NpcPage {
 }
 
 /// Characters in the name, level, type and book columns. The book column
-/// is left out (0) while everything shown is from one book.
+/// is left out (0): it didn't fit beside the stat block, and the book
+/// filter and the stat block both show the book.
 fn list_widths(shown: &[NpcSummary]) -> [usize; 4] {
-    let one_book = shown.windows(2).all(|w| w[0].sourcebook_id == w[1].sourcebook_id);
     [
         text_width(shown.iter().map(|s| s.name.as_str())).max(4),
         3,
         text_width(shown.iter().map(|s| s.rank.as_str())).max(4),
-        if one_book { 0 } else { text_width(shown.iter().map(|s| s.sourcebook.as_str())).max(4) },
+        0,
     ]
 }
 

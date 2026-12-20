@@ -921,7 +921,8 @@ async fn the_codex_lists_and_loads_every_npc() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let list = db.list_npcs().await.unwrap();
-    assert!(list.len() >= 68, "npcs: {}", list.len());
+    assert!(list.len() >= 86, "npcs: {}", list.len());
+    assert!(list.iter().any(|s| s.name == "Deacon" && s.sourcebook == "Settlers"));
     for s in &list {
         let block = db.npc_block(s).await.unwrap_or_else(|e| panic!("{}: {e}", s.name));
         assert!(!block.attacks.is_empty() || s.name.is_empty(), "{} has no attacks", s.name);

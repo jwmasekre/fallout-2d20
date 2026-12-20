@@ -135,6 +135,13 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
 - **Children of Atom** Rad. DR 2 (All): Atoms Glow's +2 looks included.
 - **More Initiative mismatches** (PER + AGI): Institute Scientist 12 (13), Trader / Caravan Merchant and Quartermaster 13 (11), Vault Dweller 10 (12), Wastelander 11 (12), intro Ghoul 16 (14), Jessie Pedigrue 16 (14), Chief Scientist 14 (12).
 - **Not Just Smoothskins** (any NPC character as a ghoul: Ghoul keyword, Immune to Radiation, Ghoul ability) isn't stored; it suits a toggle in the codex or NPC builder.
+- **Settler's Guide (0030)**, entered as printed:
+  - Carpenter 10mm Pistol TN 5 (AGI 4 + 1) and Let Rip "Fire Rate of 1" (the pistol's is 2); Doctor 10mm Pistol TN 5 (4 + 1) and Scalpel TN 6 (5 + 1).
+  - Farmer Hunting Rifle TN 6 (5 + 1).
+  - NCR Recruit carries a Combat Rifle but attacks with a Hunting Rifle; DR is 2 (Head) physical, 1 (Arms, Legs, Torso) energy.
+  - NCR Trooper Combat Knife and Gun Bash are "STR + Melee" (read as Melee Weapons).
+  - Tinkerer Phys. DR 2 (All), Energy DR 2 (Head).
+  - Initiative (PER + AGI) printed differently: Carpenter 9 (9), Mama Murphy 20 (16), Settlement Leader 15 (13), Minuteman General 17 (15), Preston Garvey 21 (17), NCR Sergeant 16 (14), Craig Boone 23 (19), Railroad Spy 16 (14), Deacon 21 (17). Several Major / Notable characters seem to add their Luck or a bonus.
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
 
