@@ -154,6 +154,11 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Vengeful Mothman is labelled "Major Character" with a creature (BODY / MIND) block: stored as a creature with that rank. Wise Mothman's melee bonus is printed 0; Colonel Gutsy's 2 (STR 8 gives +1).
   - Cyberdog DR has no "(All)"; Mega Sloth Mind 4 with Rad. DR 9.
   - Grafton Monster Sticky Tar / Heavy Object TN 9 (Body 9 + Guns -); Mega Sloth Claw TN 15 (10 + 5), Dirt Throw 13 (10 + 3); Wendigo Scream TN 15 (11 + 4), Claws 16 (11 + 5); Snallygaster TN 12 (8 + 4); Wise Mothman TN 15 (PER 10 + 5); Colonel Gutsy Buzzsaw 12 (8 + 4), Laser 15 (10 + 5), Flamer 11 (END 7 + 4).
+- **Wanderer's Guide part 3 (0034)**:
+  - **Clint**: level, rank and XP not known (stored as Notable with no level). Send his level line.
+  - The Master's AGI and carry weight / melee bonus are dashes (AGI stored 0); Nightkin LMG has no range; Gunner Commander's and Frank Horrigan's plasma rifles do Physical/Energy.
+  - Power armor wearers (Hellfire Trooper, Enclave Soldier / Tesla Soldier, Gunner Commander, Clint) print STR "7 (11)", HP with piece values and carry "220 (260)": base values stored, the rest in notes.
+  - Enclave Soldier HP 11 at level 5 with END 8 (8 + 5 = 13); Gunner Sergeant Let Rip says "the Gunner conscript".
 - **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.

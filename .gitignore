@@ -11,3 +11,4 @@
 
 # fonts are shipped with releases, not kept in the repository
 /fonts
+__pycache__/

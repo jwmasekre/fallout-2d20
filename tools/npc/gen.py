@@ -181,11 +181,23 @@ ALTER TABLE npc_creatures ADD COLUMN rank TEXT;
     out += [character_insert(p, 4) for p in w.P]
     return "\n".join(out)
 
+def m0034():
+    import wanderers3 as w
+    out = ["""-- 0034_wanderers_npcs_3
+-- Wanderer's Guide (sourcebook 4) super mutants, Enclave and Gunners.
+-- Physical/Energy damage is "Ph/En". Clint's level line wasn't sent, so his
+-- level and XP are NULL until known.
+"""]
+    out += [creature_insert(c, 4) for c in w.C]
+    out += [character_insert(p, 4) for p in w.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
+    sql = {"0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
     names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql",
              "0030": "0030_settlers_npcs.sql", "0031": "0031_settlers_npcs_2.sql",
-             "0032": "0032_wanderers_creatures.sql", "0033": "0033_wanderers_npcs_2.sql"}
+             "0032": "0032_wanderers_creatures.sql", "0033": "0033_wanderers_npcs_2.sql",
+             "0034": "0034_wanderers_npcs_3.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

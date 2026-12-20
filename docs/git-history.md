@@ -434,3 +434,11 @@ $ git add -A
 $ git commit -m "Wanderer's Guide cryptids, mutated humanoids and robots"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Wanderer's Guide super mutants, Enclave and Gunners (made in Claude's workspace)
+
+$ git rm -r --cached tools/npc/__pycache__   (Python's cache had been committed by mistake; now ignored)
+$ git add -A
+$ git commit -m "Wanderer's Guide super mutants, Enclave and Gunners"
+$ git push origin main
+(brought to your folder with a bundle)

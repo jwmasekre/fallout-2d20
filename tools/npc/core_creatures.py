@@ -5,7 +5,7 @@ IMM = 255
 # damage types use the weapons table's codes; effect and quality names match
 # dam_effects and qualities ("Piercing" alone in the book means Piercing 1,
 # "Throwing" is the Thrown quality)
-TYPES = {"Physical": "Ph", "Energy": "En", "Radiation": "Rad", "Poison": "Poi"}
+TYPES = {"Physical": "Ph", "Energy": "En", "Radiation": "Rad", "Poison": "Poi", "Physical/Energy": "Ph/En"}
 def atk(name, attr, skill, tn, dmg, typ, effects=(), qualities=(), rng=None, rate=None, note=None):
     effects = ["Piercing 1" if e == "Piercing" else e for e in effects]
     qualities = ["Thrown" if q == "Throwing" else q for q in qualities]

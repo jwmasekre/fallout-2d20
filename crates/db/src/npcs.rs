@@ -101,6 +101,7 @@ pub fn damage_type_name(code: &str) -> &str {
         "En" => "Energy",
         "Rad" => "Radiation",
         "Poi" => "Poison",
+        "Ph/En" => "Physical/Energy",
         other => other,
     }
 }
@@ -449,6 +450,7 @@ mod tests {
         let minigun = attack(r#"{"name":"Minigun","attribute":"STR","skill":"Big Guns","tn":13,"damage":3,"type":"Ph","note":"OR"}"#);
         assert_eq!(minigun.test(), "STR + Big Guns (TN 13)");
         assert_eq!(minigun.damage_line(), "3CD Physical damage, OR");
+        assert_eq!(damage_type_name("Ph/En"), "Physical/Energy");
     }
 
     #[test]
