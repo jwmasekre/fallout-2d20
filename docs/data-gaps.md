@@ -129,6 +129,12 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
 - **TNs**: Paladin Improved Long Laser Rifle 11 (AGI 6 + 4 = 10), Raider Psycho Molotov 7 (PER 6 + 0 = 6), Raider Scavver Unarmed Strike 7 (STR 6 + 3 = 9).
 - **Scribe / Lancer** Unarmed Strike does 5CD (other STR 5-6 characters do 2CD).
 - **Paladin** HP "20 (10 Head, 10 Legs, 21 Torso)" and STR "7 (11)": stored as 20 and 7, with the power armor values in notes.
+- **Railroad Agent** Hunting Rifle is printed as Energy damage (entered as printed).
+- **Gunner** Unarmed does 4CD; **Mercenary** Combat Rifle does 2CD (the Gunner's does 5CD).
+- **Institute Scientist** Institute Laser has no range; **Chief Scientist** Institute Laser Pistol has no fire rate (its Let Rip says 3).
+- **Children of Atom** Rad. DR 2 (All): Atoms Glow's +2 looks included.
+- **More Initiative mismatches** (PER + AGI): Institute Scientist 12 (13), Trader / Caravan Merchant and Quartermaster 13 (11), Vault Dweller 10 (12), Wastelander 11 (12), intro Ghoul 16 (14), Jessie Pedigrue 16 (14), Chief Scientist 14 (12).
+- **Not Just Smoothskins** (any NPC character as a ghoul: Ghoul keyword, Immune to Radiation, Ghoul ability) isn't stored; it suits a toggle in the codex or NPC builder.
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
 

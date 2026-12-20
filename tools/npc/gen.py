@@ -124,9 +124,22 @@ UPDATE npc_creatures SET items = '[]' WHERE items IS NULL;
     out += [character_insert(p, 1) for p in f.P]
     return "\n".join(out)
 
+def m0029():
+    import core_wastelanders as w
+    out = ["""-- 0029_core_wastelanders
+-- Core wastelanders, the Zetan, and the intro quest's NPCs. The intro quest's
+-- Synth Strider is the core one plus Let Rip, added as an option on it; its two
+-- Synth Replica pages are one stat block. Intro quest blocks have no
+-- description (family "Intro Quest").
+"""]
+    out.append(f"UPDATE npc_creatures SET options = {q(w.STRIDER_OPTIONS)} WHERE name = 'Synth Strider' AND sourcebook_id = 1 AND options = '[]';\n")
+    out += [creature_insert(c, 1) for c in w.C]
+    out += [character_insert(p, 1) for p in w.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0027": m0027, "0028": m0028}[which]()
-    names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql"}
+    sql = {"0027": m0027, "0028": m0028, "0029": m0029}[which]()
+    names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

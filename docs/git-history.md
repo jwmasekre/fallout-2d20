@@ -391,3 +391,10 @@ $ git add -A
 $ git commit -m "Core synths, turrets, Brotherhood of Steel and raiders"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: core wastelanders and intro quest NPCs (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Core wastelanders and intro quest NPCs; core book NPCs complete"
+$ git push origin main
+(brought to your folder with a bundle)
