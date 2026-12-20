@@ -442,3 +442,10 @@ $ git add -A
 $ git commit -m "Wanderer's Guide super mutants, Enclave and Gunners"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Wanderer's Guide Legion and raiders; Clint's level (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Wanderer's Guide Legion and raiders; Clint's level"
+$ git push origin main
+(brought to your folder with a bundle)
