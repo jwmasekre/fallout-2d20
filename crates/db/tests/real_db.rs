@@ -981,6 +981,23 @@ async fn every_npc_copies_into_a_custom_npc_and_back() {
     d.name = "Renamed".into();
     assert_eq!(db.save_npc(&d).await.unwrap(), id);
     assert_eq!(db.npc_draft(kind, &id).await.unwrap().name, "Renamed");
+    // templates and promotions save and come back, for both kinds
+    for (kind, id) in &saved {
+        let mut d = db.npc_draft(*kind, id).await.unwrap();
+        let t = if *kind == NpcKind::Creature { fallout_db::Template::Alpha } else { fallout_db::Template::Ghoul };
+        if d.template_blocked(t).is_some() || d.promotion().is_err() {
+            continue;
+        }
+        d.apply_template(t).unwrap();
+        d.promote(Some(fallout_db::LegendaryAbility::Scarred)).unwrap();
+        db.save_npc(&d).await.unwrap();
+        let back = db.npc_draft(*kind, id).await.unwrap();
+        assert_eq!(back, d);
+        assert_eq!(back.templates, vec![t.id().to_string()]);
+        if *kind == NpcKind::Character {
+            break;
+        }
+    }
     // export, delete everything custom, import again
     let custom = db.custom_npc_drafts().await.unwrap();
     assert_eq!(custom.len(), before);

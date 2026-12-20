@@ -10,8 +10,8 @@ use crate::scale::px;
 use crate::widgets::header;
 use fallout_core::npc_rules::{LevelUpGains, NpcType};
 use fallout_db::{
-    damage_type_name, skill_attribute, Db, NamedText, NpcAttack, NpcDraft, NpcKind, WeaponDetail, IMMUNE, SKILL_COLUMNS,
-    SPECIAL_NAMES,
+    damage_type_name, skill_attribute, Db, LegendaryAbility, NamedText, NpcAttack, NpcDraft, NpcKind, Template,
+    WeaponDetail, IMMUNE, SKILL_COLUMNS, SPECIAL_NAMES,
 };
 use tokio::runtime::Runtime;
 
@@ -46,6 +46,13 @@ pub struct Builder {
     gains: Option<(i64, i64, LevelUpGains)>,
     attack_dice_left: i64,
     resistances_left: i64,
+    /// the Alpha template's +1CD or +1 DR: using one uses up the other
+    either_or: bool,
+    legendary_pick: Option<LegendaryAbility>,
+    template_notes: Vec<String>,
+    /// a promotion or template may leave things outside the rules: turn the
+    /// limits off instead of undoing it
+    allow_once: bool,
     saved: Option<(NpcKind, String)>,
     dirty: bool,
 }
@@ -205,6 +212,10 @@ impl Builder {
             gains: None,
             attack_dice_left: 0,
             resistances_left: 0,
+            either_or: false,
+            legendary_pick: Some(LegendaryAbility::Cruel),
+            template_notes: Vec::new(),
+            allow_once: false,
             saved: None,
             dirty: false,
         };
@@ -232,6 +243,11 @@ impl Builder {
             }
         }
         let problems = self.draft.limit_problems();
+        if std::mem::take(&mut self.allow_once) && !problems.is_empty() {
+            self.ignore_limits = true;
+            self.flash = Some(format!("limits turned off; outside the rules now: {}", problems.join("; ")));
+            return;
+        }
         if let Some(first) = problems.first() {
             self.flash = Some(format!("not allowed: {first} (check \"ignore limits\" to go past the rules)"));
             self.draft = before.clone();
@@ -354,6 +370,10 @@ impl Builder {
         egui::CollapsingHeader::new(header(ui, "LEVEL UP")).id_salt("b_level").default_open(self.gains.is_some()).show(ui, |ui| {
             self.level_up_ui(ui);
         });
+        egui::CollapsingHeader::new(header(ui, "PROMOTE, TEMPLATES AND CONVERSIONS"))
+            .id_salt("b_promote")
+            .default_open(!self.template_notes.is_empty())
+            .show(ui, |ui| self.promote_ui(ui));
         egui::CollapsingHeader::new(header(ui, if creature { "ATTRIBUTES AND SKILLS" } else { "S.P.E.C.I.A.L." }))
             .id_salt("b_attrs")
             .default_open(true)
@@ -460,6 +480,150 @@ impl Builder {
         egui::CollapsingHeader::new("group intro text").id_salt("b_family_text").show(ui, |ui| {
             opt_text(ui, "shared by every npc in the group", &mut self.draft.family_text, 3);
         });
+    }
+
+    /// Refresh the text buffers after the draft changed underneath them.
+    fn resync(&mut self) {
+        self.keywords_text = self.draft.keywords.join(", ");
+        self.items_text = self.draft.items.join("\n");
+        self.attack_text.clear();
+        self.sync_attack_text();
+        self.allow_once = true;
+    }
+
+    fn legendary_combo(&mut self, ui: &mut egui::Ui, perks_instead: usize) {
+        let kind = self.draft.kind;
+        let label = match self.legendary_pick {
+            Some(a) => a.name().to_string(),
+            None => format!("{perks_instead} perk{} instead", if perks_instead == 1 { "" } else { "s" }),
+        };
+        egui::ComboBox::from_id_salt("b_legendary").selected_text(label).show_ui(ui, |ui| {
+            for a in LegendaryAbility::ALL.into_iter().filter(|a| a.available_to(kind)) {
+                let taken = self.draft.has_ability(a.name());
+                let r = ui.add_enabled(!taken, egui::SelectableLabel::new(self.legendary_pick == Some(a), a.name()));
+                if r.clicked() {
+                    self.legendary_pick = Some(a);
+                }
+                r.on_hover_text(fallout_db::legendary_text(&self.draft, a).text);
+            }
+            if perks_instead > 0 {
+                let text = format!("{perks_instead} perk{} instead", if perks_instead == 1 { "" } else { "s" });
+                if ui.selectable_label(self.legendary_pick.is_none(), text).clicked() {
+                    self.legendary_pick = None;
+                }
+            }
+        });
+        if self.legendary_pick.is_some_and(|a| !a.available_to(kind) || self.draft.has_ability(a.name())) {
+            self.legendary_pick =
+                LegendaryAbility::ALL.into_iter().find(|a| a.available_to(kind) && !self.draft.has_ability(a.name()));
+        }
+    }
+
+    fn promote_ui(&mut self, ui: &mut egui::Ui) {
+        let creature = self.draft.is_creature();
+        ui.label(egui::RichText::new("promotion (Wanderer's Guide)").strong());
+        match self.draft.promotion() {
+            Ok(p) => {
+                ui.horizontal_wrapped(|ui| {
+                    let what = if creature { "Normal / Mighty creature" } else { "Normal / Notable character" };
+                    let from = self.draft.npc_type().name();
+                    if ui
+                        .button(format!("promote to {}", p.to.name()))
+                        .on_hover_text(format!("{what} to {}: {from} now", p.to.name()))
+                        .clicked()
+                    {
+                        match self.draft.promote(self.legendary_pick) {
+                            Ok(notes) => {
+                                self.template_notes = notes;
+                                self.template_notes.insert(0, format!("promoted from {from} to {}:", p.to.name()));
+                                self.resync();
+                            }
+                            Err(e) => self.flash = Some(e),
+                        }
+                    }
+                    ui.label("with");
+                    self.legendary_combo(ui, p.perks_instead);
+                });
+            }
+            Err(why) => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(format!("can't promote: {why}")).weak());
+                    let top = matches!(self.draft.npc_type(), fallout_core::npc_rules::NpcType::Legendary | fallout_core::npc_rules::NpcType::Major);
+                    if top {
+                        self.legendary_combo(ui, 0);
+                        if let Some(a) = self.legendary_pick {
+                            if ui.button("add Legendary ability").clicked() {
+                                let notes = self.draft.add_legendary(a);
+                                self.template_notes = vec![format!("added {}", a.name())];
+                                self.template_notes.extend(notes);
+                                self.resync();
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        ui.add_space(px(ui, 6.0));
+        ui.label(
+            egui::RichText::new(if creature {
+                "templates (Wanderer's Guide; one per creature)"
+            } else {
+                "template (Wanderer's Guide) and conversions (Settler's Guide)"
+            })
+            .strong(),
+        );
+        egui::Grid::new("b_templates").num_columns(2).spacing([px(ui, 8.0), px(ui, 3.0)]).show(ui, |ui| {
+            for t in Template::ALL {
+                let relevant = match t {
+                    Template::Alpha => creature,
+                    Template::SuperMutant | Template::Synth | Template::Ghoul => !creature,
+                    _ => true,
+                };
+                if !relevant {
+                    continue;
+                }
+                let blocked = self.draft.template_blocked(t);
+                let applied = self.draft.has_template(t);
+                let label = if applied { format!("{} (applied)", t.name()) } else { t.name().to_string() };
+                let r = ui.add_enabled(blocked.is_none(), egui::Button::new(label));
+                let r = match &blocked {
+                    Some(why) if !applied => r.on_disabled_hover_text(why.as_str()),
+                    _ => r,
+                };
+                if r.clicked() {
+                    let from = self.draft.level;
+                    match self.draft.apply_template(t) {
+                        Ok((notes, gains)) => {
+                            self.template_notes = vec![format!("{}:", t.name())];
+                            self.template_notes.extend(notes);
+                            if let Some(g) = gains {
+                                self.attack_dice_left += 1;
+                                self.resistances_left += 1;
+                                self.either_or = true;
+                                self.gains = Some((from, self.draft.level, g));
+                            }
+                            self.resync();
+                        }
+                        Err(e) => self.flash = Some(e),
+                    }
+                }
+                ui.add(egui::Label::new(egui::RichText::new(t.summary()).weak()).wrap());
+                ui.end_row();
+            }
+        });
+        if !self.template_notes.is_empty() {
+            ui.add_space(px(ui, 4.0));
+            for (i, n) in self.template_notes.iter().enumerate() {
+                let text = if i == 0 { n.clone() } else { format!("  - {n}") };
+                ui.add(egui::Label::new(text).wrap());
+            }
+        }
+        if !self.draft.templates.is_empty() {
+            ui.label(
+                egui::RichText::new("applied templates change the limits (S.P.E.C.I.A.L. ranges, budgets, skills); to take one back, close without saving")
+                    .weak(),
+            );
+        }
     }
 
     fn level_up_ui(&mut self, ui: &mut egui::Ui) {
@@ -638,6 +802,10 @@ impl Builder {
             }
             if used {
                 self.resistances_left -= 1;
+                if self.either_or {
+                    self.attack_dice_left = 0;
+                    self.either_or = false;
+                }
             }
         });
         if !self.draft.is_creature() {
@@ -884,6 +1052,10 @@ impl Builder {
         }
         if dice_used {
             self.attack_dice_left -= 1;
+            if self.either_or {
+                self.resistances_left = 0;
+                self.either_or = false;
+            }
         }
         if let Some((a, b)) = swap {
             self.draft.attacks.swap(a, b);

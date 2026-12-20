@@ -176,3 +176,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `NpcDraft` (serde): an editable NPC; `npc_draft` loads any NPC, `save_npc` saves as Custom (sourcebook 2): updates when the id is a custom NPC, otherwise inserts (characters get a uuid v7). `delete_custom_npc` never touches book NPCs. `limit_problems`, `budgets`, `derived` / `apply_derived`, `attack_tn`, `level_up` (+1 Wealth per 3 levels for characters), `to_block`.
 - Export file: `{"format": "fallout_2d20 npcs", "version": 1, "npcs": [...]}`; `import_npcs` always adds new custom NPCs, adding " (imported)" to a name already used by a custom NPC of the same kind.
 - `ability_library` (every NPC ability, first text per name), `perk_library`, `npc_families`.
+
+## Promotions, templates, conversions (2.2.1): `npc_templates.rs`, migration 0044
+- `NpcDraft::promotion` / `promote(Option<LegendaryAbility>)` / `add_legendary`; `template_blocked` / `apply_template(Template)`. Each returns notes for the builder. Ability texts are generic ("The mole rat ..." for creatures, the name for characters), written from docs/npc-rules.md; Stalker's +2 Initiative is part of `derived`.
+- `npc_creatures.templates` / `npc_characters.templates`: JSON list of template ids (NULL when none), also in the export file. They change the limits: Super Mutant (CHA / INT max 6, STR / END max 12, +4 S.P.E.C.I.A.L., skills max 4), Synth (STR / PER / INT max 11, +3), Scorched characters (CHA / INT 1, no budget, only five skills, no skill-point check, 0 Luck points), Alpha (its level always brings a Body / Mind point).
+- One template per NPC, one conversion per character (a character may have both, e.g. a Glowing ghoul); conversions need a non-mutated, non-robot "Human".

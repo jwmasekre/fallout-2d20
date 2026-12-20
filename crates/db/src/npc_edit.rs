@@ -120,6 +120,10 @@ pub struct NpcDraft {
     pub loot_note: Option<String>,
     #[serde(default)]
     pub caps: Option<String>,
+    /// Templates and conversions applied (`Template::id`); some change the
+    /// building limits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<String>,
 }
 
 impl NpcDraft {
@@ -172,6 +176,7 @@ impl NpcDraft {
             junk: None,
             loot_note: None,
             caps: None,
+            templates: Vec::new(),
         };
         if !creature {
             d.special = [5, 5, 5, 5, 5, 5, 5];
@@ -197,10 +202,11 @@ impl NpcDraft {
         let t = self.npc_type();
         if self.is_creature() {
             let big = self.has_ability("Big");
+            let stalker = if self.has_ability("Stalker") { 2 } else { 0 };
             let little = self.has_ability("Little");
             Derived {
                 health: rules::creature_health(self.body, self.level, t, big, little),
-                initiative: rules::creature_initiative(self.body, self.mind),
+                initiative: rules::creature_initiative(self.body, self.mind) + stalker,
                 defense: rules::creature_defense(big, little),
                 xp: rules::xp(self.level, t),
                 carry_weight: None,
@@ -209,14 +215,16 @@ impl NpcDraft {
             }
         } else {
             let [s, p, e, _c, _i, a, l] = self.special;
+            let stalker = if self.has_ability("Stalker") { 2 } else { 0 };
+            let scorched = self.has_template(crate::npc_templates::Template::Scorched);
             Derived {
                 health: rules::character_health(e, l, self.level, t),
-                initiative: rules::character_initiative(p, a, t),
+                initiative: rules::character_initiative(p, a, t) + stalker,
                 defense: rules::character_defense(a),
                 xp: rules::xp(self.level, t),
                 carry_weight: Some(rules::character_carry_weight(s)),
                 melee_bonus: rules::character_melee_bonus(s),
-                luck_points: rules::character_luck_points(l, t),
+                luck_points: if scorched { Some(0) } else { rules::character_luck_points(l, t) },
             }
         }
     }
@@ -276,7 +284,7 @@ impl NpcDraft {
                     out.push(format!("{name} {v} is outside {lo}-{hi}"));
                 }
             }
-            let budget = rules::creature_attribute_budget(self.level, t);
+            let budget = self.attribute_budget();
             if self.body + self.mind > budget {
                 out.push(format!("Body + Mind is {}, over {budget}", self.body + self.mind));
             }
@@ -284,14 +292,14 @@ impl NpcDraft {
                 out.push("creatures always have Melee".into());
             }
         } else {
-            let (lo, hi) = rules::CHARACTER_ATTRIBUTE_RANGE;
             for (i, v) in self.special.iter().enumerate() {
+                let (lo, hi) = self.special_range(i);
                 if *v < lo || *v > hi {
                     out.push(format!("{} {v} is outside {lo}-{hi}", SPECIAL_NAMES[i]));
                 }
             }
             let total: i64 = self.special.iter().sum();
-            let budget = rules::character_special_budget(self.level, t);
+            let budget = self.attribute_budget();
             if total > budget {
                 out.push(format!("S.P.E.C.I.A.L. total is {total}, over {budget}"));
             }
@@ -300,8 +308,11 @@ impl NpcDraft {
                 out.push(format!("{tags} tag skills, over {}", rules::tag_count(t)));
             }
             for (i, r) in self.skills.iter().enumerate() {
-                if *r > rules::CHARACTER_SKILL_MAX || *r < 0 {
-                    out.push(format!("{} {r} is outside 0-{}", SKILL_COLUMNS[i].1, rules::CHARACTER_SKILL_MAX));
+                if *r > self.skill_max() || *r < 0 {
+                    out.push(format!("{} {r} is outside 0-{}", SKILL_COLUMNS[i].1, self.skill_max()));
+                }
+                if (*r > 0 || self.tags[i]) && !self.skill_allowed(i) {
+                    out.push(format!("Scorched characters lose {}", SKILL_COLUMNS[i].1));
                 }
                 if self.tags[i] && *r < rules::TAG_RANK {
                     out.push(format!("tagged {} is below {}", SKILL_COLUMNS[i].1, rules::TAG_RANK));
@@ -309,7 +320,7 @@ impl NpcDraft {
             }
             let spent = rules::skill_points_spent(&self.skills, &self.tags);
             let points = rules::skill_points(self.special[4], self.level);
-            if spent > points {
+            if spent > points && !self.has_template(crate::npc_templates::Template::Scorched) {
                 out.push(format!("{spent} skill points spent, over {points}"));
             }
         }
@@ -344,13 +355,17 @@ impl NpcDraft {
         let t = self.npc_type();
         if self.is_creature() {
             Budgets {
-                attributes: rules::creature_attribute_budget(self.level, t) - self.body - self.mind,
+                attributes: self.attribute_budget() - self.body - self.mind,
                 skills: 0,
                 tags: 0,
             }
         } else {
             Budgets {
-                attributes: rules::character_special_budget(self.level, t) - self.special.iter().sum::<i64>(),
+                attributes: if self.has_template(crate::npc_templates::Template::Scorched) {
+                    0
+                } else {
+                    self.attribute_budget() - self.special.iter().sum::<i64>()
+                },
                 skills: rules::skill_points(self.special[4], self.level)
                     - rules::skill_points_spent(&self.skills, &self.tags),
                 tags: rules::tag_count(t) as i64 - self.tags.iter().filter(|t| **t).count() as i64,
@@ -519,6 +534,14 @@ fn json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
+fn templates_json(t: &[String]) -> Option<String> {
+    if t.is_empty() {
+        None
+    } else {
+        serde_json::to_string(t).ok()
+    }
+}
+
 fn json_list<T: for<'de> Deserialize<'de>>(text: Option<String>) -> Vec<T> {
     text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
@@ -570,6 +593,7 @@ impl Db {
                 d.salvage = r.get("salvage");
                 d.junk = r.get("junk");
                 d.caps = r.get("caps");
+                d.templates = json_list(r.get("templates"));
             }
             NpcKind::Character => {
                 let r = sqlx::query("SELECT * FROM npc_characters WHERE id = ?1").bind(id).fetch_one(self.pool()).await?;
@@ -607,6 +631,7 @@ impl Db {
                 d.salvage = r.get("salvage");
                 d.loot_note = r.get("loot_note");
                 d.caps = r.get("caps");
+                d.templates = json_list(r.get("templates"));
                 let tags: Vec<String> = json_list(r.get("tag_skills"));
                 if let Some(s) = sqlx::query("SELECT * FROM npc_character_special WHERE npc_character_id = ?1")
                     .bind(id)
@@ -663,14 +688,15 @@ impl Db {
                     other = ?9, defense = ?10, initiative = ?11, health = ?12, phys_dr = ?13, enrg_dr = ?14, rads_dr = ?15, \
                     pois_dr = ?16, attacks = ?17, abilities = ?18, butcher = ?19, salvage = ?20, caps = ?21, junk = ?22, \
                     inventory = ?23, sourcebook_id = ?24, xp = ?25, description = ?26, family = ?27, family_text = ?28, \
-                    defense_note = ?29, dr_note = ?30, options = ?31, items = ?32, rank = ?33";
+                    defense_note = ?29, dr_note = ?30, options = ?31, items = ?32, rank = ?33, templates = ?34";
                 let query = match &existing {
-                    Some(_) => format!("UPDATE npc_creatures SET {sql_cols} WHERE id = ?34"),
+                    Some(_) => format!("UPDATE npc_creatures SET {sql_cols} WHERE id = ?35"),
                     None => "INSERT INTO npc_creatures (name, lvl, type, keywords, body, mind, melee, guns, other, defense, \
                         initiative, health, phys_dr, enrg_dr, rads_dr, pois_dr, attacks, abilities, butcher, salvage, caps, junk, \
-                        inventory, sourcebook_id, xp, description, family, family_text, defense_note, dr_note, options, items, rank) \
+                        inventory, sourcebook_id, xp, description, family, family_text, defense_note, dr_note, options, items, rank, \
+                        templates) \
                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, \
-                        ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)"
+                        ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34)"
                         .to_string(),
                 };
                 let mut q = sqlx::query(&query)
@@ -706,7 +732,8 @@ impl Db {
                     .bind(blank(&draft.dr_note))
                     .bind(json(&draft.options))
                     .bind(json(&draft.items))
-                    .bind(blank(&draft.rank_override));
+                    .bind(blank(&draft.rank_override))
+                    .bind(templates_json(&draft.templates));
                 if let Some(id) = &existing {
                     q = q.bind(id.parse::<i64>().unwrap_or(-1));
                 }
@@ -728,7 +755,7 @@ impl Db {
                     "id", "name", "lvl", "type", "keywords", "rads_dr", "poison_dr", "phys_dr", "enrg_dr", "attacks",
                     "abilities", "caps", "inventory", "sourcebook_id", "xp", "description", "family", "family_text", "health",
                     "initiative", "defense", "defense_note", "dr_note", "carry_weight", "melee_bonus", "luck_points",
-                    "tag_skills", "salvage", "loot_note", "options", "special_note", "health_note",
+                    "tag_skills", "salvage", "loot_note", "options", "special_note", "health_note", "templates",
                 ]
                 .into_iter()
                 .map(String::from)
@@ -774,7 +801,8 @@ impl Db {
                     .bind(blank(&draft.loot_note))
                     .bind(json(&draft.options))
                     .bind(blank(&draft.special_note))
-                    .bind(blank(&draft.health_note));
+                    .bind(blank(&draft.health_note))
+                    .bind(templates_json(&draft.templates));
                 for i in 0..6 {
                     q = q.bind(draft.phys_loc[i]).bind(draft.enrg_loc[i]).bind(draft.rads_loc[i]);
                 }

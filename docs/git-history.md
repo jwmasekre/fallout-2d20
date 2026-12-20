@@ -548,3 +548,10 @@ $ git commit -m "tag-release.ps1: build, try out and zip the Windows release"
 $ git push origin main
 (in your folder: your edit to the script was stashed, then the bundle merged)
 $ git stash push -m "my packaging lines for tag-release.ps1" -- tools/tag-release.ps1
+
+## 2026-12-20: 2.2.1 promotions, templates and conversions (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.2.1: NPC promotions, templates and conversions"
+$ git push origin main
+(brought to your folder with a bundle)
