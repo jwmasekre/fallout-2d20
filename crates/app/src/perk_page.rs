@@ -89,28 +89,7 @@ pub fn show(ui: &mut egui::Ui, view: &PerkView, filter: &mut PerkFilter) -> Opti
     ui.add_space(px(ui, 6.0));
 
     // ---- filters
-    ui.horizontal_wrapped(|ui| {
-        let mut show_taken = filter.show_taken;
-        if ui.checkbox(&mut show_taken, "show taken").changed() {
-            filter.set_show_taken(show_taken);
-        }
-        let mut only_taken = filter.only_taken;
-        if ui.checkbox(&mut only_taken, "only taken").changed() {
-            filter.set_only_taken(only_taken);
-        }
-        ui.checkbox(&mut filter.only_eligible, "only eligible");
-        ui.checkbox(&mut filter.only_flagged, "only flagged");
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("requires:");
-        for a in Attribute::ALL {
-            let mut on = filter.attribute(a);
-            if ui.checkbox(&mut on, a.abbreviation()).changed() {
-                filter.set_attribute(a, on);
-            }
-        }
-        ui.checkbox(&mut filter.no_requirement, "X");
-    });
+    filter_ui(ui, filter);
     legend(ui);
     ui.separator();
 
@@ -148,10 +127,36 @@ pub fn show(ui: &mut egui::Ui, view: &PerkView, filter: &mut PerkFilter) -> Opti
     action
 }
 
+/// The filter boxes: taken / eligible / flagged, and the attribute boxes.
+pub fn filter_ui(ui: &mut egui::Ui, filter: &mut PerkFilter) {
+    ui.horizontal_wrapped(|ui| {
+        let mut show_taken = filter.show_taken;
+        if ui.checkbox(&mut show_taken, "show taken").changed() {
+            filter.set_show_taken(show_taken);
+        }
+        let mut only_taken = filter.only_taken;
+        if ui.checkbox(&mut only_taken, "only taken").changed() {
+            filter.set_only_taken(only_taken);
+        }
+        ui.checkbox(&mut filter.only_eligible, "only eligible");
+        ui.checkbox(&mut filter.only_flagged, "only flagged");
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("requires:");
+        for a in Attribute::ALL {
+            let mut on = filter.attribute(a);
+            if ui.checkbox(&mut on, a.abbreviation()).changed() {
+                filter.set_attribute(a, on);
+            }
+        }
+        ui.checkbox(&mut filter.no_requirement, "X");
+    });
+}
+
 /// What a perk card is tinted for. The tints are see-through, so they sit
 /// on top of whichever theme is active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CardState {
+pub enum CardState {
     /// Taken at least once.
     Taken,
     /// Could be taken now.
@@ -164,10 +169,10 @@ enum CardState {
     Invalid,
 }
 
-const FLAGGED_STROKE: egui::Color32 = egui::Color32::from_rgb(230, 190, 60);
+pub const FLAGGED_STROKE: egui::Color32 = egui::Color32::from_rgb(230, 190, 60);
 
 impl CardState {
-    fn fill(self) -> egui::Color32 {
+    pub fn fill(self) -> egui::Color32 {
         match self {
             CardState::Taken => egui::Color32::from_rgba_unmultiplied(70, 190, 100, 26),
             CardState::Eligible => egui::Color32::from_rgba_unmultiplied(80, 150, 230, 20),
@@ -177,7 +182,7 @@ impl CardState {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             CardState::Taken => "taken",
             CardState::Eligible => "eligible",
@@ -188,7 +193,7 @@ impl CardState {
     }
 }
 
-fn legend(ui: &mut egui::Ui) {
+pub fn legend(ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.label("key:");
         for state in [CardState::Taken, CardState::Eligible, CardState::NoPicks, CardState::Blocked, CardState::Invalid] {

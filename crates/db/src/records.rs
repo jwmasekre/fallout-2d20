@@ -1333,6 +1333,23 @@ impl Db {
         Ok(())
     }
 
+    /// Flags (or unflags) a perk for a character.
+    pub async fn set_flagged(&self, id: &str, perk_id: i64, on: bool) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM flagged_perks WHERE character_id = ?1 AND perk_id = ?2")
+            .bind(id)
+            .bind(perk_id)
+            .execute(&self.pool)
+            .await?;
+        if on {
+            sqlx::query("INSERT INTO flagged_perks (character_id, perk_id) VALUES (?1, ?2)")
+                .bind(id)
+                .bind(perk_id)
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Saves hunger, thirst, sleep, exposure and their Fatigue.
     pub async fn set_needs(&self, id: &str, needs: &fallout_core::Needs) -> Result<(), DbError> {
         let sets: Vec<String> = NEED_COLUMNS.iter().enumerate().map(|(i, c)| format!("{c} = ?{}", i + 1)).collect();

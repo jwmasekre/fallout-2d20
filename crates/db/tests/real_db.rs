@@ -757,6 +757,8 @@ async fn fatigue_addictions_and_diseases_are_kept() {
     assert_eq!(c.core_diseases().len(), 20);
     db.add_disease(&id, c.diseases[2].id).await.unwrap();
     db.add_disease(&id, c.diseases[4].id).await.unwrap();
+    db.add_disease(&id, c.diseases[4].id).await.unwrap(); // once only
+    assert_eq!(db.load_character(&id).await.unwrap().diseases.len(), 2);
     db.remove_disease(&id, 0).await.unwrap();
     let r = db.load_character(&id).await.unwrap();
     assert_eq!(r.diseases, vec![c.diseases[4].id]);

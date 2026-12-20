@@ -265,6 +265,8 @@ fn diseases_ui(
 ) {
     let c = view.conditions;
     let disease = |id: i64| c.diseases.iter().find(|d| d.id == id);
+    // a disease the character already has can't be caught again
+    let has = |id: i64| view.record.diseases.contains(&id);
     if view.record.diseases.is_empty() {
         ui.label("no diseases");
     }
@@ -302,7 +304,9 @@ fn diseases_ui(
         if let Some((roll, id)) = *rolled {
             if let Some(d) = disease(id) {
                 ui.label(format!("rolled {roll}: {}", d.name));
-                if ui.button("apply").clicked() {
+                if has(id) {
+                    ui.label(egui::RichText::new("(already has it)").weak());
+                } else if ui.button("apply").clicked() {
                     *action = Some(ConditionAction::AddDisease(id));
                     *rolled = None;
                 }
@@ -318,10 +322,12 @@ fn diseases_ui(
         let shown = pick.and_then(disease).map(|d| d.name.clone()).unwrap_or_else(|| "or pick one".to_string());
         egui::ComboBox::from_id_salt("disease_pick").selected_text(shown).show_ui(ui, |ui| {
             for d in &c.diseases {
-                ui.selectable_value(pick, Some(d.id), d.name.as_str());
+                ui.add_enabled_ui(!has(d.id), |ui| {
+                    ui.selectable_value(pick, Some(d.id), d.name.as_str());
+                });
             }
         });
-        if ui.add_enabled(pick.is_some(), egui::Button::new("apply")).clicked() {
+        if ui.add_enabled(pick.is_some_and(|p| !has(p)), egui::Button::new("apply")).clicked() {
             if let Some(id) = pick.take() {
                 *action = Some(ConditionAction::AddDisease(id));
             }

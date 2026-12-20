@@ -1830,6 +1830,8 @@ impl Creation {
         };
         let action = egui::ScrollArea::vertical()
             .auto_shrink([false, false])
+            // at the bottom, opening a perk keeps the view at the new bottom
+            .stick_to_bottom(true)
             .show(ui, |ui| sheet_page::show(ui, &view))
             .inner;
         let mut todo: Option<SheetAction> = None;
@@ -2047,8 +2049,22 @@ impl Creation {
                             }
                             _ => {}
                         }
-                        // an addictive one asks for the addiction roll
-                        if info.addiction > 0 {
+                        // an addictive one asks for the addiction roll, unless the
+                        // character already has that addiction
+                        let kind = self.conditions.addiction_of.get(&cid).copied();
+                        let already = record
+                            .addictions
+                            .iter()
+                            .any(|c| *c == cid || (kind.is_some() && self.conditions.addiction_of.get(c).copied() == kind));
+                        if info.addiction > 0 && already {
+                            let name = self
+                                .conditions
+                                .addiction_type_of(cid)
+                                .map(|t| t.name.clone())
+                                .unwrap_or_else(|| format!("{} addiction", info.name));
+                            self.sheet_note = Some(format!("already has {name}: no addiction roll"));
+                        }
+                        if info.addiction > 0 && !already {
                             let chem_resistant = record
                                 .perks
                                 .iter()
@@ -2115,6 +2131,15 @@ impl Creation {
             SheetAction::EditItems => {
                 self.items_window = Some(ItemsState::new(Mode::Items));
                 Ok(())
+            }
+            SheetAction::PieceDamage { index, lost } => {
+                let r = runtime.block_on(db.set_apparel_damage(&id, index, lost));
+                if r.is_ok() {
+                    if let Some(a) = record.apparel.get_mut(index) {
+                        a.health_lost = lost.max(0);
+                    }
+                }
+                r
             }
             SheetAction::EditFrame(i) => {
                 self.frame_window = Some(i);
@@ -2425,6 +2450,7 @@ impl Creation {
             return;
         }
         let books = self.enabled_books();
+        let mut flag_toggle: Option<(i64, bool)> = None;
         let (cancel, updated) = {
             let (Some(flow), Some(record)) = (self.level_flow.as_mut(), self.sheet.as_ref()) else {
                 return;
@@ -2432,6 +2458,14 @@ impl Creation {
             let fctx = FlowCtx { record, perks: &self.catalog.perks, books: &books };
             match levelup_flow::show(ctx, &fctx, flow) {
                 FlowResult::Open => (false, None),
+                FlowResult::ToggleFlag(perk) => {
+                    let on = !record.flagged.contains(&perk);
+                    match runtime.block_on(db.set_flagged(&record.id, perk, on)) {
+                        Ok(()) => flag_toggle = Some((perk, on)),
+                        Err(e) => self.sheet_note = Some(format!("could not save the flag: {e}")),
+                    }
+                    (false, None)
+                }
                 FlowResult::Cancel => (true, None),
                 FlowResult::Apply => match levelup_flow::apply(record, flow) {
                     Ok(done) => (false, Some((done, flow.new_level))),
@@ -2442,6 +2476,12 @@ impl Creation {
                 },
             }
         };
+        if let (Some((perk, on)), Some(record)) = (flag_toggle, self.sheet.as_mut()) {
+            record.flagged.retain(|p| *p != perk);
+            if on {
+                record.flagged.push(perk);
+            }
+        }
         if cancel {
             self.level_flow = None;
         }
@@ -2497,7 +2537,9 @@ impl Creation {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| match dialog {
                 SheetDialog::Notes(text) => {
-                    ui.add(egui::TextEdit::multiline(text).desired_rows(10).desired_width(px(ui, 480.0)));
+                    // twice the old 10 rows by 480, but never wider than the screen
+                    let width = px(ui, 960.0).min(ui.ctx().screen_rect().width() * 0.85);
+                    ui.add(egui::TextEdit::multiline(text).desired_rows(20).desired_width(width));
                     ui.horizontal(|ui| {
                         if ui.button("save").clicked() {
                             match runtime.block_on(db.set_notes(&id, text)) {

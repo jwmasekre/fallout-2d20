@@ -86,6 +86,8 @@ fn skill_short(skill: Skill) -> &'static str {
 /// Widest line in the qualities column: "Close Quarters" plus a comma and
 /// a space.
 const QUALITY_LINE: usize = 16;
+/// Widest line of the effects column.
+const EFFECT_LINE: usize = 12;
 
 /// Widest line of a weapon's name in the table (prefixes from mods make
 /// names like "Hair Trigger Long High Capacity 25mm Grenade APW").
@@ -315,7 +317,7 @@ fn weapon_rows(
             tn,
             tagged,
             damage,
-            effects: effects.join(", "),
+            effects: wrap_list(&effects, EFFECT_LINE),
             damage_type: modded.damage_type.clone(),
             rate: (modded.rate + bonus.rate as i64).to_string(),
             range: if modded.range.is_empty() { "-".to_string() } else { modded.range.clone() },
@@ -371,11 +373,32 @@ pub fn weapons_table(
             if buttons {
                 ui.label("");
             }
+            // right-aligned: TN, damage, rate, range, weight; centred:
+            // skill, T, type (the font is monospaced, so by padding)
+            use crate::widgets::{pad_center, pad_right, text_width};
+            let width = |head: &'static str, cells: Vec<&str>| text_width(cells.into_iter().chain([head]));
+            let w_skill = width("skill", rows.iter().map(|r| r.skill.as_str()).collect());
+            let w_tn = width("TN", rows.iter().map(|r| r.tn.as_str()).collect());
+            let w_damage = width("damage", rows.iter().map(|r| r.damage.as_str()).collect());
+            let w_type = width("type", rows.iter().map(|r| r.damage_type.as_str()).collect());
+            let w_rate = width("rate", rows.iter().map(|r| r.rate.as_str()).collect());
+            let w_range = width("range", rows.iter().map(|r| r.range.as_str()).collect());
+            let w_weight = width("wgt", rows.iter().map(|r| r.weight.as_str()).collect());
             for head in [
-                "weapon", "skill", "TN", "T", "damage", "effects", "type", "rate", "range",
-                "qualities", "ammo", "weight",
+                "weapon".to_string(),
+                pad_center("skill", w_skill),
+                pad_right("TN", w_tn),
+                "T".to_string(),
+                pad_right("damage", w_damage),
+                "effects".to_string(),
+                pad_center("type", w_type),
+                pad_right("rate", w_rate),
+                pad_right("range", w_range),
+                "qualities".to_string(),
+                "ammo".to_string(),
+                pad_right("wgt", w_weight),
             ] {
-                ui.label(crate::widgets::header(ui, head));
+                ui.label(crate::widgets::header(ui, &head));
             }
             ui.end_row();
             for (i, row) in rows.iter().enumerate() {
@@ -398,17 +421,17 @@ pub fn weapons_table(
                 if !row.mods.is_empty() {
                     let _ = name.on_hover_text(&row.mods);
                 }
-                ui.label(&row.skill);
-                ui.label(&row.tn);
-                ui.label(if row.tagged { "*" } else { "" });
-                ui.label(&row.damage);
+                ui.label(pad_center(&row.skill, w_skill));
+                ui.label(pad_right(&row.tn, w_tn));
+                ui.label(if row.tagged { "*" } else { " " });
+                ui.label(pad_right(&row.damage, w_damage));
                 ui.label(&row.effects);
-                ui.label(&row.damage_type);
-                ui.label(&row.rate);
-                ui.label(&row.range);
+                ui.label(pad_center(&row.damage_type, w_type));
+                ui.label(pad_right(&row.rate, w_rate));
+                ui.label(pad_right(&row.range, w_range));
                 ui.label(&row.qualities);
                 ui.label(&row.ammo);
-                ui.label(&row.weight);
+                ui.label(pad_right(&row.weight, w_weight));
                 ui.end_row();
             }
         });
@@ -597,7 +620,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
             })
             .collect::<Vec<_>>()
     };
-    inv_table(ui, "ammo", "ammo", stack_rows(&v.inventory.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "quantity");
+    inv_table(ui, "ammo", "ammo", stack_rows(&v.inventory.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "qty");
     let worn_ids: Vec<i64> = v
         .loadout
         .equipped
@@ -617,13 +640,13 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
             )
         })
         .collect();
-    inv_table(ui, "apparel", "apparel", apparel_rows, "equipped");
+    inv_table(ui, "apparel", "apparel", apparel_rows, "eq?");
     inv_table(
         ui,
         "consumables",
         "consumable",
         stack_rows(&v.inventory.consumables, &v.names.consumables, &v.details.consumable_weight, "consumable"),
-        "quantity",
+        "qty",
     );
     let module_rows: Vec<(String, String, String)> = v
         .inventory
@@ -637,8 +660,8 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
             )
         })
         .collect();
-    inv_table(ui, "modules", "module", module_rows, "quantity");
-    inv_table(ui, "gear", "gear", stack_rows(&v.inventory.gear, &v.names.gear, &v.details.gear_weight, "gear"), "quantity");
+    inv_table(ui, "modules", "module", module_rows, "qty");
+    inv_table(ui, "gear", "gear", stack_rows(&v.inventory.gear, &v.names.gear, &v.details.gear_weight, "gear"), "qty");
     if !v.inventory.misc.is_empty() {
         ui.add_space(px(ui, 4.0));
         ui.label(egui::RichText::new("misc").strong());

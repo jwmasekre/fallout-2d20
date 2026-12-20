@@ -318,3 +318,18 @@ $ git commit -m "1.8.2: power armor piece health, legendary effects applied, cus
 $ git push
 (brought to your folder with a bundle, as before)
 
+## 2026-12-19: bringing 1.8.2 into your folder
+
+Your 1.8.1 build had changed Cargo.lock (version numbers only), which blocked the merge, so I put it back first:
+
+$ git diff Cargo.lock              (checked: only 1.8.0 -> 1.8.1)
+$ git checkout -- Cargo.lock       (put back the committed copy)
+$ git merge --ff-only FETCH_HEAD
+
+## 2026-12-19: sheet polish and level-up perks, 1.8.3 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.8.3: tighter tables, power armor health on the DR blocks, level-up perk filters and flags"
+$ git push
+(brought to your folder with a bundle; your build's Cargo.lock again only had the version changed, so it was put back first with git checkout -- Cargo.lock)
+

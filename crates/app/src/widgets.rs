@@ -56,7 +56,28 @@ pub fn special_strip(ui: &mut egui::Ui, values: &[(Attribute, i32)]) {
 /// Column widths shared by every inventory table, so the name, weight and
 /// last columns line up from one table to the next.
 pub fn inv_widths(ui: &egui::Ui) -> [f32; 3] {
-    [px(ui, 300.0), px(ui, 80.0), px(ui, 110.0)]
+    let (weight, last) = (px(ui, 45.0), px(ui, 70.0));
+    // the name column gives way in a narrow (two-column) inventory, leaving
+    // room for the weight, the last column and a few buttons
+    let name = px(ui, 300.0).min(ui.available_width() - weight - last - px(ui, 140.0)).max(px(ui, 140.0));
+    [name, weight, last]
+}
+
+// The font is monospaced, so columns are aligned by padding their text.
+
+/// Characters in the longest line of any of these.
+pub fn text_width<'a>(cells: impl IntoIterator<Item = &'a str>) -> usize {
+    cells.into_iter().flat_map(|c| c.lines()).map(|l| l.chars().count()).max().unwrap_or(0)
+}
+
+/// Each line padded on the left to `width` characters (right-aligned).
+pub fn pad_right(text: &str, width: usize) -> String {
+    text.lines().map(|l| format!("{l:>width$}")).collect::<Vec<_>>().join("\n")
+}
+
+/// Each line padded on both sides to `width` characters (centred).
+pub fn pad_center(text: &str, width: usize) -> String {
+    text.lines().map(|l| format!("{l:^width$}")).collect::<Vec<_>>().join("\n")
 }
 
 /// Puts a widget in a cell of at least `width`.
@@ -77,16 +98,20 @@ pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, St
         return;
     }
     let [name_w, weight_w, last_w] = inv_widths(ui);
+    // weight and quantity right-aligned, "eq?" centred
+    let ww = text_width(rows.iter().map(|r| r.1.as_str()).chain(["wgt"]));
+    let lw = text_width(rows.iter().map(|r| r.2.as_str()).chain([third]));
+    let last_cell = |t: &str| if third == "eq?" { pad_center(t, lw) } else { pad_right(t, lw) };
     ui.add_space(px(ui, 4.0));
     egui::Grid::new(("shared_inv", id)).num_columns(3).striped(true).show(ui, |ui| {
         fixed_cell(ui, name_w, |ui| {
             ui.label(header(ui, title));
         });
         fixed_cell(ui, weight_w, |ui| {
-            ui.label(header(ui, "weight"));
+            ui.label(header(ui, &pad_right("wgt", ww)));
         });
         fixed_cell(ui, last_w, |ui| {
-            ui.label(header(ui, third));
+            ui.label(header(ui, &last_cell(third)));
         });
         ui.end_row();
         for (name, weight, last) in rows {
@@ -94,10 +119,10 @@ pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, St
                 ui.label(name);
             });
             fixed_cell(ui, weight_w, |ui| {
-                ui.label(weight);
+                ui.label(pad_right(&weight, ww));
             });
             fixed_cell(ui, last_w, |ui| {
-                ui.label(last);
+                ui.label(last_cell(&last));
             });
             ui.end_row();
         }
@@ -141,4 +166,17 @@ pub fn header(ui: &egui::Ui, text: &str) -> egui::RichText {
         .strong()
         .color(visuals.panel_fill)
         .background_color(visuals.strong_text_color())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padding_aligns_columns() {
+        assert_eq!(text_width(["12", "wgt", "1\n1234"]), 4);
+        assert_eq!(pad_right("7", 3), "  7");
+        assert_eq!(pad_center("*", 3), " * ");
+        assert_eq!(pad_right("a\nbb", 2), " a\nbb");
+    }
 }

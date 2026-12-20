@@ -79,6 +79,8 @@ pub enum SheetAction {
     EditFrame(usize),
     WeaponLegendary(usize),
     ApparelLegendary(usize),
+    /// Damage taken by a power armor piece (apparel index), from the DR block.
+    PieceDamage { index: usize, lost: i64 },
 }
 
 /// [-] 3/5 [+]
@@ -104,32 +106,56 @@ fn resistance(value: i32) -> String {
 }
 
 /// One damage resistance block, three lines: the limb, its resistances, and
-/// what is worn on it.
-fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) {
+/// what is worn on it. In power armor the third line is the frame's piece
+/// with its health and damage / repair steppers.
+fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) -> Option<SheetAction> {
+    let mut action = None;
     ui.group(|ui| {
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
-        ui.label(egui::RichText::new(limb.name()).strong());
-        let r = defences(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
-        ui.label(format!(
-            "P: {}  E: {}  R: {}",
-            r.physical,
-            r.energy,
-            resistance(r.radiation)
-        ));
-        let worn: Vec<&str> = v
-            .worn
-            .iter()
-            .filter(|p| p.covers.contains(&limb))
-            .map(|p| p.name.as_str())
-            .collect();
-        if worn.is_empty() {
-            ui.label(egui::RichText::new("-").weak());
-        } else {
-            ui.label(worn.join(", "));
-        }
+            ui.label(egui::RichText::new(limb.name()).strong());
+            let r = defences(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
+            ui.label(format!("P: {}  E: {}  R: {}", r.physical, r.energy, resistance(r.radiation)));
+            let d = v.details;
+            let rec = v.record;
+            if let Some(frame) = d.frame_worn(&rec.apparel) {
+                let piece = rec.apparel.iter().enumerate().find(|(_, a)| {
+                    a.on_frame == Some(frame) && d.apparel.get(&a.apparel_id).is_some_and(|p| p.covers.contains(&limb))
+                });
+                match piece {
+                    Some((i, a)) => {
+                        let name = v.names.apparel.get(&a.apparel_id).cloned().unwrap_or_default();
+                        let (now, max) = (d.piece_current_health(a), d.piece_health(a));
+                        crate::widgets::centered_row(ui, &format!("pa_health_{i}"), |ui| {
+                            if d.piece_broken(a) {
+                                ui.colored_label(egui::Color32::from_rgb(255, 150, 110), format!("{name} (broken)"));
+                            } else {
+                                ui.label(name);
+                            }
+                            if ui.add_enabled(now > 0, egui::Button::new("-").small()).on_hover_text("damage").clicked() {
+                                action = Some(SheetAction::PieceDamage { index: i, lost: a.health_lost + 1 });
+                            }
+                            ui.label(format!("{now}/{max}"));
+                            if ui.add_enabled(now < max, egui::Button::new("+").small()).on_hover_text("repair").clicked() {
+                                action = Some(SheetAction::PieceDamage { index: i, lost: (a.health_lost - 1).max(0) });
+                            }
+                        });
+                    }
+                    None => {
+                        ui.label(egui::RichText::new("no piece").weak());
+                    }
+                }
+                return;
+            }
+            let worn: Vec<&str> = v.worn.iter().filter(|p| p.covers.contains(&limb)).map(|p| p.name.as_str()).collect();
+            if worn.is_empty() {
+                ui.label(egui::RichText::new("-").weak());
+            } else {
+                ui.label(worn.join(", "));
+            }
         });
     });
+    action
 }
 
 /// Which of three columns a row of `count` blocks uses: one block in the
@@ -144,7 +170,8 @@ fn block_columns(count: usize) -> &'static [usize] {
 }
 
 /// The limbs on a 3 by 4 grid.
-fn limb_grid(ui: &mut egui::Ui, v: &SheetView) {
+fn limb_grid(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
+    let mut action = None;
     let active = Limb::active_for(v.facts.kind());
     let rows: [&[Limb]; 4] = [
         &[Limb::Head, Limb::Optics],
@@ -160,10 +187,13 @@ fn limb_grid(ui: &mut egui::Ui, v: &SheetView) {
         let places = block_columns(shown.len());
         ui.columns(3, |cols| {
             for (limb, column) in shown.iter().zip(places.iter()) {
-                limb_block(&mut cols[*column], v, *limb);
+                if let Some(a) = limb_block(&mut cols[*column], v, *limb) {
+                    action = Some(a);
+                }
             }
         });
     }
+    action
 }
 
 /// A table whose last column is an equip toggle. Returns the row clicked.
@@ -213,6 +243,7 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
         return None;
     }
     let [name_w, weight_w, last_w] = inv_widths(ui);
+    let ww = crate::widgets::text_width(rows.iter().map(|r| r.weight.as_str()).chain(["wgt"]));
     let any_buttons = rows.iter().any(|r| !r.buttons.is_empty());
     let mut clicked = None;
     ui.add_space(px(ui, 4.0));
@@ -221,10 +252,10 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
             ui.label(header(ui, title));
         });
         fixed_cell(ui, weight_w, |ui| {
-            ui.label(header(ui, "weight"));
+            ui.label(header(ui, &crate::widgets::pad_right("wgt", ww)));
         });
         fixed_cell(ui, last_w, |ui| {
-            ui.label(header(ui, "equipped"));
+            ui.label(header(ui, "eq?"));
         });
         if any_buttons {
             ui.label("");
@@ -239,7 +270,7 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
                 }
             });
             fixed_cell(ui, weight_w, |ui| {
-                ui.label(row.weight.as_str());
+                ui.label(crate::widgets::pad_right(&row.weight, ww));
             });
             fixed_cell(ui, last_w, |ui| match row.toggle {
                 Toggle::Check => {
@@ -252,8 +283,11 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
                         clicked = Some(EquipClick::Toggle(i));
                     }
                 }
-                Toggle::Locked(text) => {
-                    ui.label(egui::RichText::new(text).weak());
+                Toggle::Locked(why) => {
+                    // a greyed-out box, ticked while the frame it sits on is worn
+                    let _ = ui
+                        .add_enabled(false, egui::SelectableLabel::new(row.equipped, if row.equipped { "[x]" } else { "[ ]" }))
+                        .on_disabled_hover_text(why);
                 }
             });
             if any_buttons {
@@ -490,7 +524,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             });
         });
         ui.add_space(px(ui, 6.0));
-        limb_grid(ui, v);
+        if let Some(a) = limb_grid(ui, v) {
+            action = a;
+        }
     };
     if side_by_side {
         let skills_width = px(ui, 260.0).min(ui.available_width() * 0.4);
@@ -556,128 +592,31 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             }
         }
     });
-    let inv_table = |ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, String, String)>, third: &str| {
-        crate::widgets::inv_table(ui, id, title, rows, third)
-    };
-    let name_of = |map: &HashMap<i64, String>, id: i64, what: &str| {
-        map.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"))
-    };
-    let stack_rows = |items: &[(i64, u32)], names: &HashMap<i64, String>, weights: &HashMap<i64, i64>, what: &str| {
-        items
-            .iter()
-            .map(|(id, qty)| {
-                (
-                    name_of(names, *id, what),
-                    weights.get(id).copied().unwrap_or(0).to_string(),
-                    qty.to_string(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    inv_table(ui, "ammo", "ammo", stack_rows(&r.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "quantity");
-    // apparel grouped by type, each group its own table
-    for kind in [
-        ApparelKind::Armor,
-        ApparelKind::PowerArmor,
-        ApparelKind::RobotArmor,
-        ApparelKind::Headgear,
-        ApparelKind::Outfit,
-        ApparelKind::Clothing,
-    ] {
-        let mut indexes: Vec<usize> = Vec::new();
-        let mut rows: Vec<EquipRow> = Vec::new();
-        for (i, a) in r.apparel.iter().enumerate() {
-            let this_kind = v.details.apparel.get(&a.apparel_id).map(|p| p.kind);
-            if this_kind != Some(kind) {
-                continue;
-            }
-            indexes.push(i);
-            rows.push(apparel_row(v, a));
-        }
-        if let Some(a) = apparel_click(equip_table(ui, kind.label(), kind.label(), &rows), &indexes) {
-            action = a;
-        }
-    }
-    // anything whose type is not known is still listed
-    let unknown: Vec<usize> = (0..r.apparel.len())
-        .filter(|i| !v.details.apparel.contains_key(&r.apparel[*i].apparel_id))
-        .collect();
-    let unknown_rows: Vec<EquipRow> = unknown.iter().map(|i| apparel_row(v, &r.apparel[*i])).collect();
-    if let Some(a) = apparel_click(equip_table(ui, "other", "apparel", &unknown_rows), &unknown) {
-        action = a;
-    }
-    if let Some(note) = v.equip_note {
-        ui.colored_label(egui::Color32::from_rgb(255, 190, 80), note);
-    }
-    // consumables, each with a use button
-    if !r.consumables.is_empty() {
-        let [name_w, weight_w, last_w] = inv_widths(ui);
-        ui.add_space(px(ui, 4.0));
-        egui::Grid::new("sheet_consumables").num_columns(4).striped(true).show(ui, |ui| {
-            fixed_cell(ui, name_w, |ui| {
-                ui.label(header(ui, "consumable"));
-            });
-            fixed_cell(ui, weight_w, |ui| {
-                ui.label(header(ui, "weight"));
-            });
-            fixed_cell(ui, last_w, |ui| {
-                ui.label(header(ui, "quantity"));
-            });
-            ui.label("");
-            ui.end_row();
-            for (id, qty) in &r.consumables {
-                let info = v.consumables.get(id);
-                fixed_cell(ui, name_w, |ui| {
-                    let label = ui.label(name_of(&v.names.consumables, *id, "consumable"));
-                    if let Some(info) = info {
-                        let mut what: Vec<String> = Vec::new();
-                        if info.heals > 0 {
-                            what.push(format!("heals {}", info.heals));
-                        }
-                        if info.rads > 0 {
-                            what.push(format!("{} rads", info.rads));
-                        }
-                        what.extend(info.effects.iter().cloned());
-                        if !what.is_empty() {
-                            let _ = label.on_hover_text(format!("{} ({})", what.join(", "), fallout_core::duration_label(&info.duration)));
-                        }
-                    }
-                });
-                fixed_cell(ui, weight_w, |ui| {
-                    ui.label(v.details.consumable_weight.get(id).copied().unwrap_or(0).to_string());
-                });
-                fixed_cell(ui, last_w, |ui| {
-                    ui.label(qty.to_string());
-                });
-                if ui.add_enabled(*qty > 0 && info.is_some(), egui::Button::new("use")).clicked() {
-                    action = SheetAction::UseConsumable(*id);
-                }
-                ui.end_row();
+    // two columns (everything else | apparel) or one, as toggled below
+    let split_key = egui::Id::new("sheet_split_inventory");
+    let split = ui.data_mut(|d| *d.get_persisted_mut_or_default::<bool>(split_key));
+    if split {
+        ui.columns(2, |cols| {
+            let left = {
+                let ui = &mut cols[0];
+                let a = ammo_items(ui, v);
+                other_items(ui, v).or(a)
+            };
+            let right = apparel_items(&mut cols[1], v);
+            if let Some(a) = right.or(left) {
+                action = a;
             }
         });
-    }
-    let module_rows: Vec<EquipRow> = r
-        .modules
-        .iter()
-        .map(|m| EquipRow {
-            name: name_of(&v.names.robot_modules, m.module_id, "module"),
-            weight: v.details.module_weight.get(&m.module_id).copied().unwrap_or(0).to_string(),
-            equipped: m.equipped,
-            toggle: Toggle::Check,
-            buttons: Vec::new(),
-            hover: String::new(),
-        })
-        .collect();
-    if let Some(EquipClick::Toggle(i)) = equip_table(ui, "modules", "module", &module_rows) {
-        action = SheetAction::ToggleModule(i);
-    }
-    inv_table(ui, "gear", "gear", stack_rows(&r.gear, &v.names.gear, &v.details.gear_weight, "gear"), "quantity");
-    inv_table(ui, "mods", "mods", crate::mods_window::carried_rows(r, v.details, v.names), "quantity");
-    if !r.misc.is_empty() {
-        ui.add_space(px(ui, 4.0));
-        ui.label(egui::RichText::new("misc").strong());
-        for item in &r.misc {
-            ui.label(item.as_str());
+    } else {
+        let mut found = ammo_items(ui, v);
+        if let Some(a) = apparel_items(ui, v) {
+            found = Some(a);
+        }
+        if let Some(a) = other_items(ui, v) {
+            found = Some(a);
+        }
+        if let Some(a) = found {
+            action = a;
         }
     }
     let junk = junk_weight(v.facts) as i64;
@@ -687,6 +626,10 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         ui.label(format!("weight {weight} / {} (junk {junk})", stats.max_carry_weight));
         if ui.button("add / remove items").clicked() {
             action = SheetAction::EditItems;
+        }
+        let mut two = split;
+        if ui.checkbox(&mut two, "two columns").on_hover_text("apparel in its own column").changed() {
+            ui.data_mut(|d| d.insert_persisted(split_key, two));
         }
     });
 
@@ -730,6 +673,172 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
 }
 
 /// The record's items as an `Inventory`, for the weight total.
+// ---------------------------------------------------------------- inventory
+
+fn name_of(map: &HashMap<i64, String>, id: i64, what: &str) -> String {
+    map.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"))
+}
+
+fn stack_rows(items: &[(i64, u32)], names: &HashMap<i64, String>, weights: &HashMap<i64, i64>, what: &str) -> Vec<(String, String, String)> {
+    items
+        .iter()
+        .map(|(id, qty)| (name_of(names, *id, what), weights.get(id).copied().unwrap_or(0).to_string(), qty.to_string()))
+        .collect()
+}
+
+fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, String, String)>, third: &str) {
+    crate::widgets::inv_table(ui, id, title, rows, third)
+}
+
+/// `None` for "nothing clicked".
+fn clicked(action: SheetAction) -> Option<SheetAction> {
+    if matches!(action, SheetAction::None) {
+        None
+    } else {
+        Some(action)
+    }
+}
+
+fn ammo_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
+    let r = v.record;
+    inv_table(ui, "ammo", "ammo", stack_rows(&r.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "qty");
+    None
+}
+
+/// Apparel, grouped by type, and the equip note.
+fn apparel_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
+    let r = v.record;
+    let mut action = SheetAction::None;
+    // apparel grouped by type, each group its own table
+    for kind in [
+        ApparelKind::Armor,
+        ApparelKind::PowerArmor,
+        ApparelKind::RobotArmor,
+        ApparelKind::Headgear,
+        ApparelKind::Outfit,
+        ApparelKind::Clothing,
+    ] {
+        let mut indexes: Vec<usize> = Vec::new();
+        let mut rows: Vec<EquipRow> = Vec::new();
+        for (i, a) in r.apparel.iter().enumerate() {
+            let this_kind = v.details.apparel.get(&a.apparel_id).map(|p| p.kind);
+            if this_kind != Some(kind) {
+                continue;
+            }
+            indexes.push(i);
+            rows.push(apparel_row(v, a));
+        }
+        if let Some(a) = apparel_click(equip_table(ui, kind.label(), kind.label(), &rows), &indexes) {
+            action = a;
+        }
+    }
+    // anything whose type is not known is still listed
+    let unknown: Vec<usize> = (0..r.apparel.len())
+        .filter(|i| !v.details.apparel.contains_key(&r.apparel[*i].apparel_id))
+        .collect();
+    let unknown_rows: Vec<EquipRow> = unknown.iter().map(|i| apparel_row(v, &r.apparel[*i])).collect();
+    if let Some(a) = apparel_click(equip_table(ui, "other", "apparel", &unknown_rows), &unknown) {
+        action = a;
+    }
+    if let Some(note) = v.equip_note {
+        ui.colored_label(egui::Color32::from_rgb(255, 190, 80), note);
+    }
+    clicked(action)
+}
+
+/// Consumables, robot modules, gear, carried mods and misc.
+fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
+    let r = v.record;
+    let mut action = SheetAction::None;
+    // consumables, each with a use button
+    if !r.consumables.is_empty() {
+        let [name_w, weight_w, last_w] = inv_widths(ui);
+        ui.add_space(px(ui, 4.0));
+        egui::Grid::new("sheet_consumables").num_columns(4).striped(true).show(ui, |ui| {
+            fixed_cell(ui, name_w, |ui| {
+                ui.label(header(ui, "consumable"));
+            });
+            let ww = crate::widgets::text_width(
+                r.consumables
+                    .iter()
+                    .map(|(id, _)| v.details.consumable_weight.get(id).copied().unwrap_or(0).to_string())
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(String::as_str)
+                    .chain(["wgt"]),
+            );
+            let qw = crate::widgets::text_width(
+                r.consumables.iter().map(|(_, q)| q.to_string()).collect::<Vec<_>>().iter().map(String::as_str).chain(["qty"]),
+            );
+            fixed_cell(ui, weight_w, |ui| {
+                ui.label(header(ui, &crate::widgets::pad_right("wgt", ww)));
+            });
+            fixed_cell(ui, last_w, |ui| {
+                ui.label(header(ui, &crate::widgets::pad_right("qty", qw)));
+            });
+            ui.label("");
+            ui.end_row();
+            for (id, qty) in &r.consumables {
+                let info = v.consumables.get(id);
+                fixed_cell(ui, name_w, |ui| {
+                    let label = ui.label(name_of(&v.names.consumables, *id, "consumable"));
+                    if let Some(info) = info {
+                        let mut what: Vec<String> = Vec::new();
+                        if info.heals > 0 {
+                            what.push(format!("heals {}", info.heals));
+                        }
+                        if info.rads > 0 {
+                            what.push(format!("{} rads", info.rads));
+                        }
+                        what.extend(info.effects.iter().cloned());
+                        if !what.is_empty() {
+                            let _ = label.on_hover_text(format!("{} ({})", what.join(", "), fallout_core::duration_label(&info.duration)));
+                        }
+                    }
+                });
+                fixed_cell(ui, weight_w, |ui| {
+                    ui.label(crate::widgets::pad_right(
+                        &v.details.consumable_weight.get(id).copied().unwrap_or(0).to_string(),
+                        ww,
+                    ));
+                });
+                fixed_cell(ui, last_w, |ui| {
+                    ui.label(crate::widgets::pad_right(&qty.to_string(), qw));
+                });
+                if ui.add_enabled(*qty > 0 && info.is_some(), egui::Button::new("use")).clicked() {
+                    action = SheetAction::UseConsumable(*id);
+                }
+                ui.end_row();
+            }
+        });
+    }
+    let module_rows: Vec<EquipRow> = r
+        .modules
+        .iter()
+        .map(|m| EquipRow {
+            name: name_of(&v.names.robot_modules, m.module_id, "module"),
+            weight: v.details.module_weight.get(&m.module_id).copied().unwrap_or(0).to_string(),
+            equipped: m.equipped,
+            toggle: Toggle::Check,
+            buttons: Vec::new(),
+            hover: String::new(),
+        })
+        .collect();
+    if let Some(EquipClick::Toggle(i)) = equip_table(ui, "modules", "module", &module_rows) {
+        action = SheetAction::ToggleModule(i);
+    }
+    inv_table(ui, "gear", "gear", stack_rows(&r.gear, &v.names.gear, &v.details.gear_weight, "gear"), "qty");
+    inv_table(ui, "mods", "mods", crate::mods_window::carried_rows(r, v.details, v.names), "qty");
+    if !r.misc.is_empty() {
+        ui.add_space(px(ui, 4.0));
+        ui.label(egui::RichText::new("misc").strong());
+        for item in &r.misc {
+            ui.label(item.as_str());
+        }
+    }
+    clicked(action)
+}
+
 pub fn record_inventory(r: &CharacterRecord) -> fallout_core::Inventory {
     fallout_core::Inventory {
         caps: r.caps.max(0) as u32,
@@ -794,14 +903,19 @@ fn apparel_row(v: &SheetView, a: &fallout_core::OwnedApparel) -> EquipRow {
         }
         buttons.push("legendary");
     }
+    // a piece on a frame shows as worn while the frame is
+    let equipped = match a.on_frame {
+        Some(f) => v.record.apparel.get(f).is_some_and(|x| x.equipped),
+        None => a.equipped,
+    };
     EquipRow {
         name,
         weight: (own + mods).to_string(),
-        equipped: a.equipped,
+        equipped,
         toggle: if frame {
             Toggle::Button(if a.equipped { "get out" } else { "get in" })
         } else if a.on_frame.is_some() {
-            Toggle::Locked("on frame")
+            Toggle::Locked("on a power armor frame")
         } else {
             Toggle::Check
         },

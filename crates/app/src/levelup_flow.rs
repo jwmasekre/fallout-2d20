@@ -65,12 +65,16 @@ pub struct LevelFlow {
     two: bool,
     first: Option<Skill>,
     second: Option<Skill>,
+    /// The perk list's filters (only eligible perks to start with).
+    filter: fallout_core::PerkFilter,
 }
 
 pub enum FlowResult {
     Open,
     Cancel,
     Apply,
+    /// Flag or unflag a perk for this character (saved at once).
+    ToggleFlag(i64),
 }
 
 pub struct FlowCtx<'a> {
@@ -108,6 +112,7 @@ impl LevelFlow {
             two: false,
             first: None,
             second: None,
+            filter: fallout_core::PerkFilter { only_eligible: true, ..fallout_core::PerkFilter::default() },
         }
     }
 
@@ -283,7 +288,7 @@ pub fn show(ctx: &egui::Context, fctx: &FlowCtx, flow: &mut LevelFlow) -> FlowRe
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .min_width(crate::scale::px_ctx(ctx, 560.0))
+        .min_width(crate::scale::px_ctx(ctx, 720.0))
         .show(ctx, |ui| {
             let count = flow.perk_count(record);
             let perks_needed = count > 0;
@@ -524,25 +529,29 @@ fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usiz
                 flow.clear_choice();
             }
         }
-        egui::ScrollArea::vertical().max_height(px(ui, 240.0)).show(ui, |ui| {
-            for id in &options {
-                let Some(perk) = ctx.perks.iter().find(|p| p.id == *id) else {
-                    continue;
-                };
-                let rank = working.perks.iter().find(|(pid, _)| pid == id).map(|(_, n)| *n).unwrap_or(0);
-                let text = if perk.ranks > 1 {
-                    format!("{} (rank {} -> {})", perk.name, rank, if up { rank + 1 } else { rank.saturating_sub(1) })
-                } else {
-                    perk.name.clone()
-                };
-                if ui.radio(flow.choice == Some(*id), text).clicked() && flow.choice != Some(*id) {
-                    flow.clear_choice();
-                    flow.choice = Some(*id);
+        if up {
+            perk_cards(ui, ctx, flow, &options, &working, facts.as_ref(), result);
+        } else {
+            egui::ScrollArea::vertical().max_height(px(ui, 240.0)).show(ui, |ui| {
+                for id in &options {
+                    let Some(perk) = ctx.perks.iter().find(|p| p.id == *id) else {
+                        continue;
+                    };
+                    let rank = working.perks.iter().find(|(pid, _)| pid == id).map(|(_, n)| *n).unwrap_or(0);
+                    let text = if perk.ranks > 1 {
+                        format!("{} (rank {} -> {})", perk.name, rank, rank.saturating_sub(1))
+                    } else {
+                        perk.name.clone()
+                    };
+                    if ui.radio(flow.choice == Some(*id), text).clicked() && flow.choice != Some(*id) {
+                        flow.clear_choice();
+                        flow.choice = Some(*id);
+                    }
+                    let short: String = perk.description.chars().take(180).collect();
+                    ui.label(egui::RichText::new(short).weak().small());
                 }
-                let short: String = perk.description.chars().take(180).collect();
-                ui.label(egui::RichText::new(short).weak().small());
-            }
-        });
+            });
+        }
         if let (Some(id), Some(plan)) = (flow.choice, plan.as_ref()) {
             ui.separator();
             detail_ui(ui, flow, id, &working, plan);
@@ -639,6 +648,79 @@ fn review_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_nee
         let label = if up { "accept level up" } else { "accept de-level" };
         if ui.add_enabled(problem.is_none(), egui::Button::new(label)).clicked() {
             *result = FlowResult::Apply;
+        }
+    });
+}
+
+/// Levelling up: the filter boxes, the tint key, and every perk the
+/// filters let through as a tinted card. Takeable perks have a radio button
+/// to choose them; the rest are greyed out with the reasons on hover. Each
+/// card has a flag / unflag button.
+fn perk_cards(
+    ui: &mut egui::Ui,
+    ctx: &FlowCtx,
+    flow: &mut LevelFlow,
+    options: &[i64],
+    working: &CharacterRecord,
+    facts: Option<&CharacterFacts>,
+    result: &mut FlowResult,
+) {
+    use crate::perk_page::{filter_ui, legend, CardState, FLAGGED_STROKE};
+    filter_ui(ui, &mut flow.filter);
+    legend(ui);
+    ui.separator();
+    let picks_left = !flow.done_picking(ctx.record);
+    egui::ScrollArea::vertical().max_height(px(ui, 420.0)).auto_shrink([false, true]).show(ui, |ui| {
+        let mut shown = 0;
+        for perk in ctx.perks {
+            let rank = working.perks.iter().find(|(pid, _)| *pid == perk.id).map(|(_, n)| *n).unwrap_or(0);
+            let eligible = options.contains(&perk.id);
+            let flagged = ctx.record.flagged.contains(&perk.id);
+            if !flow.filter.matches(perk, rank, eligible, flagged) {
+                continue;
+            }
+            shown += 1;
+            let state = if eligible {
+                if picks_left { CardState::Eligible } else { CardState::NoPicks }
+            } else if rank > 0 {
+                CardState::Taken
+            } else {
+                CardState::Blocked
+            };
+            let mut frame = egui::Frame::group(ui.style()).fill(state.fill());
+            if flagged {
+                frame = frame.stroke(egui::Stroke::new(2.0, FLAGGED_STROKE));
+            }
+            frame.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    let text = if perk.ranks > 1 {
+                        format!("{} (rank {} -> {})", perk.name, rank, rank + 1)
+                    } else {
+                        perk.name.clone()
+                    };
+                    let radio = ui.add_enabled(eligible, egui::RadioButton::new(flow.choice == Some(perk.id), text));
+                    if radio.clicked() && flow.choice != Some(perk.id) {
+                        flow.clear_choice();
+                        flow.choice = Some(perk.id);
+                    }
+                    if !eligible {
+                        let reasons: Vec<String> = facts
+                            .map(|f| fallout_core::check_take(perk, f, ctx.books).iter().map(|b| b.to_string()).collect())
+                            .unwrap_or_default();
+                        let why = if reasons.is_empty() { "can't be taken now".to_string() } else { reasons.join("\n") };
+                        radio.on_disabled_hover_text(why);
+                    }
+                    ui.label(egui::RichText::new(format!("[{}]", state.label())).weak());
+                    if ui.small_button(if flagged { "unflag" } else { "flag" }).clicked() {
+                        *result = FlowResult::ToggleFlag(perk.id);
+                    }
+                });
+                ui.label(egui::RichText::new(fallout_core::perks::render_description(&perk.description, rank)).weak());
+            });
+        }
+        if shown == 0 {
+            ui.label("no perks match these filters");
         }
     });
 }

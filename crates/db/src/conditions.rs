@@ -131,8 +131,12 @@ impl Db {
         Ok(())
     }
 
+    /// Gives the character a disease (nothing if they already have it).
     pub async fn add_disease(&self, id: &str, disease_id: i64) -> Result<(), DbError> {
-        sqlx::query("INSERT INTO character_diseases (character_id, disease_id) VALUES (?1, ?2)")
+        sqlx::query(
+            "INSERT INTO character_diseases (character_id, disease_id) SELECT ?1, ?2 \
+             WHERE NOT EXISTS (SELECT 1 FROM character_diseases WHERE character_id = ?1 AND disease_id = ?2)",
+        )
             .bind(id)
             .bind(disease_id)
             .execute(&self.pool)
