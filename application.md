@@ -62,7 +62,7 @@ we are not locked into the current db schema. if there are improvments to be mad
 * 2.0 - player experience update
     * 2.0.0 - characters can be fully managed by users
     * 2.1.0 - npc data and management
-    * 2.2.0 - npc builder
+    * 2.2.0 - npc builder (the Wanderer's Guide has guides for creating npcs)
     * 2.3.0 - ally management (assign npcs to characters)
     * 2.4.0 - gm console - encounter tracking
     * 2.5.0 - gm console - extended test tracking

@@ -146,6 +146,11 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Armorer lists Speech twice (2 both times). Caravan Boss's Let Rip says "the Caravan Guard". Assaultron Dominator's salvage says "Assaultron Invader".
   - X6-88 10mm Pistol TN 5 (AGI 10 + 1 = 11); Institute Agent Rad. DR is Immune (all locations) though he's human (the Hazmat Suit).
   - Annihilator Sentry Bot Unarmed TN 15 (11 + 4); Assaultron Invader Electro Claws TN 16 (10 + 6); Mighty creatures' HP is well above Body + Level, as Mighty allows.
+- **Wanderer's Guide creatures (0032)**:
+  - Gatorclaw: the book gives Body, Mind, HP, Initiative, Defense, DR and Diver, and says to use the core Deathclaw otherwise. Its Melee 5 / Other 3, attacks (Claws and Slam TN 16, Heavy Object TN 11) and Big, Keen Senses, Rend, Weak Spot and Massive Strength are the Deathclaw's, with TNs from Body 11.
+  - Cazador and Gecko DR are dashes; Hermit Crab Poison DR and Guns / Other are dashes. Honey Beast DR has no "(All)".
+  - Angler Spit TN 14 (Body 9 + Guns 5), Bite 13 (9 + 4); Gulper Bite / Slam TN 15 (8 + 5 = 13); Cave Cricket Piercer TN 12 (7 + 3 = 10); Radrat Bite TN 10 (7 + 3); Scorchbeast Wing Strike TN 15 (11 + 4); Matriarch Heavy Object TN 15 (12 + 5 = 17).
+- **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
 

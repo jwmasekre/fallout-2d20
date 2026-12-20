@@ -420,3 +420,10 @@ $ git add -A
 $ git commit -m "Settler's Guide NPCs part 2: Institute, traders, robots, turrets"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Wanderer's Guide creatures (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Wanderer's Guide creatures"
+$ git push origin main
+(brought to your folder with a bundle)
