@@ -285,9 +285,20 @@ def m0041():
     out += [character_insert(p, 7) for p in rf.P]
     return "\n".join(out)
 
+def m0042():
+    import royalflush2 as rf
+    out = ["""-- 0042_royal_flush_npcs_2
+-- Royal Flush (sourcebook 7) questbook NPCs part 2. Its Assaultron and
+-- Laser Turret 3-Shot reprint the core blocks and aren't added. The Splayer,
+-- Bozar, Bumper Sword and Fiend Totem are already items.
+"""]
+    out += [creature_insert(c, 7) for c in rf.C]
+    out += [character_insert(p, 7) for p in rf.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0041": m0041, "0040": m0040, "0039": m0039, "0038": m0038, "0037": m0037, "0036": m0036, "0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
+    sql = {"0042": m0042, "0041": m0041, "0040": m0040, "0039": m0039, "0038": m0038, "0037": m0037, "0036": m0036, "0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
     names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql",
              "0030": "0030_settlers_npcs.sql", "0031": "0031_settlers_npcs_2.sql",
              "0032": "0032_wanderers_creatures.sql", "0033": "0033_wanderers_npcs_2.sql",
@@ -298,6 +309,7 @@ if __name__ == "__main__":
              "0038": "0038_atom_npcs_3.sql",
              "0039": "0039_new_vegas_npcs.sql",
              "0040": "0040_new_vegas_npcs_2.sql",
-             "0041": "0041_royal_flush_npcs.sql"}
+             "0041": "0041_royal_flush_npcs.sql",
+             "0042": "0042_royal_flush_npcs_2.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

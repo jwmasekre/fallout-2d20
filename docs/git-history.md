@@ -491,3 +491,10 @@ $ git add -A
 $ git commit -m "Royal Flush questbook NPCs"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: Royal Flush NPCs, part 2 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Royal Flush questbook NPCs part 2"
+$ git push origin main
+(brought to your folder with a bundle)
