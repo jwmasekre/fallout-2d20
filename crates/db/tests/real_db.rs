@@ -926,7 +926,7 @@ async fn the_codex_lists_and_loads_every_npc() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let list = db.list_npcs().await.unwrap();
-    assert!(list.len() >= 197, "npcs: {}", list.len());
+    assert!(list.len() >= 200, "npcs: {}", list.len());
     let fanatic = list.iter().find(|s| s.name == "Children of Atom Fanatic (Shotgun)").unwrap();
     assert_eq!((fanatic.rank.as_str(), fanatic.sourcebook.as_str()), ("Minion Character", "Atom"));
     let vengeful = list.iter().find(|s| s.name == "Vengeful Mothman").unwrap();

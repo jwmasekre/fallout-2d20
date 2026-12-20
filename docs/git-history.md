@@ -463,3 +463,10 @@ $ git add -A
 $ git commit -m "Winter of Atom questbook NPCs part 2; its Yao Guai"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Winter of Atom NPCs, part 3 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Winter of Atom questbook NPCs part 3"
+$ git push origin main
+(brought to your folder with a bundle)
