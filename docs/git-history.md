@@ -354,6 +354,8 @@ $ git merge --ff-only FETCH_HEAD
 $ git add -A
 $ git commit -m "2.0.0"
 $ git tag -a v2.0.0 -m "2.0.0"
-$ git push --follow-tags
+$ git push --follow-tags          (failed: this workspace's connection to GitHub refuses tags)
+$ git push origin main            (the commit went up without the tag)
+$ git tag -d v2.0.0               (dropped here; tag it from your own machine if you want one)
 (brought back to your folder with a bundle)
 
