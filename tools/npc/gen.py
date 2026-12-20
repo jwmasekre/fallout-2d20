@@ -250,9 +250,23 @@ def m0038():
     out += [character_insert(p, 5) for p in a.P]
     return "\n".join(out)
 
+def m0039():
+    import newvegas as nv
+    out = ["""-- 0039_new_vegas_npcs
+-- New Vegas (sourcebook 6) NPCs: animals and abominations, Legion,
+-- companions, NCR; and the Spore Infection disease. Caesar, Legate Lanius
+-- and Craig Boone reprint earlier books and aren't added again.
+INSERT INTO diseases (name, eff, duration, sourcebook_id)
+SELECT 'Spore Infection', 'At the beginning of each day, you suffer 1 Fatigue. After any scene involving heavy exertion (such as combat), make an END + Survival skill test at difficulty 2. If you fail, suffer 1 Fatigue. If you die while suffering from this disease, you become a spore carrier.', '4', 6
+WHERE NOT EXISTS (SELECT 1 FROM diseases WHERE name = 'Spore Infection');
+"""]
+    out += [creature_insert(c, 6) for c in nv.C]
+    out += [character_insert(p, 6) for p in nv.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0038": m0038, "0037": m0037, "0036": m0036, "0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
+    sql = {"0039": m0039, "0038": m0038, "0037": m0037, "0036": m0036, "0035": m0035, "0034": m0034, "0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031, "0032": m0032, "0033": m0033}[which]()
     names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql",
              "0030": "0030_settlers_npcs.sql", "0031": "0031_settlers_npcs_2.sql",
              "0032": "0032_wanderers_creatures.sql", "0033": "0033_wanderers_npcs_2.sql",
@@ -260,6 +274,7 @@ if __name__ == "__main__":
              "0035": "0035_wanderers_npcs_4.sql",
              "0036": "0036_atom_npcs.sql",
              "0037": "0037_atom_npcs_2.sql",
-             "0038": "0038_atom_npcs_3.sql"}
+             "0038": "0038_atom_npcs_3.sql",
+             "0039": "0039_new_vegas_npcs.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

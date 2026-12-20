@@ -470,3 +470,10 @@ $ git add -A
 $ git commit -m "Winter of Atom questbook NPCs part 3"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: New Vegas NPCs, part 1 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "New Vegas NPCs: animals, Legion, companions, NCR; Spore Infection"
+$ git push origin main
+(brought to your folder with a bundle)

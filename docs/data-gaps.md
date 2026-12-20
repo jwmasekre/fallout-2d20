@@ -175,6 +175,10 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Memorial Battle Armor Plating stays a note on the Mister Gutsy Patriot (your call).
   - Gigapede is labelled "Legendary Character" with a creature block; Radiod Freak Forked Tongue TN 7 (Body 8 + 3 = 11); Sister Dawn Debris Throw TN 12 (Guns -).
 - **Winter of Atom part 3 (0038)**: The Last Son of Atom's overall Phys. / Energy DR is stored as the torso's (11 / 9) with the rest by location; the Berserker has Rad. DR 5 (All) with Rad Resistant (DR 5).
+- **New Vegas (0039)**:
+  - Not added again: Caesar and Legate Lanius (same as the Wanderer's Guide), Craig Boone (same as the Settler's Guide, plus 6+3CD .308 rounds).
+  - Added as New Vegas versions: Centurion (Javelin TN 13, Thermic Lance OR Anti-Material Rifle) and NCR Trooper (Initiative 10, Gun Bash / Knife TN 7).
+  - Veteran Ranger's Anti-Material Rifle is printed "AGI + Melee Weapons"; Colonel Hsu's Colonel ability says "When Tsu Mutates"; Rex has Rad. DR 0 (not Immune) as a robotic dog.
 - **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
