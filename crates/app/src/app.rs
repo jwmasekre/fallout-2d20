@@ -46,8 +46,7 @@ impl DbState {
     }
 }
 
-fn connect_db(runtime: &tokio::runtime::Runtime, path: &str) -> DbState {
-    let path = PathBuf::from(path);
+fn connect_db(runtime: &tokio::runtime::Runtime, path: PathBuf) -> DbState {
     if !path.exists() {
         return DbState::Missing(path);
     }
@@ -100,7 +99,7 @@ impl App {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> App {
         let settings = Settings::load();
         let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
-        let db = connect_db(&runtime, &settings.db_path);
+        let db = connect_db(&runtime, settings.db_file());
         let last_saved = serde_json::to_string(&settings).unwrap_or_default();
         App {
             settings,
@@ -276,7 +275,7 @@ impl App {
             }
             return;
         };
-        let path = PathBuf::from(&self.settings.db_path);
+        let path = self.settings.db_file();
         if let crate::content_page::ContentAction::Back = self.content.show(ui, &self.runtime, db, &path) {
             self.screen = Screen::MainMenu;
             self.focus_menu = true;
@@ -366,7 +365,7 @@ impl App {
                 &crt_status,
             );
             if reconnect {
-                self.db = connect_db(&self.runtime, &self.settings.db_path);
+                self.db = connect_db(&self.runtime, self.settings.db_file());
             }
         }
         if self.topbar.palette_open {
@@ -537,7 +536,8 @@ impl eframe::App for App {
 fn apply_font_file(ctx: &egui::Context, path: &str) {
     let mut fonts = egui::FontDefinitions::default();
     if !path.trim().is_empty() {
-        if let Ok(bytes) = std::fs::read(path.trim()) {
+        // a relative font path is found like the database (next to the program first)
+        if let Ok(bytes) = std::fs::read(crate::settings::resolve(path)) {
             fonts
                 .font_data
                 .insert("user_font".to_owned(), egui::FontData::from_owned(bytes).into());

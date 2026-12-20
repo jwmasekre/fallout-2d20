@@ -1,3 +1,7 @@
+// a windowed app: no console window behind it in release builds (debug
+// builds keep the console for messages)
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod about;
 mod background_page;
 mod app;

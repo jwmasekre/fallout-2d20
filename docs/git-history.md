@@ -359,3 +359,14 @@ $ git push origin main            (the commit went up without the tag)
 $ git tag -d v2.0.0               (dropped here; tag it from your own machine if you want one)
 (brought back to your folder with a bundle)
 
+## 2026-12-19: your release settings, and 2.0.1 (made in Claude's workspace)
+
+Your Cargo.toml [profile.release] and .cargo/config.toml (static C runtime), committed as you wrote them:
+$ git add Cargo.toml .cargo/config.toml
+$ git commit -m "Release build settings"
+Then the fixes:
+$ git add -A
+$ git commit -m "2.0.1: no console window; database and font found next to the exe"
+$ git push origin main
+(brought to your folder with a bundle; your uncommitted copies of those two files were set aside first, since the commit has the same content)
+

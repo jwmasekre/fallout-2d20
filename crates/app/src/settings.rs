@@ -45,7 +45,33 @@ impl Default for Settings {
     }
 }
 
+/// Where a file named in the settings is. An absolute path is used as is.
+/// A relative one (the default `fallout_2d20.db`) is looked for next to the
+/// program first, then in the folder it was started from, so a release
+/// started from a shortcut finds its database and `cargo run` from the
+/// project folder still finds the one there. When it is in neither, the
+/// path next to the program (where a release keeps it).
+pub fn resolve(path: &str) -> PathBuf {
+    let path = PathBuf::from(path.trim());
+    if path.is_absolute() || path.as_os_str().is_empty() {
+        return path;
+    }
+    let beside_exe = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&path)));
+    if let Some(p) = beside_exe.as_ref().filter(|p| p.exists()) {
+        return p.clone();
+    }
+    if path.exists() {
+        return path;
+    }
+    beside_exe.unwrap_or(path)
+}
+
 impl Settings {
+    /// The database file (see `resolve`).
+    pub fn db_file(&self) -> PathBuf {
+        resolve(&self.db_path)
+    }
+
     pub fn config_path() -> Option<PathBuf> {
         dirs::config_dir().map(|d| d.join("fallout_2d20").join("settings.json"))
     }
@@ -123,5 +149,21 @@ mod tests {
         s.custom_defined = true;
         s.select_theme(ThemeId::Custom);
         assert_eq!(s.custom_palette.text, [1, 2, 3]);
+    }
+
+    #[test]
+    fn absolute_and_found_paths_resolve() {
+        let abs = std::env::temp_dir().join("fallout_resolve_test.db");
+        assert_eq!(resolve(abs.to_str().unwrap()), abs);
+        assert_eq!(resolve(""), PathBuf::new());
+        // not next to the test binary nor here: the path beside the program
+        let missing = resolve("no_such_file_anywhere.db");
+        assert!(missing.ends_with("no_such_file_anywhere.db"));
+        assert!(missing.is_absolute());
+        // found in the current folder
+        let here = "fallout_resolve_here.db";
+        std::fs::write(here, b"x").unwrap();
+        assert_eq!(resolve(here), PathBuf::from(here));
+        std::fs::remove_file(here).unwrap();
     }
 }
