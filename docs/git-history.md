@@ -370,3 +370,10 @@ $ git commit -m "2.0.1: no console window; database and font found next to the e
 $ git push origin main
 (brought to your folder with a bundle; your uncommitted copies of those two files were set aside first, since the commit has the same content)
 
+
+## 2026-12-19: core creatures (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Core rulebook creatures in the database"
+$ git push origin main
+(brought to your folder with a bundle)

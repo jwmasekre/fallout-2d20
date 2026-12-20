@@ -98,7 +98,23 @@ The Optics copies (15) turned out not to be duplicates: the originals cover a ro
 
 ## D. Not gaps: tables for features not built yet
 
-NPCs, creatures, encounters, settlements, stores, factions and extended tests are empty.
+NPC characters, encounters, settlements, stores, factions and extended tests are empty. Core creatures are loaded (2.1.0).
+
+## G. Core creatures: printed numbers that don't match the rules
+
+Entered as printed. Creature HP is Body + Level (Little: Body + half Level, rounded up; Big: + Level again), Initiative is Body + Mind, an attack's TN is its attribute + skill.
+
+- **Stingwing** Initiative 1 (Body 6 + Mind 5 = 11).
+- **Mutant Hound** HP 10 (9 + 4 = 13), Initiative 10 (14), Bite TN 9 (12). All three fit Body 6 better than the printed 9, except HP (6 + 4 = 10 fits; Initiative 11 doesn't).
+- **Glowing One** HP 21 (8 + 9 = 17), Initiative 12 (13), Unarmed TN 12 (13).
+- **Bloodbug** Proboscis TN 9 (6 + 1 = 7).
+- **Brahmin** Headbutt TN 6 (6 + 1 = 7).
+- **Mirelurk Hunter** Pincers TN 14 (8 + 5 = 13).
+- **Radscorpion** Claw and Sting TN 11 (7 + 5 = 12).
+- **Mirelurk Queen** Acid Spray says "Piercing Radioactive damage" with no damage type; entered as Physical with Piercing and Radioactive.
+- **Stingwing** Barbed Stinger "Persistent Poison Physical damage": entered as Physical with Persistent (Poison). The Radscorpion's Sting ("Persistent Poison damage") is Poison with Persistent.
+- **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
+
 
 ## E. App side, not data (1.6.1)
 

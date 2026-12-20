@@ -859,3 +859,27 @@ async fn power_armor_frames_and_legendary_effects() {
     assert!(details.legendary_options(true, knife).iter().any(|l| l.name == "Berserker’s"));
     let _ = std::fs::remove_file(&path);
 }
+
+#[tokio::test]
+#[ignore]
+async fn core_creatures_are_loaded_with_json_stat_blocks() {
+    let path = temp_copy("creatures");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM npc_creatures WHERE sourcebook_id = 1")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert!(n >= 18, "core creatures: {n}");
+    let (health, attacks, abilities): (i64, String, String) =
+        sqlx::query_as("SELECT health, attacks, abilities FROM npc_creatures WHERE name = 'Deathclaw'")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(health, 31);
+    let attacks: serde_json::Value = serde_json::from_str(&attacks).unwrap();
+    assert_eq!(attacks.as_array().unwrap().len(), 3);
+    assert_eq!(attacks[2]["range"], "M");
+    let abilities: serde_json::Value = serde_json::from_str(&abilities).unwrap();
+    assert!(abilities.as_array().unwrap().iter().any(|a| a["name"] == "Big"));
+}
