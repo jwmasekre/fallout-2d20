@@ -129,6 +129,10 @@ enum SheetDialog {
     Xp(String),
     Caps(String),
     Notes(String),
+    /// Health to add or remove, up to `max`.
+    Health { amount: String, max: i64 },
+    /// The same for a power armor piece (apparel index).
+    PieceHealth { index: usize, amount: String, max: i64 },
 }
 
 /// The export window: where to write, and what happened last.
@@ -241,6 +245,10 @@ pub struct Creation {
     conditions_window: Option<ConditionsWindow>,
     /// The frame window, for this power armor frame (apparel index).
     frame_window: Option<usize>,
+    /// The sheet's scroll last frame: (at the bottom, content height).
+    sheet_scroll: Option<(bool, f32)>,
+    /// Scroll the sheet to this offset (its new bottom) this frame.
+    sheet_follow_bottom: Option<f32>,
     /// Why the last change in the frame window didn't happen.
     frame_note: Option<String>,
     legendary_window: Option<LegendaryWindow>,
@@ -334,6 +342,8 @@ impl Creation {
             conditions: fallout_db::Conditions::default(),
             conditions_window: None,
             frame_window: None,
+            sheet_scroll: None,
+            sheet_follow_bottom: None,
             frame_note: None,
             legendary_window: None,
             addiction_prompt: None,
@@ -1828,12 +1838,29 @@ impl Creation {
             consumables: &self.consumable_info,
             conditions: &self.conditions,
         };
-        let action = egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            // at the bottom, opening a perk keeps the view at the new bottom
-            .stick_to_bottom(true)
-            .show(ui, |ui| sheet_page::show(ui, &view))
-            .inner;
+        // At the bottom, opening something below (a perk) keeps the view at
+        // the new bottom. egui's own stick_to_bottom also jumps a freshly
+        // opened sheet to the end, so this follows only when the view was at
+        // the bottom last frame and the page has grown since.
+        let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if let Some(offset) = self.sheet_follow_bottom.take() {
+            area = area.vertical_scroll_offset(offset);
+        }
+        let output = area.show(ui, |ui| sheet_page::show(ui, &view));
+        let max_offset = (output.content_size.y - output.inner_rect.height()).max(0.0);
+        let at_bottom = max_offset > 0.0 && output.state.offset.y >= max_offset - 2.0;
+        let mut following = false;
+        if let Some((was_bottom, height)) = self.sheet_scroll {
+            if was_bottom && output.content_size.y > height + 1.0 {
+                // the exact new bottom (egui doesn't clamp a larger offset);
+                // a perk opens over a few frames, so keep following
+                self.sheet_follow_bottom = Some(max_offset);
+                following = true;
+                ui.ctx().request_repaint();
+            }
+        }
+        self.sheet_scroll = Some((at_bottom || following, output.content_size.y));
+        let action = output.inner;
         let mut todo: Option<SheetAction> = None;
         match action {
             SheetAction::Close => {
@@ -2106,6 +2133,15 @@ impl Creation {
             }
             SheetAction::Xp => {
                 self.sheet_dialog = Some(SheetDialog::Xp(String::new()));
+                Ok(())
+            }
+            SheetAction::HealthBox => {
+                self.sheet_dialog = Some(SheetDialog::Health { amount: String::new(), max: max_hp });
+                Ok(())
+            }
+            SheetAction::PieceHealthBox(index) => {
+                let max = record.apparel.get(index).map(|a| self.catalog.details.piece_health(a)).unwrap_or(0);
+                self.sheet_dialog = Some(SheetDialog::PieceHealth { index, amount: String::new(), max });
                 Ok(())
             }
             SheetAction::Caps => {
@@ -2386,6 +2422,16 @@ impl Creation {
             (Some(_), Some(FrameAction::SetDamage { piece, lost })) => {
                 Some(runtime.block_on(db.set_apparel_damage(&id, piece, lost)))
             }
+            (Some(_), Some(FrameAction::HealthBox(piece))) => {
+                let max = self
+                    .sheet
+                    .as_ref()
+                    .and_then(|r| r.apparel.get(piece))
+                    .map(|a| self.catalog.details.piece_health(a))
+                    .unwrap_or(0);
+                self.sheet_dialog = Some(SheetDialog::PieceHealth { index: piece, amount: String::new(), max });
+                None
+            }
             (Some(frame), Some(FrameAction::RepairAll)) => {
                 let pieces: Vec<usize> = self
                     .sheet
@@ -2530,12 +2576,20 @@ impl Creation {
             SheetDialog::Xp(_) => "add / remove xp",
             SheetDialog::Caps(_) => "add / remove caps",
             SheetDialog::Notes(_) => "notes",
+            SheetDialog::Health { .. } => "add / remove health",
+            SheetDialog::PieceHealth { .. } => "add / remove power armor health",
         };
         egui::Window::new(title)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| match dialog {
+                SheetDialog::Health { amount, max } => {
+                    health_box(ui, runtime, db, &id, record, amount, *max, None, &mut close, &mut failure);
+                }
+                SheetDialog::PieceHealth { index, amount, max } => {
+                    health_box(ui, runtime, db, &id, record, amount, *max, Some(*index), &mut close, &mut failure);
+                }
                 SheetDialog::Notes(text) => {
                     // twice the old 10 rows by 480, but never wider than the screen
                     let width = px(ui, 960.0).min(ui.ctx().screen_rect().width() * 0.85);
@@ -2708,4 +2762,62 @@ fn blood_cleanser(details: &fallout_db::ItemDetails, apparel: &[fallout_core::Ow
         .flat_map(|a| a.mod_ids.iter())
         .filter_map(|m| details.apparel_mods.get(m))
         .any(|m| m.effects.iter().any(|e| e.to_lowercase().contains("addiction roll")))
+}
+
+/// The add / remove box for health: the character's (`piece` None) or a
+/// power armor piece's. Adding stops at `max`, removing at 0.
+#[allow(clippy::too_many_arguments)]
+fn health_box(
+    ui: &mut egui::Ui,
+    runtime: &Runtime,
+    db: &Db,
+    id: &str,
+    record: &mut CharacterRecord,
+    amount: &mut String,
+    max: i64,
+    piece: Option<usize>,
+    close: &mut bool,
+    failure: &mut Option<String>,
+) {
+    let current = match piece {
+        Some(i) => (max - record.apparel.get(i).map(|a| a.health_lost).unwrap_or(0)).max(0),
+        None => record.current_health,
+    };
+    ui.label(format!("currently {current} / {max}"));
+    ui.horizontal(|ui| {
+        ui.label("amount");
+        ui.add(egui::TextEdit::singleline(amount).desired_width(px(ui, 120.0)));
+    });
+    let parsed = amount.trim().parse::<i64>().ok().filter(|n| *n >= 0);
+    if parsed.is_none() && !amount.trim().is_empty() {
+        ui.label("enter a whole number, 0 or more");
+    }
+    ui.horizontal(|ui| {
+        for (label, sign) in [("add", 1i64), ("remove", -1i64)] {
+            if ui.add_enabled(parsed.is_some(), egui::Button::new(label)).clicked() {
+                let value = (current + sign * parsed.unwrap_or(0)).clamp(0, max.max(current));
+                let result = match piece {
+                    Some(i) => runtime.block_on(db.set_apparel_damage(id, i, max - value)),
+                    None => runtime.block_on(db.set_current_health(id, value)),
+                };
+                match result {
+                    Ok(()) => {
+                        match piece {
+                            Some(i) => {
+                                if let Some(a) = record.apparel.get_mut(i) {
+                                    a.health_lost = (max - value).max(0);
+                                }
+                            }
+                            None => record.current_health = value,
+                        }
+                        *close = true;
+                    }
+                    Err(e) => *failure = Some(e.to_string()),
+                }
+            }
+        }
+        if ui.button("close").clicked() {
+            *close = true;
+        }
+    });
 }

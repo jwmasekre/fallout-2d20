@@ -333,3 +333,10 @@ $ git commit -m "1.8.3: tighter tables, power armor health on the DR blocks, lev
 $ git push
 (brought to your folder with a bundle; your build's Cargo.lock again only had the version changed, so it was put back first with git checkout -- Cargo.lock)
 
+## 2026-12-19: health boxes, alignment, max HP per level, 1.8.4 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "1.8.4: add / remove health boxes, aligned tables, max HP +1 per level"
+$ git push
+(brought to your folder with a bundle; Cargo.lock put back first if your build changed its version lines)
+

@@ -81,6 +81,10 @@ pub enum SheetAction {
     ApparelLegendary(usize),
     /// Damage taken by a power armor piece (apparel index), from the DR block.
     PieceDamage { index: usize, lost: i64 },
+    /// Ask for an amount of health to add or remove.
+    HealthBox,
+    /// The same for a power armor piece (apparel index).
+    PieceHealthBox(usize),
 }
 
 /// [-] 3/5 [+]
@@ -95,6 +99,21 @@ fn stepper(ui: &mut egui::Ui, current: i64, max: Option<i64>, delta: &mut Option
     if ui.small_button("+").clicked() {
         *delta = Some(1);
     }
+}
+
+/// [-] 3/5 [+] where clicking the number asks for an amount to add or
+/// remove. Returns `true` when the number was clicked.
+fn health_stepper(ui: &mut egui::Ui, current: i64, max: i64, delta: &mut Option<i64>) -> bool {
+    if ui.add_enabled(current > 0, egui::Button::new("-").small()).clicked() {
+        *delta = Some(-1);
+    }
+    let number = ui
+        .add(egui::Label::new(format!("{current}/{max}")).sense(egui::Sense::click()))
+        .on_hover_text("click to add or remove an amount");
+    if ui.add_enabled(current < max, egui::Button::new("+").small()).clicked() {
+        *delta = Some(1);
+    }
+    number.clicked()
 }
 
 fn resistance(value: i32) -> String {
@@ -132,12 +151,12 @@ fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) -> Option<SheetActio
                             } else {
                                 ui.label(name);
                             }
-                            if ui.add_enabled(now > 0, egui::Button::new("-").small()).on_hover_text("damage").clicked() {
-                                action = Some(SheetAction::PieceDamage { index: i, lost: a.health_lost + 1 });
+                            let mut delta = None;
+                            if health_stepper(ui, now, max, &mut delta) {
+                                action = Some(SheetAction::PieceHealthBox(i));
                             }
-                            ui.label(format!("{now}/{max}"));
-                            if ui.add_enabled(now < max, egui::Button::new("+").small()).on_hover_text("repair").clicked() {
-                                action = Some(SheetAction::PieceDamage { index: i, lost: (a.health_lost - 1).max(0) });
+                            if let Some(d) = delta {
+                                action = Some(SheetAction::PieceDamage { index: i, lost: (a.health_lost - d).max(0) });
                             }
                         });
                     }
@@ -220,8 +239,9 @@ struct EquipRow {
     /// A button in place of the [x] toggle ("get in" for a frame), or text
     /// when it can't be toggled ("on frame").
     toggle: Toggle,
-    /// Extra buttons after the row ("mods", "pieces", "legendary").
-    buttons: Vec<&'static str>,
+    /// Extra buttons after the row, each in its own column so they line up
+    /// from table to table: ["mods" or "pieces", "legendary"].
+    buttons: [Option<&'static str>; 2],
     /// Hover text on the name (attached mods, legendary effect), if any.
     hover: String,
 }
@@ -244,10 +264,11 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
     }
     let [name_w, weight_w, last_w] = inv_widths(ui);
     let ww = crate::widgets::text_width(rows.iter().map(|r| r.weight.as_str()).chain(["wgt"]));
-    let any_buttons = rows.iter().any(|r| !r.buttons.is_empty());
+    let any_buttons = rows.iter().any(|r| r.buttons.iter().any(Option::is_some));
+    let slot_w = [crate::widgets::button_width(ui, 6), crate::widgets::button_width(ui, 9)];
     let mut clicked = None;
     ui.add_space(px(ui, 4.0));
-    egui::Grid::new(("sheet_equip", id)).num_columns(if any_buttons { 4 } else { 3 }).striped(true).show(ui, |ui| {
+    egui::Grid::new(("sheet_equip", id)).num_columns(if any_buttons { 5 } else { 3 }).striped(true).show(ui, |ui| {
         fixed_cell(ui, name_w, |ui| {
             ui.label(header(ui, title));
         });
@@ -258,32 +279,37 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
             ui.label(header(ui, "eq?"));
         });
         if any_buttons {
-            ui.label("");
+            fixed_cell(ui, slot_w[0], |_| {});
+            fixed_cell(ui, slot_w[1], |_| {});
         }
         ui.end_row();
+        use crate::widgets::cell;
         for (i, row) in rows.iter().enumerate() {
             fixed_cell(ui, name_w, |ui| {
                 if row.hover.is_empty() {
-                    ui.label(row.name.as_str());
+                    ui.label(cell(&row.name));
                 } else {
-                    let _ = ui.label(format!("{} *", row.name)).on_hover_text(&row.hover);
+                    let _ = ui.label(cell(&format!("{} *", row.name))).on_hover_text(&row.hover);
                 }
             });
             fixed_cell(ui, weight_w, |ui| {
-                ui.label(crate::widgets::pad_right(&row.weight, ww));
+                ui.label(cell(&crate::widgets::pad_right(&row.weight, ww)));
             });
             fixed_cell(ui, last_w, |ui| match row.toggle {
                 Toggle::Check => {
+                    crate::widgets::button_offset(ui);
                     if ui.selectable_label(row.equipped, if row.equipped { "[x]" } else { "[ ]" }).clicked() {
                         clicked = Some(EquipClick::Toggle(i));
                     }
                 }
                 Toggle::Button(label) => {
+                    crate::widgets::button_offset(ui);
                     if ui.small_button(label).clicked() {
                         clicked = Some(EquipClick::Toggle(i));
                     }
                 }
                 Toggle::Locked(why) => {
+                    crate::widgets::button_offset(ui);
                     // a greyed-out box, ticked while the frame it sits on is worn
                     let _ = ui
                         .add_enabled(false, egui::SelectableLabel::new(row.equipped, if row.equipped { "[x]" } else { "[ ]" }))
@@ -291,13 +317,15 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
                 }
             });
             if any_buttons {
-                ui.horizontal(|ui| {
-                    for label in &row.buttons {
-                        if ui.small_button(*label).clicked() {
-                            clicked = Some(EquipClick::Button(i, label));
+                for (slot, width) in row.buttons.iter().zip(slot_w) {
+                    fixed_cell(ui, width, |ui| {
+                        if let Some(label) = slot {
+                            if ui.small_button(*label).clicked() {
+                                clicked = Some(EquipClick::Button(i, label));
+                            }
                         }
-                    }
-                });
+                    });
+                }
             }
             ui.end_row();
         }
@@ -507,7 +535,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             });
             centered_row(&mut cols[1], "health", |ui| {
                 let mut delta = None;
-                stepper(ui, r.current_health, Some(max_hp as i64), &mut delta);
+                if health_stepper(ui, r.current_health, max_hp as i64, &mut delta) {
+                    action = SheetAction::HealthBox;
+                }
                 if let Some(d) = delta {
                     action = SheetAction::Health(d);
                 }
@@ -781,7 +811,7 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
             for (id, qty) in &r.consumables {
                 let info = v.consumables.get(id);
                 fixed_cell(ui, name_w, |ui| {
-                    let label = ui.label(name_of(&v.names.consumables, *id, "consumable"));
+                    let label = ui.label(crate::widgets::cell(&name_of(&v.names.consumables, *id, "consumable")));
                     if let Some(info) = info {
                         let mut what: Vec<String> = Vec::new();
                         if info.heals > 0 {
@@ -797,13 +827,13 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
                     }
                 });
                 fixed_cell(ui, weight_w, |ui| {
-                    ui.label(crate::widgets::pad_right(
+                    ui.label(crate::widgets::cell(&crate::widgets::pad_right(
                         &v.details.consumable_weight.get(id).copied().unwrap_or(0).to_string(),
                         ww,
-                    ));
+                    )));
                 });
                 fixed_cell(ui, last_w, |ui| {
-                    ui.label(crate::widgets::pad_right(&qty.to_string(), qw));
+                    ui.label(crate::widgets::cell(&crate::widgets::pad_right(&qty.to_string(), qw)));
                 });
                 if ui.add_enabled(*qty > 0 && info.is_some(), egui::Button::new("use")).clicked() {
                     action = SheetAction::UseConsumable(*id);
@@ -820,7 +850,7 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
             weight: v.details.module_weight.get(&m.module_id).copied().unwrap_or(0).to_string(),
             equipped: m.equipped,
             toggle: Toggle::Check,
-            buttons: Vec::new(),
+            buttons: [None, None],
             hover: String::new(),
         })
         .collect();
@@ -894,15 +924,11 @@ fn apparel_row(v: &SheetView, a: &fallout_core::OwnedApparel) -> EquipRow {
         hover.push_str(&format!("legendary: {}: {}", l.name, l.effect));
     }
     let frame = d.frames.contains(&a.apparel_id);
-    let mut buttons = Vec::new();
-    if frame {
-        buttons.push("pieces");
+    let buttons = if frame {
+        [Some("pieces"), None]
     } else {
-        if d.apparel_mod_slots.contains_key(&a.apparel_id) {
-            buttons.push("mods");
-        }
-        buttons.push("legendary");
-    }
+        [d.apparel_mod_slots.contains_key(&a.apparel_id).then_some("mods"), Some("legendary")]
+    };
     // a piece on a frame shows as worn while the frame is
     let equipped = match a.on_frame {
         Some(f) => v.record.apparel.get(f).is_some_and(|x| x.equipped),

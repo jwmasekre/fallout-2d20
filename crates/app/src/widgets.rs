@@ -55,8 +55,41 @@ pub fn special_strip(ui: &mut egui::Ui, values: &[(Attribute, i32)]) {
 
 /// Column widths shared by every inventory table, so the name, weight and
 /// last columns line up from one table to the next.
+/// Width of one character of the (monospaced) body font.
+pub fn char_width(ui: &egui::Ui) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    ui.fonts(|f| f.glyph_width(&font, '0'))
+}
+
+/// Width of a small button showing `chars` characters.
+pub fn button_width(ui: &egui::Ui, chars: usize) -> f32 {
+    char_width(ui) * chars as f32 + ui.spacing().button_padding.x * 2.0
+}
+
+/// A table cell's text with the same one-space margins as `header`, so the
+/// text lines up under the header's text (each line, for wrapped cells).
+pub fn cell(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    text.lines().map(|l| format!(" {l} ")).collect::<Vec<_>>().join("\n")
+}
+
+/// Space that puts a button's text where a header's text starts (headers
+/// have a one-character margin; buttons have their padding).
+pub fn button_offset(ui: &mut egui::Ui) {
+    let gap = char_width(ui) - ui.spacing().button_padding.x;
+    if gap > 0.0 {
+        ui.add_space(gap);
+    }
+}
+
 pub fn inv_widths(ui: &egui::Ui) -> [f32; 3] {
-    let (weight, last) = (px(ui, 45.0), px(ui, 70.0));
+    // " wgt " and, for the last column, the wider of " qty " and a
+    // "get out" button, all measured in characters of the font
+    let c = char_width(ui);
+    let weight = c * 5.0;
+    let last = (c * 5.0).max(button_width(ui, 7) + c);
     // the name column gives way in a narrow (two-column) inventory, leaving
     // room for the weight, the last column and a few buttons
     let name = px(ui, 300.0).min(ui.available_width() - weight - last - px(ui, 140.0)).max(px(ui, 140.0));
@@ -116,13 +149,13 @@ pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, St
         ui.end_row();
         for (name, weight, last) in rows {
             fixed_cell(ui, name_w, |ui| {
-                ui.label(name);
+                ui.label(cell(&name));
             });
             fixed_cell(ui, weight_w, |ui| {
-                ui.label(pad_right(&weight, ww));
+                ui.label(cell(&pad_right(&weight, ww)));
             });
             fixed_cell(ui, last_w, |ui| {
-                ui.label(last_cell(&last));
+                ui.label(cell(&last_cell(&last)));
             });
             ui.end_row();
         }
@@ -178,5 +211,7 @@ mod tests {
         assert_eq!(pad_right("7", 3), "  7");
         assert_eq!(pad_center("*", 3), " * ");
         assert_eq!(pad_right("a\nbb", 2), " a\nbb");
+        assert_eq!(cell("x\nyz"), " x \n yz ");
+        assert_eq!(cell(""), "");
     }
 }

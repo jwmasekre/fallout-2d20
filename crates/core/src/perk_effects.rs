@@ -358,7 +358,7 @@ mod tests {
     fn facts(ranks: &[(i64, u32)]) -> CharacterFacts {
         CharacterFacts {
             level: 5,
-            special: Special::new([5, 5, 6, 5, 5, 5, 5]), // endurance 6, luck 5: max hp 11
+            special: Special::new([5, 5, 6, 5, 5, 5, 5]), // endurance 6, luck 5, level 5: max hp 15
             perk_ranks: ranks.iter().copied().collect::<HashMap<_, _>>(),
             ..CharacterFacts::default()
         }
@@ -385,9 +385,9 @@ mod tests {
     fn adrenaline_rush_needs_a_wound() {
         let mut f = facts(&[(perk::ADRENALINE_RUSH, 1)]);
         assert_eq!(effective_facts(&f).special[Attribute::Strength], 5); // unknown hp: full
-        f.current_health = Some(11);
+        f.current_health = Some(15);
         assert_eq!(effective_facts(&f).special[Attribute::Strength], 5);
-        f.current_health = Some(10);
+        f.current_health = Some(14);
         assert_eq!(effective_facts(&f).special[Attribute::Strength], 10);
         assert!(!adrenaline_active(&facts(&[])));
     }
@@ -395,9 +395,9 @@ mod tests {
     #[test]
     fn nerd_rage_is_under_a_quarter() {
         let mut f = facts(&[(perk::NERD_RAGE, 2)]);
-        f.current_health = Some(2); // 2 * 4 = 8 < 11
+        f.current_health = Some(3); // 3 * 4 = 12 < 15
         assert!(nerd_rage_active(&f));
-        f.current_health = Some(3); // 12 is not under 11
+        f.current_health = Some(4); // 16 is not under 15
         assert!(!nerd_rage_active(&f));
         // +rank dice on every weapon, +rank on physical and energy everywhere
         f.current_health = Some(2);

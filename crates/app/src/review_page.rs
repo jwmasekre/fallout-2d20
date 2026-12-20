@@ -375,7 +375,7 @@ pub fn weapons_table(
             }
             // right-aligned: TN, damage, rate, range, weight; centred:
             // skill, T, type (the font is monospaced, so by padding)
-            use crate::widgets::{pad_center, pad_right, text_width};
+            use crate::widgets::{cell, pad_center, pad_right, text_width};
             let width = |head: &'static str, cells: Vec<&str>| text_width(cells.into_iter().chain([head]));
             let w_skill = width("skill", rows.iter().map(|r| r.skill.as_str()).collect());
             let w_tn = width("TN", rows.iter().map(|r| r.tn.as_str()).collect());
@@ -404,8 +404,13 @@ pub fn weapons_table(
             for (i, row) in rows.iter().enumerate() {
                 if let Some(out) = mod_clicked.as_deref_mut() {
                     ui.horizontal(|ui| {
-                        if moddable(i) && ui.small_button("M").on_hover_text("mods").clicked() {
-                            *out = Some((i, WeaponButton::Mods));
+                        // M keeps its place when a weapon takes no mods, so L lines up
+                        if moddable(i) {
+                            if ui.small_button("M").on_hover_text("mods").clicked() {
+                                *out = Some((i, WeaponButton::Mods));
+                            }
+                        } else {
+                            ui.add_space(crate::widgets::button_width(ui, 1));
                         }
                         if ui.small_button("L").on_hover_text("legendary effect").clicked() {
                             *out = Some((i, WeaponButton::Legendary));
@@ -413,25 +418,25 @@ pub fn weapons_table(
                     });
                 }
                 let name = if row.mods.is_empty() {
-                    ui.label(wrap_words(&row.name, NAME_LINE))
+                    ui.label(cell(&wrap_words(&row.name, NAME_LINE)))
                 } else {
                     // a marker that hovering shows more
-                    ui.label(wrap_words(&format!("{} *", row.name), NAME_LINE))
+                    ui.label(cell(&wrap_words(&format!("{} *", row.name), NAME_LINE)))
                 };
                 if !row.mods.is_empty() {
                     let _ = name.on_hover_text(&row.mods);
                 }
-                ui.label(pad_center(&row.skill, w_skill));
-                ui.label(pad_right(&row.tn, w_tn));
-                ui.label(if row.tagged { "*" } else { " " });
-                ui.label(pad_right(&row.damage, w_damage));
-                ui.label(&row.effects);
-                ui.label(pad_center(&row.damage_type, w_type));
-                ui.label(pad_right(&row.rate, w_rate));
-                ui.label(pad_right(&row.range, w_range));
-                ui.label(&row.qualities);
-                ui.label(&row.ammo);
-                ui.label(pad_right(&row.weight, w_weight));
+                ui.label(cell(&pad_center(&row.skill, w_skill)));
+                ui.label(cell(&pad_right(&row.tn, w_tn)));
+                ui.label(cell(if row.tagged { "*" } else { " " }));
+                ui.label(cell(&pad_right(&row.damage, w_damage)));
+                ui.label(cell(&row.effects));
+                ui.label(cell(&pad_center(&row.damage_type, w_type)));
+                ui.label(cell(&pad_right(&row.rate, w_rate)));
+                ui.label(cell(&pad_right(&row.range, w_range)));
+                ui.label(cell(&row.qualities));
+                ui.label(cell(&row.ammo));
+                ui.label(cell(&pad_right(&row.weight, w_weight)));
                 ui.end_row();
             }
         });

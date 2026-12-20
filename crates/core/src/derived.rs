@@ -111,10 +111,13 @@ pub fn initiative(f: &CharacterFacts) -> i32 {
     f.special[Attribute::Perception] + f.special[Attribute::Agility]
 }
 
+/// END + LCK, +1 for each level after the first, + END per Life Giver rank,
+/// + what conditions add (well rested, ...).
 pub fn max_health(f: &CharacterFacts) -> i32 {
     let endurance = f.special[Attribute::Endurance];
     let luck = f.special[Attribute::Luck];
-    endurance + luck + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + f.conditions.max_health
+    let levels = f.level.saturating_sub(1) as i32;
+    endurance + luck + levels + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + f.conditions.max_health
 }
 
 pub fn melee_damage(f: &CharacterFacts) -> MeleeDamage {
@@ -310,5 +313,16 @@ mod tests {
     fn perk_slot_count() {
         assert_eq!(perk_slots(3, &[]), 3);
         assert_eq!(perk_slots(3, &[traits::EXTRA_PERK]), 4);
+    }
+
+    #[test]
+    fn max_health_grows_by_one_a_level() {
+        let mut f = CharacterFacts::default();
+        f.special[Attribute::Endurance] = 6;
+        f.special[Attribute::Luck] = 5;
+        f.level = 1;
+        assert_eq!(max_health(&f), 11);
+        f.level = 5;
+        assert_eq!(max_health(&f), 15);
     }
 }

@@ -47,6 +47,8 @@ pub enum FrameAction {
     SetDamage { piece: usize, lost: i64 },
     /// Every piece on the frame back to full health.
     RepairAll,
+    /// Ask for an amount of health to add to or remove from a piece.
+    HealthBox(usize),
 }
 
 /// Returns `false` once closed.
@@ -118,7 +120,13 @@ pub fn frame_window(
                                         if ui.add_enabled(now > 0, egui::Button::new("-").small()).on_hover_text("damage").clicked() {
                                             *action = Some(FrameAction::SetDamage { piece: i, lost: piece.health_lost + 1 });
                                         }
-                                        ui.label(format!("{now:>2} / {max}"));
+                                        if ui
+                                            .add(egui::Label::new(format!("{now:>2} / {max}")).sense(egui::Sense::click()))
+                                            .on_hover_text("click to add or remove an amount")
+                                            .clicked()
+                                        {
+                                            *action = Some(FrameAction::HealthBox(i));
+                                        }
                                         if ui.add_enabled(now < max, egui::Button::new("+").small()).on_hover_text("repair").clicked() {
                                             *action = Some(FrameAction::SetDamage { piece: i, lost: (piece.health_lost - 1).max(0) });
                                         }
