@@ -505,3 +505,10 @@ $ git add -A
 $ git commit -m "2.1.0: NPC codex and NPC data from seven books"
 $ git push origin main
 (brought to your folder with a bundle; tag v2.1.0 from your machine)
+
+## 2026-12-20: Starter Set NPCs, 2.1.1 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.1.1: Starter Set sourcebook and NPCs"
+$ git push origin main
+(brought to your folder with a bundle; tag v2.1.1 from your machine)

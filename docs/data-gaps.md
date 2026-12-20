@@ -189,6 +189,7 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Skipped as reprints: Assaultron (same as core) and Laser Turret 3-Shot (core, but Guns 8 here). The Splayer, Bozar, Bumper Sword and Fiend Totem were already items.
   - Otto's DR "3, 2 (Arms, Torso, Legs)" read as head 3, rest 2; Fiend DR "2,3 (Head)" as head 3, rest 2.
   - Cho Dae's Nuka-Grenade has no attribute or skill; Hurq's Pain Train says "difficulty of 2m"; Boulanger's Power Fist TN is "13 with power armor".
+- **Starter Set (0043)**: Doctor Rast is printed twice with different skills (the second is an option); his inventory says Laser Pistol, his attack Laser Rifle. Rad Rocky's Let Rip names a Pipe Gun (he carries a Pipe Revolver). The Synth Replica's attacks read "Body + Small Guns / Melee Weapons" on a creature block.
 - **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
