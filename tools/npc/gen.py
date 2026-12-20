@@ -26,6 +26,7 @@ def creature_insert(c, book):
            "inventory": c.get("inventory", []), "sourcebook_id": book, "xp": c["xp"],
            "description": c["description"], "family": c.get("family"), "family_text": c.get("family_text"),
            "defense_note": c.get("defense_note"), "dr_note": c.get("dr_note"), "options": c.get("options", [])}
+    if c.get("items"): row["items"] = c["items"]
     return (f"INSERT INTO npc_creatures ({', '.join(row)})\nSELECT {', '.join(q(v) for v in row.values())}\n"
             f"WHERE NOT EXISTS (SELECT 1 FROM npc_creatures WHERE name = {q(c['name'])} AND sourcebook_id = {book});\n")
 
@@ -41,8 +42,11 @@ def character_insert(p, book):
            "carry_weight": p["carry"], "melee_bonus": p["melee_bonus"], "luck_points": p["luck"],
            "tag_skills": p["tags"], "salvage": p.get("salvage"), "loot_note": p.get("loot_note"),
            "options": p.get("options", [])}
-    for loc, (ph, en) in p.get("loc", {}).items():
-        row[f"{loc}_phys_dr"] = ph; row[f"{loc}_enrg_dr"] = en
+    for k in ("special_note", "health_note"):
+        if p.get(k): row[k] = p[k]
+    for loc, dr in p.get("loc", {}).items():
+        row[f"{loc}_phys_dr"] = dr[0]; row[f"{loc}_enrg_dr"] = dr[1]
+        if len(dr) > 2: row[f"{loc}_rads_dr"] = dr[2]
     out = (f"INSERT INTO npc_characters ({', '.join(row)})\nSELECT {', '.join(q(v) for v in row.values())}\n"
            f"WHERE NOT EXISTS (SELECT 1 FROM npc_characters WHERE name = {q(p['name'])} AND sourcebook_id = {book});\n")
     out += (f"INSERT INTO npc_character_special (npc_character_id, {', '.join(SPECIAL)})\n"
@@ -97,9 +101,32 @@ UPDATE npc_creatures SET options = '[]' WHERE options IS NULL;
     out += [character_insert(p, 1) for p in rm.P]
     return "\n".join(out)
 
+def m0028():
+    import core_factions as f
+    out = ["""-- 0028_core_factions
+-- Core synths, turrets, Brotherhood of Steel and raiders. New columns: Rad. DR
+-- by location on NPC characters (set only when the book gives it by location),
+-- `special_note` / `health_note` (Paladin: STR 11 and piece HP in power armor),
+-- and `items` (JSON item strings) on creatures. Raider and Brotherhood DR
+-- lists leave out locations with 0 (no helmet), so those are 0.
+ALTER TABLE npc_characters ADD COLUMN head_rads_dr INTEGER;
+ALTER TABLE npc_characters ADD COLUMN la_rads_dr INTEGER;
+ALTER TABLE npc_characters ADD COLUMN ra_rads_dr INTEGER;
+ALTER TABLE npc_characters ADD COLUMN torso_rads_dr INTEGER;
+ALTER TABLE npc_characters ADD COLUMN ll_rads_dr INTEGER;
+ALTER TABLE npc_characters ADD COLUMN rl_rads_dr INTEGER;
+ALTER TABLE npc_characters ADD COLUMN special_note TEXT;
+ALTER TABLE npc_characters ADD COLUMN health_note TEXT;
+ALTER TABLE npc_creatures ADD COLUMN items TEXT;
+UPDATE npc_creatures SET items = '[]' WHERE items IS NULL;
+"""]
+    out += [creature_insert(c, 1) for c in f.C]
+    out += [character_insert(p, 1) for p in f.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0027": m0027}[which]()
-    names = {"0027": "0027_core_robots_mutants.sql"}
+    sql = {"0027": m0027, "0028": m0028}[which]()
+    names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

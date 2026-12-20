@@ -121,6 +121,14 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
 - **Super Mutant Suicider** Pipe Bolt-Action Rifle TN 8 (AGI 7 + 2 = 9); carry weight 130 lbs. (150 + 10 x STR 8 = 230).
 - **Super Mutant** Rad. and Poison DR are printed 0, but it has Immune to Radiation and Immune to Poison.
 - **Super Mutant Brute** head Energy DR isn't printed; entered as 2 (the helmet is Physical only, like the Master's).
+- **Synth Trooper** 52 XP at level 16 (the Strider, level 7, is also 52).
+- **Machine Gun Turret Mk V** Initiative 15 (9 + 5 = 14).
+- **Characters' Initiative** (PER + AGI) printed higher: Synth Courser 17 (15), Elder 19 (15), Paladin 17 (15), Raider Veteran 17 (15).
+- **Characters' carry weight** (150 + 10 x STR) printed lower: Knight 110 (210), Raider 110 (210), Raider Boss 130 (230), Raider Psycho 130 (220), Raider Veteran 210 (220). Paladin 360 is in power armor (STR 11 gives 260).
+- **Elder** melee bonus printed "-" with STR 7 (+1CD).
+- **TNs**: Paladin Improved Long Laser Rifle 11 (AGI 6 + 4 = 10), Raider Psycho Molotov 7 (PER 6 + 0 = 6), Raider Scavver Unarmed Strike 7 (STR 6 + 3 = 9).
+- **Scribe / Lancer** Unarmed Strike does 5CD (other STR 5-6 characters do 2CD).
+- **Paladin** HP "20 (10 Head, 10 Legs, 21 Torso)" and STR "7 (11)": stored as 20 and 7, with the power armor values in notes.
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
 

@@ -903,5 +903,12 @@ async fn core_creatures_are_loaded_with_json_stat_blocks() {
         .fetch_one(db.pool())
         .await
         .unwrap();
-    assert!(n >= 7, "core characters: {n}");
+    assert!(n >= 18, "core characters: {n}");
+
+    let (torso_rads, note): (i64, String) =
+        sqlx::query_as("SELECT torso_rads_dr, special_note FROM npc_characters WHERE name = 'Paladin'")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!((torso_rads, note.as_str()), (9, "STR 11 in power armor"));
 }

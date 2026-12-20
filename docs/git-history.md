@@ -384,3 +384,10 @@ $ git add -A
 $ git commit -m "Core robots and super mutants; NPC character fields; rebuild on new migrations"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: core synths, turrets, Brotherhood and raiders (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Core synths, turrets, Brotherhood of Steel and raiders"
+$ git push origin main
+(brought to your folder with a bundle)
