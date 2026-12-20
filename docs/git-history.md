@@ -519,3 +519,10 @@ $ git add -A
 $ git commit -m "Notes on NPC creation, companion, reputation and template rules"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: 2.2.0 NPC builder (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.2.0: NPC builder, custom NPC export / import"
+$ git push origin main
+(brought to your folder with a bundle; tag v2.2.0 from your machine)

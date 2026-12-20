@@ -16,6 +16,7 @@ mod effects;
 mod owners;
 mod error;
 mod migrate;
+mod npc_edit;
 mod npcs;
 mod records;
 mod transfer;
@@ -26,7 +27,8 @@ pub use catalog::{
     SpecialRow, SpecialStep, TraitRow, WeaponDetail, NIL_ID,
 };
 pub use conditions::{addictions_by_type, AddictionType, Conditions, Disease};
-pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAttack, NpcBlock, NpcKind, NpcStats, NpcSummary, IMMUNE};
+pub use npc_edit::{export_npcs, parse_npc_file, skill_attribute, Budgets, Derived, NpcDraft, CUSTOM_BOOK, SPECIAL_NAMES};
+pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAttack, NpcBlock, NpcKind, NpcStats, NpcSummary, IMMUNE, SKILL_COLUMNS};
 pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use owners::name_problem;

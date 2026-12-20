@@ -17,6 +17,7 @@ mod levelup_flow;
 mod manage_page;
 mod menu;
 mod mods_window;
+mod npc_builder;
 mod npc_page;
 mod owners_page;
 mod perk_page;

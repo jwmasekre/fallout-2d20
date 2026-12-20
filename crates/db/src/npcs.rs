@@ -2,7 +2,7 @@
 //! characters (`npc_characters` with their SPECIAL and skills). Attacks,
 //! abilities and notes are stored as JSON (see db-notes, 0026-0029).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use crate::{Db, DbError};
@@ -10,7 +10,8 @@ use crate::{Db, DbError};
 /// DR stored for "Immune".
 pub const IMMUNE: i64 = 255;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum NpcKind {
     Creature,
     Character,
@@ -45,11 +46,14 @@ impl NpcSummary {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct NpcAttack {
     pub name: String,
+    #[serde(default)]
     pub attribute: Option<String>,
+    #[serde(default)]
     pub skill: Option<String>,
+    #[serde(default)]
     pub tn: Option<i64>,
     pub damage: i64,
     /// Ph / En / Rad / Poi
@@ -57,10 +61,13 @@ pub struct NpcAttack {
     pub dtype: String,
     #[serde(default)]
     pub effects: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub qualities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
 
@@ -106,7 +113,7 @@ pub fn damage_type_name(code: &str) -> &str {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct NamedText {
     #[serde(default)]
     pub name: Option<String>,

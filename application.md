@@ -62,8 +62,9 @@ we are not locked into the current db schema. if there are improvments to be mad
 * 2.0 - player experience update
     * 2.0.0 - characters can be fully managed by users
     * 2.1.0 - npc data and management
-    * 2.2.0 - npc builder (the Wanderer's Guide has guides for creating npcs)
-    * 2.3.0 - ally management (assign npcs to characters)
+    * 2.2.0 - npc builder: new / copy and edit / edit custom npcs, ignore-limits checkbox, level up, export / import (single and bulk)
+    * 2.2.1 - npc promotion (legendary / major), templates (alpha, glowing, rabid, scorched, ghoul), human conversions
+    * 2.3.0 - ally management (assign npcs to characters), companions, automatrons, npc reputation (0-5 rank and notes per player character per npc; only characters in the party the npc is associated with)
     * 2.4.0 - gm console - encounter tracking
     * 2.5.0 - gm console - extended test tracking
     * 2.6.0 - gm console - client/server LAN interactions (***BIG MAYBE***)

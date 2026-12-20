@@ -9,6 +9,7 @@ pub struct FileKind {
 }
 
 pub const JSON: FileKind = FileKind { name: "character JSON", extensions: &["json"] };
+pub const NPCS: FileKind = FileKind { name: "NPC JSON", extensions: &["json"] };
 pub const DATABASE: FileKind = FileKind { name: "SQLite database", extensions: &["db", "sqlite", "sqlite3"] };
 pub const FONT: FileKind = FileKind { name: "font", extensions: &["ttf", "otf"] };
 

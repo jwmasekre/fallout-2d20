@@ -6,7 +6,8 @@ use eframe::egui;
 
 use crate::scale::px;
 use crate::widgets::{cell, header, pad_center, text_width};
-use fallout_db::{dr_cell, dr_text, Db, NamedText, NpcBlock, NpcKind, NpcStats, NpcSummary};
+use crate::npc_builder::{Builder, BuilderAction};
+use fallout_db::{dr_cell, dr_text, export_npcs, parse_npc_file, Db, NamedText, NpcBlock, NpcDraft, NpcKind, NpcStats, NpcSummary, CUSTOM_BOOK};
 use tokio::runtime::Runtime;
 
 pub enum NpcAction {
@@ -67,6 +68,12 @@ impl NpcFilter {
     }
 }
 
+enum Open {
+    New(NpcKind),
+    Copy(NpcSummary),
+    Edit(NpcSummary),
+}
+
 #[derive(Default)]
 pub struct NpcPage {
     list: Vec<NpcSummary>,
@@ -75,6 +82,10 @@ pub struct NpcPage {
     selected: Option<(NpcKind, String)>,
     block: Option<NpcBlock>,
     error: Option<String>,
+    builder: Option<Builder>,
+    confirm_delete: bool,
+    message: Option<String>,
+    file_path: String,
 }
 
 impl NpcPage {
@@ -93,8 +104,133 @@ impl NpcPage {
         self.loaded = true;
     }
 
+    fn open_builder(&mut self, runtime: &Runtime, db: &Db, how: Open) {
+        let draft = match &how {
+            Open::New(kind) => NpcDraft::new(*kind),
+            Open::Copy(s) | Open::Edit(s) => match runtime.block_on(db.npc_draft(s.kind, &s.id)) {
+                Ok(d) => d,
+                Err(e) => {
+                    self.error = Some(format!("{}: {e}", s.name));
+                    return;
+                }
+            },
+        };
+        let (draft, title) = match how {
+            Open::New(NpcKind::Creature) => (draft, "new creature".to_string()),
+            Open::New(NpcKind::Character) => (draft, "new character".to_string()),
+            Open::Copy(s) => {
+                let mut d = draft;
+                d.id = None;
+                if s.sourcebook_id == CUSTOM_BOOK {
+                    d.name = format!("{} (copy)", d.name);
+                }
+                (d, format!("copy of {} ({})", s.name, s.sourcebook))
+            }
+            Open::Edit(s) => (draft, format!("editing {}", s.name)),
+        };
+        self.builder = Some(Builder::new(runtime, db, draft, title));
+        self.confirm_delete = false;
+        self.message = None;
+    }
+
+    fn selected_summary(&self) -> Option<NpcSummary> {
+        let (kind, id) = self.selected.as_ref()?;
+        self.list.iter().find(|s| s.kind == *kind && &s.id == id).cloned()
+    }
+
+    /// The codex's buttons: new, copy, edit, delete, export, import.
+    fn actions_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        let selected = self.selected_summary();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("new creature").clicked() {
+                self.open_builder(runtime, db, Open::New(NpcKind::Creature));
+            }
+            if ui.button("new character").clicked() {
+                self.open_builder(runtime, db, Open::New(NpcKind::Character));
+            }
+            if let Some(s) = &selected {
+                ui.separator();
+                if ui.button("copy and edit").on_hover_text("make a custom npc from this one (also how to level one up)").clicked() {
+                    self.open_builder(runtime, db, Open::Copy(s.clone()));
+                }
+                if s.sourcebook_id == CUSTOM_BOOK {
+                    if ui.button("edit").clicked() {
+                        self.open_builder(runtime, db, Open::Edit(s.clone()));
+                    }
+                    if ui.button("export").clicked() {
+                        if let Ok(d) = runtime.block_on(db.npc_draft(s.kind, &s.id)) {
+                            let name = format!("{}.json", s.name.replace(|c: char| !c.is_alphanumeric() && c != ' ', ""));
+                            self.export(&[d], &name);
+                        }
+                    }
+                    if self.confirm_delete {
+                        ui.colored_label(egui::Color32::from_rgb(255, 150, 110), format!("delete {}?", s.name));
+                        if ui.button("yes, delete").clicked() {
+                            match runtime.block_on(db.delete_custom_npc(s.kind, &s.id)) {
+                                Ok(()) => {
+                                    self.message = Some(format!("deleted {}", s.name));
+                                    self.selected = None;
+                                    self.block = None;
+                                    self.load(runtime, db);
+                                }
+                                Err(e) => self.error = Some(e.to_string()),
+                            }
+                            self.confirm_delete = false;
+                        }
+                        if ui.button("no").clicked() {
+                            self.confirm_delete = false;
+                        }
+                    } else if ui.button("delete").clicked() {
+                        self.confirm_delete = true;
+                    }
+                }
+            }
+            ui.separator();
+            if ui.button("export all custom").clicked() {
+                match runtime.block_on(db.custom_npc_drafts()) {
+                    Ok(all) if all.is_empty() => self.message = Some("there are no custom npcs to export".into()),
+                    Ok(all) => self.export(&all, "custom npcs.json"),
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
+            if ui.button("import").clicked() {
+                if let Some(path) = crate::files::pick_file("choose an npc file", &crate::files::NPCS, &self.file_path) {
+                    self.file_path = path.clone();
+                    let result = std::fs::read_to_string(&path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|t| parse_npc_file(&t))
+                        .and_then(|drafts| runtime.block_on(db.import_npcs(&drafts)).map_err(|e| e.to_string()));
+                    match result {
+                        Ok(n) => {
+                            self.message = Some(format!("imported {n} npc{} as custom npcs", if n == 1 { "" } else { "s" }));
+                            self.load(runtime, db);
+                        }
+                        Err(e) => self.error = Some(format!("couldn't import: {e}")),
+                    }
+                }
+            }
+        });
+    }
+
+    fn export(&mut self, drafts: &[NpcDraft], file_name: &str) {
+        let start = std::path::Path::new(&self.file_path)
+            .parent()
+            .map(|p| p.join(file_name).to_string_lossy().into_owned())
+            .unwrap_or_else(|| file_name.to_string());
+        if let Some(path) = crate::files::save_file("export npcs", &crate::files::NPCS, &start) {
+            match std::fs::write(&path, export_npcs(drafts)) {
+                Ok(()) => {
+                    self.message = Some(format!("exported {} npc{} to {path}", drafts.len(), if drafts.len() == 1 { "" } else { "s" }));
+                    self.file_path = path;
+                }
+                Err(e) => self.error = Some(format!("couldn't export: {e}")),
+            }
+        }
+    }
+
     fn select(&mut self, runtime: &Runtime, db: &Db, summary: &NpcSummary) {
         self.selected = Some((summary.kind, summary.id.clone()));
+        self.confirm_delete = false;
         match runtime.block_on(db.npc_block(summary)) {
             Ok(block) => {
                 self.block = Some(block);
@@ -112,11 +248,29 @@ impl NpcPage {
             self.load(runtime, db);
         }
         let mut action = NpcAction::None;
+        if let Some(builder) = &mut self.builder {
+            if let BuilderAction::Close(saved) = builder.show(ui, runtime, db) {
+                self.builder = None;
+                self.load(runtime, db);
+                if let Some((kind, id)) = saved {
+                    if let Some(s) = self.list.iter().find(|s| s.kind == kind && s.id == id).cloned() {
+                        self.select(runtime, db, &s);
+                    }
+                } else if let Some(s) = self.selected_summary() {
+                    self.select(runtime, db, &s);
+                }
+            }
+            return action;
+        }
         ui.heading("npc codex");
         ui.add_space(px(ui, 4.0));
         self.filters_ui(ui);
+        self.actions_ui(ui, runtime, db);
         if let Some(e) = &self.error {
             ui.colored_label(egui::Color32::from_rgb(255, 120, 100), e.as_str());
+        }
+        if let Some(m) = &self.message {
+            ui.label(egui::RichText::new(m.as_str()).weak());
         }
         ui.add_space(px(ui, 4.0));
 
@@ -211,11 +365,13 @@ impl NpcPage {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         for s in shown {
             let selected = self.selected.as_ref() == Some(&(s.kind, s.id.clone()));
-            let mut row = format!(" {:<n$}   {:>l$}   {:<r$} ", s.name, s.level, s.rank);
+            let mut row = format!(" {:<n$}   {:>l$}   {:<r$} ", short_name(&s.name), s.level, s.rank);
             if b > 0 {
                 row.push_str(&format!("  {:<b$} ", s.sourcebook));
             }
-            if ui.selectable_label(selected, egui::RichText::new(row).monospace()).clicked() {
+            let label = ui.selectable_label(selected, egui::RichText::new(row).monospace());
+            let label = if s.name.chars().count() > NAME_MAX { label.on_hover_text(&s.name) } else { label };
+            if label.clicked() {
                 clicked = Some(s.clone());
             }
         }
@@ -226,9 +382,20 @@ impl NpcPage {
 /// Characters in the name, level, type and book columns. The book column
 /// is left out (0): it didn't fit beside the stat block, and the book
 /// filter and the stat block both show the book.
+/// Longer names are cut short in the list (the stat block shows them whole).
+const NAME_MAX: usize = 28;
+
+fn short_name(name: &str) -> String {
+    if name.chars().count() > NAME_MAX {
+        format!("{}…", name.chars().take(NAME_MAX - 1).collect::<String>())
+    } else {
+        name.to_string()
+    }
+}
+
 fn list_widths(shown: &[NpcSummary]) -> [usize; 4] {
     [
-        text_width(shown.iter().map(|s| s.name.as_str())).max(4),
+        text_width(shown.iter().map(|s| s.name.as_str())).clamp(4, NAME_MAX),
         3,
         text_width(shown.iter().map(|s| s.rank.as_str())).max(4),
         0,
@@ -344,7 +511,7 @@ fn named_lines(ui: &mut egui::Ui, entries: &[NamedText]) {
     }
 }
 
-fn block_ui(ui: &mut egui::Ui, block: &NpcBlock) {
+pub(crate) fn block_ui(ui: &mut egui::Ui, block: &NpcBlock) {
     let s = &block.summary;
     ui.label(egui::RichText::new(s.name.to_uppercase()).heading().strong());
     ui.label(egui::RichText::new(level_line(block)).italics().strong());

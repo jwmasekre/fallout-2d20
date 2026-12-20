@@ -952,3 +952,52 @@ async fn the_codex_lists_and_loads_every_npc() {
     assert!(block.loot.iter().any(|n| n.name.as_deref() == Some("Scavenging")));
     assert_eq!(block.caps.as_deref(), Some("4d20"));
 }
+
+#[tokio::test]
+#[ignore]
+async fn every_npc_copies_into_a_custom_npc_and_back() {
+    use fallout_db::{export_npcs, parse_npc_file, NpcKind};
+    let path = temp_copy("npc_builder");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let list = db.list_npcs().await.unwrap();
+    let before = list.len();
+    let mut saved = Vec::new();
+    for s in &list {
+        let draft = db.npc_draft(s.kind, &s.id).await.unwrap_or_else(|e| panic!("{}: {e}", s.name));
+        let _ = draft.limit_problems();
+        assert!(!db.npc_is_custom(s.kind, &s.id).await.unwrap());
+        let id = db.save_npc(&draft).await.unwrap_or_else(|e| panic!("save {}: {e}", s.name));
+        let mut back = db.npc_draft(s.kind, &id).await.unwrap();
+        assert!(db.npc_is_custom(s.kind, &id).await.unwrap());
+        back.id = draft.id.clone();
+        assert_eq!(back, draft, "{} changed in the copy", s.name);
+        saved.push((s.kind, id));
+    }
+    assert_eq!(db.list_npcs().await.unwrap().len(), before * 2);
+    // edit in place
+    let (kind, id) = saved[0].clone();
+    let mut d = db.npc_draft(kind, &id).await.unwrap();
+    d.name = "Renamed".into();
+    assert_eq!(db.save_npc(&d).await.unwrap(), id);
+    assert_eq!(db.npc_draft(kind, &id).await.unwrap().name, "Renamed");
+    // export, delete everything custom, import again
+    let custom = db.custom_npc_drafts().await.unwrap();
+    assert_eq!(custom.len(), before);
+    let file = export_npcs(&custom);
+    for (kind, id) in &saved {
+        db.delete_custom_npc(*kind, id).await.unwrap();
+    }
+    assert_eq!(db.list_npcs().await.unwrap().len(), before);
+    // book NPCs aren't deleted
+    db.delete_custom_npc(list[0].kind, &list[0].id).await.unwrap();
+    assert_eq!(db.list_npcs().await.unwrap().len(), before);
+    let parsed = parse_npc_file(&file).unwrap();
+    assert_eq!(db.import_npcs(&parsed).await.unwrap(), before);
+    db.import_npcs(&parsed[..1]).await.unwrap();
+    let names: Vec<String> = db.custom_npc_drafts().await.unwrap().into_iter().map(|d| d.name).collect();
+    assert!(names.iter().any(|n| n.ends_with("(imported)")));
+    assert!(db.ability_library().await.unwrap().iter().any(|a| a.name.as_deref() == Some("Big")));
+    assert!(db.npc_families().await.unwrap().iter().any(|(f, _)| f == "Raiders"));
+    let _ = NpcKind::Creature;
+}
