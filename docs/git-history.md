@@ -526,3 +526,10 @@ $ git add -A
 $ git commit -m "2.2.0: NPC builder, custom NPC export / import"
 $ git push origin main
 (brought to your folder with a bundle; tag v2.2.0 from your machine)
+
+## 2026-12-20: builder layout fix (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "NPC builder: wrap attack summaries, keep the editor column at a fixed width"
+$ git push origin main
+(brought to your folder with a bundle)

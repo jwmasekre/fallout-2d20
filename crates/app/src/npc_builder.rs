@@ -280,7 +280,9 @@ impl Builder {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.set_min_size(egui::vec2(editor_width, height));
+                    ui.set_max_width(editor_width);
                     egui::ScrollArea::vertical().id_salt("npc_builder_editor").auto_shrink([false, false]).show(ui, |ui| {
+                        ui.set_max_width(editor_width - px(ui, 14.0));
                         self.editor_ui(ui);
                     });
                 },
@@ -758,7 +760,20 @@ impl Builder {
             };
             let tn_rule = self.draft.attack_tn(&self.draft.attacks[i]);
             ui.push_id(("b_attack", i), |ui| {
-                egui::CollapsingHeader::new(title).id_salt(("b_attack_h", i)).show(ui, |ui| {
+                let id = ui.make_persistent_id(("b_attack_h", i));
+                let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+                let open = state.is_open();
+                let header = ui.horizontal(|ui| {
+                    // the summary wraps instead of widening the editor column
+                    let icon = ui.add(egui::Button::new(if open { "▾" } else { "▸" }).frame(false));
+                    let text = ui.add(egui::Label::new(&title).wrap().sense(egui::Sense::click()));
+                    icon.clicked() || text.clicked()
+                });
+                if header.inner {
+                    state.toggle(ui);
+                }
+                state.show_body_unindented(ui, |ui| {
+                  ui.indent(("b_attack_body", i), |ui| {
                     let a = &mut self.draft.attacks[i];
                     let text = &mut self.attack_text[i];
                     egui::Grid::new("b_attack_grid").num_columns(2).spacing([px(ui, 8.0), px(ui, 3.0)]).show(ui, |ui| {
@@ -854,6 +869,7 @@ impl Builder {
                             remove = Some(i);
                         }
                     });
+                  });
                 });
                 if dice_left && !dice_used {
                     ui.horizontal(|ui| {
