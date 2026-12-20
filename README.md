@@ -50,6 +50,19 @@ cargo build --release
 The executable is `target/release/fallout_2d20` (`fallout_2d20.exe` on
 Windows).
 
+To tag a release (from PowerShell, in the repository), once the crate versions
+are bumped and pushed:
+
+```powershell
+.\tools\tag-release.ps1 -Version "2.2.0"
+```
+
+It checks the tree is clean, the commit is on `origin/main`, every
+`Cargo.toml` says that version and the tag is new, then creates `v2.2.0` and
+pushes it. Options: `-Commit <sha>` (default HEAD), `-Build` (release build
+first), `-NoPush`, `-Yes` (no confirmation). `Get-Help .\tools\tag-release.ps1`
+shows the details.
+
 On Linux the file dialogs use the desktop portal, so a portal implementation
 (for example `xdg-desktop-portal-gtk` or `-kde`) should be installed.
 

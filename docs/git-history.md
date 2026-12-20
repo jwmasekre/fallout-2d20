@@ -533,3 +533,10 @@ $ git add -A
 $ git commit -m "NPC builder: wrap attack summaries, keep the editor column at a fixed width"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: release tagging script (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "tools/tag-release.ps1: check and tag a release"
+$ git push origin main
+(brought to your folder with a bundle)
