@@ -340,3 +340,20 @@ $ git commit -m "1.8.4: add / remove health boxes, aligned tables, max HP +1 per
 $ git push
 (brought to your folder with a bundle; Cargo.lock put back first if your build changed its version lines)
 
+## 2026-12-19: your about text, and 2.0.0
+
+In your folder:
+$ git add crates/app/src/about.rs
+$ git commit -m "About text"
+$ git bundle create update.bundle origin/main..main   (to bring it here)
+
+Here:
+$ git fetch update.bundle main
+$ git merge --ff-only FETCH_HEAD
+(version set to 2.0.0 in the three Cargo.toml files; Cargo.lock follows)
+$ git add -A
+$ git commit -m "2.0.0"
+$ git tag -a v2.0.0 -m "2.0.0"
+$ git push --follow-tags
+(brought back to your folder with a bundle)
+
