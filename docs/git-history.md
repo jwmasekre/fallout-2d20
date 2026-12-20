@@ -540,3 +540,11 @@ $ git add -A
 $ git commit -m "tools/tag-release.ps1: check and tag a release"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: packaging in the release script (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "tag-release.ps1: build, try out and zip the Windows release"
+$ git push origin main
+(in your folder: your edit to the script was stashed, then the bundle merged)
+$ git stash push -m "my packaging lines for tag-release.ps1" -- tools/tag-release.ps1

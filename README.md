@@ -58,9 +58,13 @@ are bumped and pushed:
 ```
 
 It checks the tree is clean, the commit is on `origin/main`, every
-`Cargo.toml` says that version and the tag is new, then creates `v2.2.0` and
-pushes it. Options: `-Commit <sha>` (default HEAD), `-Build` (release build
-first), `-NoPush`, `-Yes` (no confirmation). `Get-Help .\tools\tag-release.ps1`
+`Cargo.toml` says that version and the tag is new. Then it builds, copies the
+exe (and LICENSE) into `..\fallout_2d20_releases`, starts it so you can try it
+(this also migrates the database there), and after you close it and confirm,
+creates `v2.2.0`, pushes it and zips exe, database, `readme.txt` and LICENSE
+into `fallout_2d20-2.2.0-windows.zip`. Options: `-Commit <sha>` (default
+HEAD), `-NoPackage` (tag only), `-Build` (build without packaging),
+`-ReleasesDir <path>`, `-NoPush`, `-Yes` (no confirmation). `Get-Help .\tools\tag-release.ps1`
 shows the details.
 
 On Linux the file dialogs use the desktop portal, so a portal implementation

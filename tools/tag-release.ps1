@@ -1,11 +1,14 @@
 <#
 .SYNOPSIS
-    Tags a fallout_2d20 release and pushes the tag to GitHub.
+    Builds, tries out, tags and packages a fallout_2d20 release.
 
 .DESCRIPTION
-    Checks that the release can be tagged, then creates an annotated tag
-    v<Version> and pushes it to origin. Every git or cargo command is printed
-    before it runs.
+    Checks that the release can be tagged, builds it, copies the exe into the
+    releases folder and starts it so you can try it (and so it migrates the
+    database there), then, once you've closed it and said yes, creates the
+    annotated tag v<Version>, pushes it, and zips the exe, database, readme.txt
+    and LICENSE into fallout_2d20-<Version>-windows.zip. Every git or cargo
+    command is printed before it runs.
 
     Checks, in order:
       - the version looks like 2.2.0
@@ -13,6 +16,8 @@
       - the commit exists, and is already on origin/main (pushed)
       - every crate's Cargo.toml at that commit says this version
       - the tag doesn't exist yet, locally or on GitHub
+      - (packaging) the commit is the one checked out, the releases folder has
+        the database and readme.txt, and the zip doesn't exist yet
 
 .PARAMETER Version
     The version to release, without the v (for example "2.2.0").
@@ -21,7 +26,14 @@
     The commit to tag. Defaults to HEAD.
 
 .PARAMETER Build
-    Also run "cargo build --release -p fallout_app" before tagging.
+    Build without packaging (packaging always builds).
+
+.PARAMETER NoPackage
+    Only tag: skip the copy, the test run and the zip.
+
+.PARAMETER ReleasesDir
+    Where the exe is copied and the zip is made. Defaults to
+    ..\fallout_2d20_releases (next to the repository).
 
 .PARAMETER NoPush
     Create the tag locally but don't push it.
@@ -33,7 +45,7 @@
     .\tools\tag-release.ps1 -Version "2.2.0"
 
 .EXAMPLE
-    .\tools\tag-release.ps1 -Version "2.2.0" -Commit 323b841 -Build
+    .\tools\tag-release.ps1 -Version "2.2.0" -Commit 323b841 -NoPackage
 #>
 [CmdletBinding()]
 param(
@@ -41,6 +53,8 @@ param(
     [string]$Version,
     [string]$Commit = "HEAD",
     [switch]$Build,
+    [switch]$NoPackage,
+    [string]$ReleasesDir = "..\fallout_2d20_releases",
     [switch]$NoPush,
     [switch]$Yes
 )
@@ -123,21 +137,58 @@ if ($LASTEXITCODE -eq 0) { Fail "tag $tag already exists locally (git tag -d $ta
 $remote = Run git @("ls-remote", "--tags", "origin", "refs/tags/$tag") -Quiet
 if ($remote) { Fail "tag $tag already exists on GitHub" }
 
-if ($Build) {
+$package = -not $NoPackage
+if ($package) {
+    # The exe is built from the working tree, so it has to be the tagged commit.
+    $head = "$(Run git @('rev-parse', 'HEAD') -Quiet)".Trim()
+    if ($head -ne $sha) {
+        Fail "packaging builds what's checked out ($((Run git @('rev-parse', '--short', 'HEAD') -Quiet))), not $short; check out $short or use -NoPackage"
+    }
+    if (-not (Test-Path $ReleasesDir -PathType Container)) {
+        Fail "releases folder $ReleasesDir doesn't exist (or use -ReleasesDir / -NoPackage)"
+    }
+    $ReleasesDir = (Resolve-Path $ReleasesDir).Path
+    foreach ($file in @("fallout_2d20.db", "readme.txt")) {
+        if (-not (Test-Path (Join-Path $ReleasesDir $file))) { Fail "$ReleasesDir has no $file" }
+    }
+    $zip = Join-Path $ReleasesDir "fallout_2d20-$Version-windows.zip"
+    if (Test-Path $zip) { Fail "$zip already exists" }
+    $exe = Join-Path $ReleasesDir "fallout_2d20.exe"
+    $db = Join-Path $ReleasesDir "fallout_2d20.db"
+}
+
+if ($Build -or $package) {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Fail "cargo isn't on the PATH" }
     Write-Host "> cargo build --release -p fallout_app" -ForegroundColor DarkGray
     & cargo build --release -p fallout_app
     if ($LASTEXITCODE -ne 0) { Fail "release build failed" }
 }
 
+if ($package) {
+    Write-Host "> copy target\release\fallout_2d20.exe and LICENSE to $ReleasesDir" -ForegroundColor DarkGray
+    Copy-Item .\target\release\fallout_2d20.exe $exe -Force -ErrorAction Stop
+    Copy-Item .\LICENSE (Join-Path $ReleasesDir "LICENSE") -Force -ErrorAction Stop
+
+    # Try it out; this also migrates the release database. The app backs the
+    # database up first; those backups stay out of the zip.
+    $dbBefore = (Get-Item $db).LastWriteTime
+    Write-Host ""
+    Write-Host "starting the release build; try it, then close it to carry on" -ForegroundColor Yellow
+    Write-Host "> $exe" -ForegroundColor DarkGray
+    $app = Start-Process $exe -WorkingDirectory $ReleasesDir -Wait -PassThru
+    if ($app.ExitCode -ne 0) { Write-Host "warning: the app exited with code $($app.ExitCode)" -ForegroundColor Yellow }
+    if ((Get-Item $db).LastWriteTime -ne $dbBefore) { Write-Host "the release database was updated" }
+}
+
 Write-Host ""
-Write-Host "tag:    $tag"
-Write-Host "commit: $short $subject"
-Write-Host "push:   $(if ($NoPush) { 'no' } else { 'yes, to origin' })"
+Write-Host "tag:     $tag"
+Write-Host "commit:  $short $subject"
+Write-Host "push:    $(if ($NoPush) { 'no' } else { 'yes, to origin' })"
+if ($package) { Write-Host "package: $zip" }
 if (-not $Yes) {
-    $answer = Read-Host "create this tag? [y/N]"
+    $answer = Read-Host "create this tag$(if ($package) { ' and the zip' })? [y/N]"
     if ($answer -notmatch '^(y|yes)$') {
-        Write-Host "nothing tagged"
+        Write-Host "nothing tagged$(if ($package) { '; the exe is still in the releases folder' })"
         exit 0
     }
 }
@@ -148,4 +199,13 @@ if (-not $NoPush) {
     Write-Host "tagged $short as $tag and pushed it" -ForegroundColor Green
 } else {
     Write-Host "tagged $short as $tag (not pushed; git push origin $tag pushes it)" -ForegroundColor Green
+}
+
+if ($package) {
+    $files = @("fallout_2d20.exe", "fallout_2d20.db", "readme.txt", "LICENSE") | ForEach-Object { Join-Path $ReleasesDir $_ }
+    Write-Host "> Compress-Archive -> $zip" -ForegroundColor DarkGray
+    Compress-Archive -Path $files -DestinationPath $zip -ErrorAction Stop
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    Write-Host "packaged $zip" -ForegroundColor Green
+    Write-Host "sha256 $hash"
 }
