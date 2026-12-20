@@ -236,7 +236,9 @@ pub fn legendary_text(d: &NpcDraft, a: LegendaryAbility) -> NamedText {
     NamedText { name: Some(a.name().to_string()), text: fill(&format!("{effect}{MUTATES}{mutation}"), &w) }
 }
 
-fn ability_text(d: &NpcDraft, name: &str) -> NamedText {
+/// A generic ability text worded for this draft (templates, conversions,
+/// automatrons); empty text for a name it doesn't know.
+pub fn ability_text(d: &NpcDraft, name: &str) -> NamedText {
     let text = match name {
         "Aggressive" => {
             "{N} is quick to action when it senses prey. When {n} enters a scene, immediately generate 1 Action Point: \
@@ -285,6 +287,19 @@ fn ability_text(d: &NpcDraft, name: &str) -> NamedText {
              posing as a known figure gains a bonus 2d20 to any rolls relating to impersonating the individual."
         }
         "Ghoul" => "{N} is healed by radiation, regaining 1 HP for every 3 points of Radiation damage inflicted on {n}.",
+        "Immobile" => {
+            "{N} has no legs and cannot take the Move action. If it has arms, it can crawl to anywhere within Medium \
+             range as a major action."
+        }
+        "Jet Propulsion" => "{N} hovers on a thruster, and is unaffected by difficult terrain and obstacles.",
+        "360 Vision" => {
+            "{N}'s eye stalks see in every direction: the difficulty of PER tests that rely on sight is reduced by 1."
+        }
+        "Self-Destruct" => {
+            "If {n} has both its arms or legs injured, or has been reduced to half or fewer of its maximum HP, it \
+             moves towards the nearest enemy and uses its major action to self-destruct: an attack centered on itself \
+             that destroys {n}."
+        }
         _ => "",
     };
     NamedText { name: Some(name.to_string()), text: fill(text, &words(d)) }

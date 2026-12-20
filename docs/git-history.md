@@ -555,3 +555,10 @@ $ git add -A
 $ git commit -m "2.2.1: NPC promotions, templates and conversions"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: 2.3.0 party NPCs, companions, reputation, automatrons (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.3.0: party NPCs (companions, allies, reputation) and the automatron builder"
+$ git push origin main
+(brought to your folder with a bundle)

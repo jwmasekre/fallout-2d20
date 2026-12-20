@@ -97,6 +97,9 @@ pub struct CampaignPage {
     xp_text: String,
     caps_text: String,
     message: Option<(bool, String)>,
+    /// Showing the party's NPCs instead of the character cards.
+    show_npcs: bool,
+    roster: Option<crate::party_roster::Roster>,
 }
 
 impl CampaignPage {
@@ -116,6 +119,8 @@ impl CampaignPage {
             xp_text: String::new(),
             caps_text: String::new(),
             message: None,
+            show_npcs: false,
+            roster: None,
         }
     }
 
@@ -367,6 +372,42 @@ impl CampaignPage {
             }
         });
         ui.separator();
+
+        ui.horizontal(|ui| {
+            if ui.selectable_label(!self.show_npcs, "characters").clicked() {
+                self.show_npcs = false;
+            }
+            if ui.selectable_label(self.show_npcs, "party NPCs").on_hover_text("companions, allies and recurring NPCs").clicked() {
+                self.show_npcs = true;
+            }
+        });
+        ui.separator();
+        if self.show_npcs {
+            if let Some(party) = self.party_id.clone() {
+                if self.roster.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                    self.roster = Some(crate::party_roster::Roster::new(&party, None));
+                }
+                let roster = self.roster.as_mut().expect("just set");
+                if roster.editing() {
+                    // the builder lays out its own scrolling columns
+                    roster.show(ui, runtime, db);
+                } else {
+                    egui::ScrollArea::vertical().id_salt("party_npcs").auto_shrink([false, false]).show(ui, |ui| {
+                        roster.show(ui, runtime, db);
+                    });
+                }
+            }
+            if let Some(id) = pick {
+                self.choose_party(runtime, db, &id);
+            }
+            for change in changes {
+                self.apply(runtime, db, change);
+            }
+            if let Some((xp, caps)) = award {
+                self.award(runtime, db, xp, caps);
+            }
+            return action;
+        }
 
         // ---- one card per character
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

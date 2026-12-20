@@ -243,6 +243,8 @@ pub struct Creation {
     /// Addiction kinds and diseases, loaded with the consumables.
     conditions: fallout_db::Conditions,
     conditions_window: Option<ConditionsWindow>,
+    /// The character's companion and allies (2.3.0).
+    allies_window: Option<crate::party_roster::Roster>,
     /// The frame window, for this power armor frame (apparel index).
     frame_window: Option<usize>,
     /// The sheet's scroll last frame: (at the bottom, content height).
@@ -341,6 +343,7 @@ impl Creation {
             consumable_info: HashMap::new(),
             conditions: fallout_db::Conditions::default(),
             conditions_window: None,
+            allies_window: None,
             frame_window: None,
             sheet_scroll: None,
             sheet_follow_bottom: None,
@@ -1930,6 +1933,7 @@ impl Creation {
         self.items_window_ui(ui.ctx(), runtime, db);
         self.mods_window_ui(ui.ctx(), runtime, db);
         self.conditions_window_ui(ui.ctx(), runtime, db);
+        self.allies_window_ui(ui.ctx(), runtime, db);
         self.addiction_prompt_ui(ui.ctx(), runtime, db);
         self.gear_windows_ui(ui.ctx(), runtime, db);
     }
@@ -2146,6 +2150,12 @@ impl Creation {
             }
             SheetAction::Caps => {
                 self.sheet_dialog = Some(SheetDialog::Caps(String::new()));
+                Ok(())
+            }
+            SheetAction::Allies => {
+                let mut roster = crate::party_roster::Roster::new(&record.party_id, Some(id.clone()));
+                roster.allow_edit = false;
+                self.allies_window = Some(roster);
                 Ok(())
             }
             SheetAction::Notes => {
@@ -2562,6 +2572,29 @@ impl Creation {
     }
 
     /// The small windows opened from the sheet: xp, caps and notes.
+    fn allies_window_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let Some(roster) = self.allies_window.as_mut() else {
+            return;
+        };
+        let mut open = true;
+        let screen = ctx.screen_rect();
+        egui::Window::new("companion and allies")
+            .open(&mut open)
+            .collapsible(false)
+            .default_size([screen.width() * 0.7, screen.height() * 0.7])
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new("the whole party's NPCs, and editing them, are on the manage campaign page").weak(),
+                );
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    roster.show(ui, runtime, db);
+                });
+            });
+        if !open {
+            self.allies_window = None;
+        }
+    }
+
     fn sheet_windows(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
         let Some(dialog) = self.sheet_dialog.as_mut() else {
             return;

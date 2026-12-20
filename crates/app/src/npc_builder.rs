@@ -10,7 +10,7 @@ use crate::scale::px;
 use crate::widgets::header;
 use fallout_core::npc_rules::{LevelUpGains, NpcType};
 use fallout_db::{
-    damage_type_name, skill_attribute, Db, LegendaryAbility, NamedText, NpcAttack, NpcDraft, NpcKind, Template,
+    damage_type_name, skill_attribute, Db, LegendaryAbility, NamedText, NpcAttack, NpcDraft, NpcKind, PartyNpc, Template,
     WeaponDetail, IMMUNE, SKILL_COLUMNS, SPECIAL_NAMES,
 };
 use tokio::runtime::Runtime;
@@ -53,6 +53,8 @@ pub struct Builder {
     /// a promotion or template may leave things outside the rules: turn the
     /// limits off instead of undoing it
     allow_once: bool,
+    /// Editing a party's copy (2.3.0): saving writes it back to the party.
+    party: Option<PartyNpc>,
     saved: Option<(NpcKind, String)>,
     dirty: bool,
 }
@@ -216,10 +218,18 @@ impl Builder {
             legendary_pick: Some(LegendaryAbility::Cruel),
             template_notes: Vec::new(),
             allow_once: false,
+            party: None,
             saved: None,
             dirty: false,
         };
         b.sync_attack_text();
+        b
+    }
+
+    /// The builder on a party's copy of an NPC.
+    pub fn for_party(runtime: &Runtime, db: &Db, npc: PartyNpc, title: String) -> Builder {
+        let mut b = Builder::new(runtime, db, npc.draft.clone(), title);
+        b.party = Some(npc);
         b
     }
 
@@ -309,7 +319,7 @@ impl Builder {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     egui::ScrollArea::vertical().id_salt("npc_builder_preview").auto_shrink([false, false]).show(ui, |ui| {
-                        block_ui(ui, &self.draft.to_block("Custom"));
+                        block_ui(ui, &self.draft.to_block(if self.party.is_some() { "party copy" } else { "Custom" }));
                     });
                 },
             );
@@ -333,6 +343,21 @@ impl Builder {
                 if this.draft.name.trim().is_empty() {
                     this.flash = Some("give the npc a name first".into());
                     return false;
+                }
+                if let Some(p) = this.party.as_mut() {
+                    p.draft = this.draft.clone();
+                    p.current_health = p.current_health.min(p.max_health());
+                    return match runtime.block_on(db.save_party_npc(p)) {
+                        Ok(()) => {
+                            this.dirty = false;
+                            this.flash = Some(format!("saved the party's \"{}\"", this.draft.name.trim()));
+                            true
+                        }
+                        Err(e) => {
+                            this.flash = Some(format!("couldn't save: {e}"));
+                            false
+                        }
+                    };
                 }
                 match runtime.block_on(db.save_npc(&this.draft)) {
                     Ok(id) => {
@@ -847,36 +872,7 @@ impl Builder {
     }
 
     fn attack_from_weapon(&self, w: &WeaponDetail) -> NpcAttack {
-        let idx = (w.skill_id - 1).clamp(0, 16) as usize;
-        let melee = idx == 7 || idx == 16;
-        let creature = self.draft.is_creature();
-        let (attribute, skill) = if creature {
-            ("Body".to_string(), if melee { "Melee" } else { "Guns" }.to_string())
-        } else {
-            (skill_attribute(idx).to_string(), SKILL_COLUMNS[idx].1.to_string())
-        };
-        let base: i64 = w.damage.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0);
-        let bonus = if melee && !creature { self.draft.melee_bonus.unwrap_or(0) } else { 0 };
-        let fill = |name: &str, v: Option<i64>| match v {
-            Some(v) if name.contains('X') => name.replace('X', &v.to_string()),
-            Some(v) => format!("{name} {v}"),
-            None => name.replace(" X", "").replace(" (X)", ""),
-        };
-        let mut a = NpcAttack {
-            name: w.name.clone(),
-            attribute: Some(attribute),
-            skill: Some(skill),
-            tn: None,
-            damage: base + bonus,
-            dtype: if w.damage_type.is_empty() { "Ph".into() } else { w.damage_type.clone() },
-            effects: w.effects.iter().map(|(n, v)| fill(n, *v)).collect(),
-            qualities: w.qualities.iter().map(|(n, v)| fill(n, *v)).collect(),
-            rate: if melee { None } else { Some(w.rate) },
-            range: if melee || w.range.is_empty() { None } else { Some(w.range.clone()) },
-            note: None,
-        };
-        a.tn = self.draft.attack_tn(&a);
-        a
+        attack_from_weapon(&self.draft, w)
     }
 
     fn attacks_ui(&mut self, ui: &mut egui::Ui) {
@@ -1106,4 +1102,38 @@ mod tests {
         assert_eq!(split_list("Mutated, Insect ,", ','), vec!["Mutated", "Insect"]);
         assert_eq!(split_list("Road Leathers\n\nWealth 1\n", '\n'), vec!["Road Leathers", "Wealth 1"]);
     }
+}
+
+/// An attack for an NPC wielding a weapon from the weapons table.
+pub(crate) fn attack_from_weapon(draft: &NpcDraft, w: &WeaponDetail) -> NpcAttack {
+    let idx = (w.skill_id - 1).clamp(0, 16) as usize;
+    let melee = idx == 7 || idx == 16;
+    let creature = draft.is_creature();
+    let (attribute, skill) = if creature {
+        ("Body".to_string(), if melee { "Melee" } else { "Guns" }.to_string())
+    } else {
+        (skill_attribute(idx).to_string(), SKILL_COLUMNS[idx].1.to_string())
+    };
+    let base: i64 = w.damage.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0);
+    let bonus = if melee && !creature { draft.melee_bonus.unwrap_or(0) } else { 0 };
+    let fill = |name: &str, v: Option<i64>| match v {
+        Some(v) if name.contains('X') => name.replace('X', &v.to_string()),
+        Some(v) => format!("{name} {v}"),
+        None => name.replace(" X", "").replace(" (X)", ""),
+    };
+    let mut a = NpcAttack {
+        name: w.name.clone(),
+        attribute: Some(attribute),
+        skill: Some(skill),
+        tn: None,
+        damage: base + bonus,
+        dtype: if w.damage_type.is_empty() { "Ph".into() } else { w.damage_type.clone() },
+        effects: w.effects.iter().map(|(n, v)| fill(n, *v)).collect(),
+        qualities: w.qualities.iter().map(|(n, v)| fill(n, *v)).collect(),
+        rate: if melee { None } else { Some(w.rate) },
+        range: if melee || w.range.is_empty() { None } else { Some(w.range.clone()) },
+        note: None,
+    };
+    a.tn = draft.attack_tn(&a);
+    a
 }

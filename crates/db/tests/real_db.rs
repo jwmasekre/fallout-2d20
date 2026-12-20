@@ -1018,3 +1018,75 @@ async fn every_npc_copies_into_a_custom_npc_and_back() {
     assert!(db.npc_families().await.unwrap().iter().any(|(f, _)| f == "Raiders"));
     let _ = NpcKind::Creature;
 }
+
+#[tokio::test]
+#[ignore]
+async fn party_npcs_companions_and_reputation() {
+    use fallout_db::{NpcKind, NpcRole, PartyNpc, Reputation};
+    let path = temp_copy("party_npcs");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    // a party with at least two characters
+    let mut found = None;
+    for p in db.load_parties().await.unwrap() {
+        let members = db.party_members(&p.id).await.unwrap();
+        if members.len() >= 2 {
+            found = Some((p, members));
+            break;
+        }
+    }
+    let (party, members) = found.expect("a party with two characters");
+    let perks = db.companion_perk_list().await.unwrap();
+    assert_eq!(perks.len(), 17);
+    let list = db.list_npcs().await.unwrap();
+    let dog = list.iter().find(|n| n.kind == NpcKind::Creature).unwrap();
+    let draft = db.npc_draft(dog.kind, &dog.id).await.unwrap();
+    let owner = &members[0];
+    let npc = PartyNpc::new(&party.id, draft.clone(), Some(dog.name.clone()), NpcRole::Companion, Some(owner.id.clone()));
+    let (saved, _) = db.add_party_npc(npc).await.unwrap();
+    assert!(saved.draft.level >= owner.level.min(saved.draft.level));
+    // a second companion for the same character is refused
+    let again = PartyNpc::new(&party.id, draft.clone(), None, NpcRole::Companion, Some(owner.id.clone()));
+    assert!(db.add_party_npc(again).await.is_err());
+    // an ally is fine, a recurring NPC needs no owner
+    let ally = PartyNpc::new(&party.id, draft.clone(), None, NpcRole::Ally, Some(owner.id.clone()));
+    let (ally, _) = db.add_party_npc(ally).await.unwrap();
+    let other = PartyNpc::new(&party.id, draft.clone(), None, NpcRole::Npc, None);
+    db.add_party_npc(other).await.unwrap();
+    let all = db.party_npcs(&party.id).await.unwrap();
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0], saved);
+    assert_eq!(db.npcs_owned_by(&owner.id).await.unwrap().len(), 2);
+    db.swap_party_npcs(&all[0], &all[1]).await.unwrap();
+    assert_eq!(db.party_npcs(&party.id).await.unwrap()[0].id, ally.id);
+    // live state round trip
+    let mut s = saved.clone();
+    s.current_health = 0;
+    s.injuries.push("Head".into());
+    s.notes = "bit a mole rat".into();
+    db.save_party_npc(&s).await.unwrap();
+    assert_eq!(db.party_npc(&s.id).await.unwrap(), s);
+    // reputation: party members only
+    let rep = Reputation { character_id: members[1].id.clone(), rank: 4, negative: 1, notes: "saved her".into() };
+    db.set_npc_reputation(&s.id, &rep).await.unwrap();
+    assert_eq!(db.npc_reputation(&s.id).await.unwrap(), vec![rep.clone()]);
+    let outsider = db.list_characters().await.unwrap().into_iter().find(|c| c.party_id != party.id);
+    if let Some(o) = outsider {
+        let bad = Reputation { character_id: o.id, ..rep.clone() };
+        assert!(db.set_npc_reputation(&s.id, &bad).await.is_err());
+    }
+    db.remove_party_npc(&s.id).await.unwrap();
+    assert_eq!(db.party_npcs(&party.id).await.unwrap().len(), 2);
+    assert!(db.npc_reputation(&s.id).await.unwrap().is_empty());
+    // automatron parts and robot plating
+    let parts = db.robot_parts().await.unwrap();
+    assert_eq!(parts.len(), 28);
+    assert_eq!(parts.iter().filter(|p| p.slot == "torso").count(), 5);
+    let plating = db.robot_plating().await.unwrap();
+    assert_eq!(plating.len(), 18);
+    for tier in ["Robot", "Sturdy", "Heavy"] {
+        for loc in ["Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg"] {
+            assert!(plating.iter().any(|p| p.tier == tier && p.location == loc), "{tier} {loc}");
+        }
+    }
+}

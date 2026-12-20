@@ -50,6 +50,8 @@ pub enum SheetAction {
     Close,
     Export,
     Notes,
+    /// The character's companion and allies.
+    Allies,
     Xp,
     Caps,
     ToggleApparel(usize),
@@ -407,6 +409,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
                 ui.add_space(close_w + ui.spacing().item_spacing.x);
                 if ui.button("notes").on_hover_text("add or change notes").clicked() {
                     action = SheetAction::Notes;
+                }
+                if ui.button("companion / allies").on_hover_text("this character's companion and allies").clicked() {
+                    action = SheetAction::Allies;
                 }
             });
         });

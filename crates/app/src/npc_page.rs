@@ -83,6 +83,7 @@ pub struct NpcPage {
     block: Option<NpcBlock>,
     error: Option<String>,
     builder: Option<Builder>,
+    automatron: Option<crate::automatron::AutomatronPage>,
     confirm_delete: bool,
     message: Option<String>,
     file_path: String,
@@ -147,6 +148,9 @@ impl NpcPage {
             }
             if ui.button("new character").clicked() {
                 self.open_builder(runtime, db, Open::New(NpcKind::Character));
+            }
+            if ui.button("build automatron").on_hover_text("a robot from parts (Settler's Guide)").clicked() {
+                self.automatron = Some(crate::automatron::AutomatronPage::new(runtime, db));
             }
             if let Some(s) = &selected {
                 ui.separator();
@@ -248,9 +252,27 @@ impl NpcPage {
             self.load(runtime, db);
         }
         let mut action = NpcAction::None;
+        if self.builder.is_none() {
+            if let Some(page) = &mut self.automatron {
+                match page.show(ui) {
+                    crate::automatron::AutomatronAction::None => {}
+                    crate::automatron::AutomatronAction::Back => self.automatron = None,
+                    crate::automatron::AutomatronAction::Build(draft) => {
+                        // keep the automatron page to come back to
+                        let title = format!("new automatron: {}", draft.name);
+                        self.builder = Some(Builder::new(runtime, db, draft, title));
+                    }
+                }
+                return action;
+            }
+        }
         if let Some(builder) = &mut self.builder {
             if let BuilderAction::Close(saved) = builder.show(ui, runtime, db) {
                 self.builder = None;
+                if saved.is_some() {
+                    // a saved automatron is done; unsaved goes back to its parts
+                    self.automatron = None;
+                }
                 self.load(runtime, db);
                 if let Some((kind, id)) = saved {
                     if let Some(s) = self.list.iter().find(|s| s.kind == kind && s.id == id).cloned() {
