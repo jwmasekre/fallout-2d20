@@ -512,3 +512,10 @@ $ git add -A
 $ git commit -m "2.1.1: Starter Set sourcebook and NPCs"
 $ git push origin main
 (brought to your folder with a bundle; tag v2.1.1 from your machine)
+
+## 2026-12-20: NPC rules notes (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Notes on NPC creation, companion, reputation and template rules"
+$ git push origin main
+(brought to your folder with a bundle)

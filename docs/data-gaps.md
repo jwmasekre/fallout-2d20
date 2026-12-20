@@ -102,6 +102,8 @@ NPC characters, encounters, settlements, stores, factions and extended tests are
 
 ## G. Core creatures: printed numbers that don't match the rules
 
+Note (from the NPC rules, docs/npc-rules.md): Notable characters add +2 Initiative and +LCK HP, Major +4 Initiative and +2 x LCK HP, so most Initiative / HP gaps listed below for Notable and Major characters are correct as printed.
+
 Entered as printed, except where marked fixed. Creature HP is Body + Level (Little: Body + half Level, rounded up; Big: + Level again), Initiative is Body + Mind, an attack's TN is its attribute + skill.
 
 - **Stingwing** Initiative 1 (Body 6 + Mind 5 = 11). Fixed to 11 in 0027.
