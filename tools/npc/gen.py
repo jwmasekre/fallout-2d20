@@ -147,10 +147,21 @@ def m0030():
     out += [character_insert(p, 3) for p in st.P]
     return "\n".join(out)
 
+def m0031():
+    import settlers2 as st
+    out = ["""-- 0031_settlers_npcs_2
+-- Settler's Guide (sourcebook 3) NPCs, part 2: Institute, caravans and
+-- traders, robots and turrets. Sidebars (Trade Perks, Trader Inventories,
+-- Robobrain Configurations) are options on their NPCs.
+"""]
+    out += [creature_insert(c, 3) for c in st.C]
+    out += [character_insert(p, 3) for p in st.P]
+    return "\n".join(out)
+
 if __name__ == "__main__":
     which = sys.argv[1]
-    sql = {"0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030}[which]()
+    sql = {"0027": m0027, "0028": m0028, "0029": m0029, "0030": m0030, "0031": m0031}[which]()
     names = {"0027": "0027_core_robots_mutants.sql", "0028": "0028_core_factions.sql", "0029": "0029_core_wastelanders.sql",
-             "0030": "0030_settlers_npcs.sql"}
+             "0030": "0030_settlers_npcs.sql", "0031": "0031_settlers_npcs_2.sql"}
     open(f"../../crates/db/migrations/{names[which]}", "w").write(sql)
     print("wrote", names[which])

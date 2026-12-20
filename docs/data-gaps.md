@@ -142,6 +142,10 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - NCR Trooper Combat Knife and Gun Bash are "STR + Melee" (read as Melee Weapons).
   - Tinkerer Phys. DR 2 (All), Energy DR 2 (Head).
   - Initiative (PER + AGI) printed differently: Carpenter 9 (9), Mama Murphy 20 (16), Settlement Leader 15 (13), Minuteman General 17 (15), Preston Garvey 21 (17), NCR Sergeant 16 (14), Craig Boone 23 (19), Railroad Spy 16 (14), Deacon 21 (17). Several Major / Notable characters seem to add their Luck or a bonus.
+- **Settler's Guide part 2 (0031)**, entered as printed:
+  - Armorer lists Speech twice (2 both times). Caravan Boss's Let Rip says "the Caravan Guard". Assaultron Dominator's salvage says "Assaultron Invader".
+  - X6-88 10mm Pistol TN 5 (AGI 10 + 1 = 11); Institute Agent Rad. DR is Immune (all locations) though he's human (the Hazmat Suit).
+  - Annihilator Sentry Bot Unarmed TN 15 (11 + 4); Assaultron Invader Electro Claws TN 16 (10 + 6); Mighty creatures' HP is well above Body + Level, as Mighty allows.
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
 

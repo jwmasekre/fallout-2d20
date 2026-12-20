@@ -413,3 +413,10 @@ $ git add -A
 $ git commit -m "Settler's Guide NPCs; codex list without the book column"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: Settler's Guide NPCs, part 2 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Settler's Guide NPCs part 2: Institute, traders, robots, turrets"
+$ git push origin main
+(brought to your folder with a bundle)
