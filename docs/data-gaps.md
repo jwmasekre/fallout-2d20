@@ -102,17 +102,26 @@ NPC characters, encounters, settlements, stores, factions and extended tests are
 
 ## G. Core creatures: printed numbers that don't match the rules
 
-Entered as printed. Creature HP is Body + Level (Little: Body + half Level, rounded up; Big: + Level again), Initiative is Body + Mind, an attack's TN is its attribute + skill.
+Entered as printed, except where marked fixed. Creature HP is Body + Level (Little: Body + half Level, rounded up; Big: + Level again), Initiative is Body + Mind, an attack's TN is its attribute + skill.
 
-- **Stingwing** Initiative 1 (Body 6 + Mind 5 = 11).
+- **Stingwing** Initiative 1 (Body 6 + Mind 5 = 11). Fixed to 11 in 0027.
 - **Mutant Hound** HP 10 (9 + 4 = 13), Initiative 10 (14), Bite TN 9 (12). All three fit Body 6 better than the printed 9, except HP (6 + 4 = 10 fits; Initiative 11 doesn't).
 - **Glowing One** HP 21 (8 + 9 = 17), Initiative 12 (13), Unarmed TN 12 (13).
 - **Bloodbug** Proboscis TN 9 (6 + 1 = 7).
 - **Brahmin** Headbutt TN 6 (6 + 1 = 7).
 - **Mirelurk Hunter** Pincers TN 14 (8 + 5 = 13).
 - **Radscorpion** Claw and Sting TN 11 (7 + 5 = 12).
-- **Mirelurk Queen** Acid Spray says "Piercing Radioactive damage" with no damage type; entered as Physical with Piercing and Radioactive.
+- **Mirelurk Queen** Acid Spray says "Piercing Radioactive damage": Radiation damage with Piercing 1 (0027).
 - **Stingwing** Barbed Stinger "Persistent Poison Physical damage": entered as Physical with Persistent (Poison). The Radscorpion's Sting ("Persistent Poison damage") is Poison with Persistent.
+- **Eyebot** HP 5 (Little: 5 + 1 = 6).
+- **Sentry Bot** HP 40 (10 + 15 = 25).
+- **Super Mutant Behemoth** Missile Launcher is BODY + Melee (TN 14), the Sentry Bot's line (12 + 5 = 17).
+- **Mister Handy / Mister Gutsy** Initiative 17 / 18 (PER + AGI = 13 / 14). Mister Gutsy's attack TNs are all 10 (Pincer 9, Auto Pistol and Flamer 11).
+- **Super Mutant Master** Initiative 15 (13).
+- **Super Mutant Suicider** Pipe Bolt-Action Rifle TN 8 (AGI 7 + 2 = 9); carry weight 130 lbs. (150 + 10 x STR 8 = 230).
+- **Super Mutant** Rad. and Poison DR are printed 0, but it has Immune to Radiation and Immune to Poison.
+- **Super Mutant Brute** head Energy DR isn't printed; entered as 2 (the helmet is Physical only, like the Master's).
+- **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.
 
 

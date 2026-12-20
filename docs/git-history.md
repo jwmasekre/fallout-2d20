@@ -377,3 +377,10 @@ $ git add -A
 $ git commit -m "Core rulebook creatures in the database"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-19: core robots and super mutants (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Core robots and super mutants; NPC character fields; rebuild on new migrations"
+$ git push origin main
+(brought to your folder with a bundle)

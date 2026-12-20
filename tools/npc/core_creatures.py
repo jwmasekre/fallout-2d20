@@ -1,12 +1,20 @@
-# Core rulebook creatures (mutated animals and humanoids), transcribed from the
+# Core rulebook creatures (mutated animals and humanoids; 0026, updated in 0027), transcribed from the
 # user's screenshots. "CD" stands for the combat dice symbol. 255 = Immune.
 IMM = 255
 
-def atk(name, attr, skill, tn, dmg, typ, effects=(), qualities=(), rng=None):
+# damage types use the weapons table's codes; effect and quality names match
+# dam_effects and qualities ("Piercing" alone in the book means Piercing 1,
+# "Throwing" is the Thrown quality)
+TYPES = {"Physical": "Ph", "Energy": "En", "Radiation": "Rad", "Poison": "Poi"}
+def atk(name, attr, skill, tn, dmg, typ, effects=(), qualities=(), rng=None, rate=None, note=None):
+    effects = ["Piercing 1" if e == "Piercing" else e for e in effects]
+    qualities = ["Thrown" if q == "Throwing" else q for q in qualities]
     a = {"name": name, "attribute": attr, "skill": skill, "tn": tn,
-         "damage": dmg, "effects": list(effects), "type": typ}
+         "damage": dmg, "type": TYPES[typ], "effects": list(effects)}
     if qualities: a["qualities"] = list(qualities)
+    if rate is not None: a["rate"] = rate
     if rng: a["range"] = rng
+    if note: a["note"] = note
     return a
 
 def ab(name, text): return {"name": name, "text": text}
@@ -112,7 +120,7 @@ cr(name="Mirelurk Queen", lvl=19, keywords=["Mutated", "Crustacean"], xp=137, fa
    body=12, mind=6, melee=5, guns=None, other=4, health=50, initiative=18, defense=1, defense_note="2 if aiming at the face",
    phys=10, enrg=7, rads=IMM, pois=9, dr_note="Torso, Legs, Arms: 10 Phys. DR. Face: 5 Phys. DR.",
    attacks=[atk("Pincers", "Body", "Melee", 17, 12, "Physical", ["Vicious"]),
-            atk("Acid Spray", "Body", "Melee", 17, 10, "Radioactive", ["Piercing"])],
+            atk("Acid Spray", "Body", "Melee", 17, 10, "Radiation", ["Piercing"])],
    abilities=[ab("Hatchling Spawn", "Once per round the GM may spend 4 AP as a major action to spawn a group of 4 mirelurk hatchlings. If this action is taken, the mirelurk queen may not make an attack as a major action in the same round."),
               imm_rad("mirelurk queen"),
               ab("Immune to Fear", "The mirelurk queen cannot be intimidated or threatened in any way and will either ignore or attack anyone who attempts to threaten or intimidate it."),
@@ -160,7 +168,7 @@ cr(name="Radstag", lvl=5, keywords=["Mutated", "Mammal"], xp=38,
    description="These creatures are the mutated descendants of the common deer. While they retain a mostly unchanged form in that their body remains deer-like and they sport antlers, they suffer the same mutation as brahmin in having two heads. The inner eye of each head is blind, requiring the radstag to navigate using both heads. Like brahmin, both heads can move independently. The other strange mutation that is very apparent is the additional two legs that hang undeveloped from the front of the creature's chest. While the radstag can bend these legs when needed for comfort, such as when laying down, they are otherwise useless. While radstags still retain a coat, it is often mangey in places from radiation, and rabid radstags often lose their coat in places. These creatures travel in packs and are usually docile unless threatened.")
 
 cr(name="Stingwing", lvl=5, keywords=["Mutated", "Insect"], xp=38,
-   body=6, mind=5, melee=3, guns=None, other=2, health=9, initiative=1, defense=3,
+   body=6, mind=5, melee=3, guns=None, other=2, health=9, initiative=11, defense=3,
    phys=0, enrg=0, rads=IMM, pois=IMM,
    attacks=[atk("Barbed Stinger", "Body", "Melee", 9, 2, "Physical", ["Persistent (Poison)"])],
    abilities=[imm_rad("stingwing"), imm_poi("stingwing"), little("stingwing"), flying("Stingwing"),

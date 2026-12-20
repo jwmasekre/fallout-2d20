@@ -882,4 +882,26 @@ async fn core_creatures_are_loaded_with_json_stat_blocks() {
     assert_eq!(attacks[2]["range"], "M");
     let abilities: serde_json::Value = serde_json::from_str(&abilities).unwrap();
     assert!(abilities.as_array().unwrap().iter().any(|a| a["name"] == "Big"));
+    let (init,): (i64,) = sqlx::query_as("SELECT initiative FROM npc_creatures WHERE name = 'Stingwing'")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(init, 11);
+
+    let (strength, melee, head, tags): (i64, i64, i64, String) = sqlx::query_as(
+        "SELECT s.strength, k.meleeWeapons, n.head_phys_dr, n.tag_skills FROM npc_characters n
+         JOIN npc_character_special s ON s.npc_character_id = n.id
+         JOIN npc_character_skills k ON k.npc_character_id = n.id
+         WHERE n.name = 'Super Mutant Brute'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!((strength, melee, head), (9, 4, 4));
+    assert_eq!(tags, r#"["Melee Weapons"]"#);
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM npc_characters WHERE sourcebook_id = 1")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert!(n >= 7, "core characters: {n}");
 }
