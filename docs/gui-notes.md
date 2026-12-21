@@ -471,3 +471,22 @@ what you see.
 
 - Host / join (`lan_page.rs`, 2.6.0): main menu "host a game" (host name, start / stop, parties to host with join codes and "new code", players connected with "disconnect", offline changes to accept / reject, a log) and "join a game" (hosts found on the network with their parties and a version warning, join code, pick or add a player, then: your characters with "open", bring in a character from this computer, the party overview, companions and allies with HP / Luck / injuries and their stat block, and what happened). The hosting / playing state stays while you use the rest of the app; the main menu's status line shows it, and the app repaints every second while either is on so changes from the other side show up.
 - Host screen shows this computer's address; join screen has "not listed? connect by address" under the list of games found.
+
+## Terminal version (2.7.0)
+
+- `crates/app/src/tui/`: `mod.rs` (start-up, menu, character list, the
+  console on Windows, opening it from the GUI), `ui.rs` (colours, the row
+  list with cursor and detail pane, pickers, text prompts, checklists).
+- Each page is a child module of the GUI page it mirrors (`#[path]` into
+  `tui/`): `creation::tui` (page_creation.rs), `special_page::tui`,
+  `skills_page::tui`, `background_page::tui`, `levelup_flow::tui`,
+  `conditions_window::tui`. Being children, they use the same private state,
+  checks and save calls; nothing about the rules is written twice.
+- `Creation::load_sheet` and `Creation::sheet_facts` were split out of
+  `sheet_ui` so both front ends load and read the sheet the same way.
+- Colours: `Look::from_palette` (the active theme) or `Look::terminal`
+  (named ANSI colours, reverse video for the cursor), by
+  `settings.tui_terminal_colors`.
+- Not in the terminal: GM tools, adding / removing items, mods, legendary
+  effects, power armor pieces, the fatigue / disease / addiction windows
+  (a Chem Suppressant's cure is picked in the terminal).

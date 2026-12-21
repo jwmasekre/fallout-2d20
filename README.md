@@ -39,6 +39,10 @@ CSV, for entering sourcebook material without a separate database tool.
 system file dialogs, keyboard navigation, and a layout that scales with the
 font size and window width.
 
+**Terminal version**: character creation, sheets and level up in a terminal
+(`--tui`, or a hidden key in the GUI), in the theme's colours or the
+terminal's own.
+
 ## Building
 
 You need a stable [Rust toolchain](https://rustup.rs/).
@@ -91,6 +95,16 @@ The app needs two things that are **not** in this repository:
 
 Settings are saved in your configuration folder under
 `fallout_2d20/settings.json` (`%APPDATA%` on Windows, `~/.config` on Linux).
+
+### The terminal version
+
+`fallout_2d20 --tui` runs a terminal version of character creation, the
+character sheet and levelling (it shares the database, the rules and the
+settings file with the GUI). From the GUI, press the backquote / tilde key
+on the main menu to open it in a console window of its own. Keys: arrows to
+move, enter to choose, left / right for less / more, tab and shift+tab
+between creation pages, esc to go back. The menu switches its colours
+between the GUI's theme and the terminal's own.
 
 ## Tests
 

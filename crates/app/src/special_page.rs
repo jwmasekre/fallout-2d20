@@ -280,6 +280,9 @@ impl SpecialPage {
     }
 }
 
+#[path = "tui/page_special.rs"]
+pub(crate) mod tui;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -128,26 +128,26 @@ pub fn visuals(p: &Palette) -> Visuals {
     v.faint_bg_color = c(mix(p.background, p.panel, 0.5));
     v.hyperlink_color = c(p.accent);
     v.selection.bg_fill = c(mix(p.background, p.accent, 0.45));
-    v.selection.stroke = Stroke::new(1.5, c(p.accent));
+    v.selection.stroke = Stroke::new(1.5_f32, c(p.accent));
 
     v.widgets.noninteractive.bg_fill = c(p.panel);
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, c(p.border));
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, c(p.dim_text));
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, c(p.border));
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, c(p.dim_text));
 
     v.widgets.inactive.bg_fill = c(p.panel);
     v.widgets.inactive.weak_bg_fill = c(p.panel);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, c(p.border));
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, c(p.text));
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c(p.border));
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, c(p.text));
 
     v.widgets.hovered.bg_fill = c(mix(p.panel, p.accent, 0.25));
     v.widgets.hovered.weak_bg_fill = c(mix(p.panel, p.accent, 0.25));
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, c(p.accent));
-    v.widgets.hovered.fg_stroke = Stroke::new(1.5, c(p.text));
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c(p.accent));
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, c(p.text));
 
     v.widgets.active.bg_fill = c(mix(p.panel, p.accent, 0.5));
     v.widgets.active.weak_bg_fill = c(mix(p.panel, p.accent, 0.5));
-    v.widgets.active.bg_stroke = Stroke::new(1.5, c(p.accent));
-    v.widgets.active.fg_stroke = Stroke::new(2.0, c(p.text));
+    v.widgets.active.bg_stroke = Stroke::new(1.5_f32, c(p.accent));
+    v.widgets.active.fg_stroke = Stroke::new(2.0_f32, c(p.text));
     v
 }
 

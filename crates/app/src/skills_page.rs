@@ -247,3 +247,6 @@ impl SkillsPage {
         });
     }
 }
+
+#[path = "tui/page_skills.rs"]
+pub(crate) mod tui;

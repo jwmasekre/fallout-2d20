@@ -32,7 +32,7 @@ pub struct PerkView<'a> {
     pub invalid: &'a [(i64, Vec<Blocker>)],
 }
 
-fn requirement_text(perk: &Perk) -> String {
+pub(crate) fn requirement_text(perk: &Perk) -> String {
     let parts: Vec<String> = perk
         .requirements
         .iter()
@@ -45,7 +45,7 @@ fn requirement_text(perk: &Perk) -> String {
     parts.join(", ")
 }
 
-fn limit_text(perk: &Perk) -> String {
+pub(crate) fn limit_text(perk: &Perk) -> String {
     let parts: Vec<String> = perk
         .limits
         .iter()
@@ -233,7 +233,7 @@ fn perk_card(
     };
     let mut frame = egui::Frame::group(ui.style()).fill(state.fill());
     if flagged {
-        frame = frame.stroke(egui::Stroke::new(2.0, FLAGGED_STROKE));
+        frame = frame.stroke(egui::Stroke::new(2.0_f32, FLAGGED_STROKE));
     }
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());

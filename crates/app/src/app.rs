@@ -97,6 +97,8 @@ pub struct App {
     manage: ManagePage,
     host_page: crate::lan_page::HostPage,
     join_page: crate::lan_page::JoinPage,
+    /// What happened when the terminal version was last opened.
+    tui_note: Option<String>,
 }
 
 impl App {
@@ -128,6 +130,7 @@ impl App {
             manage: ManagePage::new(),
             host_page: Default::default(),
             join_page: Default::default(),
+            tui_note: None,
         }
     }
 
@@ -159,7 +162,17 @@ impl App {
     fn screen_ui(&mut self, ui: &mut egui::Ui) {
         match self.screen {
             Screen::MainMenu => {
+                // the hidden key: ` (or ~) opens the terminal version (2.7.0)
+                if ui.input(|i| i.key_pressed(egui::Key::Backtick)) {
+                    self.tui_note = Some(match crate::tui::launch() {
+                        Ok(()) => "opened the terminal version".to_string(),
+                        Err(e) => format!("could not open the terminal version: {e}"),
+                    });
+                }
                 let mut status = self.db.describe();
+                if let Some(note) = &self.tui_note {
+                    status.push_str(&format!("  |  {note}"));
+                }
                 for extra in [self.host_page.summary(), self.join_page.summary()].into_iter().flatten() {
                     status.push_str(&format!("  |  {extra}"));
                 }
@@ -511,7 +524,7 @@ impl App {
                     pos + egui::vec2(11.0, 12.0),
                 ],
                 egui::Color32::from_rgb(t[0], t[1], t[2]),
-                egui::Stroke::new(1.0, egui::Color32::from_rgb(b[0], b[1], b[2])),
+                egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(b[0], b[1], b[2])),
             ));
         }
 

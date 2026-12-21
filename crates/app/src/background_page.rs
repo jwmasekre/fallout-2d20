@@ -359,28 +359,12 @@ impl BackgroundPage {
         Some(inv)
     }
 
-    // ------------------------------------------------------------------ UI
-
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        runtime: &Runtime,
-        db: &Db,
-        view: &BackgroundView,
-        origin_id: i64,
-        trait_ids: &[i64],
-    ) {
-        ui.heading("background select");
-        ui.add_space(px(ui, 8.0));
-
-        let available: Vec<&BackgroundRow> = view
-            .backgrounds
-            .iter()
-            .filter(|b| offered(b, origin_id, trait_ids))
-            .collect();
-        // a pack tied to a trait (a Three Families pack) is the only one
-        // offered, so it is picked for the player; a pack that no longer
-        // matches the traits is dropped
+    /// A pack tied to a trait (a Three Families pack) is the only one
+    /// offered, so it is picked for the player; a pack that no longer
+    /// matches the traits is dropped.
+    fn auto_select(&mut self, runtime: &Runtime, db: &Db, view: &BackgroundView, origin_id: i64, trait_ids: &[i64]) {
+        let available: Vec<&BackgroundRow> =
+            view.backgrounds.iter().filter(|b| offered(b, origin_id, trait_ids)).collect();
         if self.restored.is_none() {
             if let Some(id) = self.selected {
                 if !available.iter().any(|b| b.id == id) {
@@ -396,6 +380,28 @@ impl BackgroundPage {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        runtime: &Runtime,
+        db: &Db,
+        view: &BackgroundView,
+        origin_id: i64,
+        trait_ids: &[i64],
+    ) {
+        ui.heading("background select");
+        ui.add_space(px(ui, 8.0));
+
+        self.auto_select(runtime, db, view, origin_id, trait_ids);
+        let available: Vec<&BackgroundRow> = view
+            .backgrounds
+            .iter()
+            .filter(|b| offered(b, origin_id, trait_ids))
+            .collect();
         let selected_text = self
             .selected
             .and_then(|id| available.iter().find(|b| b.id == id))
@@ -596,3 +602,6 @@ fn choice_section(
         }
     }
 }
+
+#[path = "tui/page_background.rs"]
+pub(crate) mod tui;

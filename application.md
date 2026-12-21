@@ -69,6 +69,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 2.5.0 - gm console - extended test tracking (gm's toolkit: effort, breakthroughs, resistance, difficulty, time limit, possible skills, 2 + rank CD per success, AP options, breakthrough benefits, attempt log) and variable initiative in encounters
     * 2.6.0 - gm console - client/server LAN interactions: the gm hosts parties (join codes) from "host a game"; players find them with "join a game" (LAN discovery), pick or make a player on the gm's db, and keep local copies of that player's characters in step (gm's copy wins in a session; offline changes go to the gm to accept); players can bring in characters they built, see the party overview, and look after their companions
     * 2.7.0 - ui cleanup - ready for testing
+        * terminal version (tui): character creation, character sheets and level up / de-level, in ratatui. runs with `--tui`, or from the gui main menu with the hidden ` (backquote / tilde) key, which opens it in its own console window. uses the gui's theme colours or the terminal's own (a setting). the pages are children of the gui's page modules, so both share one set of rules and saves. gm tools, item / mod / legendary editing and the fatigue / disease windows stay in the gui
         * consider dependency upgrade (see above)
 * 3.0 - gm experience update
     * 3.0.0 - campaigns can be fully managed by gms

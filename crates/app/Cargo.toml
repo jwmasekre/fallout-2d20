@@ -1,6 +1,6 @@
 [package]
 name = "fallout_app"
-version = "2.6.0"
+version = "2.7.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "egui front end for the 2d20 Fallout character creator"
@@ -22,3 +22,6 @@ dirs = "5"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 # native open/save dialogs (system dialogs on Windows, the desktop portal on Linux)
 rfd = "0.15"
+# the terminal version (2.7.x): an easter egg, `--tui`
+ratatui = "0.29"
+crossterm = "0.28"

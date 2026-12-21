@@ -689,7 +689,7 @@ fn perk_cards(
             };
             let mut frame = egui::Frame::group(ui.style()).fill(state.fill());
             if flagged {
-                frame = frame.stroke(egui::Stroke::new(2.0, FLAGGED_STROKE));
+                frame = frame.stroke(egui::Stroke::new(2.0_f32, FLAGGED_STROKE));
             }
             frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -724,3 +724,6 @@ fn perk_cards(
         }
     });
 }
+
+#[path = "tui/page_levelup.rs"]
+pub(crate) mod tui;

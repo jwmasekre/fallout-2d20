@@ -36,11 +36,20 @@ mod special_page;
 mod stats_page;
 mod theme;
 mod topbar;
+mod tui;
 mod widgets;
 
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // the terminal version (2.7.0)
+    if std::env::args().skip(1).any(|a| a == tui::FLAG) {
+        if let Err(e) = tui::run() {
+            eprintln!("fallout_2d20: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let native_titlebar = settings::Settings::load().native_titlebar;
     let options = eframe::NativeOptions {
         // 4:3, ideal 1366x1024, minimum 800x600

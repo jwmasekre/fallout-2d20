@@ -1715,8 +1715,9 @@ impl Creation {
         }
     }
 
-    /// The character sheet for a finished character.
-    fn sheet_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, exit: &mut Exit) {
+    /// Reads the sheet's character (again, when a hosted game changed it)
+    /// and its active effects. Both the GUI and the terminal call this.
+    fn load_sheet(&mut self, runtime: &Runtime, db: &Db) {
         // a hosted game changed this character: read it again (2.6.0)
         let generation = fallout_net::generation();
         if generation != self.sync_generation {
@@ -1758,26 +1759,11 @@ impl Creation {
                 }
             }
         }
-        let Some(record) = self.sheet.as_ref() else {
-            ui.heading("character sheet");
-            self.show_error(ui);
-            if ui.button("main menu").clicked() {
-                *exit = Exit::MainMenu;
-            }
-            return;
-        };
-        let origin_kind = OriginKind::from_origin(
-            record.origin_id,
-            record.trait_ids.contains(&ids::traits::GHOUL),
-        );
-        let Some(special) = record.special else {
-            ui.label("this character has no SPECIAL saved");
-            if ui.button("main menu").clicked() {
-                *exit = Exit::MainMenu;
-            }
-            return;
-        };
-        let facts = CharacterFacts {
+    }
+
+    /// The character on the sheet as the rules see it right now.
+    fn sheet_facts(&self, record: &CharacterRecord, special: fallout_core::Special) -> CharacterFacts {
+        CharacterFacts {
             level: record.level,
             origin_id: record.origin_id,
             is_ghoul: record.trait_ids.contains(&ids::traits::GHOUL),
@@ -1806,7 +1792,32 @@ impl Creation {
                     .chain(self.effects.iter().flat_map(|e| e.effects.iter().map(String::as_str)))
                     .collect::<Vec<_>>(),
             ),
+        }
+    }
+
+    /// The character sheet for a finished character.
+    fn sheet_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, exit: &mut Exit) {
+        self.load_sheet(runtime, db);
+        let Some(record) = self.sheet.as_ref() else {
+            ui.heading("character sheet");
+            self.show_error(ui);
+            if ui.button("main menu").clicked() {
+                *exit = Exit::MainMenu;
+            }
+            return;
         };
+        let origin_kind = OriginKind::from_origin(
+            record.origin_id,
+            record.trait_ids.contains(&ids::traits::GHOUL),
+        );
+        let Some(special) = record.special else {
+            ui.label("this character has no SPECIAL saved");
+            if ui.button("main menu").clicked() {
+                *exit = Exit::MainMenu;
+            }
+            return;
+        };
+        let facts = self.sheet_facts(record, special);
         let mut plan = SkillPlan::new(record.level, &record.trait_ids, special[Attribute::Intelligence]);
         if let Some(ranks) = &record.skill_ranks {
             plan.restore(ranks, &record.tags, &record.skilled);
@@ -2867,3 +2878,6 @@ fn health_box(
         }
     });
 }
+
+#[path = "tui/page_creation.rs"]
+pub(crate) mod tui;

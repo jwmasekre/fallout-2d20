@@ -618,3 +618,10 @@ $ git add -A
 $ git commit -m "Join a game: connect by address when discovery is blocked; the host screen shows its address"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: 2.7.0 terminal version (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.7.0: terminal version (--tui): creation, character sheet, level up"
+$ git push origin main
+(brought to your folder with a bundle)

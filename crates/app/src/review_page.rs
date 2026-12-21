@@ -171,24 +171,24 @@ pub fn carried_weight(inv: &Inventory, details: &ItemDetails) -> i64 {
 }
 
 /// One weapon as the sheet shows it, perk bonuses included.
-struct WeaponRow {
-    name: String,
-    skill: String,
-    tn: String,
-    tagged: bool,
-    damage: String,
-    effects: String,
-    damage_type: String,
-    rate: String,
-    range: String,
-    qualities: String,
-    ammo: String,
-    weight: String,
+pub(crate) struct WeaponRow {
+    pub(crate) name: String,
+    pub(crate) skill: String,
+    pub(crate) tn: String,
+    pub(crate) tagged: bool,
+    pub(crate) damage: String,
+    pub(crate) effects: String,
+    pub(crate) damage_type: String,
+    pub(crate) rate: String,
+    pub(crate) range: String,
+    pub(crate) qualities: String,
+    pub(crate) ammo: String,
+    pub(crate) weight: String,
     /// The attached mods and what each does, for a tooltip.
-    mods: String,
+    pub(crate) mods: String,
 }
 
-fn weapon_rows(
+pub(crate) fn weapon_rows(
     weapons: &[WeaponItem],
     facts: &CharacterFacts,
     plan: &SkillPlan,
