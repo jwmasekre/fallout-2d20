@@ -194,3 +194,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - Characters' HP, Luck, rads, injuries (`set_injuries`, `INJURY_COLUMNS` now public) and ammo are written to the character; party NPCs' to `party_npcs`.
 - `turn_order` (initiative desc, tiebreak, added order; followers after their leader), `ties`, `Ranges::between`.
 - `fallout_core::combat`: range bands and difficulty, hit location tables (humanoid, quadruped, flying insect, Mister Handy), injury effects, `resolve_hit` (DR, Piercing, immune, critical at 5+), `injuries_from_hit`, `dying_test`.
+
+## Extended tests and variable initiative (2.5.0): migration 0047, `extended_tests.rs`
+- Builds on the original, empty `extended_tests` (`breakthroughs` = number needed) and `extended_test_characters` (who's working on it): new columns effort, effort_left, achieved, resistance, difficulty, difficulty_reduction, resistance_reduction (each -2), extra_dice, time_limit / minutes_per_test / minutes_used (minutes; limit 0 = none), extra_test_used, skills (JSON {attribute, skill, note}), notes, ended, created. `extended_test_attempts` logs every attempt.
+- `ExtendedTest::resolve`: a success rolls 2 + skill rank (+ challenge dice, + AP) CD; resistance off; `combat::extended::apply` (5+ in one roll and reaching 0 are a breakthrough each; any damage at 0 is two). `ExtendedTest::example` is the toolkit's "scavenging the ruins".
+- Encounters: `combat_encounters.variable_initiative`, `advantage` (party / enemies: +1 per Effect), `combat_combatants.roll`. `turn_order` goes by the roll when there is one, and a party combatant goes before an NPC on the same roll; ties are then only within a side.

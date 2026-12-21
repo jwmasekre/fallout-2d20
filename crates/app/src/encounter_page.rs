@@ -222,6 +222,8 @@ enum Op {
     End,
     Reopen,
     Mode(RangeMode),
+    Variable(bool, Option<String>),
+    Roll(String, i64),
     ZoneDistance(String, String, i64),
     PairRange(String, String, RangeBand),
     AddZone,
@@ -482,8 +484,15 @@ impl Tracker {
         let mut ops: Vec<Op> = Vec::new();
         let mut back = false;
         self.header_ui(ui, ctx, &mut ops, &mut back);
-        if let Some((ok, text)) = &self.message {
-            ui.colored_label(if *ok { OK } else { WARN }, text.as_str());
+        // one status line, always there, so the page doesn't jump
+        match &self.message {
+            Some((ok, text)) => {
+                ui.add(egui::Label::new(egui::RichText::new(text.as_str()).color(if *ok { OK } else { WARN })).truncate())
+                    .on_hover_text(text.as_str());
+            }
+            None => {
+                ui.label(" ");
+            }
         }
         ui.separator();
         let height = (ui.available_height() - px(ui, 6.0)).max(px(ui, 200.0));
@@ -557,6 +566,31 @@ impl Tracker {
                         ui.selectable_value(&mut self.initiator_pick, Some(c.id.clone()), c.name.as_str());
                     }
                 });
+                let mut variable = self.enc.variable_initiative;
+                if ui
+                    .checkbox(&mut variable, "variable initiative")
+                    .on_hover_text(
+                        "GM's toolkit: at the start everyone rolls combat dice equal to their Initiative; highest goes first. \
+                         A player character beats an NPC on the same total.",
+                    )
+                    .changed()
+                {
+                    ops.push(Op::Variable(variable, self.enc.advantage.clone()));
+                }
+                if variable {
+                    let label = match self.enc.advantage.as_deref() {
+                        Some("party") => "the party has the advantage",
+                        Some("enemies") => "the enemies have the advantage",
+                        _ => "no advantage",
+                    };
+                    egui::ComboBox::from_id_salt("enc_advantage").selected_text(label).show_ui(ui, |ui| {
+                        for (v, l) in [(None, "no advantage"), (Some("party"), "the party has the advantage"), (Some("enemies"), "the enemies have the advantage")] {
+                            if ui.selectable_label(self.enc.advantage.as_deref() == v, l).on_hover_text("a significant advantage, such as an ambush: +1 per Effect rolled").clicked() {
+                                ops.push(Op::Variable(true, v.map(String::from)));
+                            }
+                        }
+                    });
+                }
                 if ui.add_enabled(!self.combatants.is_empty(), egui::Button::new("start combat")).clicked() {
                     ops.push(Op::Start);
                 }
@@ -684,6 +718,16 @@ impl Tracker {
         });
     }
 
+    /// Someone joining a fight already under way with variable initiative
+    /// rolls too.
+    fn roll_newcomers(&mut self, runtime: &Runtime, db: &Db) {
+        if self.enc.variable_initiative && self.enc.started() {
+            if let Err(e) = self.roll_initiative(runtime, db, false) {
+                self.say(false, e.to_string());
+            }
+        }
+    }
+
     fn add_characters(&mut self, runtime: &Runtime, db: &Db, ctx: &mut Ctx) {
         let ids: Vec<String> = self.add_chars.drain().collect();
         let mut followers = Vec::new();
@@ -710,6 +754,7 @@ impl Tracker {
         if !followers.is_empty() {
             self.add_party_npcs(runtime, db, &followers);
         }
+        self.roll_newcomers(runtime, db);
         self.say(true, format!("added {}", added.join(", ")));
     }
 
@@ -725,6 +770,7 @@ impl Tracker {
                     c.follows = Some(o.id.clone());
                     c.initiative = o.initiative;
                     c.zone = o.zone.clone();
+                    c.roll = o.roll;
                 }
             }
             if let Err(e) = runtime.block_on(db.save_combatant(&c)) {
@@ -732,6 +778,7 @@ impl Tracker {
             }
         }
         self.reload(runtime, db);
+        self.roll_newcomers(runtime, db);
     }
 
     /// Add `count` copies of an NPC, numbered when there's more than one
@@ -754,6 +801,7 @@ impl Tracker {
             }
         }
         self.reload(runtime, db);
+        self.roll_newcomers(runtime, db);
         self.say(true, format!("added {count} x {name}"));
     }
 
@@ -789,9 +837,26 @@ impl Tracker {
                         ui.label(egui::RichText::new("with").weak());
                     } else {
                         ui.label(if current { ">" } else { " " });
-                        let mut init = c.initiative;
-                        if ui.add(egui::DragValue::new(&mut init).range(0..=40)).on_hover_text("initiative").changed() {
-                            ops.push(Op::Initiative(c.id.clone(), init));
+                        match c.roll {
+                            Some(rolled) => {
+                                let mut v = rolled;
+                                if ui
+                                    .add(egui::DragValue::new(&mut v).range(0..=80))
+                                    .on_hover_text(format!(
+                                        "variable initiative: rolled {}CD (Initiative {}); a player may choose a lower total",
+                                        c.initiative, c.initiative
+                                    ))
+                                    .changed()
+                                {
+                                    ops.push(Op::Roll(c.id.clone(), v));
+                                }
+                            }
+                            None => {
+                                let mut init = c.initiative;
+                                if ui.add(egui::DragValue::new(&mut init).range(0..=40)).on_hover_text("initiative").changed() {
+                                    ops.push(Op::Initiative(c.id.clone(), init));
+                                }
+                            }
                         }
                     }
                     let mut name = egui::RichText::new(c.name.as_str()).strong();
@@ -808,8 +873,11 @@ impl Tracker {
                     }
                     if let Some(g) = tie_groups.iter().find(|g| g.contains(&c.id)) {
                         let pos = g.iter().position(|x| x == &c.id).unwrap_or(0);
-                        ui.label(egui::RichText::new("tie").color(WARN))
-                            .on_hover_text("same initiative: the GM decides who goes first");
+                        ui.label(egui::RichText::new("tie").color(WARN)).on_hover_text(if c.roll.is_some() {
+                            "same total on the same side: they choose their order"
+                        } else {
+                            "same initiative: the GM decides who goes first"
+                        });
                         if ui.add_enabled(pos > 0, egui::Button::new("^").small()).clicked() {
                             ops.push(Op::Tie(c.id.clone(), -1));
                         }
@@ -1525,6 +1593,11 @@ impl Tracker {
                 Op::Damage => self.damage(runtime, db, ctx),
                 Op::Start => {
                     self.enc.ended = false;
+                    if self.enc.variable_initiative {
+                        if let Err(e) = self.roll_initiative(runtime, db, true) {
+                            self.say(false, e.to_string());
+                        }
+                    }
                     match self.initiator_pick.clone() {
                         Some(i) => {
                             self.enc.round = 0;
@@ -1554,6 +1627,12 @@ impl Tracker {
                     self.enc.ended = false;
                     runtime.block_on(db.save_encounter(&self.enc))
                 }
+                Op::Variable(on, adv) => {
+                    self.enc.variable_initiative = on;
+                    self.enc.advantage = adv;
+                    runtime.block_on(db.save_encounter(&self.enc))
+                }
+                Op::Roll(id, v) => self.update(runtime, db, &id, |c| c.roll = Some(v.max(0))),
                 Op::Mode(m) => {
                     self.enc.range_mode = m;
                     runtime.block_on(db.save_encounter(&self.enc))
@@ -1591,6 +1670,26 @@ impl Tracker {
         }
     }
 
+    /// Variable initiative: roll combat dice equal to each combatant's
+    /// Initiative (all of them, or only those without a roll yet).
+    fn roll_initiative(&mut self, runtime: &Runtime, db: &Db, everyone: bool) -> Result<(), DbError> {
+        let leaders = self.leaders();
+        for id in leaders {
+            let Some(c) = self.combatant(&id).cloned() else { continue };
+            if !everyone && c.roll.is_some() {
+                continue;
+            }
+            let advantage = match self.enc.advantage.as_deref() {
+                Some("party") => c.is_party(),
+                Some("enemies") => !c.is_party(),
+                _ => false,
+            };
+            let roll = fallout_core::combat::roll_variable_initiative(&mut self.rng, c.initiative, advantage);
+            self.update(runtime, db, &id, |x| x.roll = Some(roll))?;
+        }
+        Ok(())
+    }
+
     fn update(&mut self, runtime: &Runtime, db: &Db, id: &str, f: impl FnOnce(&mut Combatant)) -> Result<(), DbError> {
         let Some(mut c) = self.combatant(id).cloned() else { return Ok(()) };
         f(&mut c);
@@ -1598,16 +1697,20 @@ impl Tracker {
         // followers keep their owner's initiative and zone
         let initiative = c.initiative;
         let zone = c.zone.clone();
+        let roll = c.roll;
         let followers: Vec<Combatant> = self
             .combatants
             .iter()
-            .filter(|x| x.follows.as_deref() == Some(c.id.as_str()) && (x.initiative != initiative || x.zone != zone))
+            .filter(|x| {
+                x.follows.as_deref() == Some(c.id.as_str()) && (x.initiative != initiative || x.zone != zone || x.roll != roll)
+            })
             .cloned()
             .collect();
         self.replace(c);
         for mut f in followers {
             f.initiative = initiative;
             f.zone = zone.clone();
+            f.roll = roll;
             runtime.block_on(db.save_combatant(&f))?;
             self.replace(f);
         }

@@ -66,7 +66,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 2.2.1 - npc promotion (legendary / major), templates (alpha, glowing, rabid, scorched, ghoul), human conversions
     * 2.3.0 - ally management (assign npcs to characters), companions, automatrons, npc reputation (0-5 rank and notes per player character per npc; only characters in the party the npc is associated with). party npcs are the party's own copies; companions level with their owner and take companion perks; live HP, luck, injuries, notes. automatron builder: stats and requirements, no materials or crafting rolls
     * 2.4.0 - gm console - encounter tracking: saved encounters per party; party characters, party npcs (companions / allies act on their owner's turn), codex npcs (several at once, numbered) or new ones; turn order by initiative with gm tie-breaking and the initiator's turn; range by zones or pairs; hp, luck, ammo, injuries (written back to characters / party npcs); damage helper (resistance, piercing, hit locations, critical hits, dying)
-    * 2.5.0 - gm console - extended test tracking
+    * 2.5.0 - gm console - extended test tracking (gm's toolkit: effort, breakthroughs, resistance, difficulty, time limit, possible skills, 2 + rank CD per success, AP options, breakthrough benefits, attempt log) and variable initiative in encounters
     * 2.6.0 - gm console - client/server LAN interactions (***BIG MAYBE***)
     * 2.7.0 - ui cleanup - ready for testing
         * consider dependency upgrade (see above)

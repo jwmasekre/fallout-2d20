@@ -38,6 +38,11 @@ pub struct Encounter {
     pub ended: bool,
     pub notes: String,
     pub created: String,
+    /// Variable initiative (GM's toolkit): combat dice rolled at the start.
+    pub variable_initiative: bool,
+    /// The side with a significant advantage ("party" / "enemies"): +1 per
+    /// Effect on its initiative rolls.
+    pub advantage: Option<String>,
 }
 
 impl Encounter {
@@ -75,6 +80,8 @@ pub struct Combatant {
     pub dead: bool,
     pub notes: String,
     pub sort: i64,
+    /// Variable initiative: the total rolled (the turn order uses it).
+    pub roll: Option<i64>,
 }
 
 impl Combatant {
@@ -98,6 +105,7 @@ impl Combatant {
             dead: false,
             notes: String::new(),
             sort: 0,
+            roll: None,
         }
     }
 
@@ -123,6 +131,27 @@ impl Combatant {
     pub fn is_character(&self) -> bool {
         matches!(self.source, Source::Character(_))
     }
+
+    /// The party's side: characters and party NPCs.
+    pub fn is_party(&self) -> bool {
+        !matches!(self.source, Source::Npc)
+    }
+
+    /// What the turn order goes by: the variable initiative roll, or the
+    /// Initiative value.
+    pub fn order_value(&self) -> i64 {
+        self.roll.unwrap_or(self.initiative)
+    }
+
+    /// With variable initiative a player character goes before an NPC on
+    /// the same total; otherwise ties are the GM's call.
+    fn side_rank(&self) -> i64 {
+        if self.roll.is_some() && !self.is_party() {
+            1
+        } else {
+            0
+        }
+    }
 }
 
 /// Order combatants take turns: highest initiative first, ties by
@@ -132,7 +161,13 @@ pub fn turn_order(combatants: &[Combatant]) -> Vec<String> {
     let ids: Vec<&str> = combatants.iter().map(|c| c.id.as_str()).collect();
     let leads = |c: &Combatant| c.follows.as_deref().map(|f| !ids.contains(&f) || f == c.id).unwrap_or(true);
     let mut leaders: Vec<&Combatant> = combatants.iter().filter(|c| leads(c)).collect();
-    leaders.sort_by(|a, b| b.initiative.cmp(&a.initiative).then(a.tiebreak.cmp(&b.tiebreak)).then(a.sort.cmp(&b.sort)));
+    leaders.sort_by(|a, b| {
+        b.order_value()
+            .cmp(&a.order_value())
+            .then(a.side_rank().cmp(&b.side_rank()))
+            .then(a.tiebreak.cmp(&b.tiebreak))
+            .then(a.sort.cmp(&b.sort))
+    });
     let mut out = Vec::new();
     for l in leaders {
         out.push(l.id.clone());
@@ -150,17 +185,18 @@ pub fn ties(combatants: &[Combatant]) -> Vec<Vec<String>> {
     let order = turn_order(combatants);
     let by_id: HashMap<&str, &Combatant> = combatants.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut groups: Vec<Vec<String>> = Vec::new();
-    let mut last: Option<i64> = None;
+    let mut last: Option<(i64, i64)> = None;
     for id in order {
         let c = by_id[id.as_str()];
         if c.follows.as_deref().is_some_and(|f| by_id.contains_key(f)) {
             continue;
         }
-        if last == Some(c.initiative) {
+        let key = (c.order_value(), c.side_rank());
+        if last == Some(key) {
             groups.last_mut().expect("a group").push(id);
         } else {
             groups.push(vec![id]);
-            last = Some(c.initiative);
+            last = Some(key);
         }
     }
     groups.retain(|g| g.len() > 1);
@@ -235,6 +271,8 @@ fn row_to_encounter(r: &sqlx::sqlite::SqliteRow) -> Result<Encounter, DbError> {
         ended: r.try_get::<i64, _>("ended")? != 0,
         notes: r.try_get::<Option<String>, _>("notes")?.unwrap_or_default(),
         created: r.try_get::<Option<String>, _>("created")?.unwrap_or_default(),
+        variable_initiative: r.try_get::<i64, _>("variable_initiative")? != 0,
+        advantage: r.try_get("advantage")?,
     })
 }
 
@@ -270,6 +308,7 @@ fn row_to_combatant(r: &sqlx::sqlite::SqliteRow) -> Result<Combatant, DbError> {
         dead: r.try_get::<i64, _>("dead")? != 0,
         notes: r.try_get::<Option<String>, _>("notes")?.unwrap_or_default(),
         sort: r.try_get("sort")?,
+        roll: r.try_get("roll")?,
     })
 }
 
@@ -305,7 +344,7 @@ impl Db {
     pub async fn save_encounter(&self, e: &Encounter) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE combat_encounters SET name = ?2, round = ?3, current = ?4, initiator = ?5, range_mode = ?6, ended = ?7, \
-             notes = ?8 WHERE id = ?1",
+             notes = ?8, variable_initiative = ?9, advantage = ?10 WHERE id = ?1",
         )
         .bind(&e.id)
         .bind(e.name.trim())
@@ -315,6 +354,8 @@ impl Db {
         .bind(e.range_mode.as_str())
         .bind(e.ended as i64)
         .bind(if e.notes.trim().is_empty() { None } else { Some(e.notes.as_str()) })
+        .bind(e.variable_initiative as i64)
+        .bind(&e.advantage)
         .execute(self.pool())
         .await?;
         Ok(())
@@ -364,11 +405,11 @@ impl Db {
         sqlx::query(
             "INSERT INTO combat_combatants (id, encounter_id, kind, character_id, party_npc_id, draft, name, \
              initiative, tiebreak, follows, zone_id, hit_table, current_health, max_health, luck_points, injuries, \
-             dying, dead, notes, sort) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20) \
+             dying, dead, notes, sort, roll) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21) \
              ON CONFLICT (id) DO UPDATE SET draft = ?6, name = ?7, initiative = ?8, tiebreak = ?9, follows = ?10, \
              zone_id = ?11, hit_table = ?12, current_health = ?13, max_health = ?14, luck_points = ?15, \
-             injuries = ?16, dying = ?17, dead = ?18, notes = ?19",
+             injuries = ?16, dying = ?17, dead = ?18, notes = ?19, roll = ?21",
         )
         .bind(&c.id)
         .bind(&c.encounter_id)
@@ -390,6 +431,7 @@ impl Db {
         .bind(c.dead as i64)
         .bind(if c.notes.trim().is_empty() { None } else { Some(c.notes.as_str()) })
         .bind(sort)
+        .bind(c.roll)
         .execute(self.pool())
         .await?;
         Ok(())
@@ -550,6 +592,25 @@ mod tests {
         // a follower of someone not in the fight takes its own turn
         list[3].follows = Some("gone".into());
         assert_eq!(turn_order(&list), vec!["b", "d", "a", "dog"]);
+    }
+
+    #[test]
+    fn variable_initiative_puts_characters_first_on_a_tie() {
+        let mut list = vec![c("pc", 8), c("pc2", 8)];
+        let mut npc = Combatant::for_npc("e", NpcDraft::new(crate::npcs::NpcKind::Creature), "Rat");
+        npc.id = "rat".into();
+        list.insert(0, npc);
+        for (i, x) in list.iter_mut().enumerate() {
+            x.sort = i as i64;
+        }
+        list[0].roll = Some(5);
+        list[1].roll = Some(5);
+        list[2].roll = Some(7);
+        assert_eq!(turn_order(&list), vec!["pc2", "pc", "rat"]);
+        // the NPC isn't tied with the character; nobody is
+        assert!(ties(&list).is_empty());
+        list[2].roll = Some(5);
+        assert_eq!(ties(&list), vec![vec!["pc".to_string(), "pc2".to_string()]]);
     }
 
     #[test]

@@ -1157,3 +1157,57 @@ async fn encounters_combatants_and_ranges() {
     db.delete_encounter(&enc.id).await.unwrap();
     assert!(db.encounters(&party.id).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+#[ignore]
+async fn extended_tests_and_variable_initiative() {
+    use fallout_db::{Attempt, Combatant, ExtendedTest};
+    let path = temp_copy("extended");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let party = db.load_parties().await.unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).unwrap();
+    let members = db.party_members(&party.id).await.unwrap();
+    let mut t = ExtendedTest::example(&party.id);
+    t.participants = vec![members[0].id.clone()];
+    let mut t = db.create_extended_test(&t).await.unwrap();
+    assert_eq!(t.skills.len(), 3);
+    assert_eq!((t.effort, t.required, t.resistance), (20, 4, 2));
+    assert_eq!(t.participants, vec![members[0].id.clone()]);
+    let (damage, b) = t.resolve(true, 8, 10);
+    assert_eq!((damage, b), (6, 1));
+    let a = Attempt {
+        id: 0,
+        character_id: Some(members[0].id.clone()),
+        who: members[0].name.clone(),
+        test: "PER + Survival".into(),
+        success: true,
+        dice: 5,
+        rolled: 8,
+        damage,
+        breakthroughs: b,
+        effort_left: t.effort_left,
+        ap_spent: 1,
+        minutes: 10,
+        note: String::new(),
+        created: String::new(),
+    };
+    db.record_attempt(&t, &a).await.unwrap();
+    assert_eq!(db.extended_test(t.id).await.unwrap(), t);
+    let log = db.test_attempts(t.id).await.unwrap();
+    assert_eq!(log.len(), 1);
+    assert_eq!((log[0].damage, log[0].effort_left, log[0].breakthroughs), (6, 14, 1));
+    assert_eq!(db.extended_tests(&party.id).await.unwrap().len(), 1);
+    db.delete_extended_test(t.id).await.unwrap();
+    assert!(db.extended_tests(&party.id).await.unwrap().is_empty());
+
+    // variable initiative saves on the encounter and the combatant
+    let mut enc = db.create_encounter(&party.id, "ambush").await.unwrap();
+    enc.variable_initiative = true;
+    enc.advantage = Some("enemies".into());
+    db.save_encounter(&enc).await.unwrap();
+    assert_eq!(db.encounter(&enc.id).await.unwrap(), enc);
+    let mut c = Combatant::for_character(&enc.id, &members[0].id, &members[0].name, 9);
+    c.roll = Some(7);
+    db.save_combatant(&c).await.unwrap();
+    assert_eq!(db.combatants(&enc.id).await.unwrap()[0].roll, Some(7));
+}

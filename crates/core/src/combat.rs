@@ -290,3 +290,95 @@ mod tests {
         assert_eq!(dying_test(2), (2, 19));
     }
 }
+
+/// Roll combat dice: (total, effects). An Effect face counts as 1.
+pub fn roll_combat_dice_detail(rng: &mut crate::dice::Rng, count: i64) -> (i64, i64) {
+    let mut total = 0;
+    let mut effects = 0;
+    for _ in 0..count.max(0) {
+        let face = rng.below(6) as usize;
+        total += crate::dice::COMBAT_DIE_FACES[face] as i64;
+        if face >= 4 {
+            effects += 1;
+        }
+    }
+    (total, effects)
+}
+
+/// Variable initiative (GM's toolkit): roll combat dice equal to the
+/// Initiative value; a side with a significant advantage (an ambush) adds
+/// +1 for each Effect.
+pub fn roll_variable_initiative(rng: &mut crate::dice::Rng, initiative: i64, advantage: bool) -> i64 {
+    let (total, effects) = roll_combat_dice_detail(rng, initiative);
+    total + if advantage { effects } else { 0 }
+}
+
+/// Extended tests (GM's toolkit): breakthroughs work like critical injuries.
+pub mod extended {
+    /// Damage needed in one roll for a breakthrough.
+    pub const BREAKTHROUGH_DAMAGE: i64 = 5;
+    /// Each successful test rolls this many combat dice plus the skill rank.
+    pub const BASE_DICE: i64 = 2;
+
+    /// Combat dice a successful test rolls: 2 + the skill rank, plus any
+    /// extra (AP spent, Challenge Dice Increase).
+    pub fn dice(skill_rank: i64, extra: i64) -> i64 {
+        BASE_DICE + skill_rank.max(0) + extra.max(0)
+    }
+
+    /// Apply a roll's damage (after resistance) to the effort left:
+    /// (effort left, breakthroughs). 5+ damage is a breakthrough, reaching 0
+    /// is a breakthrough (so both is two), and any damage when the effort is
+    /// already 0 is two.
+    pub fn apply(effort_left: i64, damage: i64) -> (i64, i64) {
+        let damage = damage.max(0);
+        if effort_left <= 0 {
+            return (0, if damage > 0 { 2 } else { 0 });
+        }
+        let left = (effort_left - damage).max(0);
+        let breakthroughs = i64::from(damage >= BREAKTHROUGH_DAMAGE) + i64::from(left == 0);
+        (left, breakthroughs)
+    }
+
+    /// The AP cost of the n-th bonus d20 (1, 2, 3).
+    pub fn bonus_d20_cost(n: i64) -> i64 {
+        n.clamp(0, 3)
+    }
+
+    /// A good time limit: enough for exactly the breakthroughs needed.
+    pub fn suggested_time_limit(minutes_per_test: i64, breakthroughs: i64) -> i64 {
+        minutes_per_test.max(0) * breakthroughs.max(0)
+    }
+}
+
+#[cfg(test)]
+mod extended_tests {
+    use super::extended::*;
+    use super::*;
+
+    #[test]
+    fn breakthroughs() {
+        // Nora: effort 20, 6 damage -> 14 and a breakthrough
+        assert_eq!(apply(20, 6), (14, 1));
+        assert_eq!(apply(14, 3), (11, 0));
+        // to 0 with 5+: two
+        assert_eq!(apply(4, 6), (0, 2));
+        assert_eq!(apply(4, 4), (0, 1));
+        // already 0: any damage is two
+        assert_eq!(apply(0, 1), (0, 2));
+        assert_eq!(apply(0, 0), (0, 0));
+        assert_eq!(dice(3, 1), 6);
+        assert_eq!(suggested_time_limit(5, 3), 15);
+    }
+
+    #[test]
+    fn dice_roll_ranges() {
+        let mut rng = crate::dice::Rng::new(7);
+        for _ in 0..200 {
+            let (t, e) = roll_combat_dice_detail(&mut rng, 4);
+            assert!((0..=8).contains(&t) && (0..=4).contains(&e));
+            let i = roll_variable_initiative(&mut rng, 3, true);
+            assert!((0..=9).contains(&i));
+        }
+    }
+}

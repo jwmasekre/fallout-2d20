@@ -597,3 +597,10 @@ $ git add -A
 $ git commit -m "Encounters: party border in the pairs range table and the turn panel's range list"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: 2.5.0 extended tests, variable initiative (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.5.0: extended test tracking, variable initiative"
+$ git push origin main
+(brought to your folder with a bundle)

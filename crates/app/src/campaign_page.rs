@@ -68,6 +68,7 @@ enum View {
     Characters,
     PartyNpcs,
     Encounters,
+    ExtendedTests,
 }
 
 /// One character in the party, with what its cards need.
@@ -108,6 +109,7 @@ pub struct CampaignPage {
     view: View,
     roster: Option<crate::party_roster::Roster>,
     encounters: Option<crate::encounter_page::EncounterTab>,
+    extended: Option<crate::extended_page::ExtendedTab>,
 }
 
 impl CampaignPage {
@@ -130,6 +132,7 @@ impl CampaignPage {
             view: View::Characters,
             roster: None,
             encounters: None,
+            extended: None,
         }
     }
 
@@ -387,6 +390,7 @@ impl CampaignPage {
                 (View::Characters, "characters", "the party's characters"),
                 (View::PartyNpcs, "party NPCs", "companions, allies and recurring NPCs"),
                 (View::Encounters, "encounters", "combat: turn order, range, damage"),
+                (View::ExtendedTests, "extended tests", "long tasks worn down by skill tests (GM's toolkit)"),
             ] {
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
@@ -409,6 +413,14 @@ impl CampaignPage {
                             roster.show(ui, runtime, db);
                         });
                     }
+                } else if self.view == View::ExtendedTests {
+                    if self.extended.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        self.extended = Some(crate::extended_page::ExtendedTab::new(&party));
+                    }
+                    let tab = self.extended.as_mut().expect("just set");
+                    let facts: Vec<&CharacterFacts> = self.members.iter().filter_map(|m| m.facts.as_ref()).collect();
+                    let ap_max = party_ap_max(&facts);
+                    tab.show(ui, runtime, db, &self.members, &mut self.ap, ap_max);
                 } else {
                     if self.encounters.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
                         self.encounters = Some(crate::encounter_page::EncounterTab::new(&party));
