@@ -611,3 +611,10 @@ $ git add -A
 $ git commit -m "2.6.0: host a game / join a game over the local network"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: connect by address (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Join a game: connect by address when discovery is blocked; the host screen shows its address"
+$ git push origin main
+(brought to your folder with a bundle)

@@ -177,16 +177,7 @@ impl Host {
                             if &buf[..n] != DISCOVER {
                                 continue;
                             }
-                            let announce = {
-                                let s = state.lock().unwrap_or_else(|e| e.into_inner());
-                                Announce {
-                                    app: APP_NAME.into(),
-                                    version: crate::app_version().into(),
-                                    host: s.name.clone(),
-                                    port: s.port,
-                                    parties: s.hosted.iter().map(|h| HostedInfo { id: h.party_id.clone(), name: h.name.clone() }).collect(),
-                                }
-                            };
+                            let announce = announce(&state);
                             if let Ok(text) = serde_json::to_vec(&announce) {
                                 let _ = udp.send_to(&text, from).await;
                             }
@@ -262,6 +253,18 @@ impl Host {
     }
 }
 
+/// What this host hosts (party names, not codes).
+fn announce(state: &Arc<Mutex<HostState>>) -> Announce {
+    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+    Announce {
+        app: APP_NAME.into(),
+        version: crate::app_version().into(),
+        host: s.name.clone(),
+        port: s.port,
+        parties: s.hosted.iter().map(|h| HostedInfo { id: h.party_id.clone(), name: h.name.clone() }).collect(),
+    }
+}
+
 fn error(message: impl Into<String>) -> Response {
     Response::Error { message: message.into() }
 }
@@ -334,6 +337,7 @@ fn summary(old: &fallout_core::CharacterRecord, new: &fallout_core::CharacterRec
 
 async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], req: Request, addr: SocketAddr) -> Response {
     match req {
+        Request::Hello => Response::Hello(announce(state)),
         Request::Join { version, party_id, code } => {
             if version != crate::app_version() {
                 return error(format!(

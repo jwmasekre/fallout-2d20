@@ -18,7 +18,7 @@ use crate::party_roster::INJURY_LOCATIONS;
 use crate::scale::px;
 use crate::widgets::header;
 use fallout_db::{CharacterSummary, Db, PartyRow, NIL_ID};
-use fallout_net::{discover, Found, Host, Session, TCP_PORT, UDP_PORT};
+use fallout_net::{ask_address, discover, local_address, Found, Host, Session, TCP_PORT, UDP_PORT};
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
@@ -139,6 +139,12 @@ impl HostPage {
                     stop = true;
                 }
             });
+            let address = match local_address() {
+                Some(ip) if s.port == TCP_PORT => ip.to_string(),
+                Some(ip) => format!("{ip}:{}", s.port),
+                None => "this computer's address".to_string(),
+            };
+            ui.label(format!("players who don't see the game in their list can connect to {address}"));
             ui.separator();
             ui.label(header(ui, "PARTIES"));
             egui::Grid::new("host_parties").num_columns(3).spacing([px(ui, 12.0), px(ui, 4.0)]).show(ui, |ui| {
@@ -239,6 +245,7 @@ pub struct JoinPage {
     searched: bool,
     pick: Option<(usize, String)>,
     code: String,
+    address: String,
     new_player: String,
     upload_pick: Option<String>,
     local: Vec<CharacterSummary>,
@@ -254,6 +261,7 @@ impl Default for JoinPage {
             searched: false,
             pick: None,
             code: String::new(),
+            address: String::new(),
             new_player: String::new(),
             upload_pick: None,
             local: Vec::new(),
@@ -341,6 +349,24 @@ impl JoinPage {
                 });
             }
         }
+        ui.add_space(px(ui, 6.0));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("not listed? connect by address");
+            ui.add(egui::TextEdit::singleline(&mut self.address).hint_text("192.168.1.20").desired_width(px(ui, 180.0)));
+            if ui.button("connect").on_hover_text("the GM's host screen shows the address").clicked() {
+                match ask_address(runtime, &self.address) {
+                    Ok(f) => {
+                        let n = f.announce.parties.len();
+                        match self.found.iter().position(|x| x.addr == f.addr) {
+                            Some(i) => self.found[i] = f,
+                            None => self.found.push(f),
+                        }
+                        self.message = Some((true, format!("found the host: {n} part{} hosted", if n == 1 { "y" } else { "ies" })));
+                    }
+                    Err(e) => self.message = Some((false, e)),
+                }
+            }
+        });
         if let Some((i, party_id)) = self.pick.clone() {
             ui.separator();
             ui.horizontal(|ui| {

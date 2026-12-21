@@ -52,7 +52,8 @@ Windows).
 
 Playing over the network (2.6.0): the GM uses "host a game", ticks the
 parties to host and reads out each one's join code; players use "join a
-game" on the same network. The app uses TCP port 47621 and UDP port 47620
+game" on the same network (if the game isn't listed, type the address the
+host screen shows). The app uses TCP port 47621 and UDP port 47620
 (Windows asks to let it through the firewall the first time; allow private
 networks). Host and players need the same app version. Traffic isn't
 encrypted: it's meant for a home or table network.

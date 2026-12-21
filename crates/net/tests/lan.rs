@@ -61,6 +61,11 @@ fn host_and_player_stay_in_step() {
     assert_eq!(f.announce.parties[0].name, party.name);
     assert_eq!(f.announce.host, "gm-pc");
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    // or by address, when discovery doesn't get through
+    let direct = fallout_net::ask_address(&rt, &format!("127.0.0.1:{port}")).unwrap();
+    assert_eq!(direct.announce.parties[0].id, party.id);
+    assert_eq!(direct.addr, addr);
+    assert!(fallout_net::ask_address(&rt, "127.0.0.1:1").is_err());
 
     // join: the code matters
     assert!(Session::join(&rt, pc.clone(), addr, &party.id, "WRONG1").is_err());

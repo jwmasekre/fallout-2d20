@@ -60,6 +60,32 @@ pub fn discover(runtime: &Runtime, wait: Duration, extra: &[SocketAddr]) -> Resu
     })
 }
 
+/// Ask a host directly, by address ("192.168.1.20" or "192.168.1.20:47621"),
+/// for networks where discovery doesn't get through.
+pub fn ask_address(runtime: &Runtime, text: &str) -> Result<Found, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("type the host's address (shown on the GM's host screen)".into());
+    }
+    let with_port = if text.parse::<SocketAddr>().is_ok() || (text.contains(':') && !text.contains("::")) {
+        text.to_string()
+    } else {
+        format!("{text}:{TCP_PORT}")
+    };
+    let addr: SocketAddr = runtime
+        .block_on(tokio::net::lookup_host(with_port.clone()))
+        .map_err(|e| format!("can't find {text}: {e}"))?
+        .find(|a| a.is_ipv4())
+        .ok_or_else(|| format!("can't find {text}"))?;
+    match runtime.block_on(call(addr, &Request::Hello))? {
+        Response::Hello(announce) if announce.app == APP_NAME => {
+            Ok(Found { addr: SocketAddr::new(addr.ip(), announce.port), announce })
+        }
+        Response::Error { message } => Err(message),
+        _ => Err("that isn't a fallout_2d20 host".into()),
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ClientState {
     pub host: String,

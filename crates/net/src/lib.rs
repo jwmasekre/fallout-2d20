@@ -21,9 +21,18 @@ pub mod server;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-pub use client::{discover, Found, Session};
+pub use client::{ask_address, discover, Found, Session};
 pub use protocol::*;
 pub use server::{Host, HostState, OfferState};
+
+/// This computer's address on the local network, as players would type it
+/// (the one used to reach other networks; nothing is sent).
+pub fn local_address() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_unspecified()).then_some(ip)
+}
 
 /// This app's version; host and players must match.
 pub fn app_version() -> &'static str {

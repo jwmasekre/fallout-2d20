@@ -101,6 +101,9 @@ pub struct Status {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
+    /// What do you host? (the same answer as discovery, over TCP, for when
+    /// discovery is blocked)
+    Hello,
     Join { version: String, party_id: String, code: String },
     NewPlayer { token: String, name: String },
     Choose { token: String, player_id: String },
@@ -120,6 +123,7 @@ pub enum Request {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
+    Hello(Announce),
     Joined { token: String, host: String, party_id: String, party: String, players: Vec<PlayerInfo> },
     Players { players: Vec<PlayerInfo> },
     Chosen { player: PlayerInfo },
