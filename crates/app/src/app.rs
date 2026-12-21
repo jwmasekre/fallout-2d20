@@ -90,6 +90,7 @@ pub struct App {
     window_fitted: bool,
     npcs: crate::npc_page::NpcPage,
     loot: crate::loot_page::LootPage,
+    dice: crate::dice_window::DiceWindow,
     players_page: crate::owners_page::OwnersPage,
     parties_page: crate::owners_page::OwnersPage,
     campaign: crate::campaign_page::CampaignPage,
@@ -125,6 +126,7 @@ impl App {
             window_fitted: false,
             npcs: crate::npc_page::NpcPage::new(),
             loot: Default::default(),
+            dice: Default::default(),
             players_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Players),
             parties_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Parties),
             campaign: crate::campaign_page::CampaignPage::new(),
@@ -450,6 +452,7 @@ impl App {
 
     fn windows(&mut self, ctx: &egui::Context) {
         crate::books::notice_ui(ctx);
+        self.dice.show(ctx, &mut self.topbar.dice_open);
         if self.topbar.about_open {
             about::show(ctx, &mut self.topbar.about_open);
         }
@@ -466,6 +469,7 @@ impl App {
             if reconnect {
                 self.rules.forget();
                 self.loot.forget();
+                self.dice.forget(ctx);
                 self.db = connect_db(&self.runtime, self.settings.db_file());
             }
         }
@@ -509,6 +513,7 @@ impl App {
                 self.db = migrate_db(&self.runtime, path);
                 self.rules.forget();
                 self.loot.forget();
+                self.dice.forget(ctx);
             }
             Some(false) => {
                 self.db = DbState::Failed("update skipped; use connect in settings to retry".to_string())

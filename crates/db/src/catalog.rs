@@ -1,7 +1,7 @@
 //! Reference data and the first character-creation writes: players, parties,
 //! sourcebooks, origins, traits.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use fallout_core::attribute::{Attribute, Special};
 use fallout_core::equipment::{ApparelKind, ApparelPiece};
@@ -163,7 +163,7 @@ pub struct BackgroundStep {
 }
 
 /// A weapon as the review page shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WeaponDetail {
     pub id: i64,
     pub name: String,

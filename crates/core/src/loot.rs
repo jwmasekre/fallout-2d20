@@ -175,52 +175,94 @@ pub struct LootTables {
     pub tables: BTreeMap<String, LootTable>,
 }
 
-/// A table that sends you to another, and "roll again", stop after this many.
-const MAX_ROLLS: u32 = 20;
+/// A roll made on the way to a result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub table: String,
+    pub dice: Vec<u32>,
+    pub value: u32,
+}
+
+/// A row that was found, with its quantity rolled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drop {
+    pub row: LootRow,
+    pub quantity: u32,
+}
+
+impl Drop {
+    fn found(&self) -> Found {
+        let (r, quantity) = (&self.row, self.quantity);
+        match (r.kind.as_str(), r.item) {
+            ("consumables", Some(id)) => Found::Consumable { id, quantity },
+            ("gear", Some(id)) => Found::Gear { id, quantity },
+            ("ammo", Some(id)) => Found::Ammo { id, quantity, note: r.note.clone() },
+            ("robot_modules", Some(id)) => Found::RobotModule(id),
+            ("weapons", Some(id)) => Found::Weapon(id),
+            ("apparel", Some(id)) => Found::Apparel(id),
+            ("caps", _) => Found::Money { prewar: false, amount: quantity },
+            ("prewar", _) => Found::Money { prewar: true, amount: quantity },
+            _ if r.quantity.is_empty() => Found::Text(r.label.clone()),
+            _ => Found::Text(format!("{} x{quantity}", r.label)),
+        }
+    }
+}
+
+/// Everything one roll led to. The first step is the roll itself; the others
+/// are "roll again" and the tables it sent you to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Outcome {
+    pub steps: Vec<Step>,
+    pub drops: Vec<Drop>,
+}
+
+/// Tables that send you to another, and "roll again", stop after this many.
+const MAX_ROLLS: usize = 20;
 
 impl LootTables {
     /// Rolls once on a table; a result on another table is rolled there. A
     /// table that isn't loaded finds nothing.
-    pub fn roll_on(&self, id: &str, rng: &mut Rng) -> Rolled {
-        self.roll_limited(id, rng, MAX_ROLLS)
+    pub fn outcome(&self, id: &str, rng: &mut Rng) -> Outcome {
+        let mut out = Outcome::default();
+        self.follow(id, None, rng, &mut out);
+        out
     }
 
-    fn roll_limited(&self, id: &str, rng: &mut Rng, left: u32) -> Rolled {
-        let Some(table) = self.tables.get(id).filter(|_| left > 0) else {
-            return Rolled { value: 0, found: Vec::new() };
+    /// The result for a number, as when Luck moves a roll.
+    pub fn outcome_at(&self, id: &str, value: u32, rng: &mut Rng) -> Outcome {
+        let mut out = Outcome::default();
+        self.follow(id, Some(value), rng, &mut out);
+        out
+    }
+
+    fn follow(&self, id: &str, value: Option<u32>, rng: &mut Rng, out: &mut Outcome) {
+        let Some(table) = self.tables.get(id).filter(|_| out.steps.len() < MAX_ROLLS) else {
+            return;
         };
-        let value = roll_d20s(rng, table.d20s);
+        let dice: Vec<u32> = if value.is_some() { Vec::new() } else { (0..table.d20s).map(|_| roll_d20s(rng, 1)).collect() };
+        let value = value.unwrap_or_else(|| dice.iter().sum());
+        out.steps.push(Step { table: id.to_string(), dice, value });
         let mut rows: Vec<&LootRow> = table.at(value).collect();
         if rows.iter().any(|r| r.kind == "reroll") {
-            return self.roll_limited(id, rng, left - 1);
+            return self.follow(id, None, rng, out);
         }
         let choices: Vec<&LootRow> = rows.iter().copied().filter(|r| r.one_of).collect();
         if !choices.is_empty() {
             let pick = choices[rng.below(choices.len() as u32) as usize];
             rows.retain(|r| !r.one_of || std::ptr::eq(*r, pick));
         }
-        let mut found = Vec::new();
         for r in rows {
-            match (r.kind.as_str(), &r.target, r.item) {
-                ("table", Some(target), _) => found.extend(self.roll_limited(target, rng, left - 1).found),
-                (kind, _, item) => {
-                    let quantity = roll_quantity(rng, &r.quantity);
-                    found.push(match (kind, item) {
-                        ("consumables", Some(id)) => Found::Consumable { id, quantity },
-                        ("gear", Some(id)) => Found::Gear { id, quantity },
-                        ("ammo", Some(id)) => Found::Ammo { id, quantity, note: r.note.clone() },
-                        ("robot_modules", Some(id)) => Found::RobotModule(id),
-                        ("weapons", Some(id)) => Found::Weapon(id),
-                        ("apparel", Some(id)) => Found::Apparel(id),
-                        ("caps", _) => Found::Money { prewar: false, amount: quantity },
-                        ("prewar", _) => Found::Money { prewar: true, amount: quantity },
-                        _ if r.quantity.is_empty() => Found::Text(r.label.clone()),
-                        _ => Found::Text(format!("{} x{quantity}", r.label)),
-                    });
-                }
+            match &r.target {
+                Some(target) if r.kind == "table" => self.follow(target, None, rng, out),
+                _ => out.drops.push(Drop { row: r.clone(), quantity: roll_quantity(rng, &r.quantity) }),
             }
         }
-        Rolled { value, found }
+    }
+
+    /// The same as items for a starting inventory.
+    pub fn roll_on(&self, id: &str, rng: &mut Rng) -> Rolled {
+        let out = self.outcome(id, rng);
+        Rolled { value: out.steps.first().map(|s| s.value).unwrap_or(0), found: out.drops.iter().map(Drop::found).collect() }
     }
 
     /// Rolls on one of the tables a background uses.
@@ -349,6 +391,24 @@ mod tests {
         // a table that only sends you back to itself stops
         let round = LootRow { kind: "table".into(), item: None, target: Some("round".into()), ..row(1, 20, "", 0) };
         assert!(tables(vec![("round", 1, vec![round])]).roll_on("round", &mut rng).found.is_empty());
+    }
+
+    #[test]
+    fn a_moved_roll_gives_that_row() {
+        let to_magazine = LootRow { kind: "table".into(), item: None, target: Some("magazine".into()), ..row(15, 15, "", 0) };
+        let t = tables(vec![
+            ("odd", 3, vec![row(3, 14, "gear", 1), to_magazine, row(16, 60, "gear", 2)]),
+            ("magazine", 1, vec![row(1, 20, "consumables", 9)]),
+        ]);
+        let mut rng = Rng::new(2);
+        let rolled = t.outcome("odd", &mut rng);
+        assert_eq!(rolled.steps[0].dice.len(), 3);
+        assert_eq!(rolled.steps[0].dice.iter().sum::<u32>(), rolled.steps[0].value);
+        assert_eq!(t.outcome_at("odd", 14, &mut rng).drops[0].row.item, Some(1));
+        let magazine = t.outcome_at("odd", 15, &mut rng);
+        assert_eq!(magazine.drops[0].row.item, Some(9));
+        let path: Vec<&str> = magazine.steps.iter().map(|s| s.table.as_str()).collect();
+        assert_eq!(path, ["odd", "magazine"]);
     }
 
     #[test]

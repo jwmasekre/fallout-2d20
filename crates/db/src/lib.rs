@@ -17,6 +17,7 @@ mod encounters;
 mod extended_tests;
 mod owners;
 mod error;
+mod gifts;
 mod house_rules;
 mod page_refs;
 mod migrate;
@@ -43,6 +44,7 @@ pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAtt
 pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use page_refs::PageRefs;
+pub use gifts::Gift;
 pub use house_rules::{ExtraRule, HouseRule};
 pub use owners::name_problem;
 pub use extended_tests::{Attempt, ExtendedTest, TestSkill};

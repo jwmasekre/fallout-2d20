@@ -50,6 +50,12 @@ numbers.
 
 **Loot tables**: every table from the books in one place, with the chance of
 each result. Search for an item to see where it turns up and how often.
+Roll on any of them, move a result with Luck, and give what turns up straight
+to a character.
+
+**Dice**: a dice window over any page (F2) for skill tests, combat dice, hit
+locations and anything else. With a character sheet or an encounter turn open
+it fills in that character's target numbers and weapons.
 
 **Your own books**: choose your sourcebook PDFs in settings (or let the app
 find them in a folder), and page references open them at that page. Hover an

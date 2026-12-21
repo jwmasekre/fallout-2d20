@@ -79,7 +79,7 @@ we are not locked into the current db schema. if there are improvments to be mad
         * 3.1.2 - "what can I do?" on the character sheet and on a character's turn in an encounter: the actions, attacks, AP and luck spends with the character's own numbers, and what they can't do right now and why. joined players see the party's AP
     * 3.2.0 - integrate references, the way chummer does: the user links their own pdfs (path and page offset per book, in settings) and page references open the pdf at that page. page numbers for weapons, apparel, consumables, ammo, gear, robot modules, diseases, perks, traits, origins, backgrounds, qualities, damage effects, legendary effects, npcs and the rules reference
     * 3.3.0 - add loot tables: every table from the books (core loot, publications and their issues, rare books, legendary properties, junk items, winter of atom's scavenging tables) with each result's chance, searchable for where an item turns up. all tables have one shape in the db (loot_tables, loot_rows), background rolls use them too
-    * 3.4.0 - add dice roller/loot table roller
+    * 3.4.0 - add dice roller/loot table roller: roll on any loot table (dice, path through tables, moving a roll with luck), change quantities and give what's found to a character. dice window on any page (f2) for skill tests, combat dice, hit locations and any other dice, using the open character's numbers
     * 3.5.0 - add crafting guide
     * 3.6.0 - gm tools - storefront creation
     * 3.7.0 - storefront user view (likely dependent on LAN situation)

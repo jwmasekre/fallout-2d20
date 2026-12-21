@@ -1424,7 +1424,7 @@ pub enum StackKind {
 }
 
 impl StackKind {
-    fn table(self) -> (&'static str, &'static str) {
+    pub(crate) fn table(self) -> (&'static str, &'static str) {
         match self {
             StackKind::Consumable => ("character_consumables", "consumable_id"),
             StackKind::Gear => ("character_gear", "gear_id"),

@@ -10,6 +10,7 @@ loads rows and builds a `CharacterFacts`; frontends call into it.
 | `skills` | skill ids and governing attributes, tag slots from traits, per-skill max, point pool, tag overflow |
 | `skill_plan` | skill page state: tag slots (trait slots first), ranks, point pool, maximums, tag overflow refund |
 | `perk_filter` | the filter boxes on the perk page |
+| `dice_pool` | skill tests (successes, criticals, complications, AP) and combat dice |
 | `dice`, `loot`, `inventory` | seedable dice, quantity expressions (`10+5CD`), the loot/oddity/outcast tables, and the starting inventory a background builds |
 | `equipment` | the best apparel loadout: layering rules, robots, resistance per limb |
 | `derived` | staggered bonus, carry weight, DR, HP, LP, defense, initiative, melee damage, xp curve, perk slots |

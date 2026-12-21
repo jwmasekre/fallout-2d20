@@ -229,3 +229,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `LootTables::roll_on(id)` rolls on any of them, following results onto other tables and "roll again". An oddity roll of 15 (Magazine) therefore gives a background an actual magazine now.
 - Not here: how many rolls a given place allows (scavenging locations, 4.2.0).
 - Two magazine names corrected (Jerky Vendor, True Police Stories).
+
+## Giving things to a character (3.4.0): `gifts.rs`
+- `Db::give(character, &[Gift])` adds to what they have in one transaction: stacks merge, a thrown weapon is only added when they don't have it yet (`WeaponOnce`), caps and junk add up, anything without an item goes in misc.
+- 0052_scrounger_notes: the core ammunition notes named the perk wrong (Scavenger is Scrounger).

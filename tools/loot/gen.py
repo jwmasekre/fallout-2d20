@@ -48,8 +48,8 @@ t = table("core_ammo", "Ammunition", "loot", 1, 200, "2d20")
 lines(t, "ammo", """
 2-4 2mm EC {6+3CD}
 5 Plasma Cartridge {10+5CD}
-6 Missile {2+1CD} [Scavenger adds only +1CD per rank]
-7 Fusion Core {1} [Scavenger adds none]
+6 Missile {2+1CD} [Scrounger adds only +1CD per rank]
+7 Fusion Core {1} [Scrounger adds none]
 8-9 5mm {10x(12+6CD)}
 10-11 .50 {4+2CD}
 12-13 Syringe {4+2CD}
@@ -65,10 +65,10 @@ lines(t, "ammo", """
 29-30 Railway Spike {6+3CD}
 31-32 .44 Magnum {4+2CD}
 33-34 5.56mm {8+4CD}
-35 Missile {2+1CD} [Scavenger adds only +1CD per rank]
-36 Fusion Core {1} [Scavenger adds none]
+35 Missile {2+1CD} [Scrounger adds only +1CD per rank]
+36 Fusion Core {1} [Scrounger adds none]
 37 Plasma Cartridge {10+5CD}
-38-40 Mini-Nuke {1+1CD} [Scavenger adds none]
+38-40 Mini-Nuke {1+1CD} [Scrounger adds none]
 """)
 
 t = table("core_armor", "Armor", "loot", 1, 201, "2d20",

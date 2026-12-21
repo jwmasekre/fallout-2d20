@@ -1387,3 +1387,43 @@ async fn loot_tables_are_whole() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore]
+async fn loot_is_added_to_what_they_have() {
+    use fallout_db::{Gift, StackKind};
+    let path = temp_copy("gifts");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let id = db.list_characters().await.unwrap()[0].id.clone();
+    let before = db.load_character(&id).await.unwrap();
+    let names = db.load_item_names().await.unwrap();
+    let find = |m: &std::collections::HashMap<i64, String>, n: &str| *m.iter().filter(|(_, x)| *x == n).map(|(i, _)| i).min().unwrap();
+    let (jet, ammo, knives) = (find(&names.consumables, "Jet"), find(&names.ammo, "10mm"), find(&names.weapons, "Throwing Knives"));
+    let gifts = [
+        Gift::Stack(StackKind::Consumable, jet, 2),
+        Gift::Stack(StackKind::Consumable, jet, 1),
+        Gift::Stack(StackKind::Ammo, ammo, 7),
+        Gift::Weapon { id: 18, mods: vec![18, 48] },
+        Gift::WeaponOnce(knives),
+        Gift::WeaponOnce(knives),
+        Gift::Caps(30),
+        Gift::Junk(1, 4),
+        Gift::Misc("Duct tape".into()),
+    ];
+    db.give(&id, &gifts).await.unwrap();
+    let after = db.load_character(&id).await.unwrap();
+    let count = |list: &[(i64, u32)], id: i64| list.iter().filter(|(i, _)| *i == id).map(|(_, q)| *q).sum::<u32>();
+    assert_eq!(count(&after.consumables, jet), count(&before.consumables, jet) + 3);
+    assert_eq!(count(&after.ammo, ammo), count(&before.ammo, ammo) + 7);
+    let rifle = after.weapons.iter().rev().find(|w| w.weapon_id == 18).unwrap();
+    assert_eq!(rifle.mod_ids, vec![18, 48]);
+    assert_eq!(after.weapons.iter().filter(|w| w.weapon_id == knives).count(), 1.max(before.weapons.iter().filter(|w| w.weapon_id == knives).count()));
+    assert_eq!(after.caps, before.caps + 30);
+    assert_eq!(after.junk[1], before.junk[1] + 4);
+    assert_eq!(after.misc.last().unwrap(), "Duct tape");
+    // one bad gift and nothing is given
+    assert!(db.give(&id, &[Gift::Caps(5), Gift::Junk(9, 1)]).await.is_err());
+    assert_eq!(db.load_character(&id).await.unwrap().caps, before.caps + 30);
+    assert!(db.give("nobody", &[Gift::Caps(5)]).await.is_err());
+}

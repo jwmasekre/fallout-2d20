@@ -9,6 +9,7 @@ use crate::theme::ThemeId;
 #[derive(Debug, Default)]
 pub struct TopbarState {
     pub settings_open: bool,
+    pub dice_open: bool,
     pub about_open: bool,
     pub palette_open: bool,
 }
@@ -94,6 +95,9 @@ pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarStat
                 .clicked()
             {
                 settings.rules_open = !settings.rules_open;
+            }
+            if ui.add(egui::Button::new("dice").selected(state.dice_open)).on_hover_text("roll dice (F2)").clicked() {
+                state.dice_open = !state.dice_open;
             }
             if ui.button("settings").clicked() {
                 state.settings_open = !state.settings_open;

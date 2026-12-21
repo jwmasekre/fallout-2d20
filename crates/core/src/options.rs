@@ -18,6 +18,8 @@ pub struct Trained {
 pub struct Armed {
     pub name: String,
     pub skill: Option<Skill>,
+    /// The target number to hit with it.
+    pub target: Option<u32>,
     /// "4 CD Ph"
     pub damage: String,
     /// Extra shots it can fire in one attack.
@@ -449,6 +451,7 @@ mod tests {
             weapons: vec![Armed {
                 name: "10mm Pistol".into(),
                 skill: Some(Skill::SmallGuns),
+                target: Some(9),
                 damage: "4 CD Ph".into(),
                 rate: 2,
                 range: "Close".into(),

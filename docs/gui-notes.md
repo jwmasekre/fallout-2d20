@@ -531,3 +531,9 @@ what you see.
 ## Loot tables page (3.3.0)
 - `loot_page.rs`, from the main menu. A search keeps the tables that have a match (by table name, the item's name or the book's name for it), dims the other rows and adds up the chance. `path` remembers the way through tables that lead to others.
 - The main menu scrolls when the window is too short for its buttons.
+
+## Rolling loot and dice (3.4.0)
+- `loot_page.rs`: each roll is a `Haul` (the `Outcome` from core plus editable `Item`s) in the FOUND list, which stays while tables change: beside the table when there's room, above it when narrow. -/+ moves the first roll with `outcome_at`; it stops once something from the roll was given.
+- `gifts()` turns a find into `fallout_db::Gift`s, or `None` when it can't be given (legendary properties go on an item with L on the sheet). Thrown weapons add one weapon line and the number as ammunition. Ranged weapons from the core table bring their ammunition's standard quantity as a second line.
+- Loot perks (`LOOT_PERKS`) are only shown as a reminder; the quantity is changed by hand. `mark_changed` after giving makes open pages and joined players read the character again. The character list is read again each time the page opens.
+- `dice_window.rs`: state lives in the App. `options_panel::show` offers the character with `dice_window::lend`, which works the numbers out only while the window is open; a different character fills the test in. The last one lent stays after leaving the sheet.

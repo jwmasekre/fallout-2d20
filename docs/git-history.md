@@ -667,3 +667,10 @@ $ git add -A
 $ git commit -m "3.3.0: loot tables page; all loot tables in one shape, checked against the books"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.4.0 dice and loot rolling (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.4.0: roll on loot tables and give what's found to a character; dice window"
+$ git push origin main
+(brought to your folder with a bundle)

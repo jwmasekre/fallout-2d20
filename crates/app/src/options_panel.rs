@@ -53,6 +53,7 @@ pub fn situation(w: &Who) -> Situation {
                 ammo: (!uses.is_empty() && uses != "-").then_some((uses, left)),
                 qualities: row.qualities.replace('\n', " ").split(',').map(fallout_core::rules::base_name).filter(|q| !q.is_empty()).collect(),
                 skill: row.skill_kind,
+                target: row.tn.trim().parse().ok(),
                 name: row.name,
             }
         })
@@ -113,6 +114,7 @@ pub fn situation(w: &Who) -> Situation {
 /// The panel, closed until asked for; open, it stays open from page to page
 /// and turn to turn.
 pub fn show(ui: &mut egui::Ui, w: &Who) {
+    crate::dice_window::lend(ui.ctx(), &w.record.name, || situation(w));
     let id = if w.in_combat { "options_turn" } else { "options_sheet" };
     egui::CollapsingHeader::new(egui::RichText::new("what can I do?").heading())
         .id_salt(egui::Id::new(id))

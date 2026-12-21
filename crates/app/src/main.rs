@@ -19,6 +19,7 @@ mod manage_page;
 mod menu;
 mod mods_window;
 mod automatron;
+mod dice_window;
 mod encounter_page;
 mod extended_page;
 mod lan_page;
