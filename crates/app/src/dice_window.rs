@@ -82,7 +82,7 @@ fn plural(n: u32, one: &str, more: &str) -> String {
 }
 
 /// What a test came to, in a line.
-fn verdict(test: &Test, dice: &[u32]) -> String {
+pub(crate) fn verdict(test: &Test, dice: &[u32]) -> String {
     let r = test.result(dice);
     let mut out = format!("{}: ", plural(r.successes, "success", "successes"));
     out.push_str(if r.passed { "passed" } else { "failed" });
@@ -100,7 +100,7 @@ fn combat_verdict(faces: &[u32]) -> String {
     format!("{damage} damage, {}", plural(effects, "Effect", "Effects"))
 }
 
-fn list(dice: &[u32]) -> String {
+pub(crate) fn list(dice: &[u32]) -> String {
     dice.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
 }
 
@@ -122,6 +122,24 @@ fn dice_row(ui: &mut egui::Ui, dice: impl Iterator<Item = (String, egui::Color32
         }
     });
     clicked
+}
+
+/// A test's dice: misses dim, criticals filled, complications orange. Returns
+/// the one clicked, to roll again.
+pub(crate) fn test_dice(ui: &mut egui::Ui, test: &Test, dice: &[u32]) -> Option<usize> {
+    let (good, weak) = (ui.visuals().strong_text_color(), ui.visuals().weak_text_color());
+    let faces: Vec<_> = dice
+        .iter()
+        .map(|d| {
+            let color = match test.face(*d) {
+                _ if test.complicates(*d) => WARN,
+                Face::Miss => weak,
+                _ => good,
+            };
+            (d.to_string(), color, test.face(*d) == Face::Critical)
+        })
+        .collect();
+    dice_row(ui, faces.into_iter())
 }
 
 impl DiceWindow {
@@ -273,20 +291,7 @@ impl DiceWindow {
             return;
         }
         let test = self.test;
-        let (good, weak) = (ui.visuals().strong_text_color(), ui.visuals().weak_text_color());
-        let faces: Vec<_> = self
-            .dice
-            .iter()
-            .map(|d| {
-                let color = match test.face(*d) {
-                    _ if test.complicates(*d) => WARN,
-                    Face::Miss => weak,
-                    _ => good,
-                };
-                (d.to_string(), color, test.face(*d) == Face::Critical)
-            })
-            .collect();
-        if let Some(i) = dice_row(ui, faces.into_iter()) {
+        if let Some(i) = test_dice(ui, &test, &self.dice) {
             self.dice[i] = d20s(&mut self.rng, 1)[0];
             self.log_test("re-rolled: ");
         }

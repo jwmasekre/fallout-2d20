@@ -11,6 +11,7 @@ pub mod consumables;
 pub mod creation;
 pub mod derived;
 pub mod dice;
+pub mod crafting;
 pub mod dice_pool;
 pub mod equipment;
 pub mod facts;

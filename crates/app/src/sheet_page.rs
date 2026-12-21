@@ -64,6 +64,8 @@ pub enum SheetAction {
     Health(i64),
     Rads(i64),
     /// Junk slot (0 common, 1 uncommon, 2 rare) and +1 or -1.
+    /// Open the crafting page for them.
+    Craft,
     Junk(usize, i64),
     /// Use one of this consumable.
     UseConsumable(i64),
@@ -716,6 +718,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             if let Some(d) = delta {
                 action = SheetAction::Junk(slot, d);
             }
+        }
+        if ui.button("craft").on_hover_text("what they can make with these").clicked() {
+            action = SheetAction::Craft;
         }
     });
     // two columns (everything else | apparel) or one, as toggled below

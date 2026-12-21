@@ -41,6 +41,8 @@ use crate::stats_page::{self, StatsView};
 pub enum Exit {
     Stay,
     MainMenu,
+    /// The crafting page for the open character, then back.
+    Craft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1824,6 +1826,11 @@ impl Creation {
         }
     }
 
+    /// The character whose sheet is open.
+    pub fn sheet_id(&self) -> Option<String> {
+        self.sheet.as_ref().map(|r| r.id.clone())
+    }
+
     /// The character sheet for a finished character.
     fn sheet_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, exit: &mut Exit) {
         self.load_sheet(runtime, db);
@@ -1929,6 +1936,7 @@ impl Creation {
                 *exit = Exit::MainMenu;
             }
             SheetAction::None => {}
+            SheetAction::Craft => *exit = Exit::Craft,
             SheetAction::Export => {
                 self.export = Some(ExportDialog {
                     path: default_export_path(&record.name),
@@ -2274,7 +2282,7 @@ impl Creation {
                 self.mods_window = Some(ModsState::new(ModKind::Apparel, i));
                 Ok(())
             }
-            SheetAction::None | SheetAction::Close | SheetAction::Export => Ok(()),
+            SheetAction::None | SheetAction::Close | SheetAction::Export | SheetAction::Craft => Ok(()),
         };
         if let Err(e) = outcome {
             self.sheet_note = Some(format!("could not save that: {e}"));

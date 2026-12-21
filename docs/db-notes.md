@@ -233,3 +233,11 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Giving things to a character (3.4.0): `gifts.rs`
 - `Db::give(character, &[Gift])` adds to what they have in one transaction: stacks merge, a thrown weapon is only added when they don't have it yet (`WeaponOnce`), caps and junk add up, anything without an item goes in misc.
 - 0052_scrounger_notes: the core ammunition notes named the perk wrong (Scavenger is Scrounger).
+
+## Recipes (3.5.0): migration 0053, `crafting.rs`, core `crafting.rs`
+- `recipes` (what it makes as kind + item_id, station, complexity, skill, rarity, taught, fits, book and page), `recipe_perks`, `recipe_ingredients` (none: the complexity decides). They replace the 16 old recipe tables, `recipe_materials` and `repair_materials`; `character_recipes` (rare recipes found) replaces the seven `character_*_recipes`. Written by `tools/recipes/gen.py`: 619 recipes.
+- Ingredients without an item (Hubflower, Antiseptic, ...) are `named` and looked for in misc.
+- Ammosmith recipes aren't stored: `load_recipes` makes one (negative id) for each kind of ammunition up to rarity 5, custom ones included.
+- `Db::craft(character, ingredients, gifts)` takes and gives in one transaction, or changes nothing.
+- Fixed on the way: the five missing armor upgrades (Lighter Build, Pocketed, Deep Pocketed, Lead Lined, Ultra-Light Build, core p. 136); Laminated / Resin / Microcarbon Upgrade are synth materials listed twice and are no longer offered; Robobrain Arm melee 2.
+- `CharacterRecord::recipes` is in exports and synced.

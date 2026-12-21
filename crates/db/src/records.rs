@@ -16,11 +16,12 @@ pub const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
     "a1_inj", "a2_inj", "a3_inj", "thrust_inj", "lt_inj", "rt_inj", "wheel_inj",
 ];
 /// Tables holding what a `CharacterRecord` carries, by `character_id`.
-const CHILD_TABLES: [&str; 19] = [
+const CHILD_TABLES: [&str; 20] = [
     "character_traits", "character_special", "character_special_boosts", "character_skills", "character_skill_tags",
     "character_skilled_choices", "character_perks", "flagged_perks", "character_perk_choices", "character_weapons",
     "character_apparel", "character_robot_modules", "character_consumables", "character_gear", "character_ammo",
     "character_carried_weapon_mods", "character_carried_apparel_mods", "character_addictions", "character_diseases",
+    "character_recipes",
 ];
 const NEED_COLUMNS: [&str; 7] =
     ["hunger", "thirst", "sleep", "exposure", "hunger_fatigue", "thirst_fatigue", "sleep_fatigue"];
@@ -382,6 +383,13 @@ impl Db {
         {
             record.diseases.push(int(r, "disease_id")?);
         }
+        for r in &sqlx::query("SELECT recipe_id FROM character_recipes WHERE character_id = ?1 ORDER BY recipe_id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.recipes.push(int(r, "recipe_id")?);
+        }
         Ok(record)
     }
 
@@ -684,6 +692,14 @@ impl Db {
             sqlx::query("INSERT INTO character_diseases (character_id, disease_id) VALUES (?1, ?2)")
                 .bind(id)
                 .bind(*d)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for recipe in &record.recipes {
+            // a newer version may know recipes this one doesn't
+            sqlx::query("INSERT OR IGNORE INTO character_recipes (character_id, recipe_id) SELECT ?1, id FROM recipes WHERE id = ?2")
+                .bind(id)
+                .bind(*recipe)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -1006,7 +1022,7 @@ impl Db {
     }
 
     /// One more of a carried mod, inside a transaction.
-    async fn carry_mod(
+    pub(crate) async fn carry_mod(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         kind: ModKind,
         id: &str,

@@ -1427,3 +1427,80 @@ async fn loot_is_added_to_what_they_have() {
     assert_eq!(db.load_character(&id).await.unwrap().caps, before.caps + 30);
     assert!(db.give("nobody", &[Gift::Caps(5)]).await.is_err());
 }
+
+#[tokio::test]
+#[ignore]
+async fn crafting_uses_ingredients_and_adds_the_result() {
+    use fallout_core::crafting::{have, Ingredient, Knows, Need};
+    use fallout_db::{Gift, ModKind};
+    let path = temp_copy("crafting");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let recipes = db.load_recipes().await.unwrap();
+    let details = db.load_item_details().await.unwrap();
+    let names = db.load_item_names().await.unwrap();
+    assert!(recipes.iter().filter(|r| r.id > 0).count() == 619);
+    assert!(recipes.iter().any(|r| r.id < 0 && r.name == ".38"));
+    assert!(!recipes.iter().any(|r| r.id < 0 && (r.name == "Frag Grenade" || r.name == "Berserk")));
+    for r in recipes.iter().filter(|r| r.id > 0) {
+        // what it makes exists, and a mod goes on something
+        let there = match r.kind.as_str() {
+            "weapon_mods" => details.weapon_mod_slots.values().flatten().any(|s| s.mods.contains(&r.item)),
+            "apparel_mods" => details.apparel_mod_slots.values().flatten().any(|s| s.mods.contains(&r.item)),
+            "consumables" => names.consumables.contains_key(&r.item),
+            "ammo" => names.ammo.contains_key(&r.item),
+            "weapons" => names.weapons.contains_key(&r.item),
+            "apparel" => names.apparel.contains_key(&r.item),
+            "robot_modules" => names.robot_modules.contains_key(&r.item),
+            "robot_parts" => true,
+            other => panic!("{other}"),
+        };
+        assert!(there, "{} makes nothing", r.name);
+        assert!(r.source.is_some(), "{}", r.name);
+        // uncommon recipes are the ones perks teach
+        assert!(!r.needs(false).is_empty());
+    }
+    let id = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap().id;
+    let find = |name: &str| recipes.iter().find(|r| r.name == name).unwrap();
+    let stimpak = find("Stimpak");
+    let gain: Vec<Gift> = stimpak
+        .needs(false)
+        .iter()
+        .map(|i| match &i.need {
+            Need::Material(s) => Gift::Junk(*s, i.quantity + 1),
+            Need::Consumable(c) => Gift::Stack(fallout_db::StackKind::Consumable, *c, i.quantity),
+            Need::Ammo(a) => Gift::Stack(fallout_db::StackKind::Ammo, *a, i.quantity),
+            Need::Named(n) => Gift::Misc(format!("{n} x{}", i.quantity)),
+        })
+        .collect();
+    let made = [Gift::Stack(fallout_db::StackKind::Consumable, stimpak.item, 1)];
+    let start = db.load_character(&id).await.unwrap();
+    // nothing is taken when something is missing
+    assert!(db.craft(&id, &stimpak.needs(false), &made).await.is_err());
+    assert_eq!(db.load_character(&id).await.unwrap(), start);
+    db.give(&id, &gain).await.unwrap();
+    let before = db.load_character(&id).await.unwrap();
+    db.craft(&id, &stimpak.needs(false), &made).await.unwrap();
+    let after = db.load_character(&id).await.unwrap();
+    for i in stimpak.needs(false) {
+        assert_eq!(have(&after, &i.need) + i.quantity, have(&before, &i.need), "{i:?}");
+    }
+    let count = |r: &fallout_core::CharacterRecord| have(r, &Need::Consumable(stimpak.item));
+    assert_eq!(count(&after), count(&before) + 1);
+    // a mod is carried for the item it was made for
+    let (weapon, slots) = details.weapon_mod_slots.iter().next().unwrap();
+    let m = slots[0].mods[0];
+    db.craft(&id, &[Ingredient { need: Need::Material(0), quantity: 1 }], &[Gift::Mod { kind: ModKind::Weapon, id: m, for_item: *weapon }])
+        .await
+        .unwrap();
+    let last = db.load_character(&id).await.unwrap();
+    assert!(last.weapon_mods.iter().any(|x| x.mod_id == m && x.for_id == Some(*weapon)));
+    // found recipes are part of the character
+    let rare = find("Dirty Wastelander");
+    assert_eq!(rare.knows(&last), Knows::NotFound);
+    db.set_recipe_found(&id, rare.id, true).await.unwrap();
+    let found = db.load_character(&id).await.unwrap();
+    assert_eq!(rare.knows(&found), Knows::Yes);
+    db.replace_character(&found).await.unwrap();
+    assert_eq!(db.load_character(&id).await.unwrap().recipes, [rare.id]);
+}

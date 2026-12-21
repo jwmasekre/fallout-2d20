@@ -131,6 +131,19 @@ impl Default for LootPage {
     }
 }
 
+/// This many of a weapon.
+pub(crate) fn weapon_gifts(details: &ItemDetails, names: &ItemNames, id: i64, n: u32, mods: &[i64]) -> Vec<Gift> {
+    let own_ammo = details.weapons.get(&id).and_then(|w| {
+        let ammo = w.ammo_id?;
+        (names.ammo.get(&ammo)? == &w.name).then_some(ammo)
+    });
+    match own_ammo {
+        // grenades, knives: one line in the weapons, counted as ammo
+        Some(ammo) => vec![Gift::WeaponOnce(id), Gift::Stack(StackKind::Ammo, ammo, n)],
+        None => (0..n).map(|_| Gift::Weapon { id, mods: mods.to_vec() }).collect(),
+    }
+}
+
 /// What the found list asks for.
 enum Ask {
     Give(usize, usize),
@@ -476,17 +489,7 @@ impl LootPage {
             ("consumables", Some(id)) => vec![Gift::Stack(StackKind::Consumable, id, n)],
             ("gear", Some(id)) => vec![Gift::Stack(StackKind::Gear, id, n)],
             ("ammo", Some(id)) => vec![Gift::Stack(StackKind::Ammo, id, n)],
-            ("weapons", Some(id)) => {
-                let own_ammo = self.details.weapons.get(&id).and_then(|w| {
-                    let ammo = w.ammo_id?;
-                    (self.names.ammo.get(&ammo)? == &w.name).then_some(ammo)
-                });
-                match own_ammo {
-                    // grenades, knives: one line in the weapons, counted as ammo
-                    Some(ammo) => vec![Gift::WeaponOnce(id), Gift::Stack(StackKind::Ammo, ammo, n)],
-                    None => (0..n).map(|_| Gift::Weapon { id, mods: r.mods.clone() }).collect(),
-                }
-            }
+            ("weapons", Some(id)) => weapon_gifts(&self.details, &self.names, id, n, &r.mods),
             ("apparel", Some(id)) => (0..n).map(|_| Gift::Apparel(id)).collect(),
             ("robot_modules", Some(id)) => (0..n).map(|_| Gift::Module(id)).collect(),
             ("caps", _) => vec![Gift::Caps(n)],

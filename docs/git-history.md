@@ -674,3 +674,10 @@ $ git add -A
 $ git commit -m "3.4.0: roll on loot tables and give what's found to a character; dice window"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.5.0 crafting (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.5.0: crafting guide with every recipe in the books; craft for a character"
+$ git push origin main
+(brought to your folder with a bundle)

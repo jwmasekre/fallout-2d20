@@ -26,6 +26,7 @@ pub enum Screen {
     ManagePlayers,
     Npcs,
     Loot,
+    Crafting,
     Campaign,
     Host,
     Join,
@@ -90,6 +91,9 @@ pub struct App {
     window_fitted: bool,
     npcs: crate::npc_page::NpcPage,
     loot: crate::loot_page::LootPage,
+    crafting: crate::crafting_page::CraftingPage,
+    /// Crafting was opened from a character sheet, still open behind it.
+    crafting_from_sheet: bool,
     dice: crate::dice_window::DiceWindow,
     players_page: crate::owners_page::OwnersPage,
     parties_page: crate::owners_page::OwnersPage,
@@ -126,6 +130,8 @@ impl App {
             window_fitted: false,
             npcs: crate::npc_page::NpcPage::new(),
             loot: Default::default(),
+            crafting: Default::default(),
+            crafting_from_sheet: false,
             dice: Default::default(),
             players_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Players),
             parties_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Parties),
@@ -215,6 +221,7 @@ impl App {
             }
             Screen::Npcs => self.npcs_ui(ui),
             Screen::Loot => self.loot_ui(ui),
+            Screen::Crafting => self.crafting_ui(ui),
             Screen::Host | Screen::Join => self.lan_ui(ui),
             Screen::Campaign => self.campaign_ui(ui),
             Screen::NewCharacter => self.new_character_ui(ui),
@@ -352,6 +359,26 @@ impl App {
         }
     }
 
+    fn crafting_ui(&mut self, ui: &mut egui::Ui) {
+        let from_sheet = self.crafting_from_sheet && self.creation.is_some();
+        let stay = match &self.db {
+            DbState::Ready(db) => {
+                self.crafting.show(ui, &self.runtime, db, if from_sheet { "character sheet" } else { "main menu" })
+            }
+            _ => {
+                ui.heading("crafting");
+                ui.label("the database is not ready:");
+                ui.label(self.db.describe());
+                !ui.button("main menu").clicked()
+            }
+        };
+        if !stay {
+            self.crafting_from_sheet = false;
+            self.screen = if from_sheet { Screen::NewCharacter } else { Screen::MainMenu };
+            self.focus_menu = !from_sheet;
+        }
+    }
+
     fn npcs_ui(&mut self, ui: &mut egui::Ui) {
         let DbState::Ready(db) = &self.db else {
             ui.heading("npc codex");
@@ -430,6 +457,13 @@ impl App {
             Some(c) => c.show(ui, &self.runtime, db),
             None => creation::Exit::Stay,
         };
+        if exit == creation::Exit::Craft {
+            if let Some(id) = self.creation.as_ref().and_then(|c| c.sheet_id()) {
+                self.crafting.open_for(&self.runtime, db, &id);
+                self.crafting_from_sheet = true;
+                self.screen = Screen::Crafting;
+            }
+        }
         if exit == creation::Exit::MainMenu {
             self.creation = None;
             self.screen = Screen::MainMenu;
@@ -469,6 +503,7 @@ impl App {
             if reconnect {
                 self.rules.forget();
                 self.loot.forget();
+                self.crafting.forget();
                 self.dice.forget(ctx);
                 self.db = connect_db(&self.runtime, self.settings.db_file());
             }
@@ -513,6 +548,7 @@ impl App {
                 self.db = migrate_db(&self.runtime, path);
                 self.rules.forget();
                 self.loot.forget();
+                self.crafting.forget();
                 self.dice.forget(ctx);
             }
             Some(false) => {

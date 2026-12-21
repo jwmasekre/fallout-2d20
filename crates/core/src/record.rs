@@ -81,6 +81,8 @@ pub struct CharacterRecord {
     pub addictions: Vec<i64>,
     /// Diseases (`diseases.id`), one entry each time one was caught.
     pub diseases: Vec<i64>,
+    /// Rare recipes found or taught (`recipes.id`).
+    pub recipes: Vec<i64>,
 
     pub caps: i64,
     pub misc: Vec<String>,
@@ -132,6 +134,7 @@ impl CharacterRecord {
             apparel_mods: Vec::new(),
             addictions: Vec::new(),
             diseases: Vec::new(),
+            recipes: Vec::new(),
             caps: 0,
             misc: Vec::new(),
             junk: [0; 3],

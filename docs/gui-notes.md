@@ -537,3 +537,9 @@ what you see.
 - `gifts()` turns a find into `fallout_db::Gift`s, or `None` when it can't be given (legendary properties go on an item with L on the sheet). Thrown weapons add one weapon line and the number as ammunition. Ranged weapons from the core table bring their ammunition's standard quantity as a second line.
 - Loot perks (`LOOT_PERKS`) are only shown as a reminder; the quantity is changed by hand. `mark_changed` after giving makes open pages and joined players read the character again. The character list is read again each time the page opens.
 - `dice_window.rs`: state lives in the App. `options_panel::show` offers the character with `dice_window::lend`, which works the numbers out only while the window is open; a different character fills the test in. The last one lent stays after leaving the sheet.
+
+## Crafting page (3.5.0)
+- `crafting_page.rs`, from the main menu or "craft" beside the junk on a sheet (`Exit::Craft`; the sheet stays open behind it and is read again on return). Without a character it is only a guide.
+- A mod is made for one item: what they own is offered first. Power armor chest pieces and robot bodies take one more uncommon.
+- `finish()` spends and gives: a failure costs ingredients only at a cooking or chemistry station. "They have it" waives an ingredient the app doesn't track; it isn't taken.
+- The junk counts are the materials. Separate junk items come with 5.3.0.

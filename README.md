@@ -57,6 +57,10 @@ to a character.
 locations and anything else. With a character sheet or an encounter turn open
 it fills in that character's target numbers and weapons.
 
+**Crafting**: every recipe in the books by workbench. Pick a character to see
+what they know and what they're short of, then craft: the app rolls the test
+(or takes the table's result), uses up the materials and adds the item.
+
 **Your own books**: choose your sourcebook PDFs in settings (or let the app
 find them in a folder), and page references open them at that page. Hover an
 item's name for its page, click to open it. The app has page numbers only,

@@ -3,7 +3,7 @@
 
 use sqlx::Row;
 
-use crate::records::StackKind;
+use crate::records::{ModKind, StackKind};
 use crate::{Db, DbError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +14,8 @@ pub enum Gift {
     WeaponOnce(i64),
     Apparel(i64),
     Module(i64),
+    /// A loose mod made for this weapon or piece of apparel.
+    Mod { kind: ModKind, id: i64, for_item: i64 },
     Caps(u32),
     /// Common, uncommon or rare (0, 1, 2) junk.
     Junk(usize, u32),
@@ -23,9 +25,16 @@ pub enum Gift {
 impl Db {
     pub async fn give(&self, id: &str, gifts: &[Gift]) -> Result<(), DbError> {
         let mut tx = self.pool.begin().await?;
+        Self::give_in(&mut tx, id, gifts).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The same as part of something bigger.
+    pub(crate) async fn give_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: &str, gifts: &[Gift]) -> Result<(), DbError> {
         let row = sqlx::query("SELECT misc FROM characters WHERE id = ?1")
             .bind(id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?
             .ok_or_else(|| DbError::NotFound(format!("character {id}")))?;
         let mut misc: Vec<String> =
@@ -41,31 +50,31 @@ impl Db {
                     ))
                     .bind(id)
                     .bind(item)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
                     sqlx::query(&format!("DELETE FROM {table} WHERE character_id = ?1 AND {column} = ?2"))
                         .bind(id)
                         .bind(item)
-                        .execute(&mut *tx)
+                        .execute(&mut **tx)
                         .await?;
                     sqlx::query(&format!("INSERT INTO {table} ({column}, quantity, character_id) VALUES (?1, ?2, ?3)"))
                         .bind(item)
                         .bind(have.unwrap_or(0).max(0) + i64::from(*quantity))
                         .bind(id)
-                        .execute(&mut *tx)
+                        .execute(&mut **tx)
                         .await?;
                 }
                 Gift::Weapon { id: weapon, mods } => {
                     let done = sqlx::query("INSERT INTO character_weapons (weapon_id, character_id) VALUES (?1, ?2)")
                         .bind(weapon)
                         .bind(id)
-                        .execute(&mut *tx)
+                        .execute(&mut **tx)
                         .await?;
                     for m in mods {
                         sqlx::query("INSERT INTO character_weapon_mods (character_weapon_id, mod_id) VALUES (?1, ?2)")
                             .bind(done.last_insert_rowid())
                             .bind(m)
-                            .execute(&mut *tx)
+                            .execute(&mut **tx)
                             .await?;
                     }
                 }
@@ -76,28 +85,29 @@ impl Db {
                     )
                     .bind(weapon)
                     .bind(id)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
                 }
                 Gift::Apparel(item) => {
                     sqlx::query("INSERT INTO character_apparel (apparel_id, character_id, equipped, legendary) VALUES (?1, ?2, 0, 0)")
                         .bind(item)
                         .bind(id)
-                        .execute(&mut *tx)
+                        .execute(&mut **tx)
                         .await?;
                 }
                 Gift::Module(item) => {
                     sqlx::query("INSERT INTO character_robot_modules (module_id, character_id, equipped) VALUES (?1, ?2, 0)")
                         .bind(item)
                         .bind(id)
-                        .execute(&mut *tx)
+                        .execute(&mut **tx)
                         .await?;
                 }
+                Gift::Mod { kind, id: m, for_item } => Self::carry_mod(tx, *kind, id, *m, Some(*for_item)).await?,
                 Gift::Caps(n) => {
                     sqlx::query("UPDATE characters SET caps = COALESCE(caps, 0) + ?1 WHERE id = ?2")
                         .bind(i64::from(*n))
                         .bind(id)
-                        .execute(&mut *tx)
+                        .execute(&mut **tx)
                         .await?;
                 }
                 Gift::Junk(slot, n) => {
@@ -107,7 +117,7 @@ impl Db {
                     sqlx::query(&format!("UPDATE characters SET {column} = COALESCE({column}, 0) + ?1 WHERE id = ?2"))
                         .bind(i64::from(*n))
                         .bind(id)
-                        .execute(&mut *tx)
+                        .execute(&mut **tx)
                         .await?;
                 }
                 Gift::Misc(text) => misc.push(text.clone()),
@@ -117,10 +127,9 @@ impl Db {
             sqlx::query("UPDATE characters SET misc = ?1 WHERE id = ?2")
                 .bind(serde_json::to_string(&misc).unwrap_or_else(|_| "[]".to_string()))
                 .bind(id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
         }
-        tx.commit().await?;
         Ok(())
     }
 }

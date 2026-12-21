@@ -7,6 +7,7 @@ mod background_page;
 mod app;
 mod campaign_page;
 mod conditions_window;
+mod crafting_page;
 mod creation;
 mod files;
 mod gear_windows;

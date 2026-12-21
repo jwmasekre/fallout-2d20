@@ -34,8 +34,8 @@ Answered 2026-12-19 and fixed in 0019:
 - **13:** Inaccurate's text is rewritten; Targeting reads as the Targeting Computer sight (0020).
 
 Still open:
-- **7:** list at the end of this file.
-- **8:** with crafting.
+- **7:** the recipes say which mods need no perk (3.5.0).
+- **8:** done in 3.5.0 (`recipes`). Mods no book has a recipe for are listed at the end of this file.
 - **Fat Man:** custom mods may come back.
 - **.45-70 Receiver:** custom data to find.
 
@@ -302,3 +302,11 @@ Some need none. Check before crafting.
 | 105 | X-01 Mk II Arm | Upgrade | X-01 Left Arm, X-01 Right Arm |
 | 106 | X-01 Mk II Leg | Upgrade | X-01 Left Leg, X-01 Right Leg |
 | 152 | Treated Lining | Upgrade | Underarmor Suit |
+
+## Mods with no recipe in any book (3.5.0)
+
+- Settler's Guide weapon mods (Broadsider, Cryolator, Harpoon Gun, Acid Soaker, Alien Blaster, Cryojet, M60 / M79), Winter of Atom's (Grappling Gun, Tear Gas Launcher, Staff of Atom) and Royal Flush's (Golf Club, Weighted Rubber Chicken, Juggling Pin)
+- core Gauss Rifle: Shielded barrel, Full Capacitors, Capacitor Boosting Coil
+- Gatling Plasma: the Wanderer's Guide p. 70 prints the Gatling Gun's recipes there by mistake
+- Legionary armor materials (New Vegas), T-60j, Biomechanical Bladed Tendrils, 12.7mm, .45-70 and Shotgun Receivers, Overcharged (Cattle Prod)
+- Wanderer's Guide p. 71 prints the wrong names for the Gauss Minigun's recipes; matched by order and perks

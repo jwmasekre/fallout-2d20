@@ -90,6 +90,7 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "apparel_mods": carried(&r.apparel_mods),
             "addictions": r.addictions,
             "diseases": r.diseases,
+            "recipes": r.recipes,
             "caps": r.caps,
             "misc": r.misc,
             "junk": r.junk,
@@ -296,6 +297,8 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     // addictions and diseases arrived in 1.8.0
     r.addictions = if c.get("addictions").is_some() { ints(c, "addictions")? } else { Vec::new() };
     r.diseases = if c.get("diseases").is_some() { ints(c, "diseases")? } else { Vec::new() };
+    // found recipes arrived in 3.5.0
+    r.recipes = if c.get("recipes").is_some() { ints(c, "recipes")? } else { Vec::new() };
 
     r.caps = int(field(c, "caps")?, "caps")?;
     r.misc = list(c, "misc")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
@@ -365,6 +368,7 @@ mod tests {
         r.caps = 77;
         r.misc = vec!["a note".into()];
         r.junk = [1, 2, 3];
+        r.recipes = vec![4, 9];
         r.notes = "line one\nline two".into();
         r.luck_points = 4;
         r.current_health = 11;

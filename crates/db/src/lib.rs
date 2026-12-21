@@ -17,6 +17,7 @@ mod encounters;
 mod extended_tests;
 mod owners;
 mod error;
+mod crafting;
 mod gifts;
 mod house_rules;
 mod page_refs;
