@@ -583,3 +583,10 @@ $ git add -A
 $ git commit -m "Encounters: abbreviated names in the pairs range table, full name on hover"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: party border in the turn order (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Encounters: heavy border on party characters and party NPCs in the turn order"
+$ git push origin main
+(brought to your folder with a bundle)

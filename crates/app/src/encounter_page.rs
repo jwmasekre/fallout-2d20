@@ -771,11 +771,16 @@ impl Tracker {
             let follower = c.follows.as_deref().is_some_and(|f| self.combatant(f).is_some());
             let current = self.enc.current.as_deref() == Some(id.as_str())
                 || (follower && self.enc.current.as_deref() == c.follows.as_deref());
-            let frame = egui::Frame::group(ui.style()).fill(if current {
+            let mut frame = egui::Frame::group(ui.style()).fill(if current {
                 ui.visuals().selection.bg_fill.gamma_multiply(0.35)
             } else {
                 egui::Color32::TRANSPARENT
             });
+            // the party's side (characters and party NPCs) gets a heavy border
+            let party_side = !matches!(c.source, Source::Npc);
+            if party_side {
+                frame = frame.stroke(egui::Stroke::new(px(ui, 2.5), ui.visuals().selection.stroke.color));
+            }
             frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
