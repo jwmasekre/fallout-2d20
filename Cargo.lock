@@ -1186,12 +1186,13 @@ dependencies = [
 
 [[package]]
 name = "fallout_app"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "dirs",
  "eframe",
  "fallout_core",
  "fallout_db",
+ "fallout_net",
  "rfd",
  "serde",
  "serde_json",
@@ -1200,16 +1201,28 @@ dependencies = [
 
 [[package]]
 name = "fallout_core"
-version = "2.5.0"
+version = "2.6.0"
 
 [[package]]
 name = "fallout_db"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "fallout_core",
  "serde",
  "serde_json",
  "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "fallout_net"
+version = "2.6.0"
+dependencies = [
+ "fallout_core",
+ "fallout_db",
+ "serde",
+ "serde_json",
  "tokio",
  "uuid",
 ]

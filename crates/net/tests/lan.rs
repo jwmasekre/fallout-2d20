@@ -1,0 +1,153 @@
+//! Host and player on one machine, each with their own copy of the real
+//! database: `FALLOUT_DB=path cargo test -p fallout_net -- --ignored`.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use fallout_db::{fingerprint, migrate, Db, NpcRole, PartyNpc, NIL_ID};
+use fallout_net::{changed_after, discover, generation, Host, Session};
+use tokio::runtime::Runtime;
+
+fn temp_copy(name: &str) -> PathBuf {
+    let src = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB to the path of fallout_2d20.db");
+    let dst = std::env::temp_dir().join(format!("fallout_net_test_{name}.db"));
+    for side in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{side}", dst.display()));
+    }
+    std::fs::copy(src, &dst).expect("copy db");
+    dst
+}
+
+fn open(rt: &Runtime, name: &str) -> Db {
+    let path = temp_copy(name);
+    rt.block_on(async {
+        migrate(&path).await.unwrap();
+        Db::open(&path).await.unwrap()
+    })
+}
+
+#[test]
+#[ignore]
+fn host_and_player_stay_in_step() {
+    let rt = Runtime::new().unwrap();
+    let gm = open(&rt, "gm");
+    let pc = open(&rt, "player");
+    // the player's machine has none of the host's characters
+    for c in rt.block_on(pc.list_characters()).unwrap() {
+        rt.block_on(pc.delete_character(&c.id)).unwrap();
+    }
+
+    // a party whose player has a character
+    let parties = rt.block_on(gm.load_parties()).unwrap();
+    let chars = rt.block_on(gm.list_characters()).unwrap();
+    let (party, owner) = parties
+        .iter()
+        .filter(|p| p.id != NIL_ID)
+        .find_map(|p| chars.iter().find(|c| c.party_id == p.id && c.player_id != NIL_ID).map(|c| (p.clone(), c.player_id.clone())))
+        .expect("a party character with a player");
+    let theirs: Vec<String> = chars.iter().filter(|c| c.party_id == party.id && c.player_id == owner).map(|c| c.id.clone()).collect();
+
+    let host = Host::start(&rt, gm.clone(), "gm-pc", 0, 0).unwrap();
+    host.set_hosted(&party.id, &party.name, true);
+    let (code, port, udp) = {
+        let s = host.state.lock().unwrap();
+        (s.hosted[0].code.clone(), s.port, s.udp_port)
+    };
+
+    // discovery (asked directly: broadcasts may not come back here)
+    let found = discover(&rt, Duration::from_millis(800), &[SocketAddr::from((Ipv4Addr::LOCALHOST, udp))]).unwrap();
+    let f = found.iter().find(|f| f.addr.port() == port).expect("the host answers");
+    assert_eq!(f.announce.parties[0].name, party.name);
+    assert_eq!(f.announce.host, "gm-pc");
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+
+    // join: the code matters
+    assert!(Session::join(&rt, pc.clone(), addr, &party.id, "WRONG1").is_err());
+    let mut s = Session::join(&rt, pc.clone(), addr, &party.id, &code.to_lowercase()).unwrap();
+    s.new_player(&rt, "Newcomer").unwrap();
+    assert!(s.lock().players.iter().any(|p| p.name == "Newcomer"));
+    s.choose(&rt, &owner).unwrap();
+    assert!(s.lock().error.is_none(), "{:?}", s.lock().error);
+
+    // their characters are copied here, under a local player and party
+    let status = s.lock().status.clone().unwrap();
+    assert_eq!(status.characters.len(), theirs.len());
+    assert!(!status.cards.is_empty());
+    for id in &theirs {
+        let local = rt.block_on(pc.load_character(id)).unwrap();
+        let remote = rt.block_on(gm.load_character(id)).unwrap();
+        assert_eq!(fingerprint(&local), fingerprint(&remote));
+        assert_ne!(local.party_id, NIL_ID);
+    }
+    let id = theirs[0].clone();
+
+    // the player changes something: it reaches the host
+    rt.block_on(pc.set_notes(&id, "written by the player")).unwrap();
+    s.sync_now(&rt);
+    assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().notes, "written by the player");
+
+    // the GM changes something: it reaches the player
+    let g = generation();
+    rt.block_on(gm.set_current_health(&id, 1)).unwrap();
+    s.sync_now(&rt);
+    assert_eq!(rt.block_on(pc.load_character(&id)).unwrap().current_health, 1);
+    assert!(changed_after(&id, g));
+
+    // both at once: the GM's copy wins
+    rt.block_on(gm.set_current_health(&id, 2)).unwrap();
+    rt.block_on(pc.set_notes(&id, "lost")).unwrap();
+    s.sync_now(&rt);
+    let local = rt.block_on(pc.load_character(&id)).unwrap();
+    assert_eq!(local.current_health, 2);
+    assert_eq!(local.notes, "written by the player");
+    assert!(s.lock().messages.iter().any(|m| m.contains("GM's copy is kept")));
+
+    // offline: leave, level up here, come back: the GM decides
+    s.leave(&rt);
+    let xp = rt.block_on(gm.load_character(&id)).unwrap().xp as i64;
+    rt.block_on(pc.set_xp(&id, xp + 500)).unwrap();
+    let mut s = Session::join(&rt, pc.clone(), addr, &party.id, &code).unwrap();
+    s.choose(&rt, &owner).unwrap();
+    assert!(rt.block_on(pc.remote_link(&id)).unwrap().unwrap().offer_pending);
+    assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().xp as i64, xp);
+    let offer = host.state.lock().unwrap().offers.iter().find(|o| o.character_id == id).unwrap().clone();
+    assert!(offer.summary.contains("xp"), "{}", offer.summary);
+    host.decide(&rt, offer.id, true).unwrap();
+    assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().xp as i64, xp + 500);
+    s.sync_now(&rt);
+    let link = rt.block_on(pc.remote_link(&id)).unwrap().unwrap();
+    assert!(!link.offer_pending);
+    assert!(s.lock().messages.iter().any(|m| m.contains("accepted")));
+
+    // a character made here joins the party
+    let made = rt.block_on(pc.duplicate_character(&id)).unwrap();
+    rt.block_on(pc.remove_remote_link(&made)).unwrap();
+    s.upload(&rt, &made).unwrap();
+    let there = rt.block_on(gm.load_character(&made)).unwrap();
+    assert_eq!((there.party_id.as_str(), there.player_id.as_str()), (party.id.as_str(), owner.as_str()));
+    assert!(s.upload(&rt, &made).is_err());
+
+    // a companion of theirs
+    let draft = {
+        let codex = rt.block_on(gm.list_npcs()).unwrap();
+        let c = codex.iter().find(|n| n.kind == fallout_db::NpcKind::Creature).unwrap();
+        rt.block_on(gm.npc_draft(c.kind, &c.id)).unwrap()
+    };
+    let npc = PartyNpc::new(&party.id, draft, None, NpcRole::Ally, Some(id.clone()));
+    let (npc, _) = rt.block_on(gm.add_party_npc(npc)).unwrap();
+    s.sync_now(&rt);
+    let mut view = s.lock().status.clone().unwrap().companions.into_iter().find(|c| c.id == npc.id).unwrap();
+    view.hp = 1;
+    view.injuries.push("Head".into());
+    s.companion(&rt, &view).unwrap();
+    let back = rt.block_on(gm.party_npc(&npc.id)).unwrap();
+    assert_eq!((back.current_health, back.injuries.clone()), (1, vec!["Head".to_string()]));
+
+    // the GM stops hosting: the player's session ends, copies stay
+    host.set_hosted(&party.id, &party.name, false);
+    s.sync_now(&rt);
+    assert!(s.lock().ended);
+    assert!(rt.block_on(pc.load_character(&id)).is_ok());
+    host.stop();
+}

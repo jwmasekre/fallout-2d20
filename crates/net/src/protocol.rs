@@ -1,0 +1,156 @@
+//! What host and players say to each other.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+
+use fallout_db::NpcDraft;
+
+pub const UDP_PORT: u16 = 47620;
+pub const TCP_PORT: u16 = 47621;
+pub const DISCOVER: &[u8] = b"FALLOUT2D20-DISCOVER";
+pub const APP_NAME: &str = "fallout_2d20";
+/// Requests bigger than this are refused (a character is a few KB).
+pub const MAX_LINE: usize = 4 * 1024 * 1024;
+pub const TIMEOUT: Duration = Duration::from_secs(6);
+
+/// A host's answer to a discovery broadcast.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Announce {
+    pub app: String,
+    pub version: String,
+    pub host: String,
+    pub port: u16,
+    pub parties: Vec<HostedInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostedInfo {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// One of the player's characters on the host, with its revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteChar {
+    pub id: String,
+    pub name: String,
+    pub level: i64,
+    pub rev: String,
+}
+
+/// A party character, for the party overview.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartyCard {
+    pub id: String,
+    pub name: String,
+    pub player: String,
+    pub origin: String,
+    pub level: i64,
+    pub hp: i64,
+    pub max_hp: i64,
+    pub luck: i64,
+    pub max_luck: i64,
+    pub rads: i64,
+    pub defense: i64,
+    pub initiative: i64,
+    pub injuries: i64,
+    pub mine: bool,
+}
+
+/// A companion or ally of one of the player's characters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompanionView {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub owner: String,
+    pub hp: i64,
+    pub max_hp: i64,
+    pub luck: i64,
+    pub injuries: Vec<String>,
+    pub notes: String,
+    pub draft: NpcDraft,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfferStatus {
+    pub character_id: String,
+    /// "pending", "accepted" or "rejected"
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Status {
+    pub party: String,
+    pub characters: Vec<RemoteChar>,
+    pub offers: Vec<OfferStatus>,
+    pub cards: Vec<PartyCard>,
+    pub companions: Vec<CompanionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    Join { version: String, party_id: String, code: String },
+    NewPlayer { token: String, name: String },
+    Choose { token: String, player_id: String },
+    Poll { token: String },
+    Pull { token: String, character_id: String },
+    /// A change made during the session; refused if the host's copy moved
+    /// on since `base_rev`.
+    Push { token: String, character_id: String, text: String, base_rev: String },
+    /// A character the player built or imported, new to the host.
+    Upload { token: String, character_id: String, text: String },
+    /// Changes made offline, for the GM to accept or reject.
+    Offer { token: String, character_id: String, text: String },
+    Companion { token: String, npc_id: String, hp: i64, luck: i64, injuries: Vec<String>, notes: String },
+    Leave { token: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    Joined { token: String, host: String, party_id: String, party: String, players: Vec<PlayerInfo> },
+    Players { players: Vec<PlayerInfo> },
+    Chosen { player: PlayerInfo },
+    Status(Status),
+    Character { character_id: String, text: String, rev: String },
+    Pushed { rev: String },
+    Conflict { rev: String },
+    Uploaded { character_id: String, rev: String },
+    Done,
+    Error { message: String },
+}
+
+/// Send one request and wait for the answer.
+pub async fn call(addr: SocketAddr, req: &Request) -> Result<Response, String> {
+    let work = async {
+        let stream = TcpStream::connect(addr).await.map_err(|e| format!("can't reach the host: {e}"))?;
+        let (read, mut write) = stream.into_split();
+        let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
+        line.push('\n');
+        write.write_all(line.as_bytes()).await.map_err(|e| e.to_string())?;
+        write.flush().await.map_err(|e| e.to_string())?;
+        let mut reader = BufReader::new(read);
+        let mut answer = String::new();
+        reader.read_line(&mut answer).await.map_err(|e| e.to_string())?;
+        if answer.trim().is_empty() {
+            return Err("the host closed the connection".to_string());
+        }
+        serde_json::from_str::<Response>(answer.trim()).map_err(|e| format!("a reply the app doesn't understand: {e}"))
+    };
+    match tokio::time::timeout(TIMEOUT, work).await {
+        Ok(r) => r,
+        Err(_) => Err("the host didn't answer in time".to_string()),
+    }
+}

@@ -1,0 +1,609 @@
+//! Hosting a game and joining one (2.6.0). See `fallout_net`.
+//!
+//! * host: the GM starts listening, picks which parties to host (each gets
+//!   a join code), sees who's connected, and accepts or rejects changes
+//!   players made offline
+//! * join: find hosts on the network, enter a party's join code, pick or
+//!   make a player, then open that player's characters (local copies kept
+//!   in step), bring in a character from this computer, see the party and
+//!   look after companions
+
+use std::time::Duration;
+
+use eframe::egui;
+use tokio::runtime::Runtime;
+
+use crate::npc_page::block_ui;
+use crate::party_roster::INJURY_LOCATIONS;
+use crate::scale::px;
+use crate::widgets::header;
+use fallout_db::{CharacterSummary, Db, PartyRow, NIL_ID};
+use fallout_net::{discover, Found, Host, Session, TCP_PORT, UDP_PORT};
+
+const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
+const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
+
+pub enum LanAction {
+    None,
+    Back,
+    /// Open this (local) character's sheet.
+    Open(String),
+}
+
+fn machine_name() -> String {
+    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "game master".into())
+}
+
+fn ago(t: std::time::Instant) -> String {
+    let s = t.elapsed().as_secs();
+    if s < 60 {
+        format!("{s}s ago")
+    } else {
+        format!("{}m ago", s / 60)
+    }
+}
+
+// ------------------------------------------------------------------ host
+
+pub struct HostPage {
+    pub host: Option<Host>,
+    name: String,
+    parties: Vec<PartyRow>,
+    loaded: bool,
+    message: Option<(bool, String)>,
+}
+
+impl Default for HostPage {
+    fn default() -> Self {
+        HostPage { host: None, name: machine_name(), parties: Vec::new(), loaded: false, message: None }
+    }
+}
+
+impl HostPage {
+    /// "hosting 2 parties, 3 players" for the main menu.
+    pub fn summary(&self) -> Option<String> {
+        let h = self.host.as_ref()?;
+        let s = h.state.lock().unwrap_or_else(|e| e.into_inner());
+        let players = s.sessions.iter().filter(|x| x.player_id.is_some()).count();
+        let pending = s.offers.iter().filter(|o| o.state == fallout_net::OfferState::Pending).count();
+        let mut text = format!("hosting {} part{}, {players} player{}", s.hosted.len(), if s.hosted.len() == 1 { "y" } else { "ies" }, if players == 1 { "" } else { "s" });
+        if pending > 0 {
+            text.push_str(&format!(", {pending} change{} to review", if pending == 1 { "" } else { "s" }));
+        }
+        Some(text)
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> LanAction {
+        let mut action = LanAction::None;
+        if !self.loaded {
+            self.loaded = true;
+            self.parties = runtime
+                .block_on(db.load_parties())
+                .map(|p| p.into_iter().filter(|p| p.id != NIL_ID).collect())
+                .unwrap_or_default();
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("< main menu").clicked() {
+                action = LanAction::Back;
+                // parties made meanwhile show next time
+                self.loaded = false;
+            }
+            ui.heading("host a game");
+        });
+        match &self.message {
+            Some((ok, t)) => {
+                ui.colored_label(if *ok { OK } else { WARN }, t.as_str());
+            }
+            None => {
+                ui.label(" ");
+            }
+        }
+        // keep the screen fresh while players come and go
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
+        let Some(host) = &self.host else {
+            ui.label(
+                "Hosting lets players on this network join one of your parties from their own app, play as one of your \
+                 players and keep their characters in step with yours.",
+            );
+            ui.horizontal(|ui| {
+                ui.label("host name");
+                ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(px(ui, 220.0)));
+                if ui.button("start hosting").clicked() {
+                    match Host::start(runtime, db.clone(), &self.name, TCP_PORT, UDP_PORT) {
+                        Ok(h) => {
+                            self.host = Some(h);
+                            self.message = Some((true, "listening: pick the parties to host".into()));
+                        }
+                        Err(e) => self.message = Some((false, e)),
+                    }
+                }
+            });
+            ui.label(
+                egui::RichText::new(format!(
+                    "uses TCP port {TCP_PORT} and UDP port {UDP_PORT}; Windows may ask to let the app through its firewall (private networks)"
+                ))
+                .weak(),
+            );
+            return action;
+        };
+        let mut stop = false;
+        let mut toggle: Option<(String, String, bool)> = None;
+        let mut recode: Option<String> = None;
+        let mut kick: Option<String> = None;
+        let mut decide: Option<(u64, bool)> = None;
+        {
+            let s = host.state.lock().unwrap_or_else(|e| e.into_inner());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(format!("hosting as \"{}\" on port {}", s.name, s.port)).strong());
+                if ui.button("stop hosting").clicked() {
+                    stop = true;
+                }
+            });
+            ui.separator();
+            ui.label(header(ui, "PARTIES"));
+            egui::Grid::new("host_parties").num_columns(3).spacing([px(ui, 12.0), px(ui, 4.0)]).show(ui, |ui| {
+                for p in &self.parties {
+                    let hosted = s.hosted.iter().find(|h| h.party_id == p.id);
+                    let mut on = hosted.is_some();
+                    if ui.checkbox(&mut on, p.name.as_str()).changed() {
+                        toggle = Some((p.id.clone(), p.name.clone(), on));
+                    }
+                    match hosted {
+                        Some(h) => {
+                            ui.label(egui::RichText::new(format!("join code {}", h.code)).strong().monospace());
+                            if ui.small_button("new code").clicked() {
+                                recode = Some(p.id.clone());
+                            }
+                        }
+                        None => {
+                            ui.label("");
+                            ui.label("");
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+            ui.separator();
+            ui.label(header(ui, "PLAYERS CONNECTED"));
+            if s.sessions.is_empty() {
+                ui.label(egui::RichText::new("nobody yet").weak());
+            }
+            egui::Grid::new("host_sessions").num_columns(5).striped(true).spacing([px(ui, 12.0), px(ui, 3.0)]).show(ui, |ui| {
+                for x in &s.sessions {
+                    ui.label(if x.player.is_empty() { "(picking a player)".to_string() } else { x.player.clone() });
+                    ui.label(x.party.as_str());
+                    ui.label(x.addr.ip().to_string());
+                    ui.label(ago(x.last_seen));
+                    if ui.small_button("disconnect").clicked() {
+                        kick = Some(x.token.clone());
+                    }
+                    ui.end_row();
+                }
+            });
+            let pending: Vec<_> = s.offers.iter().filter(|o| o.state == fallout_net::OfferState::Pending).collect();
+            if !pending.is_empty() {
+                ui.separator();
+                ui.label(header(ui, "CHANGES MADE OFFLINE"));
+                ui.label(egui::RichText::new("a player changed these while away (a level up, say): accepting replaces your copy").weak());
+                egui::Grid::new("host_offers").num_columns(4).spacing([px(ui, 12.0), px(ui, 3.0)]).show(ui, |ui| {
+                    for o in pending {
+                        ui.label(egui::RichText::new(format!("{} ({})", o.character, o.player)).strong());
+                        ui.label(o.summary.as_str());
+                        if ui.button("accept").clicked() {
+                            decide = Some((o.id, true));
+                        }
+                        if ui.button("reject").clicked() {
+                            decide = Some((o.id, false));
+                        }
+                        ui.end_row();
+                    }
+                });
+            }
+            ui.separator();
+            egui::CollapsingHeader::new(header(ui, "LOG")).id_salt("host_log").show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(px(ui, 200.0)).stick_to_bottom(true).show(ui, |ui| {
+                    for l in &s.log {
+                        ui.label(l.as_str());
+                    }
+                });
+            });
+        }
+        if let Some((id, name, on)) = toggle {
+            host.set_hosted(&id, &name, on);
+        }
+        if let Some(id) = recode {
+            host.new_code(&id);
+        }
+        if let Some(t) = kick {
+            host.kick(&t);
+        }
+        if let Some((id, accept)) = decide {
+            if let Err(e) = host.decide(runtime, id, accept) {
+                self.message = Some((false, e));
+            }
+        }
+        if stop {
+            host.stop();
+            self.host = None;
+            self.message = Some((true, "stopped hosting".into()));
+        }
+        action
+    }
+}
+
+// ------------------------------------------------------------------ join
+
+pub struct JoinPage {
+    pub session: Option<Session>,
+    found: Vec<Found>,
+    searched: bool,
+    pick: Option<(usize, String)>,
+    code: String,
+    new_player: String,
+    upload_pick: Option<String>,
+    local: Vec<CharacterSummary>,
+    injury_pick: String,
+    message: Option<(bool, String)>,
+}
+
+impl Default for JoinPage {
+    fn default() -> Self {
+        JoinPage {
+            session: None,
+            found: Vec::new(),
+            searched: false,
+            pick: None,
+            code: String::new(),
+            new_player: String::new(),
+            upload_pick: None,
+            local: Vec::new(),
+            injury_pick: "Head".into(),
+            message: None,
+        }
+    }
+}
+
+impl JoinPage {
+    /// "playing in Book club (gm-pc)" for the main menu.
+    pub fn summary(&self) -> Option<String> {
+        let s = self.session.as_ref()?;
+        let st = s.lock();
+        if st.ended {
+            return Some("the game you joined has ended".into());
+        }
+        Some(format!("playing in {} ({}){}", st.party, st.host, if st.connected { "" } else { ": reconnecting" }))
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> LanAction {
+        let mut action = LanAction::None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("< main menu").clicked() {
+                action = LanAction::Back;
+            }
+            ui.heading("join a game");
+        });
+        match &self.message {
+            Some((ok, t)) => {
+                ui.colored_label(if *ok { OK } else { WARN }, t.as_str());
+            }
+            None => {
+                ui.label(" ");
+            }
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
+        if self.session.is_none() {
+            self.find_ui(ui, runtime, db);
+            return action;
+        }
+        let picked = self.session.as_ref().map(|s| s.lock().player.is_some()).unwrap_or(false);
+        if !picked {
+            self.player_ui(ui, runtime);
+            return action;
+        }
+        if let Some(open) = self.game_ui(ui, runtime, db) {
+            action = LanAction::Open(open);
+        }
+        action
+    }
+
+    fn find_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        if !self.searched {
+            self.search(runtime);
+        }
+        ui.horizontal(|ui| {
+            ui.label(header(ui, "GAMES ON THIS NETWORK"));
+            if ui.button("look again").clicked() {
+                self.search(runtime);
+            }
+        });
+        if self.found.is_empty() {
+            ui.label(egui::RichText::new("no hosts answered; the GM needs to be hosting, on the same network").weak());
+        }
+        let mine = fallout_net::app_version();
+        for (i, f) in self.found.iter().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(f.announce.host.as_str()).strong());
+                ui.label(egui::RichText::new(f.addr.ip().to_string()).weak());
+                if f.announce.version != mine {
+                    ui.colored_label(WARN, format!("runs version {} (you have {mine}): can't join", f.announce.version));
+                }
+            });
+            if f.announce.parties.is_empty() {
+                ui.label(egui::RichText::new("   not hosting any parties yet").weak());
+            }
+            for p in &f.announce.parties {
+                ui.horizontal(|ui| {
+                    ui.add_space(px(ui, 18.0));
+                    let on = self.pick.as_ref() == Some(&(i, p.id.clone()));
+                    if ui.selectable_label(on, p.name.as_str()).clicked() {
+                        self.pick = Some((i, p.id.clone()));
+                    }
+                });
+            }
+        }
+        if let Some((i, party_id)) = self.pick.clone() {
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("join code");
+                ui.add(egui::TextEdit::singleline(&mut self.code).desired_width(px(ui, 100.0)).hint_text("ABC123"));
+                if ui.button("join").clicked() {
+                    if let Some(f) = self.found.get(i) {
+                        match Session::join(runtime, db.clone(), f.addr, &party_id, &self.code) {
+                            Ok(s) => {
+                                self.session = Some(s);
+                                self.message = Some((true, "joined: pick who you play as".into()));
+                            }
+                            Err(e) => self.message = Some((false, e)),
+                        }
+                    }
+                }
+            });
+            ui.label(egui::RichText::new("the GM's host screen shows each party's join code").weak());
+        }
+    }
+
+    fn search(&mut self, runtime: &Runtime) {
+        self.searched = true;
+        match discover(runtime, Duration::from_millis(1200), &[]) {
+            Ok(f) => self.found = f,
+            Err(e) => self.message = Some((false, format!("couldn't look for games: {e}"))),
+        }
+    }
+
+    fn player_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime) {
+        let Some(s) = self.session.as_mut() else { return };
+        let (party, host, players) = {
+            let st = s.lock();
+            (st.party.clone(), st.host.clone(), st.players.clone())
+        };
+        ui.label(egui::RichText::new(format!("{party}, hosted by {host}")).strong());
+        ui.label(header(ui, "WHO ARE YOU?"));
+        let mut choose = None;
+        for p in &players {
+            if ui.button(p.name.as_str()).clicked() {
+                choose = Some(p.id.clone());
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.new_player).hint_text("a new player").desired_width(px(ui, 200.0)));
+            if ui.button("add me").clicked() {
+                match s.new_player(runtime, &self.new_player) {
+                    Ok(()) => self.new_player.clear(),
+                    Err(e) => self.message = Some((false, e)),
+                }
+            }
+        });
+        if let Some(id) = choose {
+            match s.choose(runtime, &id) {
+                Ok(()) => self.message = Some((true, "your characters are copied here and kept in step".into())),
+                Err(e) => self.message = Some((false, e)),
+            }
+        }
+        if ui.button("leave").clicked() {
+            s.leave(runtime);
+            self.session = None;
+        }
+    }
+
+    /// Returns a character to open.
+    fn game_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> Option<String> {
+        let mut open = None;
+        let mut leave = false;
+        let s = self.session.as_ref()?;
+        let st = s.lock().clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(format!(
+                "{} in {}, hosted by {}",
+                st.player.as_ref().map(|p| p.name.as_str()).unwrap_or(""),
+                st.party,
+                st.host
+            ))
+            .strong());
+            if st.ended {
+                ui.colored_label(WARN, "the session has ended (your copies are kept)");
+            } else if st.connected {
+                ui.colored_label(OK, match st.last_sync {
+                    Some(t) => format!("in step ({})", ago(t)),
+                    None => "connected".into(),
+                });
+            } else {
+                ui.colored_label(WARN, format!("can't reach the host: {}", st.error.clone().unwrap_or_default()));
+            }
+            if ui.button("leave").clicked() {
+                leave = true;
+            }
+        });
+        let status = st.status.clone();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.label(header(ui, "YOUR CHARACTERS"));
+            if let Some(status) = &status {
+                if status.characters.is_empty() {
+                    ui.label(egui::RichText::new("none in this party yet: bring one in below").weak());
+                }
+                for c in &status.characters {
+                    ui.horizontal(|ui| {
+                        if ui.button(format!("open {}", c.name)).clicked() {
+                            open = Some(c.id.clone());
+                        }
+                        ui.label(format!("level {}", c.level));
+                        if let Some(o) = status.offers.iter().find(|o| o.character_id == c.id && o.state == "pending") {
+                            let _ = o;
+                            ui.colored_label(WARN, "offline changes waiting for the GM");
+                        }
+                    });
+                }
+            }
+            ui.label(
+                egui::RichText::new(
+                    "changes you make are sent to the GM as you play; the GM's changes (damage, XP) come back here. \
+                     If you both change a character at once, the GM's copy is kept. Changes made while not \
+                     connected (a level up between sessions) go to the GM to accept when you next join.",
+                )
+                .weak(),
+            );
+
+            // bring in a character from this computer
+            ui.add_space(px(ui, 6.0));
+            ui.label(header(ui, "BRING IN A CHARACTER"));
+            if self.local.is_empty() {
+                self.local = runtime.block_on(db.list_characters()).unwrap_or_default();
+            }
+            let links = runtime.block_on(db.remote_links()).unwrap_or_default();
+            let free: Vec<CharacterSummary> = self
+                .local
+                .iter()
+                .filter(|c| c.accepted && !links.iter().any(|l| l.character_id == c.id))
+                .cloned()
+                .collect();
+            ui.horizontal(|ui| {
+                let label = self
+                    .upload_pick
+                    .as_deref()
+                    .and_then(|id| free.iter().find(|c| c.id == id))
+                    .map(|c| format!("{} (level {})", c.name, c.level))
+                    .unwrap_or_else(|| "pick one of your characters".into());
+                egui::ComboBox::from_id_salt("lan_upload").selected_text(label).width(px(ui, 260.0)).show_ui(ui, |ui| {
+                    for c in &free {
+                        ui.selectable_value(&mut self.upload_pick, Some(c.id.clone()), format!("{} (level {})", c.name, c.level));
+                    }
+                });
+                if ui.add_enabled(self.upload_pick.is_some(), egui::Button::new("bring into the game")).clicked() {
+                    if let Some(id) = self.upload_pick.take() {
+                        match s.upload(runtime, &id) {
+                            Ok(()) => self.message = Some((true, "brought into the game".into())),
+                            Err(e) => self.message = Some((false, e)),
+                        }
+                        self.local.clear();
+                    }
+                }
+            });
+            ui.label(
+                egui::RichText::new("build a new one (or import a file) from the main menu first, then bring it in here; you keep your copy")
+                    .weak(),
+            );
+
+            if let Some(status) = &status {
+                // the party
+                ui.add_space(px(ui, 6.0));
+                ui.label(header(ui, "THE PARTY"));
+                egui::Grid::new("lan_party").striped(true).spacing([px(ui, 12.0), px(ui, 3.0)]).show(ui, |ui| {
+                    for h in ["name", "player", "origin", "level", "HP", "luck", "def", "init", "rads", "injuries"] {
+                        ui.label(header(ui, h));
+                    }
+                    ui.end_row();
+                    for c in &status.cards {
+                        let name = egui::RichText::new(c.name.as_str());
+                        ui.label(if c.mine { name.strong() } else { name });
+                        ui.label(c.player.as_str());
+                        ui.label(c.origin.as_str());
+                        ui.label(c.level.to_string());
+                        let hp = egui::RichText::new(format!("{}/{}", c.hp, c.max_hp));
+                        ui.label(if c.hp <= 0 { hp.color(WARN) } else { hp });
+                        ui.label(format!("{}/{}", c.luck, c.max_luck));
+                        ui.label(c.defense.to_string());
+                        ui.label(c.initiative.to_string());
+                        ui.label(c.rads.to_string());
+                        ui.label(if c.injuries > 0 { c.injuries.to_string() } else { "-".into() });
+                        ui.end_row();
+                    }
+                });
+
+                // companions
+                if !status.companions.is_empty() {
+                    ui.add_space(px(ui, 6.0));
+                    ui.label(header(ui, "COMPANIONS AND ALLIES"));
+                }
+                for c in &status.companions {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let mut changed = c.clone();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new(c.name.as_str()).strong());
+                            ui.label(egui::RichText::new(format!("{} of {}", c.role, c.owner)).weak());
+                            ui.separator();
+                            ui.label("HP");
+                            if ui.small_button("-").clicked() {
+                                changed.hp = (c.hp - 1).max(0);
+                            }
+                            ui.label(egui::RichText::new(format!("{}/{}", c.hp, c.max_hp)).strong());
+                            if ui.small_button("+").clicked() {
+                                changed.hp = (c.hp + 1).min(c.max_hp);
+                            }
+                            if c.hp <= 0 {
+                                ui.colored_label(WARN, "defeated");
+                            }
+                            ui.label("luck");
+                            if ui.small_button("-").clicked() {
+                                changed.luck = (c.luck - 1).max(0);
+                            }
+                            ui.label(c.luck.to_string());
+                            if ui.small_button("+").clicked() {
+                                changed.luck = c.luck + 1;
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("injuries");
+                            for (k, inj) in c.injuries.iter().enumerate() {
+                                if ui.small_button(format!("{inj} x")).clicked() {
+                                    changed.injuries.remove(k);
+                                }
+                            }
+                            egui::ComboBox::from_id_salt(("lan_inj", &c.id)).selected_text(self.injury_pick.as_str()).show_ui(ui, |ui| {
+                                for l in INJURY_LOCATIONS {
+                                    ui.selectable_value(&mut self.injury_pick, l.to_string(), l);
+                                }
+                            });
+                            if ui.small_button("add").clicked() {
+                                changed.injuries.push(self.injury_pick.clone());
+                            }
+                        });
+                        egui::CollapsingHeader::new("stat block").id_salt(("lan_block", &c.id)).show(ui, |ui| {
+                            block_ui(ui, &c.draft.to_block("party NPC"));
+                        });
+                        if changed != *c {
+                            if let Err(e) = s.companion(runtime, &changed) {
+                                self.message = Some((false, e));
+                            }
+                        }
+                    });
+                }
+            }
+
+            if !st.messages.is_empty() {
+                ui.add_space(px(ui, 6.0));
+                ui.label(header(ui, "WHAT HAPPENED"));
+                for m in st.messages.iter().rev().take(10) {
+                    ui.label(m.as_str());
+                }
+            }
+        });
+        if leave {
+            if let Some(mut s) = self.session.take() {
+                s.leave(runtime);
+            }
+            self.message = Some((true, "left the game; your copies are kept".into()));
+            self.searched = false;
+        }
+        open
+    }
+}

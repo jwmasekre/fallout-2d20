@@ -1,0 +1,613 @@
+//! The GM's side: listen on the LAN, answer discovery, and serve the
+//! hosted parties' characters to the players who join.
+
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, UdpSocket};
+use tokio::runtime::Runtime;
+use tokio::sync::watch;
+
+use crate::protocol::*;
+use fallout_core::{derive, effective_facts, Perk};
+use fallout_db::{fingerprint, record_from_sync, sync_text, Db, DbError, NIL_ID};
+
+/// A session drops after this long without a poll.
+const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
+/// Accepted / rejected offers are reported for this long.
+const OFFER_KEEP: Duration = Duration::from_secs(600);
+
+#[derive(Debug, Clone)]
+pub struct Hosted {
+    pub party_id: String,
+    pub name: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionInfo {
+    pub token: String,
+    pub addr: SocketAddr,
+    pub party_id: String,
+    pub party: String,
+    pub player_id: Option<String>,
+    pub player: String,
+    pub last_seen: Instant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferState {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+impl OfferState {
+    fn as_str(self) -> &'static str {
+        match self {
+            OfferState::Pending => "pending",
+            OfferState::Accepted => "accepted",
+            OfferState::Rejected => "rejected",
+        }
+    }
+}
+
+/// Changes a player made offline, waiting for the GM.
+#[derive(Debug, Clone)]
+pub struct Offer {
+    pub id: u64,
+    pub character_id: String,
+    pub character: String,
+    pub player: String,
+    pub party_id: String,
+    pub text: String,
+    /// What changed, in a line ("level 6 -> 7, xp 2100 -> 2800").
+    pub summary: String,
+    pub state: OfferState,
+    pub decided: Option<Instant>,
+}
+
+#[derive(Debug, Default)]
+pub struct HostState {
+    pub name: String,
+    pub port: u16,
+    pub udp_port: u16,
+    pub hosted: Vec<Hosted>,
+    pub sessions: Vec<SessionInfo>,
+    pub offers: Vec<Offer>,
+    pub log: Vec<String>,
+    next_offer: u64,
+}
+
+impl HostState {
+    fn note(&mut self, text: impl Into<String>) {
+        self.log.push(text.into());
+        if self.log.len() > 200 {
+            self.log.remove(0);
+        }
+    }
+
+    fn session(&mut self, token: &str) -> Result<&mut SessionInfo, String> {
+        self.sessions
+            .iter_mut()
+            .find(|s| s.token == token)
+            .ok_or_else(|| "your session has ended; join again".to_string())
+    }
+}
+
+/// A running host. Dropping it doesn't stop it; call `stop`.
+pub struct Host {
+    pub state: Arc<Mutex<HostState>>,
+    stop: watch::Sender<bool>,
+    db: Db,
+}
+
+/// A short join code: no 0/O or 1/I.
+pub fn new_code() -> String {
+    const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let bytes = uuid::Uuid::new_v4();
+    bytes.as_bytes().iter().take(6).map(|b| LETTERS[(*b as usize) % LETTERS.len()] as char).collect()
+}
+
+impl Host {
+    /// Start listening on all interfaces: TCP `port` for requests, UDP
+    /// `UDP_PORT` (or `udp_port`) for discovery.
+    pub fn start(runtime: &Runtime, db: Db, name: &str, port: u16, udp_port: u16) -> Result<Host, String> {
+        let (tcp, udp) = runtime.block_on(async {
+            let tcp = TcpListener::bind(("0.0.0.0", port)).await.map_err(|e| format!("can't listen on port {port}: {e}"))?;
+            let udp = UdpSocket::bind(("0.0.0.0", udp_port))
+                .await
+                .map_err(|e| format!("can't listen for discovery on port {udp_port}: {e}"))?;
+            Ok::<_, String>((tcp, udp))
+        })?;
+        let port = tcp.local_addr().map(|a| a.port()).unwrap_or(port);
+        let udp_port = udp.local_addr().map(|a| a.port()).unwrap_or(udp_port);
+        let state = Arc::new(Mutex::new(HostState { name: name.trim().to_string(), port, udp_port, ..Default::default() }));
+        let (stop, stopped) = watch::channel(false);
+        {
+            let state = state.clone();
+            let db = db.clone();
+            let mut stopped = stopped.clone();
+            runtime.spawn(async move {
+                let perks = db.load_perks().await.unwrap_or_default();
+                let perks = Arc::new(perks);
+                loop {
+                    tokio::select! {
+                        _ = stopped.changed() => break,
+                        accepted = tcp.accept() => {
+                            let Ok((stream, addr)) = accepted else { continue };
+                            let state = state.clone();
+                            let db = db.clone();
+                            let perks = perks.clone();
+                            tokio::spawn(async move {
+                                let (read, mut write) = stream.into_split();
+                                let mut reader = BufReader::new(read).take(MAX_LINE as u64);
+                                let mut line = String::new();
+                                let got = tokio::time::timeout(TIMEOUT, reader.read_line(&mut line)).await;
+                                let response = match got {
+                                    Ok(Ok(_)) => match serde_json::from_str::<Request>(line.trim()) {
+                                        Ok(req) => handle(&db, &state, &perks, req, addr).await,
+                                        Err(e) => Response::Error { message: format!("a request the host doesn't understand: {e}") },
+                                    },
+                                    _ => return,
+                                };
+                                if let Ok(mut out) = serde_json::to_string(&response) {
+                                    out.push('\n');
+                                    let _ = write.write_all(out.as_bytes()).await;
+                                    let _ = write.flush().await;
+                                }
+                            });
+                        }
+                    }
+                }
+            });
+        }
+        {
+            let state = state.clone();
+            let mut stopped = stopped.clone();
+            runtime.spawn(async move {
+                let mut buf = [0u8; 512];
+                loop {
+                    tokio::select! {
+                        _ = stopped.changed() => break,
+                        got = udp.recv_from(&mut buf) => {
+                            let Ok((n, from)) = got else { continue };
+                            if &buf[..n] != DISCOVER {
+                                continue;
+                            }
+                            let announce = {
+                                let s = state.lock().unwrap_or_else(|e| e.into_inner());
+                                Announce {
+                                    app: APP_NAME.into(),
+                                    version: crate::app_version().into(),
+                                    host: s.name.clone(),
+                                    port: s.port,
+                                    parties: s.hosted.iter().map(|h| HostedInfo { id: h.party_id.clone(), name: h.name.clone() }).collect(),
+                                }
+                            };
+                            if let Ok(text) = serde_json::to_vec(&announce) {
+                                let _ = udp.send_to(&text, from).await;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        state.lock().unwrap_or_else(|e| e.into_inner()).note(format!("listening on port {port}"));
+        Ok(Host { state, stop, db })
+    }
+
+    pub fn stop(&self) {
+        let _ = self.stop.send(true);
+    }
+
+    pub fn port(&self) -> u16 {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).port
+    }
+
+    /// Host a party (with a new join code), or stop hosting it.
+    pub fn set_hosted(&self, party_id: &str, name: &str, on: bool) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.hosted.retain(|h| h.party_id != party_id);
+        if on {
+            s.hosted.push(Hosted { party_id: party_id.into(), name: name.into(), code: new_code() });
+            s.note(format!("hosting {name}"));
+        } else {
+            s.sessions.retain(|x| x.party_id != party_id);
+            s.note(format!("stopped hosting {name}"));
+        }
+    }
+
+    pub fn new_code(&self, party_id: &str) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(h) = s.hosted.iter_mut().find(|h| h.party_id == party_id) {
+            h.code = new_code();
+        }
+    }
+
+    pub fn kick(&self, token: &str) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.sessions.retain(|x| x.token != token);
+    }
+
+    /// The GM's decision on offline changes.
+    pub fn decide(&self, runtime: &Runtime, offer_id: u64, accept: bool) -> Result<(), String> {
+        let offer = {
+            let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            s.offers.iter().find(|o| o.id == offer_id && o.state == OfferState::Pending).cloned()
+        };
+        let Some(offer) = offer else { return Err("that offer is gone".into()) };
+        if accept {
+            let db = self.db.clone();
+            let (cid, text) = (offer.character_id.clone(), offer.text.clone());
+            runtime
+                .block_on(async move {
+                    let current = db.load_character(&cid).await?;
+                    let r = record_from_sync(&text, &current.id, &current.player_id, &current.party_id)?;
+                    db.replace_character(&r).await
+                })
+                .map_err(|e| e.to_string())?;
+            crate::mark_changed(&offer.character_id);
+        }
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(o) = s.offers.iter_mut().find(|o| o.id == offer_id) {
+            o.state = if accept { OfferState::Accepted } else { OfferState::Rejected };
+            o.decided = Some(Instant::now());
+        }
+        let line = format!("{} {}'s changes to {}", if accept { "accepted" } else { "rejected" }, offer.player, offer.character);
+        s.note(line);
+        Ok(())
+    }
+}
+
+fn error(message: impl Into<String>) -> Response {
+    Response::Error { message: message.into() }
+}
+
+fn db_err(e: DbError) -> Response {
+    error(e.to_string())
+}
+
+/// The session's (party id, player id), checking it has a player.
+fn who(state: &Arc<Mutex<HostState>>, token: &str, addr: SocketAddr) -> Result<(String, String, String), Response> {
+    let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    s.sessions.retain(|x| now.duration_since(x.last_seen) < SESSION_TIMEOUT);
+    let session = s.session(token).map_err(error)?;
+    session.last_seen = now;
+    session.addr = addr;
+    let party = session.party_id.clone();
+    let player = session.player_id.clone().ok_or_else(|| error("pick a player first"))?;
+    let name = session.player.clone();
+    if !s.hosted.iter().any(|h| h.party_id == party) {
+        return Err(error("the GM stopped hosting this party"));
+    }
+    Ok((party, player, name))
+}
+
+/// Is this character the player's, in the hosted party?
+async fn owned(db: &Db, id: &str, party: &str, player: &str) -> Result<fallout_core::CharacterRecord, Response> {
+    let r = db.load_character(id).await.map_err(|_| error("that character isn't on the host"))?;
+    if r.party_id != party || r.player_id != player {
+        return Err(error("that character isn't yours in this party"));
+    }
+    Ok(r)
+}
+
+fn summary(old: &fallout_core::CharacterRecord, new: &fallout_core::CharacterRecord) -> String {
+    let mut parts = Vec::new();
+    if old.level != new.level {
+        parts.push(format!("level {} -> {}", old.level, new.level));
+    }
+    if old.xp != new.xp {
+        parts.push(format!("xp {} -> {}", old.xp, new.xp));
+    }
+    if old.perks != new.perks {
+        parts.push("perks".into());
+    }
+    if old.skill_ranks != new.skill_ranks {
+        parts.push("skills".into());
+    }
+    if old.special != new.special {
+        parts.push("S.P.E.C.I.A.L.".into());
+    }
+    if old.weapons != new.weapons || old.apparel != new.apparel {
+        parts.push("gear".into());
+    }
+    if old.consumables != new.consumables || old.ammo != new.ammo || old.gear != new.gear || old.caps != new.caps {
+        parts.push("inventory".into());
+    }
+    if old.notes != new.notes {
+        parts.push("notes".into());
+    }
+    if old.current_health != new.current_health || old.luck_points != new.luck_points {
+        parts.push("HP / luck".into());
+    }
+    if parts.is_empty() {
+        "other changes".into()
+    } else {
+        parts.join(", ")
+    }
+}
+
+async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], req: Request, addr: SocketAddr) -> Response {
+    match req {
+        Request::Join { version, party_id, code } => {
+            if version != crate::app_version() {
+                return error(format!(
+                    "the host runs version {}, you have {version}: both need the same version",
+                    crate::app_version()
+                ));
+            }
+            let (host, party) = {
+                let s = state.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(h) = s.hosted.iter().find(|h| h.party_id == party_id) else {
+                    return error("that party isn't hosted any more");
+                };
+                if !h.code.eq_ignore_ascii_case(code.trim()) {
+                    return error("wrong join code");
+                }
+                (s.name.clone(), h.name.clone())
+            };
+            let players = match db.load_players().await {
+                Ok(p) => p.into_iter().filter(|p| p.id != NIL_ID).map(|p| PlayerInfo { id: p.id, name: p.username }).collect(),
+                Err(e) => return db_err(e),
+            };
+            let token = uuid::Uuid::new_v4().to_string();
+            let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+            s.sessions.push(SessionInfo {
+                token: token.clone(),
+                addr,
+                party_id: party_id.clone(),
+                party: party.clone(),
+                player_id: None,
+                player: String::new(),
+                last_seen: Instant::now(),
+            });
+            s.note(format!("{} joined {party}", addr.ip()));
+            Response::Joined { token, host, party_id, party, players }
+        }
+        Request::NewPlayer { token, name } => {
+            if state.lock().unwrap_or_else(|e| e.into_inner()).session(&token).is_err() {
+                return error("your session has ended; join again");
+            }
+            match db.add_player(&name).await {
+                Ok(_) => match db.load_players().await {
+                    Ok(p) => Response::Players {
+                        players: p.into_iter().filter(|p| p.id != NIL_ID).map(|p| PlayerInfo { id: p.id, name: p.username }).collect(),
+                    },
+                    Err(e) => db_err(e),
+                },
+                Err(e) => db_err(e),
+            }
+        }
+        Request::Choose { token, player_id } => {
+            let players = match db.load_players().await {
+                Ok(p) => p,
+                Err(e) => return db_err(e),
+            };
+            let Some(p) = players.into_iter().find(|p| p.id == player_id && p.id != NIL_ID) else {
+                return error("no such player on the host");
+            };
+            let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+            let line = match s.session(&token) {
+                Ok(session) => {
+                    session.player_id = Some(p.id.clone());
+                    session.player = p.username.clone();
+                    session.last_seen = Instant::now();
+                    format!("{} is playing as {} in {}", addr.ip(), p.username, session.party)
+                }
+                Err(e) => return error(e),
+            };
+            s.note(line);
+            Response::Chosen { player: PlayerInfo { id: p.id, name: p.username } }
+        }
+        Request::Poll { token } => {
+            let (party, player, _) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            status(db, state, perks, &party, &player).await.unwrap_or_else(db_err)
+        }
+        Request::Pull { token, character_id } => {
+            let (party, player, _) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            match owned(db, &character_id, &party, &player).await {
+                Ok(r) => Response::Character { character_id, text: sync_text(&r), rev: fingerprint(&r) },
+                Err(resp) => resp,
+            }
+        }
+        Request::Push { token, character_id, text, base_rev } => {
+            let (party, player, pname) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            let current = match owned(db, &character_id, &party, &player).await {
+                Ok(r) => r,
+                Err(resp) => return resp,
+            };
+            let rev = fingerprint(&current);
+            if rev != base_rev {
+                return Response::Conflict { rev };
+            }
+            let r = match record_from_sync(&text, &character_id, &player, &party) {
+                Ok(r) => r,
+                Err(e) => return db_err(e),
+            };
+            if let Err(e) = db.replace_character(&r).await {
+                return db_err(e);
+            }
+            crate::mark_changed(&character_id);
+            let saved = match db.load_character(&character_id).await {
+                Ok(r) => r,
+                Err(e) => return db_err(e),
+            };
+            let _ = pname;
+            Response::Pushed { rev: fingerprint(&saved) }
+        }
+        Request::Upload { token, character_id, text } => {
+            let (party, player, pname) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            if db.load_character(&character_id).await.is_ok() {
+                return error("the host already has that character (offer your changes instead)");
+            }
+            let r = match record_from_sync(&text, &character_id, &player, &party) {
+                Ok(r) => r,
+                Err(e) => return db_err(e),
+            };
+            if let Err(e) = db.insert_character(&r).await {
+                return db_err(e);
+            }
+            let saved = match db.load_character(&character_id).await {
+                Ok(r) => r,
+                Err(e) => return db_err(e),
+            };
+            state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .note(format!("{pname} brought {} into the party", saved.name));
+            crate::mark_changed(&character_id);
+            Response::Uploaded { character_id, rev: fingerprint(&saved) }
+        }
+        Request::Offer { token, character_id, text } => {
+            let (party, player, pname) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            let current = match owned(db, &character_id, &party, &player).await {
+                Ok(r) => r,
+                Err(resp) => return resp,
+            };
+            let new = match record_from_sync(&text, &character_id, &player, &party) {
+                Ok(r) => r,
+                Err(e) => return db_err(e),
+            };
+            let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+            s.offers.retain(|o| !(o.character_id == character_id && o.state == OfferState::Pending));
+            s.next_offer += 1;
+            let id = s.next_offer;
+            let line = summary(&current, &new);
+            s.offers.push(Offer {
+                id,
+                character_id,
+                character: current.name.clone(),
+                player: pname.clone(),
+                party_id: party,
+                text,
+                summary: line.clone(),
+                state: OfferState::Pending,
+                decided: None,
+            });
+            s.note(format!("{pname} offers offline changes to {}: {line}", current.name));
+            Response::Done
+        }
+        Request::Companion { token, npc_id, hp, luck, injuries, notes } => {
+            let (party, player, _) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            let mut npc = match db.party_npc(&npc_id).await {
+                Ok(n) => n,
+                Err(e) => return db_err(e),
+            };
+            let Some(owner) = npc.owner_id.clone() else { return error("that NPC follows nobody") };
+            if npc.party_id != party || owned(db, &owner, &party, &player).await.is_err() {
+                return error("that companion isn't yours");
+            }
+            npc.current_health = hp.clamp(0, npc.max_health());
+            npc.luck_points = luck.max(0);
+            npc.injuries = injuries;
+            npc.notes = notes;
+            match db.save_party_npc(&npc).await {
+                Ok(()) => Response::Done,
+                Err(e) => db_err(e),
+            }
+        }
+        Request::Leave { token } => {
+            let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(x) = s.sessions.iter().find(|x| x.token == token).cloned() {
+                s.note(format!("{} left {}", if x.player.is_empty() { x.addr.ip().to_string() } else { x.player }, x.party));
+            }
+            s.sessions.retain(|x| x.token != token);
+            Response::Done
+        }
+    }
+}
+
+async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], party: &str, player: &str) -> Result<Response, DbError> {
+    let party_name = {
+        let s = state.lock().unwrap_or_else(|e| e.into_inner());
+        s.hosted.iter().find(|h| h.party_id == party).map(|h| h.name.clone()).unwrap_or_default()
+    };
+    let players = db.load_players().await?;
+    let origins = db.load_origins().await?;
+    let mut characters = Vec::new();
+    let mut cards = Vec::new();
+    let mut mine = Vec::new();
+    for c in db.list_characters().await?.into_iter().filter(|c| c.party_id == party) {
+        let r = db.load_character(&c.id).await?;
+        let is_mine = r.player_id == player;
+        if is_mine {
+            characters.push(RemoteChar { id: r.id.clone(), name: r.name.clone(), level: r.level as i64, rev: fingerprint(&r) });
+            mine.push((r.id.clone(), r.name.clone()));
+        }
+        let facts = r.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone()));
+        let (max_hp, max_luck, defense, initiative) = match &facts {
+            Some(f) => {
+                let s = derive(&effective_facts(f));
+                (s.max_health as i64, s.max_luck_points as i64, s.defense as i64, s.initiative as i64)
+            }
+            None => (r.current_health, r.luck_points, 0, 0),
+        };
+        cards.push(PartyCard {
+            id: r.id.clone(),
+            name: r.name.clone(),
+            player: players.iter().find(|p| p.id == r.player_id).map(|p| p.username.clone()).unwrap_or_default(),
+            origin: origins.iter().find(|o| o.id == r.origin_id).map(|o| o.name.clone()).unwrap_or_default(),
+            level: r.level as i64,
+            hp: r.current_health,
+            max_hp,
+            luck: r.luck_points,
+            max_luck,
+            rads: r.rad_points,
+            defense,
+            initiative,
+            injuries: r.injuries.iter().sum(),
+            mine: is_mine,
+        });
+    }
+    let mut companions = Vec::new();
+    for n in db.party_npcs(party).await? {
+        let Some(owner) = n.owner_id.clone() else { continue };
+        let Some((_, owner_name)) = mine.iter().find(|(id, _)| *id == owner) else { continue };
+        companions.push(CompanionView {
+            id: n.id.clone(),
+            name: n.name().to_string(),
+            role: n.role.label().to_string(),
+            owner: owner_name.clone(),
+            hp: n.current_health,
+            max_hp: n.max_health(),
+            luck: n.luck_points,
+            injuries: n.injuries.clone(),
+            notes: n.notes.clone(),
+            draft: n.draft.clone(),
+        });
+    }
+    let offers = {
+        let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        s.offers.retain(|o| o.decided.is_none_or(|d| now.duration_since(d) < OFFER_KEEP));
+        s.offers
+            .iter()
+            .filter(|o| o.party_id == party && mine.iter().any(|(id, _)| *id == o.character_id))
+            .map(|o| OfferStatus { character_id: o.character_id.clone(), state: o.state.as_str().into() })
+            .collect()
+    };
+    Ok(Response::Status(Status { party: party_name, characters, offers, cards, companions }))
+}

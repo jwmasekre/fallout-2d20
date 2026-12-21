@@ -604,3 +604,10 @@ $ git add -A
 $ git commit -m "2.5.0: extended test tracking, variable initiative"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: 2.6.0 LAN hosting (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.6.0: host a game / join a game over the local network"
+$ git push origin main
+(brought to your folder with a bundle)

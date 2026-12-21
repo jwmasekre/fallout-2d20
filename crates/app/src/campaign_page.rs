@@ -110,6 +110,8 @@ pub struct CampaignPage {
     roster: Option<crate::party_roster::Roster>,
     encounters: Option<crate::encounter_page::EncounterTab>,
     extended: Option<crate::extended_page::ExtendedTab>,
+    /// `fallout_net::generation()` last seen: players' changes reload the party.
+    sync_generation: u64,
 }
 
 impl CampaignPage {
@@ -133,6 +135,7 @@ impl CampaignPage {
             roster: None,
             encounters: None,
             extended: None,
+            sync_generation: fallout_net::generation(),
         }
     }
 
@@ -292,6 +295,17 @@ impl CampaignPage {
         }
         let mut action = CampaignAction::None;
         let mut changes: Vec<Change> = Vec::new();
+        // a player in a hosted game changed one of these characters: reload
+        let generation = fallout_net::generation();
+        if generation != self.sync_generation {
+            let since = self.sync_generation;
+            self.sync_generation = generation;
+            if self.members.iter().any(|m| fallout_net::changed_after(&m.record.id, since)) {
+                if let Some(id) = self.party_id.clone() {
+                    self.choose_party(runtime, db, &id);
+                }
+            }
+        }
 
         ui.horizontal_wrapped(|ui| {
             if ui.button("< main menu").clicked() {

@@ -245,6 +245,8 @@ pub struct Creation {
     conditions_window: Option<ConditionsWindow>,
     /// The character's companion and allies (2.3.0).
     allies_window: Option<crate::party_roster::Roster>,
+    /// `fallout_net::generation()` when the sheet was last checked.
+    sync_generation: u64,
     /// The frame window, for this power armor frame (apparel index).
     frame_window: Option<usize>,
     /// The sheet's scroll last frame: (at the bottom, content height).
@@ -344,6 +346,7 @@ impl Creation {
             conditions: fallout_db::Conditions::default(),
             conditions_window: None,
             allies_window: None,
+            sync_generation: fallout_net::generation(),
             frame_window: None,
             sheet_scroll: None,
             sheet_follow_bottom: None,
@@ -1714,6 +1717,16 @@ impl Creation {
 
     /// The character sheet for a finished character.
     fn sheet_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, exit: &mut Exit) {
+        // a hosted game changed this character: read it again (2.6.0)
+        let generation = fallout_net::generation();
+        if generation != self.sync_generation {
+            if let Some(id) = &self.character_id {
+                if fallout_net::changed_after(id, self.sync_generation) {
+                    self.sheet = None;
+                }
+            }
+            self.sync_generation = generation;
+        }
         if self.sheet.is_none() {
             if let Some(id) = self.character_id.clone() {
                 match runtime.block_on(db.load_character(&id)) {

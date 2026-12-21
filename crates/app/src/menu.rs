@@ -14,13 +14,15 @@ pub enum MenuAction {
 }
 
 pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str) -> MenuAction {
-    let items: [(&str, Option<Screen>); 7] = [
+    let items: [(&str, Option<Screen>); 9] = [
         ("new character", Some(Screen::NewCharacter)),
         ("manage characters", Some(Screen::ManageCharacters)),
         ("manage parties", Some(Screen::ManageParties)),
         ("manage players", Some(Screen::ManagePlayers)),
         ("manage campaign", Some(Screen::Campaign)),
         ("npc codex", Some(Screen::Npcs)),
+        ("host a game", Some(Screen::Host)),
+        ("join a game", Some(Screen::Join)),
         ("exit", None),
     ];
     let mut action = MenuAction::None;

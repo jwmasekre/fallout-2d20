@@ -1211,3 +1211,63 @@ async fn extended_tests_and_variable_initiative() {
     db.save_combatant(&c).await.unwrap();
     assert_eq!(db.combatants(&enc.id).await.unwrap()[0].roll, Some(7));
 }
+
+#[tokio::test]
+#[ignore]
+async fn characters_replace_in_place_and_sync_round_trip() {
+    use fallout_db::{fingerprint, record_from_sync, sync_text, RemoteLink, NIL_ID};
+    let path = temp_copy("sync");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let list = db.list_characters().await.unwrap();
+    for c in &list {
+        let r = db.load_character(&c.id).await.unwrap();
+        let fp = fingerprint(&r);
+        // the same record written back: nothing changes
+        db.replace_character(&r).await.unwrap();
+        let back = db.load_character(&c.id).await.unwrap();
+        assert_eq!(back, r, "{} changed when replaced", c.name);
+        assert_eq!(fingerprint(&back), fp);
+        // through the sync text (as the network carries it)
+        let text = sync_text(&r);
+        let copy = record_from_sync(&text, &r.id, &r.player_id, &r.party_id).unwrap();
+        assert_eq!(fingerprint(&copy), fp, "{} differs after the sync text", c.name);
+    }
+    // a change comes through, and what refers to the character survives
+    let party = db.load_parties().await.unwrap().into_iter().find(|p| p.id != NIL_ID).unwrap();
+    let members = db.party_members(&party.id).await.unwrap();
+    let enc = db.create_encounter(&party.id, "test").await.unwrap();
+    let c = fallout_db::Combatant::for_character(&enc.id, &members[0].id, &members[0].name, 5);
+    db.save_combatant(&c).await.unwrap();
+    let mut r = db.load_character(&members[0].id).await.unwrap();
+    r.notes = "changed on the client".into();
+    r.xp += 100;
+    if let Some(w) = r.weapons.first().cloned() {
+        r.weapons.push(w);
+    }
+    db.replace_character(&r).await.unwrap();
+    assert_eq!(db.load_character(&r.id).await.unwrap(), r);
+    assert_eq!(db.combatants(&enc.id).await.unwrap().len(), 1);
+    // a brand new character arrives with its own id
+    let mut fresh = record_from_sync(&sync_text(&r), "11111111-2222-4333-8444-555555555555", NIL_ID, NIL_ID).unwrap();
+    fresh.name = "Arrived".into();
+    db.replace_character(&fresh).await.unwrap();
+    assert_eq!(db.load_character(&fresh.id).await.unwrap().name, "Arrived");
+    // links and local owners
+    let (player, party_id) = db.local_owner("Remote Player", "Wasteland Wanderers (hosted)").await.unwrap();
+    assert_eq!(db.local_owner("remote player", "wasteland wanderers (hosted)").await.unwrap(), (player.clone(), party_id.clone()));
+    let link = RemoteLink {
+        character_id: fresh.id.clone(),
+        host: "gm-pc".into(),
+        remote_party_id: party.id.clone(),
+        remote_party: party.name.clone(),
+        remote_player_id: "p".into(),
+        remote_rev: "abc".into(),
+        synced_hash: fingerprint(&fresh),
+        offer_pending: false,
+    };
+    db.save_remote_link(&link).await.unwrap();
+    assert_eq!(db.remote_link(&fresh.id).await.unwrap(), Some(link));
+    db.delete_character(&fresh.id).await.unwrap();
+    assert!(db.remote_links().await.unwrap().is_empty());
+}

@@ -26,6 +26,8 @@ pub enum Screen {
     ManagePlayers,
     Npcs,
     Campaign,
+    Host,
+    Join,
 }
 
 enum DbState {
@@ -93,6 +95,8 @@ pub struct App {
     focus_menu: bool,
     creation: Option<Creation>,
     manage: ManagePage,
+    host_page: crate::lan_page::HostPage,
+    join_page: crate::lan_page::JoinPage,
 }
 
 impl App {
@@ -122,6 +126,8 @@ impl App {
             focus_menu: true,
             creation: None,
             manage: ManagePage::new(),
+            host_page: Default::default(),
+            join_page: Default::default(),
         }
     }
 
@@ -153,7 +159,10 @@ impl App {
     fn screen_ui(&mut self, ui: &mut egui::Ui) {
         match self.screen {
             Screen::MainMenu => {
-                let status = self.db.describe();
+                let mut status = self.db.describe();
+                for extra in [self.host_page.summary(), self.join_page.summary()].into_iter().flatten() {
+                    status.push_str(&format!("  |  {extra}"));
+                }
                 match menu::show(ui, &mut self.focus_menu, &status) {
                     MenuAction::None => {}
                     MenuAction::Go(screen) => {
@@ -181,11 +190,48 @@ impl App {
                 }
             }
             Screen::Npcs => self.npcs_ui(ui),
+            Screen::Host | Screen::Join => self.lan_ui(ui),
             Screen::Campaign => self.campaign_ui(ui),
             Screen::NewCharacter => self.new_character_ui(ui),
             Screen::ManageCharacters => self.manage_ui(ui),
             Screen::ManageParties => self.owners_ui(ui, crate::owners_page::OwnerKind::Parties),
             Screen::ManagePlayers => self.owners_ui(ui, crate::owners_page::OwnerKind::Players),
+        }
+    }
+
+    fn lan_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::lan_page::LanAction;
+        let DbState::Ready(db) = &self.db else {
+            ui.heading("host or join a game");
+            ui.label("the database is not ready:");
+            ui.label(self.db.describe());
+            if ui.button("back").clicked() {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            return;
+        };
+        let action = if self.screen == Screen::Host {
+            self.host_page.show(ui, &self.runtime, db)
+        } else {
+            self.join_page.show(ui, &self.runtime, db)
+        };
+        match action {
+            LanAction::None => {}
+            LanAction::Back => {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            LanAction::Open(id) => {
+                let opened = self
+                    .runtime
+                    .block_on(db.load_character(&id))
+                    .and_then(|record| Creation::from_record(&self.runtime, db, record));
+                if let Ok(c) = opened {
+                    self.creation = Some(c);
+                    self.screen = Screen::NewCharacter;
+                }
+            }
         }
     }
 
@@ -521,6 +567,11 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // hosting or playing: the other side's changes arrive in the
+        // background, so look again every second
+        if self.host_page.host.is_some() || self.join_page.session.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
         self.fit_window(ctx);
         self.apply_style(ctx);
         topbar::show(ctx, &mut self.settings, &mut self.topbar);

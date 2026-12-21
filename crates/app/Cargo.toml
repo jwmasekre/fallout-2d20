@@ -1,6 +1,6 @@
 [package]
 name = "fallout_app"
-version = "2.5.0"
+version = "2.6.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "egui front end for the 2d20 Fallout character creator"
@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 fallout_core = { path = "../core" }
 fallout_db = { path = "../db" }
+fallout_net = { path = "../net" }
 # glow backend required: the CRT pass uses an egui_glow paint callback.
 # Match the version your other egui projects use if they differ.
 eframe = { version = "0.31", features = ["glow"] }

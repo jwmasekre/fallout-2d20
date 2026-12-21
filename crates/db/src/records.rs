@@ -15,6 +15,13 @@ pub const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
     "head_inj", "la_inj", "ra_inj", "torso_inj", "ll_inj", "rl_inj", "optic_inj", "body_inj",
     "a1_inj", "a2_inj", "a3_inj", "thrust_inj", "lt_inj", "rt_inj", "wheel_inj",
 ];
+/// Tables holding what a `CharacterRecord` carries, by `character_id`.
+const CHILD_TABLES: [&str; 19] = [
+    "character_traits", "character_special", "character_special_boosts", "character_skills", "character_skill_tags",
+    "character_skilled_choices", "character_perks", "flagged_perks", "character_perk_choices", "character_weapons",
+    "character_apparel", "character_robot_modules", "character_consumables", "character_gear", "character_ammo",
+    "character_carried_weapon_mods", "character_carried_apparel_mods", "character_addictions", "character_diseases",
+];
 const NEED_COLUMNS: [&str; 7] =
     ["hunger", "thirst", "sleep", "exposure", "hunger_fatigue", "thirst_fatigue", "sleep_fatigue"];
 
@@ -381,6 +388,19 @@ impl Db {
     /// Writes a character that does not exist yet (a duplicate or an import):
     /// the player and party must already exist. One transaction.
     pub async fn insert_character(&self, record: &CharacterRecord) -> Result<(), DbError> {
+        self.write_character(record, false).await
+    }
+
+    /// Overwrites a character in place, keeping its id (2.6.0, syncing with a
+    /// hosted game). Its row is updated rather than deleted, so what refers
+    /// to it (encounters, party NPCs, reputation, effects) stays; what the
+    /// record holds (SPECIAL, skills, perks, inventory, ...) is rewritten.
+    /// Inserts it when it isn't there yet.
+    pub async fn replace_character(&self, record: &CharacterRecord) -> Result<(), DbError> {
+        self.write_character(record, true).await
+    }
+
+    async fn write_character(&self, record: &CharacterRecord, replace: bool) -> Result<(), DbError> {
         let id = &record.id;
         let mut columns = vec![
             "id", "player_id", "character_name", "xp", "level", "origin", "background",
@@ -391,11 +411,15 @@ impl Db {
         columns.extend(INJURY_COLUMNS);
         columns.extend(NEED_COLUMNS);
         let placeholders: Vec<String> = (1..=columns.len()).map(|i| format!("?{i}")).collect();
-        let sql = format!(
+        let mut sql = format!(
             "INSERT INTO characters ({}) VALUES ({})",
             columns.join(", "),
             placeholders.join(", ")
         );
+        if replace {
+            let sets: Vec<String> = columns.iter().skip(1).map(|c| format!("{c} = excluded.{c}")).collect();
+            sql.push_str(&format!(" ON CONFLICT (id) DO UPDATE SET {}", sets.join(", ")));
+        }
         let misc = serde_json::to_string(&record.misc).unwrap_or_else(|_| "[]".to_string());
 
         let mut tx = self.pool.begin().await?;
@@ -430,6 +454,20 @@ impl Db {
             query = query.bind(value);
         }
         query.execute(&mut *tx).await?;
+        if replace {
+            for sql in [
+                "DELETE FROM character_weapon_mods WHERE character_weapon_id IN (SELECT id FROM character_weapons WHERE character_id = ?1)",
+                "DELETE FROM character_weapon_legendary WHERE character_weapon_id IN (SELECT id FROM character_weapons WHERE character_id = ?1)",
+                "DELETE FROM character_apparel_mods WHERE character_apparel_id IN (SELECT id FROM character_apparel WHERE character_id = ?1)",
+                "DELETE FROM character_armor_legendary WHERE character_apparel_id IN (SELECT id FROM character_apparel WHERE character_id = ?1)",
+                "UPDATE character_apparel SET frame_id = NULL WHERE character_id = ?1",
+            ] {
+                sqlx::query(sql).bind(id).execute(&mut *tx).await?;
+            }
+            for table in CHILD_TABLES {
+                sqlx::query(&format!("DELETE FROM {table} WHERE character_id = ?1")).bind(id).execute(&mut *tx).await?;
+            }
+        }
 
         for trait_id in &record.trait_ids {
             sqlx::query("INSERT INTO character_traits (character_id, trait_id) VALUES (?1, ?2)")

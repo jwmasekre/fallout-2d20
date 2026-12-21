@@ -50,6 +50,13 @@ cargo build --release
 The executable is `target/release/fallout_2d20` (`fallout_2d20.exe` on
 Windows).
 
+Playing over the network (2.6.0): the GM uses "host a game", ticks the
+parties to host and reads out each one's join code; players use "join a
+game" on the same network. The app uses TCP port 47621 and UDP port 47620
+(Windows asks to let it through the firewall the first time; allow private
+networks). Host and players need the same app version. Traffic isn't
+encrypted: it's meant for a home or table network.
+
 To tag a release (from PowerShell, in the repository), once the crate versions
 are bumped and pushed:
 

@@ -26,6 +26,7 @@ mod robots;
 mod records;
 mod transfer;
 mod repo;
+mod sync;
 
 pub use catalog::{
     new_id, AcceptStep, ApparelModDetail, BackgroundExtras, BackgroundRow, BackgroundStep, ItemDetails, ItemNames, Legendary, ModDetail, OriginRow, OriginStep, PartyRow, PerkStep, PlayerRow, SkillRow, SkillStep, SourcebookRow,
@@ -46,6 +47,7 @@ pub use records::{INJURY_COLUMNS, CharacterSummary, ModKind, StackKind, ModChang
 pub use transfer::{export_character, import_character, FORMAT_NAME};
 pub use migrate::{backup, migrate, needs_migration};
 pub use repo::BackgroundItems;
+pub use sync::{fingerprint, fingerprint_text, record_from_sync, sync_text, RemoteLink};
 
 use std::path::Path;
 
