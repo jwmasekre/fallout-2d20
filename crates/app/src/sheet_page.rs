@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use eframe::egui;
 
+use crate::hints::{describe, hint, hint_with, hints_on};
 use crate::scale::px;
 use fallout_core::derived::{xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
@@ -134,16 +135,24 @@ fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) -> Option<SheetActio
     ui.group(|ui| {
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
-            ui.label(egui::RichText::new(limb.name()).strong());
+            hint(ui.label(egui::RichText::new(limb.name()).strong()), &["hit_location", "called_shot"]);
             let r = defenses(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
-            ui.label(format!("P: {}  E: {}  R: {}", r.physical, r.energy, resistance(r.radiation)));
+            hint(
+                ui.label(format!("P: {}  E: {}  R: {}", r.physical, r.energy, resistance(r.radiation))),
+                &["dr", "radiation", "critical_hit"],
+            );
             // injuries (2.4.0, set from encounters)
             if let Some(slot) = crate::encounter_page::INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name()) {
                 let n = v.record.injuries[slot];
                 if n > 0 {
                     let text = if n > 1 { format!("injured x{n}") } else { "injured".to_string() };
-                    ui.colored_label(egui::Color32::from_rgb(255, 150, 110), text)
-                        .on_hover_text(fallout_core::combat::InjuryKind::of(limb.name()).effect());
+                    let kind = fallout_core::combat::InjuryKind::of(limb.name());
+                    let label = ui.colored_label(egui::Color32::from_rgb(255, 150, 110), text);
+                    if hints_on(ui.ctx()) {
+                        hint(label, &[fallout_core::rules::about_injury(kind), "first_aid", "injury_recovery"]);
+                    } else {
+                        label.on_hover_text(kind.effect());
+                    }
                 }
             }
             let d = v.details;
@@ -475,17 +484,21 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     ui.horizontal_wrapped(|ui| {
         for a in Attribute::ALL {
             let changed = eff.special[a] != v.facts.special[a];
-            ui.label(
+            let r = ui.label(
                 egui::RichText::new(format!("{}: {:>2}{}", a.abbreviation(), eff.special[a], if changed { "*" } else { "" }))
                     .strong()
                     .monospace(),
             );
+            hint(r, fallout_core::rules::about_attribute(a));
             ui.add_space(px(ui, 12.0));
         }
         // luck points follow LCK
         let mut delta = None;
         stepper(ui, r.luck_points, Some(max_lp as i64), &mut delta);
-        ui.label("luck points");
+        hint(
+            ui.label("luck points"),
+            &["luck_points", "luck_draw", "luck_deck", "luck_timing", "luck_reroll", "luck_junk", "luck_trinket"],
+        );
         if let Some(d) = delta {
             action = SheetAction::Luck(d);
         }
@@ -504,7 +517,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         let mut condition_button = |ui: &mut egui::Ui, (text, hover, open): (String, &str, SheetAction)| {
             let mut button = ui.button(text);
             if !hover.is_empty() {
-                button = button.on_hover_text(hover);
+                button = describe(button.on_hover_text(hover), &["fatigue"]);
             }
             if button.clicked() {
                 action = open;
@@ -553,29 +566,43 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         ui.label(egui::RichText::new(skill_header_line()).monospace().strong().color(ui.visuals().panel_fill).background_color(ui.visuals().strong_text_color()));
         for skill in Skill::ALL {
             let line = skill_line(v.plan.is_tagged(skill), skill.name(), v.plan.effective(skill));
-            ui.label(egui::RichText::new(line).monospace());
+            let (rank, a) = (v.plan.effective(skill), skill.attribute());
+            // a tagged skill's critical range is its rank
+            let crit = if v.plan.is_tagged(skill) { rank.max(1) } else { 1 };
+            let lead = format!(
+                "usually {} + {}: target number {}, critical on {}",
+                a.abbreviation(),
+                skill.name(),
+                eff.special[a] + rank,
+                if crit > 1 { format!("{crit} or less") } else { "1".to_string() }
+            );
+            hint_with(
+                ui.label(egui::RichText::new(line).monospace()),
+                &lead,
+                fallout_core::rules::about_skill(skill),
+            );
         }
     };
     let mut combat_ui = |ui: &mut egui::Ui| {
         let poison = resistance(defenses(v.facts, v.worn).poison);
         // the same three columns as the damage resistance blocks below,
         // each value centered over its column
-        let cell = |ui: &mut egui::Ui, label: &str, value: String| {
+        let cell = |ui: &mut egui::Ui, label: &str, value: String, about: &[&str]| {
             ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new(label).weak());
-                ui.label(egui::RichText::new(value).strong());
+                hint(ui.label(egui::RichText::new(label).weak()), about);
+                hint(ui.label(egui::RichText::new(value).strong()), about);
             });
         };
         ui.columns(3, |cols| {
-            cell(&mut cols[0], "defense", stats.defense.to_string());
-            cell(&mut cols[1], "initiative", stats.initiative.to_string());
-            cell(&mut cols[2], "melee modifier", format!("+{} CD", stats.melee_damage.base));
+            cell(&mut cols[0], "defense", stats.defense.to_string(), &["defense", "defend"]);
+            cell(&mut cols[1], "initiative", stats.initiative.to_string(), &["initiative", "turn_order", "turn"]);
+            cell(&mut cols[2], "melee modifier", format!("+{} CD", stats.melee_damage.base), &["melee_bonus", "combat_dice"]);
         });
         ui.add_space(px(ui, 4.0));
         ui.columns(3, |cols| {
-            cell(&mut cols[0], "poison dr", poison);
+            cell(&mut cols[0], "poison dr", poison, &["dr"]);
             cols[1].vertical_centered(|ui| {
-                ui.label(egui::RichText::new("health").weak());
+                hint(ui.label(egui::RichText::new("health").weak()), &["health", "rest", "stimpak", "dying"]);
             });
             centered_row(&mut cols[1], "health", |ui| {
                 let mut delta = None;
@@ -587,7 +614,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
                 }
             });
             cols[2].vertical_centered(|ui| {
-                ui.label(egui::RichText::new("radiation").weak());
+                hint(ui.label(egui::RichText::new("radiation").weak()), &["radiation"]);
             });
             centered_row(&mut cols[2], "radiation", |ui| {
                 let mut delta = None;
@@ -653,14 +680,14 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         }
     });
     ui.horizontal_wrapped(|ui| {
-        ui.label("junk:");
+        hint(ui.label("junk:"), &["junk_find", "salvage", "luck_junk"]);
         for (slot, label) in ["common", "uncommon", "rare"].iter().enumerate() {
             if slot > 0 {
                 ui.label("|");
             }
             let mut delta = None;
             stepper(ui, r.junk[slot], None, &mut delta);
-            ui.label(*label);
+            hint(ui.label(*label), &[["mat_common", "mat_uncommon", "mat_rare"][slot]]);
             if let Some(d) = delta {
                 action = SheetAction::Junk(slot, d);
             }
@@ -697,7 +724,10 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     let weight = carried_weight(&record_inventory(r), v.details) + junk + crate::mods_window::carried_weight(r, v.details);
     ui.add_space(px(ui, 6.0));
     ui.horizontal(|ui| {
-        ui.label(format!("weight {weight} / {} (junk {junk})", stats.max_carry_weight));
+        hint(
+            ui.label(format!("weight {weight} / {} (junk {junk})", stats.max_carry_weight)),
+            &["carry_weight", "overencumbered"],
+        );
         if ui.button("add / remove items").clicked() {
             action = SheetAction::EditItems;
         }
@@ -830,7 +860,7 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
         ui.add_space(px(ui, 4.0));
         egui::Grid::new("sheet_consumables").num_columns(4).striped(true).show(ui, |ui| {
             fixed_cell(ui, name_w, |ui| {
-                ui.label(header(ui, "consumable"));
+                hint(ui.label(header(ui, "consumable")), &["take_chem", "food_drink", "stimpak"]);
             });
             let ww = crate::widgets::text_width(
                 r.consumables

@@ -26,6 +26,7 @@ mod party_roster;
 mod npc_page;
 mod owners_page;
 mod perk_page;
+mod hints;
 mod rules_page;
 mod scale;
 mod review_page;

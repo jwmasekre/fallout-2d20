@@ -3,12 +3,14 @@
 //! the window or opens in one of its own; F1 or the top bar shows it.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use eframe::egui;
 use fallout_core::rules::{self, Section, RULES};
 use fallout_db::{Db, ExtraRule, HouseRule};
 use tokio::runtime::Runtime;
 
+use crate::hints::{self, Notes};
 use crate::scale::{px, px_ctx};
 use crate::settings::Settings;
 
@@ -28,11 +30,21 @@ pub struct RulesPage {
     loaded: bool,
     house: Vec<HouseRule>,
     extra: Vec<ExtraRule>,
+    /// The same, for the hints on the sheet.
+    notes: Arc<Notes>,
+    /// The entry a hint opened: marked until another one is clicked.
+    marked: Option<String>,
+    /// Bring the marked entry into view on the next draw.
+    scroll: bool,
     /// The house rule being written.
     editing: Option<HouseRule>,
     /// Asked to delete this one; a second click does it.
     deleting: Option<i64>,
     error: Option<String>,
+}
+
+fn viewport_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("rules")
 }
 
 enum Ask {
@@ -49,6 +61,7 @@ impl RulesPage {
         self.loaded = false;
         self.house.clear();
         self.extra.clear();
+        self.notes = Arc::default();
     }
 
     fn load(&mut self, runtime: &Runtime, db: Option<&Db>) {
@@ -60,23 +73,35 @@ impl RulesPage {
             Ok((house, extra)) => {
                 self.house = house;
                 self.extra = extra;
+                self.notes = Arc::new(Notes { house: self.house.clone(), extra: self.extra.clone() });
             }
             Err(e) => self.error = Some(format!("could not read the house rules: {e}")),
         }
     }
 
     pub fn show(&mut self, ctx: &egui::Context, settings: &mut Settings, runtime: &Runtime, db: Option<&Db>) {
+        // a clicked hint opens the reference at its rule
+        if let Some(id) = hints::take_goto(ctx) {
+            if settings.rules_open && settings.rules_detached {
+                ctx.send_viewport_cmd_to(viewport_id(), egui::ViewportCommand::Focus);
+            }
+            settings.rules_open = true;
+            self.go_to(id);
+        }
+        if settings.rules_open || settings.rule_hints {
+            self.load(runtime, db);
+        }
+        hints::publish(ctx, settings.rule_hints.then(|| self.notes.clone()));
         if !settings.rules_open {
             return;
         }
-        self.load(runtime, db);
         let mut ask = None;
         if settings.rules_detached {
             let builder = egui::ViewportBuilder::default()
                 .with_title("Fallout 2d20 - rules")
                 .with_inner_size([520.0, 800.0])
                 .with_min_inner_size([320.0, 300.0]);
-            ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("rules"), builder, |ctx, class| {
+            ctx.show_viewport_immediate(viewport_id(), builder, |ctx, class| {
                 if class == egui::ViewportClass::Embedded {
                     // no second window here: float over the page
                     self.floating(ctx, settings, db.is_some(), &mut ask);
@@ -103,6 +128,14 @@ impl RulesPage {
         if let (Some(ask), Some(db)) = (ask, db) {
             self.answer(ask, runtime, db);
         }
+    }
+
+    fn go_to(&mut self, id: String) {
+        self.search.clear();
+        self.section = hints::section_of(&id);
+        self.open.insert(id.clone());
+        self.marked = Some(id);
+        self.scroll = true;
     }
 
     fn floating(&mut self, ctx: &egui::Context, settings: &mut Settings, ready: bool, ask: &mut Option<Ask>) {
@@ -158,7 +191,7 @@ impl RulesPage {
                 if ui.button("x").on_hover_text("close (F1)").clicked() {
                     settings.rules_open = false;
                 }
-                let label = if settings.rules_detached { "dock" } else { "own window" };
+                let label = if settings.rules_detached { "dock" } else { "pop-out" };
                 if ui.button(label).clicked() {
                     settings.rules_detached = !settings.rules_detached;
                 }
@@ -236,6 +269,10 @@ impl RulesPage {
         let text = ui.visuals().text_color();
         job.append(if open { "- " } else { "+ " }, 0.0, egui::TextFormat::simple(font.clone(), ui.visuals().weak_text_color()));
         let mut title = egui::TextFormat::simple(font.clone(), strong);
+        let marked = self.marked.as_deref() == Some(entry.id.as_str());
+        if marked {
+            title.background = ui.visuals().selection.bg_fill;
+        }
         title.underline = egui::Stroke::new(1.0_f32, strong);
         job.append(&entry.title, 0.0, title);
         if !entry.short.is_empty() {
@@ -243,7 +280,12 @@ impl RulesPage {
         }
         job.wrap.max_width = ui.available_width();
         let line = ui.add(egui::Label::new(job).wrap().sense(egui::Sense::click()));
+        if marked && self.scroll {
+            self.scroll = false;
+            line.scroll_to_me(Some(egui::Align::TOP));
+        }
         if line.clicked() {
+            self.marked = None;
             if open {
                 self.open.remove(&entry.id);
             } else {
@@ -342,7 +384,7 @@ pub struct Entry {
 pub fn section_view(section: Section, search: &str, house: &[HouseRule], extra: &[ExtraRule]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     let supplement = |e: &ExtraRule, group: &'static str| Entry {
-        id: format!("extra {} {}", e.effect, e.name),
+        id: hints::extra_id(e),
         group,
         title: e.name.clone(),
         short: e.text.clone(),

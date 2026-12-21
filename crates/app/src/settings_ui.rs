@@ -58,6 +58,13 @@ pub fn show(
                     ui.add(egui::Slider::new(&mut settings.font_size, 10.0..=32.0).text("size"));
                 });
 
+            egui::CollapsingHeader::new("rules")
+                .default_open(true)
+                .show(ui, |ui| {
+                    ui.checkbox(&mut settings.rule_hints, "rule hints (character sheet and weapons)")
+                        .on_hover_text("hover a number for the rule behind it, click to open it in the rules (F1)");
+                });
+
             egui::CollapsingHeader::new("crt shader")
                 .default_open(true)
                 .show(ui, |ui| {

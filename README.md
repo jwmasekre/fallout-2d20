@@ -41,7 +41,9 @@ font size and window width.
 
 **Rules reference** (F1, or "rules" in the top bar): the table's cheat
 sheet, searchable, with core rulebook page numbers and room for your own
-house rules. It docks beside any page or opens in its own window.
+house rules. It docks beside any page or pops out into its own window.
+Hover almost any number on the character sheet for the rule behind it, and
+click to open it in the reference (there's a setting to turn this off).
 
 **Terminal version**: character creation, the full character sheet (items,
 mods, legendary effects, power armor, conditions, companion and allies) and

@@ -639,3 +639,10 @@ $ git add -A
 $ git commit -m "3.1.0: rules reference (F1) with search, page numbers and house rules; the character sheet fits narrow windows"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.1.1 rule hints (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.1.1: rule hints on the character sheet and weapons; the rules' own window is now called pop-out"
+$ git push origin main
+(brought to your folder with a bundle)

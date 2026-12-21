@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use eframe::egui;
 
+use crate::hints::{hint, trait_list};
 use crate::scale::px;
 use crate::widgets::{expander, inv_table, pairs_grid, special_strip};
 use fallout_core::derived::IMMUNE;
@@ -174,6 +175,7 @@ pub fn carried_weight(inv: &Inventory, details: &ItemDetails) -> i64 {
 pub(crate) struct WeaponRow {
     pub(crate) name: String,
     pub(crate) skill: String,
+    pub(crate) skill_kind: Option<Skill>,
     pub(crate) tn: String,
     pub(crate) tagged: bool,
     pub(crate) damage: String,
@@ -205,6 +207,7 @@ pub(crate) fn weapon_rows(
             rows.push(WeaponRow {
                 name: format!("weapon {}", weapon.weapon_id),
                 skill: "-".into(),
+                skill_kind: None,
                 tn: "-".into(),
                 tagged: false,
                 damage: String::new(),
@@ -314,6 +317,7 @@ pub(crate) fn weapon_rows(
         rows.push(WeaponRow {
             name,
             skill: skill_name,
+            skill_kind: skill,
             tn,
             tagged,
             damage,
@@ -333,6 +337,26 @@ pub(crate) fn weapon_rows(
         });
     }
     rows
+}
+
+/// The rules behind a column of the weapons table.
+fn weapon_rules(column: &str) -> &'static [&'static str] {
+    match column {
+        "skill" | "TN" => &["attack_steps", "test"],
+        "T" => &["critical"],
+        "damage" => &["combat_dice", "ap_damage", "extra_ammo", "critical_hit"],
+        "effects" => &["combat_dice"],
+        "type" => &["dr", "radiation"],
+        "rate" | "ammo" => &["extra_ammo"],
+        "range" => &["range", "within_reach"],
+        "wgt" => &["carry_weight"],
+        _ => &[],
+    }
+}
+
+/// How to attack with this weapon.
+fn attack_rules(row: &WeaponRow) -> &'static [&'static str] {
+    row.skill_kind.map(fallout_core::rules::about_skill).unwrap_or(&[])
 }
 
 /// Layout pixels the full table needs before it is cut off.
@@ -398,7 +422,8 @@ pub fn weapons_table(
                 "ammo".to_string(),
                 pad_right("wgt", w_weight),
             ] {
-                ui.label(crate::widgets::header(ui, &head));
+                let r = ui.label(crate::widgets::header(ui, &head));
+                hint(r, weapon_rules(head.trim()));
             }
             ui.end_row();
             for (i, row) in rows.iter().enumerate() {
@@ -426,15 +451,15 @@ pub fn weapons_table(
                 if !row.mods.is_empty() {
                     let _ = name.on_hover_text(&row.mods);
                 }
-                ui.label(cell(&pad_center(&row.skill, w_skill)));
-                ui.label(cell(&pad_right(&row.tn, w_tn)));
+                hint(ui.label(cell(&pad_center(&row.skill, w_skill))), attack_rules(row));
+                hint(ui.label(cell(&pad_right(&row.tn, w_tn))), attack_rules(row));
                 ui.label(cell(if row.tagged { "*" } else { " " }));
-                ui.label(cell(&pad_right(&row.damage, w_damage)));
-                ui.label(cell(&row.effects));
+                hint(ui.label(cell(&pad_right(&row.damage, w_damage))), weapon_rules("damage"));
+                trait_list(ui, &row.effects, true, true);
                 ui.label(cell(&pad_center(&row.damage_type, w_type)));
-                ui.label(cell(&pad_right(&row.rate, w_rate)));
-                ui.label(cell(&pad_right(&row.range, w_range)));
-                ui.label(cell(&row.qualities));
+                hint(ui.label(cell(&pad_right(&row.rate, w_rate))), weapon_rules("rate"));
+                hint(ui.label(cell(&pad_right(&row.range, w_range))), weapon_rules("range"));
+                trait_list(ui, &row.qualities, false, true);
                 ui.label(cell(&row.ammo));
                 ui.label(cell(&pad_right(&row.weight, w_weight)));
                 ui.end_row();
@@ -458,21 +483,27 @@ pub fn weapons_table(
             });
             ui.horizontal_wrapped(|ui| {
                 let tagged = if row.tagged { " (tagged)" } else { "" };
-                ui.label(format!("{}: TN {}{tagged}", row.skill, row.tn));
+                hint(ui.label(format!("{}: TN {}{tagged}", row.skill, row.tn)), attack_rules(row));
                 ui.separator();
-                ui.label(format!("damage {} {}", row.damage, row.damage_type));
+                hint(ui.label(format!("damage {} {}", row.damage, row.damage_type)), weapon_rules("damage"));
                 ui.separator();
-                ui.label(format!("rate {}", row.rate));
+                hint(ui.label(format!("rate {}", row.rate)), weapon_rules("rate"));
                 ui.separator();
-                ui.label(format!("range {}", range_name(&row.range)));
+                hint(ui.label(format!("range {}", range_name(&row.range))), weapon_rules("range"));
                 ui.separator();
                 ui.label(format!("weight {}", row.weight));
             });
             if !row.effects.is_empty() {
-                ui.label(format!("effects: {}", row.effects));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("effects:");
+                    trait_list(ui, &row.effects, true, false);
+                });
             }
             if !row.qualities.is_empty() {
-                ui.label(format!("qualities: {}", row.qualities.replace('\n', " ")));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("qualities:");
+                    trait_list(ui, &row.qualities, false, false);
+                });
             }
             ui.label(format!("ammo: {}", row.ammo));
             if !row.mods.is_empty() {

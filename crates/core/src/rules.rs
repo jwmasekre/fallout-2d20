@@ -3,6 +3,9 @@
 //! app's own words with the page to read the rule in full; the book's text
 //! is not copied here. House rules live in the database, never in this list.
 
+use crate::combat::InjuryKind;
+use crate::{Attribute, Skill};
+
 /// The cheat sheet's boxes, in the order they are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
@@ -90,6 +93,54 @@ impl Rule {
 /// The rule with this key.
 pub fn rule(key: &str) -> Option<&'static Rule> {
     RULES.iter().find(|r| r.key == key)
+}
+
+/// A quality or effect's name without its value: "Piercing 2", "Piercing X"
+/// and "Delay (X)" give "piercing" and "delay".
+pub fn base_name(name: &str) -> String {
+    let value = |w: &str| {
+        let w = w.trim_matches(|c| c == '(' || c == ')');
+        w.eq_ignore_ascii_case("x") || w.starts_with(|c: char| c.is_ascii_digit() || c == '+')
+    };
+    name.split_whitespace().take_while(|w| !value(w)).collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// The rules a skill on the sheet is about, the most useful first.
+pub fn about_skill(skill: Skill) -> &'static [&'static str] {
+    match skill {
+        Skill::MeleeWeapons => &["attack_melee", "melee_bonus", "test"],
+        Skill::Unarmed => &["attack_unarmed", "melee_bonus", "test"],
+        Skill::SmallGuns | Skill::BigGuns | Skill::EnergyWeapons => &["attack_ranged", "range", "test"],
+        Skill::Explosives | Skill::Throwing => &["attack_thrown", "range", "test"],
+        Skill::Athletics => &["test", "defend"],
+        Skill::Medicine => &["test", "first_aid", "stabilize", "medical_attention"],
+        Skill::Repair => &["test", "robots", "salvage"],
+        Skill::Survival => &["test", "rally", "injury_recovery"],
+        Skill::Sneak => &["test", "opposed", "sneak_attack"],
+        _ => &["test"],
+    }
+}
+
+/// The rules an attribute decides.
+pub fn about_attribute(attribute: Attribute) -> &'static [&'static str] {
+    match attribute {
+        Attribute::Strength => &["carry_weight", "melee_bonus"],
+        Attribute::Perception => &["initiative"],
+        Attribute::Endurance => &["health"],
+        Attribute::Charisma | Attribute::Intelligence => &["test"],
+        Attribute::Agility => &["defense", "initiative"],
+        Attribute::Luck => &["luck_points", "health"],
+    }
+}
+
+/// What an injury there does.
+pub fn about_injury(kind: InjuryKind) -> &'static str {
+    match kind {
+        InjuryKind::Head => "inj_head",
+        InjuryKind::Torso => "inj_torso",
+        InjuryKind::Arm => "inj_arm",
+        InjuryKind::Leg => "inj_leg",
+    }
 }
 
 /// Does every word typed start a word somewhere in these texts ("aid" finds
@@ -1141,6 +1192,27 @@ mod tests {
         assert_eq!((total(1), total(2), total(3)), (1, 3, 6));
         assert!(rule("ap_dice").unwrap().short.contains("6 for three"));
         assert!(rule("complication_range").unwrap().short.contains("Treacherous 16+"));
+    }
+
+    #[test]
+    fn hints_point_at_real_rules() {
+        let skills = Skill::ALL.into_iter().flat_map(about_skill);
+        let attributes = Attribute::ALL.into_iter().flat_map(about_attribute);
+        for key in skills.chain(attributes) {
+            assert!(rule(key).is_some(), "{key}");
+        }
+        for kind in [InjuryKind::Head, InjuryKind::Torso, InjuryKind::Arm, InjuryKind::Leg] {
+            assert!(rule(about_injury(kind)).is_some());
+        }
+    }
+
+    #[test]
+    fn values_are_not_part_of_a_name() {
+        for n in ["Piercing X", "Piercing 2", "piercing (X)", "Piercing (3)"] {
+            assert_eq!(base_name(n), "piercing");
+        }
+        assert_eq!(base_name("Two-Handed"), "two-handed");
+        assert_eq!(base_name("Close Quarters"), "close quarters");
     }
 
     #[test]

@@ -501,8 +501,16 @@ what you see.
   sheet's cursor back where it was.
 
 ## Rules reference (3.1.0)
-- `rules_page.rs`, opened with F1 or the top bar's "rules" button. It docks on the right, but always leaves the page 800 px (what pages are made for); with less room it floats, and "own window" makes it a separate viewport. Open / own window are kept in the settings.
+- `rules_page.rs`, opened with F1 or the top bar's "rules" button. It docks on the right, but always leaves the page 800 px (what pages are made for); with less room it floats, and "pop-out" makes it a separate viewport. Open / popped out are kept in the settings.
 - Search: every typed word must start a word in the entry. A new search looks in all sections.
 - The terminal has the same with F1 over any screen (`tui/page_rules.rs`); house rules are read-only there.
 - Sheet fix: a right-to-left layout at the end of a wrapped row does not wrap, it pushes the whole page wider. The Addictions / Diseases / Fatigue buttons now measure themselves and go to the next line when there's no room; under about 1140 px the xp, companion and notes buttons share one wrapped row.
 - Encounter page: the turn column's range table scrolls sideways and the ammo buttons come first, so both work beside the docked rules.
+
+## Rule hints (3.1.1)
+- `hints.rs`: `hint(response, &[rule keys])` on any label gives the tooltip and the click that opens the first rule in the reference; `hint_with` adds a line about the character; `describe` is for buttons (tooltip only). The rules page publishes the house rules and other books' qualities each frame, so pages pass nothing along; with the setting off nothing is published and every hint is a no-op.
+- Several rules get a line each; a single one shows in full.
+- `trait_list` draws a weapon's effects or qualities as separate labels, each with its own hint.
+- Which rules a skill, attribute or injury is about is in core `rules.rs` (`about_skill`, ...), with a test that every key exists.
+- Hints use `Sense::CLICK`, not `Sense::click()`, so Tab still goes only between real controls.
+- Testing tooltips with scripted input: glide the pointer. After a teleport egui thinks the mouse hasn't moved since the last click and shows no tooltip.

@@ -33,6 +33,8 @@ pub struct Settings {
     pub rules_open: bool,
     /// It has a window of its own instead of the side of this one.
     pub rules_detached: bool,
+    /// Hovering a number on the character sheet shows its rule (3.1.1).
+    pub rule_hints: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +53,7 @@ impl Default for Settings {
             tui_terminal_colors: false,
             rules_open: false,
             rules_detached: false,
+            rule_hints: true,
         }
     }
 }

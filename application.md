@@ -75,7 +75,7 @@ we are not locked into the current db schema. if there are improvments to be mad
 * 3.0 - gm experience update
     * 3.0.0 - campaigns can be fully managed by gms (skipped for now)
     * 3.1.0 - add cheetsheet and hint functionality: rules reference (F1 or the rules button) docked, floating or in its own window, and F1 in the terminal; searchable, page references, house rules
-        * 3.1.1 - hints on the character sheet: hover shows the rule, click opens it in the reference (on by default, a setting turns them off)
+        * 3.1.1 - hints on the character sheet: hover shows the rule (and a skill's target number and critical range), click opens it in the reference (on by default, a setting turns them off); "own window" is now "pop-out"
         * 3.1.2 - "what can I do?": the actions, AP and luck spends with the character's own numbers
     * 3.2.0 - integrate references
         * maybe look at how chummer 5 handles books
