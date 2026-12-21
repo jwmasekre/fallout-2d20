@@ -576,3 +576,10 @@ $ git add -A
 $ git commit -m "Encounters: range grids scroll sideways; side-by-side columns never get a negative width"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: short names in the pairs range table (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Encounters: abbreviated names in the pairs range table, full name on hover"
+$ git push origin main
+(brought to your folder with a bundle)

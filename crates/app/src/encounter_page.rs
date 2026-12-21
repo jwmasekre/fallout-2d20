@@ -1243,11 +1243,11 @@ impl Tracker {
                 egui::Grid::new("enc_pair_grid").spacing([px(ui, 6.0), px(ui, 3.0)]).show(ui, |ui| {
                     ui.label("");
                     for c in &list {
-                        ui.label(header(ui, &c.name));
+                        ui.label(header(ui, &abbreviate(&c.name))).on_hover_text(c.name.as_str());
                     }
                     ui.end_row();
                     for (i, a) in list.iter().enumerate() {
-                        ui.label(header(ui, &a.name));
+                        ui.label(header(ui, &abbreviate(&a.name))).on_hover_text(a.name.as_str());
                         for (j, b) in list.iter().enumerate() {
                             if i == j {
                                 ui.label("-");
@@ -1610,10 +1610,43 @@ impl Tracker {
     }
 }
 
+/// "Bailey Bigsmile" -> "BB", "Angler 12" -> "A12", "Tommy \"Happy\" Doyle" -> "THD":
+/// the first letter or digit of each word, with numbers kept whole.
+pub fn abbreviate(name: &str) -> String {
+    let mut out = String::new();
+    for word in name.split_whitespace() {
+        if word.chars().all(|c| c.is_ascii_digit()) {
+            out.push_str(word);
+        } else if let Some(c) = word.chars().find(|c| c.is_alphanumeric()) {
+            out.extend(c.to_uppercase());
+        }
+    }
+    if out.is_empty() {
+        "?".into()
+    } else {
+        out
+    }
+}
+
 fn edit_list(list: &mut Vec<String>, item: &str, add: bool) {
     if add {
         list.push(item.to_string());
     } else if let Some(i) = list.iter().position(|x| x == item) {
         list.remove(i);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::abbreviate;
+
+    #[test]
+    fn short_names() {
+        assert_eq!(abbreviate("Bailey Bigsmile"), "BB");
+        assert_eq!(abbreviate("Angler 12"), "A12");
+        assert_eq!(abbreviate("Tommy \"Happy\" Doyle"), "THD");
+        assert_eq!(abbreviate("'Benny' Benson White"), "BBW");
+        assert_eq!(abbreviate("Mrs. Claws, the Gift Assaultron"), "MCTGA");
+        assert_eq!(abbreviate("  "), "?");
     }
 }
