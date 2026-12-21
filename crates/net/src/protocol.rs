@@ -92,6 +92,8 @@ pub struct OfferStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub party: String,
+    /// The party's action points (3.1.2).
+    pub ap: i64,
     pub characters: Vec<RemoteChar>,
     pub offers: Vec<OfferStatus>,
     pub cards: Vec<PartyCard>,

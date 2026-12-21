@@ -44,6 +44,9 @@ sheet, searchable, with core rulebook page numbers and room for your own
 house rules. It docks beside any page or pops out into its own window.
 Hover almost any number on the character sheet for the rule behind it, and
 click to open it in the reference (there's a setting to turn this off).
+"What can I do?" on the sheet and on each turn of an encounter lists the
+actions, attacks and ways to spend AP and luck, with the character's own
+numbers.
 
 **Terminal version**: character creation, the full character sheet (items,
 mods, legendary effects, power armor, conditions, companion and allies) and

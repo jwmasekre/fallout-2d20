@@ -178,6 +178,8 @@ pub enum InjuryKind {
 }
 
 impl InjuryKind {
+    pub const ALL: [InjuryKind; 4] = [InjuryKind::Head, InjuryKind::Torso, InjuryKind::Arm, InjuryKind::Leg];
+
     pub fn of(location: &str) -> InjuryKind {
         let l = location.to_lowercase();
         if l.contains("head") || l.contains("optic") {

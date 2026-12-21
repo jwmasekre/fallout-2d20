@@ -95,6 +95,7 @@ pub struct CampaignPage {
     parties: Vec<PartyRow>,
     players: Vec<PlayerRow>,
     perks: Vec<Perk>,
+    traits: HashMap<i64, fallout_db::TraitRow>,
     details: ItemDetails,
     names: ItemNames,
     party_id: Option<String>,
@@ -121,6 +122,7 @@ impl CampaignPage {
             parties: Vec::new(),
             players: Vec::new(),
             perks: Vec::new(),
+            traits: HashMap::new(),
             details: ItemDetails::default(),
             names: ItemNames::default(),
             party_id: None,
@@ -154,16 +156,18 @@ impl CampaignPage {
                 db.load_parties().await?,
                 db.load_players().await?,
                 db.load_perks().await?,
+                db.load_traits().await?,
                 db.load_item_details().await?,
                 db.load_item_names().await?,
             ))
         });
         match loaded {
-            Ok((parties, players, perks, details, names)) => {
+            Ok((parties, players, perks, traits, details, names)) => {
                 // the GM tools are for real parties, not the "no party" row
                 self.parties = parties.into_iter().filter(|p| p.id != NIL_ID).collect();
                 self.players = players;
                 self.perks = perks;
+                self.traits = traits.into_iter().map(|t| (t.id, t)).collect();
                 self.details = details;
                 self.names = names;
                 if self.party_id.is_none() {
@@ -444,6 +448,9 @@ impl CampaignPage {
                         members: &mut self.members,
                         details: &self.details,
                         names: &self.names,
+                        perks: &self.perks,
+                        traits: &self.traits,
+                        party_ap: self.ap.0,
                     };
                     tab.show(ui, runtime, db, &mut ctx);
                 }

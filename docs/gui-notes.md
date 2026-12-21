@@ -514,3 +514,11 @@ what you see.
 - Which rules a skill, attribute or injury is about is in core `rules.rs` (`about_skill`, ...), with a test that every key exists.
 - Hints use `Sense::CLICK`, not `Sense::click()`, so Tab still goes only between real controls.
 - Testing tooltips with scripted input: glide the pointer. After a teleport egui thinks the mouse hasn't moved since the last click and shows no tooltip.
+
+## "What can I do?" (3.1.2)
+- The rules are core `options.rs`: `options(&Situation)` gives groups of choices, each with the rule behind it, the character's numbers and, when it can't be done now, why (`blocked`). `warnings` is what weighs on the whole turn (injuries, load, fatigue). Pure and tested; the terminal can use it as is.
+- `options_panel.rs` builds the `Situation` from a character record and draws it: on the sheet (between combat and weapons) and on a character's turn in an encounter (`in_combat` leaves out Lucky junk and Trinket). NPCs keep their stat block only.
+- Counted in the numbers: Action Boy/Girl, Dodger, Healer, Fast Shot, over-encumbrance, injuries, ammunition, Gatling. Other perks and traits whose text mentions actions, AP or luck are listed with their own text.
+- It never spends anything; AP and luck are still changed with their steppers.
+- The sheet reads the party's AP once a second. A host sends it with each poll (`Status::ap`), and the player's copy of the party stores it; the GM's own pool isn't sent.
+- In `ui.columns` labels are justified; wrap them in a left-aligned layout.

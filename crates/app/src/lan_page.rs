@@ -463,6 +463,7 @@ impl JoinPage {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.label(header(ui, "YOUR CHARACTERS"));
             if let Some(status) = &status {
+                ui.label(format!("party AP: {}", status.ap));
                 if status.characters.is_empty() {
                     ui.label(egui::RichText::new("none in this party yet: bring one in below").weak());
                 }

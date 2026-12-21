@@ -24,6 +24,7 @@ mod lan_page;
 mod npc_builder;
 mod party_roster;
 mod npc_page;
+mod options_panel;
 mod owners_page;
 mod perk_page;
 mod hints;

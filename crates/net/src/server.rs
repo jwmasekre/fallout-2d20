@@ -549,6 +549,7 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], party: &
         let s = state.lock().unwrap_or_else(|e| e.into_inner());
         s.hosted.iter().find(|h| h.party_id == party).map(|h| h.name.clone()).unwrap_or_default()
     };
+    let (ap, _) = db.load_party_ap(party).await?;
     let players = db.load_players().await?;
     let origins = db.load_origins().await?;
     let mut characters = Vec::new();
@@ -613,5 +614,5 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], party: &
             .map(|o| OfferStatus { character_id: o.character_id.clone(), state: o.state.as_str().into() })
             .collect()
     };
-    Ok(Response::Status(Status { party: party_name, characters, offers, cards, companions }))
+    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions }))
 }

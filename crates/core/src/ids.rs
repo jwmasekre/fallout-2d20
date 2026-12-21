@@ -21,6 +21,7 @@ pub mod traits {
     pub const FORCED_EVOLUTION: i64 = 3;
     pub const MISTER_HANDY_ROBOT: i64 = 4;
     pub const EDUCATED: i64 = 5;
+    pub const FAST_SHOT: i64 = 6;
     pub const GIFTED: i64 = 7;
     pub const HEAVY_HANDED: i64 = 8;
     pub const SMALL_FRAME: i64 = 9;
@@ -41,6 +42,9 @@ pub mod traits {
 }
 
 pub mod perk {
+    pub const ACTION_BOY_GIRL: i64 = 1;
+    pub const DODGER: i64 = 27;
+    pub const HEALER: i64 = 40;
     pub const CHEM_RESISTANT: i64 = 20;
     pub const PARTY_BOY_GIRL: i64 = 65;
     pub const ADRENALINE_RUSH: i64 = 3;

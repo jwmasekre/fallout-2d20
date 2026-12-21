@@ -92,6 +92,13 @@ fn host_and_player_stay_in_step() {
     s.sync_now(&rt);
     assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().notes, "written by the player");
 
+    // the party's action points reach the player's copy of the party; the
+    // GM's own pool does not
+    rt.block_on(gm.set_party_ap(&party.id, 4, 3)).unwrap();
+    s.sync_now(&rt);
+    let mirrored = rt.block_on(pc.load_character(&id)).unwrap().party_id;
+    assert_eq!(rt.block_on(pc.load_party_ap(&mirrored)).unwrap(), (4, 0));
+
     // the GM changes something: it reaches the player
     let g = generation();
     rt.block_on(gm.set_current_health(&id, 1)).unwrap();

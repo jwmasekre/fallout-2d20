@@ -218,6 +218,10 @@ pub struct ItemDetails {
     pub weapons: HashMap<i64, WeaponDetail>,
     pub mods: HashMap<i64, ModDetail>,
     pub consumable_weight: HashMap<i64, i64>,
+    /// Consumables that are chems (what the Take Chem action uses).
+    pub chems: std::collections::HashSet<i64>,
+    /// What robots use instead.
+    pub repair_kits: std::collections::HashSet<i64>,
     pub gear_weight: HashMap<i64, i64>,
     pub ammo_weight: HashMap<i64, i64>,
     pub module_weight: HashMap<i64, i64>,
@@ -1108,6 +1112,13 @@ impl Db {
             apparel_weight: self.weights_of("apparel").await?,
             ..ItemDetails::default()
         };
+        for r in &sqlx::query("SELECT id, name, type FROM consumables").fetch_all(&self.pool).await? {
+            if int(r, "type")? == 1 {
+                details.chems.insert(int(r, "id")?);
+            } else if text(r, "name")?.contains("Repair Kit") {
+                details.repair_kits.insert(int(r, "id")?);
+            }
+        }
         for r in &sqlx::query("SELECT name FROM dam_effects ORDER BY id").fetch_all(&self.pool).await? {
             details.effect_names.effects.push(text(r, "name")?);
         }

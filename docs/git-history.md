@@ -646,3 +646,10 @@ $ git add -A
 $ git commit -m "3.1.1: rule hints on the character sheet and weapons; the rules' own window is now called pop-out"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.1.2 what can I do? (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.1.2: what can I do? on the character sheet and in encounters; joined players see the party's AP"
+$ git push origin main
+(brought to your folder with a bundle)

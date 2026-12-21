@@ -247,6 +247,10 @@ pub struct Creation {
     allies_window: Option<crate::party_roster::Roster>,
     /// `fallout_net::generation()` when the sheet was last checked.
     sync_generation: u64,
+    /// The party's action points, and when they were read: the GM (here or
+    /// hosting) changes them while the sheet is open.
+    party_ap: Option<i64>,
+    party_ap_read: Option<std::time::Instant>,
     /// The frame window, for this power armor frame (apparel index).
     frame_window: Option<usize>,
     /// The sheet's scroll last frame: (at the bottom, content height).
@@ -347,6 +351,8 @@ impl Creation {
             conditions_window: None,
             allies_window: None,
             sync_generation: fallout_net::generation(),
+            party_ap: None,
+            party_ap_read: None,
             frame_window: None,
             sheet_scroll: None,
             sheet_follow_bottom: None,
@@ -1739,6 +1745,11 @@ impl Creation {
                 }
             }
         }
+        if self.party_ap_read.is_none_or(|t| t.elapsed().as_secs_f32() > 1.0) {
+            self.party_ap_read = Some(std::time::Instant::now());
+            let party = self.sheet.as_ref().map(|r| r.party_id.clone()).filter(|p| p != NIL_ID);
+            self.party_ap = party.and_then(|p| runtime.block_on(db.load_party_ap(&p)).ok()).map(|(ap, _)| ap);
+        }
         // active effects (and the consumable details) for this character
         if let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) {
             if self.effects_for.as_deref() != Some(id.as_str()) {
@@ -1861,6 +1872,7 @@ impl Creation {
             record,
             player,
             party,
+            party_ap: self.party_ap,
             origin: self.catalog.origins.iter().find(|o| o.id == record.origin_id),
             background: record
                 .background_id

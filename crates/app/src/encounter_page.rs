@@ -54,6 +54,9 @@ pub struct Ctx<'a> {
     pub members: &'a mut Vec<Member>,
     pub details: &'a ItemDetails,
     pub names: &'a ItemNames,
+    pub perks: &'a [fallout_core::Perk],
+    pub traits: &'a std::collections::HashMap<i64, fallout_db::TraitRow>,
+    pub party_ap: i64,
 }
 
 /// The list of a party's encounters, or one open.
@@ -1098,6 +1101,26 @@ impl Tracker {
                     ops.push(Op::Dead(c.id.clone(), true));
                 }
             });
+        }
+        // the character's options (3.1.2)
+        if let Some(m) = Self::member(ctx, &c) {
+            if let (Some(facts), Some(plan)) = (&m.facts, &m.plan) {
+                crate::options_panel::show(
+                    ui,
+                    &crate::options_panel::Who {
+                        record: &m.record,
+                        facts,
+                        plan,
+                        perks: ctx.perks,
+                        traits: ctx.traits,
+                        details: ctx.details,
+                        names: ctx.names,
+                        party_ap: Some(ctx.party_ap),
+                        dying: c.dying,
+                        in_combat: true,
+                    },
+                );
+            }
         }
         // ammo (characters)
         if let Some(m) = Self::member(ctx, &c) {

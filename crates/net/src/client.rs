@@ -442,6 +442,12 @@ pub async fn sync_once(db: &Db, state: &Arc<Mutex<ClientState>>, addr: SocketAdd
             pull(db, addr, token, &rc.id, (&lp, &lparty), link).await?;
         }
     }
+    // the party's AP, for the player's sheet; the GM's own pool stays theirs
+    if let Ok((ap, gm)) = db.load_party_ap(&lparty).await {
+        if ap != status.ap {
+            db.set_party_ap(&lparty, status.ap, gm).await.map_err(|e| e.to_string())?;
+        }
+    }
     // characters that aren't this player's in this party any more
     for l in db.remote_links().await.map_err(|e| e.to_string())? {
         if l.host == host && l.remote_party_id == party_id && l.remote_player_id == player_id && !status.characters.iter().any(|c| c.id == l.character_id) {

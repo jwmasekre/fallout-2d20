@@ -20,6 +20,7 @@ pub mod loot;
 pub mod mod_slots;
 pub mod needs;
 pub mod npc_rules;
+pub mod options;
 pub mod origin_traits;
 pub mod perk_effects;
 pub mod perk_filter;

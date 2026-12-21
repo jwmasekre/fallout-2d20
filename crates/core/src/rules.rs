@@ -862,7 +862,7 @@ pub const RULES: &[Rule] = &[
         group: "",
         title: "Robots and machines",
         short: "INT + Repair, difficulty 2 (+1 per injury)",
-        text: "They can't use chems, food or rest; a robot repair kit works like a stimpak. Outside combat, an hour of work restores twice the repairer's Repair rank.",
+        text: "First Aid heals them for the repairer's Repair rank. They can't use chems, food or rest; a robot repair kit works like a stimpak. Outside combat, an hour of work restores twice the repairer's Repair rank.",
         page: 34,
     },
     Rule {

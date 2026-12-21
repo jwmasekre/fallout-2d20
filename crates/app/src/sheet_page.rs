@@ -14,7 +14,7 @@ use fallout_core::{
 };
 use fallout_db::{BackgroundRow, ItemDetails, ItemNames, OriginRow, SpecialRow, TraitRow};
 
-use crate::review_page::{carried_weight, weapons_table};
+use crate::review_page::weapons_table;
 use crate::widgets::{centered_row, expander, fixed_cell, header, inv_widths};
 use fallout_core::equipment::ApparelKind;
 
@@ -22,6 +22,8 @@ pub struct SheetView<'a> {
     pub record: &'a CharacterRecord,
     pub player: &'a str,
     pub party: &'a str,
+    /// The party's action points; `None` without a party.
+    pub party_ap: Option<i64>,
     pub origin: Option<&'a OriginRow>,
     pub background: Option<&'a BackgroundRow>,
     pub facts: &'a CharacterFacts,
@@ -652,6 +654,24 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         combat_ui(ui);
     }
 
+    // ---- actions, AP and luck (3.1.2)
+    ui.separator();
+    crate::options_panel::show(
+        ui,
+        &crate::options_panel::Who {
+            record: r,
+            facts: v.facts,
+            plan: v.plan,
+            perks: v.perks,
+            traits: v.traits,
+            details: v.details,
+            names: v.names,
+            party_ap: v.party_ap,
+            dying: false,
+            in_combat: false,
+        },
+    );
+
     // ---- weapons
     ui.separator();
     ui.label(egui::RichText::new("weapons").heading());
@@ -721,7 +741,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         }
     }
     let junk = junk_weight(v.facts) as i64;
-    let weight = carried_weight(&record_inventory(r), v.details) + junk + crate::mods_window::carried_weight(r, v.details);
+    let weight = crate::options_panel::total_weight(r, v.facts, v.details);
     ui.add_space(px(ui, 6.0));
     ui.horizontal(|ui| {
         hint(
