@@ -25,6 +25,7 @@ pub enum Screen {
     ManageParties,
     ManagePlayers,
     Npcs,
+    Loot,
     Campaign,
     Host,
     Join,
@@ -88,6 +89,7 @@ pub struct App {
     /// Set once the window has been checked against the monitor.
     window_fitted: bool,
     npcs: crate::npc_page::NpcPage,
+    loot: crate::loot_page::LootPage,
     players_page: crate::owners_page::OwnersPage,
     parties_page: crate::owners_page::OwnersPage,
     campaign: crate::campaign_page::CampaignPage,
@@ -122,6 +124,7 @@ impl App {
             applied_font_size: None,
             window_fitted: false,
             npcs: crate::npc_page::NpcPage::new(),
+            loot: Default::default(),
             players_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Players),
             parties_page: crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Parties),
             campaign: crate::campaign_page::CampaignPage::new(),
@@ -209,6 +212,7 @@ impl App {
                 }
             }
             Screen::Npcs => self.npcs_ui(ui),
+            Screen::Loot => self.loot_ui(ui),
             Screen::Host | Screen::Join => self.lan_ui(ui),
             Screen::Campaign => self.campaign_ui(ui),
             Screen::NewCharacter => self.new_character_ui(ui),
@@ -329,6 +333,23 @@ impl App {
         }
     }
 
+    fn loot_ui(&mut self, ui: &mut egui::Ui) {
+        let DbState::Ready(db) = &self.db else {
+            ui.heading("loot tables");
+            ui.label("the database is not ready:");
+            ui.label(self.db.describe());
+            if ui.button("main menu").clicked() {
+                self.screen = Screen::MainMenu;
+                self.focus_menu = true;
+            }
+            return;
+        };
+        if !self.loot.show(ui, &self.runtime, db) {
+            self.screen = Screen::MainMenu;
+            self.focus_menu = true;
+        }
+    }
+
     fn npcs_ui(&mut self, ui: &mut egui::Ui) {
         let DbState::Ready(db) = &self.db else {
             ui.heading("npc codex");
@@ -444,6 +465,7 @@ impl App {
             );
             if reconnect {
                 self.rules.forget();
+                self.loot.forget();
                 self.db = connect_db(&self.runtime, self.settings.db_file());
             }
         }
@@ -486,6 +508,7 @@ impl App {
             Some(true) => {
                 self.db = migrate_db(&self.runtime, path);
                 self.rules.forget();
+                self.loot.forget();
             }
             Some(false) => {
                 self.db = DbState::Failed("update skipped; use connect in settings to retry".to_string())

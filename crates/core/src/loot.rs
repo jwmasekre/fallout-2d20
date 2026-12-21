@@ -76,29 +76,6 @@ pub struct Rolled {
     pub found: Vec<Found>,
 }
 
-/// Which table the 3d20 oddity roll sends you to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OddSource {
-    Consumables,
-    Gear,
-    Misc,
-    Money,
-    RobotModules,
-}
-
-pub fn odd_source(roll: u32) -> Option<OddSource> {
-    match roll {
-        38 | 46 | 58 | 59 => Some(OddSource::Consumables),
-        13..=14 | 20..=23 | 27 | 30 | 33..=35 | 37 | 39..=41 | 45 | 47..=48 | 55..=57 => {
-            Some(OddSource::Gear)
-        }
-        15 | 18 | 36 | 44 | 52..=54 => Some(OddSource::Misc),
-        5..=9 | 16..=17 | 24..=25 | 28..=29 | 31..=32 => Some(OddSource::Money),
-        3..=4 | 10..=12 | 19 | 26 | 42..=43 | 49..=51 | 60 => Some(OddSource::RobotModules),
-        _ => None,
-    }
-}
-
 /// An entry of the outcast table (a d20); ids are database ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutcastEntry {
@@ -136,118 +113,149 @@ pub fn outcast_entry(roll: u32) -> Option<OutcastEntry> {
     })
 }
 
-/// The `core_*_loot` and `core_random_loot_*` tables, loaded once.
-#[derive(Debug, Clone, Default)]
-pub struct LootTables {
-    pub food: BTreeMap<u32, i64>,
-    pub forage: BTreeMap<u32, i64>,
-    pub beverage: BTreeMap<u32, i64>,
-    /// Also used for aid rolls.
-    pub chem: BTreeMap<u32, i64>,
-    /// roll -> (ammo id, note)
-    pub ammo: BTreeMap<u32, (i64, String)>,
-    /// ammo id -> quantity expression
-    pub ammo_quantity: BTreeMap<i64, String>,
-    pub odd_consumables: BTreeMap<u32, Vec<i64>>,
-    /// roll -> (gear id, quantity expression)
-    pub odd_gear: BTreeMap<u32, Vec<(i64, String)>>,
-    pub odd_misc: BTreeMap<u32, Vec<String>>,
-    /// roll -> (pre-war?, number of d20s)
-    pub odd_money: BTreeMap<u32, Vec<(bool, u32)>>,
-    pub odd_modules: BTreeMap<u32, Vec<i64>>,
+/// One row of a loot table. A result is every row the roll falls in.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LootRow {
+    pub low: u32,
+    pub high: u32,
+    /// The database table `item` is in, or "caps" / "prewar" (`quantity` in
+    /// caps), "materials", "junk", "text", "table" (roll on `target`),
+    /// "reroll".
+    pub kind: String,
+    pub item: Option<i64>,
+    /// See `parse_quantity`; empty is one.
+    pub quantity: String,
+    /// Shown in place of the item's name.
+    pub label: String,
+    pub note: String,
+    /// `weapon_mods` ids the item comes with.
+    pub mods: Vec<i64>,
+    /// Only one of the rows with this roll is found (a piece of armor).
+    pub one_of: bool,
+    pub target: Option<String>,
 }
 
-impl LootTables {
-    /// Rolls once on a table. A roll with no matching row finds nothing.
-    pub fn roll(&self, table: RollTable, rng: &mut Rng) -> Rolled {
-        let value = roll_d20s(rng, table.dice());
-        let mut found = Vec::new();
-        let single = |map: &BTreeMap<u32, i64>, found: &mut Vec<Found>| {
-            if let Some(id) = map.get(&value) {
-                found.push(Found::Consumable { id: *id, quantity: 1 });
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LootTable {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub sourcebook_id: i64,
+    pub page: Option<i64>,
+    /// How many d20s; 0 for one that isn't rolled on (junk).
+    pub d20s: u32,
+    pub note: String,
+    pub rows: Vec<LootRow>,
+}
+
+impl LootTable {
+    pub fn at(&self, roll: u32) -> impl Iterator<Item = &LootRow> {
+        self.rows.iter().filter(move |r| r.low <= roll && roll <= r.high)
+    }
+}
+
+/// The chance that `d20s` d20s add up to between `low` and `high`.
+pub fn chance(d20s: u32, low: u32, high: u32) -> f64 {
+    let mut ways = vec![1.0_f64];
+    for _ in 0..d20s {
+        let mut next = vec![0.0; ways.len() + 20];
+        for (sum, w) in ways.iter().enumerate() {
+            for face in 1..=20 {
+                next[sum + face] += w / 20.0;
             }
+        }
+        ways = next;
+    }
+    ways.iter().enumerate().filter(|(sum, _)| (low as usize..=high as usize).contains(sum)).map(|(_, w)| w).sum()
+}
+
+/// Every loot table, by id.
+#[derive(Debug, Clone, Default)]
+pub struct LootTables {
+    pub tables: BTreeMap<String, LootTable>,
+}
+
+/// A table that sends you to another, and "roll again", stop after this many.
+const MAX_ROLLS: u32 = 20;
+
+impl LootTables {
+    /// Rolls once on a table; a result on another table is rolled there. A
+    /// table that isn't loaded finds nothing.
+    pub fn roll_on(&self, id: &str, rng: &mut Rng) -> Rolled {
+        self.roll_limited(id, rng, MAX_ROLLS)
+    }
+
+    fn roll_limited(&self, id: &str, rng: &mut Rng, left: u32) -> Rolled {
+        let Some(table) = self.tables.get(id).filter(|_| left > 0) else {
+            return Rolled { value: 0, found: Vec::new() };
         };
-        match table {
-            RollTable::Trinket => found.push(Found::Text(trinket(value).to_string())),
-            RollTable::Food => single(&self.food, &mut found),
-            RollTable::Forage => single(&self.forage, &mut found),
-            RollTable::Beverage => single(&self.beverage, &mut found),
-            RollTable::Chem | RollTable::Aid => single(&self.chem, &mut found),
-            RollTable::Ammo => {
-                if let Some((id, note)) = self.ammo.get(&value) {
-                    let expr = self.ammo_quantity.get(id).map(String::as_str).unwrap_or("");
-                    found.push(Found::Ammo {
-                        id: *id,
-                        quantity: roll_quantity(rng, expr),
-                        note: note.clone(),
+        let value = roll_d20s(rng, table.d20s);
+        let mut rows: Vec<&LootRow> = table.at(value).collect();
+        if rows.iter().any(|r| r.kind == "reroll") {
+            return self.roll_limited(id, rng, left - 1);
+        }
+        let choices: Vec<&LootRow> = rows.iter().copied().filter(|r| r.one_of).collect();
+        if !choices.is_empty() {
+            let pick = choices[rng.below(choices.len() as u32) as usize];
+            rows.retain(|r| !r.one_of || std::ptr::eq(*r, pick));
+        }
+        let mut found = Vec::new();
+        for r in rows {
+            match (r.kind.as_str(), &r.target, r.item) {
+                ("table", Some(target), _) => found.extend(self.roll_limited(target, rng, left - 1).found),
+                (kind, _, item) => {
+                    let quantity = roll_quantity(rng, &r.quantity);
+                    found.push(match (kind, item) {
+                        ("consumables", Some(id)) => Found::Consumable { id, quantity },
+                        ("gear", Some(id)) => Found::Gear { id, quantity },
+                        ("ammo", Some(id)) => Found::Ammo { id, quantity, note: r.note.clone() },
+                        ("robot_modules", Some(id)) => Found::RobotModule(id),
+                        ("weapons", Some(id)) => Found::Weapon(id),
+                        ("apparel", Some(id)) => Found::Apparel(id),
+                        ("caps", _) => Found::Money { prewar: false, amount: quantity },
+                        ("prewar", _) => Found::Money { prewar: true, amount: quantity },
+                        _ if r.quantity.is_empty() => Found::Text(r.label.clone()),
+                        _ => Found::Text(format!("{} x{quantity}", r.label)),
                     });
                 }
             }
-            RollTable::Odd => match odd_source(value) {
-                Some(OddSource::Consumables) => {
-                    for id in self.odd_consumables.get(&value).into_iter().flatten() {
-                        found.push(Found::Consumable { id: *id, quantity: 1 });
-                    }
-                }
-                Some(OddSource::Gear) => {
-                    for (id, expr) in self.odd_gear.get(&value).into_iter().flatten() {
-                        found.push(Found::Gear {
-                            id: *id,
-                            quantity: roll_quantity(rng, expr),
-                        });
-                    }
-                }
-                Some(OddSource::Misc) => {
-                    for text in self.odd_misc.get(&value).into_iter().flatten() {
-                        found.push(Found::Text(text.clone()));
-                    }
-                }
-                Some(OddSource::Money) => {
-                    for (prewar, d20s) in self.odd_money.get(&value).into_iter().flatten() {
-                        found.push(Found::Money {
-                            prewar: *prewar,
-                            amount: roll_d20s(rng, *d20s),
-                        });
-                    }
-                }
-                Some(OddSource::RobotModules) => {
-                    for id in self.odd_modules.get(&value).into_iter().flatten() {
-                        found.push(Found::RobotModule(*id));
-                    }
-                }
-                None => {}
-            },
-            RollTable::Outcast => match outcast_entry(value) {
-                Some(OutcastEntry::Gear(id)) => found.push(Found::Gear { id, quantity: 1 }),
-                Some(OutcastEntry::Consumable(id)) => found.push(Found::Consumable { id, quantity: 1 }),
-                Some(OutcastEntry::Weapon(id)) => found.push(Found::Weapon(id)),
-                Some(OutcastEntry::Apparel(id)) => found.push(Found::Apparel(id)),
-                Some(OutcastEntry::Text(text)) => found.push(Found::Text(text.to_string())),
-                Some(OutcastEntry::RobotModule(id)) => found.push(Found::RobotModule(id)),
-                None => {}
-            },
         }
         Rolled { value, found }
+    }
+
+    /// Rolls on one of the tables a background uses.
+    pub fn roll(&self, table: RollTable, rng: &mut Rng) -> Rolled {
+        let id = match table {
+            RollTable::Food => "core_food",
+            RollTable::Forage => "core_foraging",
+            RollTable::Beverage => "core_beverages",
+            RollTable::Chem | RollTable::Aid => "core_chems",
+            RollTable::Ammo => "core_ammo",
+            RollTable::Odd => "core_oddities",
+            RollTable::Trinket => {
+                let value = roll_d20s(rng, 1);
+                return Rolled { value, found: vec![Found::Text(trinket(value).to_string())] };
+            }
+            RollTable::Outcast => {
+                let value = roll_d20s(rng, 1);
+                let found = outcast_entry(value).map(|e| match e {
+                    OutcastEntry::Gear(id) => Found::Gear { id, quantity: 1 },
+                    OutcastEntry::Consumable(id) => Found::Consumable { id, quantity: 1 },
+                    OutcastEntry::Weapon(id) => Found::Weapon(id),
+                    OutcastEntry::Apparel(id) => Found::Apparel(id),
+                    OutcastEntry::Text(text) => Found::Text(text.to_string()),
+                    OutcastEntry::RobotModule(id) => Found::RobotModule(id),
+                });
+                return Rolled { value, found: found.into_iter().collect() };
+            }
+        };
+        self.roll_on(id, rng)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_oddity_table_covers_every_3d20_result() {
-        for roll in 3..=60 {
-            assert!(odd_source(roll).is_some(), "no source for {roll}");
-        }
-        assert_eq!(odd_source(2), None);
-        assert_eq!(odd_source(61), None);
-        assert_eq!(odd_source(38), Some(OddSource::Consumables));
-        assert_eq!(odd_source(14), Some(OddSource::Gear));
-        assert_eq!(odd_source(36), Some(OddSource::Misc));
-        assert_eq!(odd_source(32), Some(OddSource::Money));
-        assert_eq!(odd_source(60), Some(OddSource::RobotModules));
-    }
 
     #[test]
     fn the_outcast_table_covers_every_d20_result() {
@@ -268,41 +276,47 @@ mod tests {
         assert_eq!(RollTable::Odd.dice(), 3);
     }
 
-    fn tables() -> LootTables {
-        let mut t = LootTables::default();
-        for roll in 2..=40 {
-            t.food.insert(roll, 100 + roll as i64);
-            t.chem.insert(roll, 200 + roll as i64);
-            t.ammo.insert(roll, (7, "note".to_string()));
-        }
-        t.ammo_quantity.insert(7, "10+5CD".to_string());
-        t
+    fn row(low: u32, high: u32, kind: &str, item: i64) -> LootRow {
+        LootRow { low, high, kind: kind.into(), item: Some(item), ..Default::default() }
+    }
+
+    fn tables(list: Vec<(&str, u32, Vec<LootRow>)>) -> LootTables {
+        let tables = list
+            .into_iter()
+            .map(|(id, d20s, rows)| (id.to_string(), LootTable { id: id.into(), d20s, rows, ..Default::default() }))
+            .collect();
+        LootTables { tables }
     }
 
     #[test]
-    fn simple_tables_return_the_mapped_consumable() {
-        let t = tables();
+    fn a_roll_finds_its_row() {
+        let rows = (2..=40).map(|r| row(r, r, "consumables", 100 + i64::from(r))).collect();
+        let t = tables(vec![("core_food", 2, rows)]);
         let mut rng = Rng::new(11);
         for _ in 0..50 {
             let r = t.roll(RollTable::Food, &mut rng);
             assert!((2..=40).contains(&r.value));
-            assert_eq!(r.found, vec![Found::Consumable { id: 100 + r.value as i64, quantity: 1 }]);
-            let aid = t.roll(RollTable::Aid, &mut rng);
-            assert_eq!(aid.found, vec![Found::Consumable { id: 200 + aid.value as i64, quantity: 1 }]);
+            assert_eq!(r.found, vec![Found::Consumable { id: 100 + i64::from(r.value), quantity: 1 }]);
         }
+        // a table that isn't there finds nothing
+        assert!(t.roll(RollTable::Forage, &mut rng).found.is_empty());
     }
 
     #[test]
-    fn ammo_rolls_a_quantity() {
-        let t = tables();
+    fn quantities_are_rolled() {
+        let ammo = LootRow { quantity: "10+5CD".into(), note: "note".into(), ..row(1, 20, "ammo", 7) };
+        let caps = LootRow { quantity: "5d20".into(), kind: "caps".into(), item: None, ..row(1, 20, "caps", 0) };
+        let glass = LootRow { quantity: "1+2CD".into(), label: "Glass bottles".into(), item: None, ..row(1, 20, "junk", 0) };
+        let t = tables(vec![("a", 1, vec![ammo, caps, glass])]);
         let mut rng = Rng::new(5);
         for _ in 0..50 {
-            let r = t.roll(RollTable::Ammo, &mut rng);
-            match &r.found[0] {
-                Found::Ammo { id, quantity, note } => {
-                    assert_eq!(*id, 7);
+            // several rows for one roll are all found
+            match &t.roll_on("a", &mut rng).found[..] {
+                [Found::Ammo { id: 7, quantity, note }, Found::Money { prewar: false, amount }, Found::Text(text)] => {
                     assert!((10..=20).contains(quantity));
                     assert_eq!(note, "note");
+                    assert!((5..=100).contains(amount));
+                    assert!(text.starts_with("Glass bottles x"));
                 }
                 other => panic!("unexpected {other:?}"),
             }
@@ -310,51 +324,49 @@ mod tests {
     }
 
     #[test]
-    fn trinkets_and_missing_rows() {
-        let t = tables();
-        let mut rng = Rng::new(1);
-        let r = t.roll(RollTable::Trinket, &mut rng);
-        assert!((1..=20).contains(&r.value));
-        assert_eq!(r.found, vec![Found::Text(trinket(r.value).to_string())]);
-        // the forage table above has no rows: nothing is found
-        assert!(t.roll(RollTable::Forage, &mut rng).found.is_empty());
+    fn armor_gives_one_piece() {
+        let rows = (1..=6).map(|i| LootRow { one_of: true, ..row(1, 20, "apparel", i) }).collect();
+        let t = tables(vec![("armor", 1, rows)]);
+        let mut rng = Rng::new(3);
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..200 {
+            match &t.roll_on("armor", &mut rng).found[..] {
+                [Found::Apparel(id)] => seen.insert(*id),
+                other => panic!("unexpected {other:?}"),
+            };
+        }
+        assert_eq!(seen.len(), 6);
     }
 
     #[test]
-    fn odd_rolls_follow_their_source_table() {
-        let mut t = LootTables::default();
-        for roll in 3..=60 {
-            match odd_source(roll).unwrap() {
-                OddSource::Consumables => {
-                    t.odd_consumables.insert(roll, vec![1]);
-                }
-                OddSource::Gear => {
-                    t.odd_gear.insert(roll, vec![(2, "2".to_string())]);
-                }
-                OddSource::Misc => {
-                    t.odd_misc.insert(roll, vec!["Key".to_string()]);
-                }
-                OddSource::Money => {
-                    t.odd_money.insert(roll, vec![(roll % 2 == 0, 3)]);
-                }
-                OddSource::RobotModules => {
-                    t.odd_modules.insert(roll, vec![4]);
-                }
-            }
-        }
-        let mut rng = Rng::new(77);
-        for _ in 0..300 {
-            let r = t.roll(RollTable::Odd, &mut rng);
-            assert_eq!(r.found.len(), 1, "roll {}", r.value);
-            match (&r.found[0], odd_source(r.value).unwrap()) {
-                (Found::Consumable { id: 1, .. }, OddSource::Consumables) => {}
-                (Found::Gear { id: 2, quantity: 2 }, OddSource::Gear) => {}
-                (Found::Text(text), OddSource::Misc) => assert_eq!(text, "Key"),
-                (Found::Money { amount, .. }, OddSource::Money) => assert!((3..=60).contains(amount)),
-                (Found::RobotModule(4), OddSource::RobotModules) => {}
-                (found, source) => panic!("roll {} gave {found:?} from {source:?}", r.value),
-            }
-        }
+    fn other_tables_and_rolling_again() {
+        let to_magazine = LootRow { kind: "table".into(), item: None, target: Some("magazine".into()), ..row(1, 20, "", 0) };
+        let again = LootRow { kind: "reroll".into(), item: None, ..row(1, 19, "", 0) };
+        let t = tables(vec![("core_oddities", 3, vec![LootRow { low: 3, high: 60, ..to_magazine }]), ("magazine", 1, vec![row(20, 20, "consumables", 9), again])]);
+        let mut rng = Rng::new(8);
+        let hits = (0..200).filter(|_| t.roll(RollTable::Odd, &mut rng).found == vec![Found::Consumable { id: 9, quantity: 1 }]).count();
+        assert!(hits > 80, "{hits}");
+        // a table that only sends you back to itself stops
+        let round = LootRow { kind: "table".into(), item: None, target: Some("round".into()), ..row(1, 20, "", 0) };
+        assert!(tables(vec![("round", 1, vec![round])]).roll_on("round", &mut rng).found.is_empty());
+    }
+
+    #[test]
+    fn trinkets_are_always_found() {
+        let mut rng = Rng::new(1);
+        let r = LootTables::default().roll(RollTable::Trinket, &mut rng);
+        assert_eq!(r.found, vec![Found::Text(trinket(r.value).to_string())]);
+    }
+
+    #[test]
+    fn chances_add_up() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(close(chance(1, 1, 5), 0.25));
+        assert!(close(chance(2, 2, 2), 1.0 / 400.0));
+        assert!(close(chance(2, 21, 21), 20.0 / 400.0));
+        assert!(close(chance(2, 2, 40), 1.0));
+        assert!(close(chance(3, 3, 60), 1.0));
+        assert!(close(chance(3, 60, 60), 1.0 / 8000.0));
     }
 
     #[test]

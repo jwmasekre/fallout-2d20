@@ -36,7 +36,7 @@ loads rows and builds a `CharacterFacts`; frontends call into it.
 * The real db has tables the spec does not mention that matter for the schema
   cleanup: `party_membership` (alongside `characters.party_id`),
   `character_special_gifted`, `character_special_training`,
-  `character_publications_read`, and the `core_*_loot` tables.
+  `character_publications_read`, `loot_tables` and `loot_rows`.
 * The real foreign keys on the per-character tables have no `ON DELETE CASCADE`.
 
 ## Perks (0.1.5)

@@ -219,3 +219,13 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - Made by matching each name against the text of the six PDFs, inside the chapter it belongs to: the description's heading first, then the table row, and for NPCs the stat block. Armor pieces point at their armor's page. Page numbers only: no text from the books.
 - Without a page (not found in their book): Large Bayonet, Shock Hand, Assaultron Claw, the NPCs Boomer, False Viper and Jagger Skirmisher, the qualities Lightning Quick and Targeting. Weapon and apparel mods aren't covered.
 - New official entries need a row here (in a new migration) to get a link.
+
+## Loot tables (3.3.0): migration 0051, `loot_tables()` in `catalog.rs`, core `loot.rs`
+- `loot_tables` (id, name, category loot / publications / legendary / junk / places, sourcebook_id, page, dice "2d20" or "" for one that isn't rolled on, note, sort) and `loot_rows` (table_id, low, high, kind, item_id, quantity, label, note, mods, one_of, target). They replace the 17 `core_*_loot` tables and `wanderer_publications_loot`, which are dropped.
+- A result is every row the roll falls in; with `one_of`, one of them (armor pieces by hit location). `kind` is the item's table, or caps / prewar (quantity in caps), materials, junk, text, table (roll on `target`), reroll.
+- Written by `tools/loot/gen.py`, which holds the books' tables as text, looks every item up by name, and refuses a table with a gap or an overlap. 58 tables, 1,058 rows.
+- Fixed on the way: melee and thrown weapons held the food table's ids; food 14 (Squirrel Bits); foraging 2, 13, 15, 17, 19, 20; beverages 15 and 27 (Blood Pack); armor 15, 16, 17; laser rifle and auto pipe rifle had no mods. Loot gives .45 ammo as 9+4CD where the ammunition table says 8+4CD; each keeps its own.
+- Glowing fungus, Hubflower and Bloodleaf are text results: the core book has no entry for them.
+- `LootTables::roll_on(id)` rolls on any of them, following results onto other tables and "roll again". An oddity roll of 15 (Magazine) therefore gives a background an actual magazine now.
+- Not here: how many rolls a given place allows (scavenging locations, 4.2.0).
+- Two magazine names corrected (Jerky Vendor, True Police Stories).

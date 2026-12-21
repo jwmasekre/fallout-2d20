@@ -53,12 +53,13 @@ pub fn roll_combat_dice(rng: &mut Rng, count: u32) -> u32 {
         .sum()
 }
 
-/// `multiplier x (base + dice CD)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `multiplier x (base + dice CD)`, or `d20s` d20.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Quantity {
     pub multiplier: u32,
     pub base: u32,
     pub dice: u32,
+    pub d20s: u32,
 }
 
 pub fn parse_quantity(expr: &str) -> Option<Quantity> {
@@ -70,31 +71,25 @@ pub fn parse_quantity(expr: &str) -> Option<Quantity> {
     if s.is_empty() {
         return None;
     }
+    if let Some(d20s) = s.strip_suffix("d20") {
+        return Some(Quantity { multiplier: 1, d20s: d20s.parse().ok()?, ..Quantity::default() });
+    }
     let (multiplier, inner) = match s.split_once("x(") {
         Some((m, rest)) if rest.ends_with(')') => (m.parse::<u32>().ok()?, &rest[..rest.len() - 1]),
         _ => (1, s.as_str()),
     };
-    match inner.split_once('+') {
-        Some((base, dice)) => {
-            let dice = dice.strip_suffix("cd")?;
-            Some(Quantity {
-                multiplier,
-                base: base.parse().ok()?,
-                dice: dice.parse().ok()?,
-            })
-        }
-        None => Some(Quantity {
-            multiplier,
-            base: inner.parse().ok()?,
-            dice: 0,
-        }),
-    }
+    let (base, dice) = match (inner.split_once('+'), inner.strip_suffix("cd")) {
+        (Some((base, dice)), _) => (base.parse().ok()?, dice.strip_suffix("cd")?.parse().ok()?),
+        (None, Some(dice)) => (0, dice.parse().ok()?),
+        (None, None) => (inner.parse().ok()?, 0),
+    };
+    Some(Quantity { multiplier, base, dice, d20s: 0 })
 }
 
 /// Rolls a quantity expression. Empty or unreadable text means 1.
 pub fn roll_quantity(rng: &mut Rng, expr: &str) -> u32 {
     match parse_quantity(expr) {
-        Some(q) => q.multiplier * (q.base + roll_combat_dice(rng, q.dice)),
+        Some(q) => q.multiplier * (q.base + roll_combat_dice(rng, q.dice) + roll_d20s(rng, q.d20s)),
         None => 1,
     }
 }
@@ -172,24 +167,26 @@ mod tests {
     fn quantities_in_every_format_the_db_uses() {
         assert_eq!(
             parse_quantity("10+5CD"),
-            Some(Quantity { multiplier: 1, base: 10, dice: 5 })
+            Some(Quantity { multiplier: 1, base: 10, dice: 5, d20s: 0 })
         );
         assert_eq!(
             parse_quantity("8+4 CD"),
-            Some(Quantity { multiplier: 1, base: 8, dice: 4 })
+            Some(Quantity { multiplier: 1, base: 8, dice: 4, d20s: 0 })
         );
         assert_eq!(
             parse_quantity("10x(12+6CD)"),
-            Some(Quantity { multiplier: 10, base: 12, dice: 6 })
+            Some(Quantity { multiplier: 10, base: 12, dice: 6, d20s: 0 })
         );
         assert_eq!(
             parse_quantity("10x(8+4 CD)"),
-            Some(Quantity { multiplier: 10, base: 8, dice: 4 })
+            Some(Quantity { multiplier: 10, base: 8, dice: 4, d20s: 0 })
         );
         assert_eq!(
             parse_quantity("20"),
-            Some(Quantity { multiplier: 1, base: 20, dice: 0 })
+            Some(Quantity { multiplier: 1, base: 20, dice: 0, d20s: 0 })
         );
+        assert_eq!(parse_quantity("3CD"), Some(Quantity { multiplier: 1, base: 0, dice: 3, d20s: 0 }));
+        assert_eq!(parse_quantity("5d20"), Some(Quantity { multiplier: 1, base: 0, dice: 0, d20s: 5 }));
         assert_eq!(parse_quantity(""), None);
         assert_eq!(parse_quantity("lots"), None);
     }

@@ -7,7 +7,7 @@ use fallout_core::attribute::{Attribute, Special};
 use fallout_core::equipment::{ApparelKind, ApparelPiece};
 use fallout_core::facts::Limb;
 use fallout_core::inventory::Inventory;
-use fallout_core::loot::LootTables;
+use fallout_core::loot::{LootRow, LootTable, LootTables};
 use fallout_core::perks::parse_string_list;
 use fallout_core::origin_traits::OriginTraitRow;
 use fallout_core::skill_plan::SkilledChoice;
@@ -924,84 +924,43 @@ impl Db {
         })
     }
 
-    async fn roll_map(&self, table: &str, column: &str) -> Result<BTreeMap<u32, i64>, DbError> {
-        let rows = sqlx::query(&format!("SELECT roll_value, {column} AS item FROM {table}"))
-            .fetch_all(&self.pool)
-            .await?;
-        let mut map = BTreeMap::new();
-        for r in &rows {
-            map.insert(int(r, "roll_value")?.max(0) as u32, int(r, "item")?);
+    /// Every loot table with its rows, in the books' order.
+    pub async fn loot_tables(&self) -> Result<Vec<LootTable>, DbError> {
+        let mut tables: Vec<LootTable> = Vec::new();
+        for r in &sqlx::query("SELECT * FROM loot_tables ORDER BY sort, name").fetch_all(&self.pool).await? {
+            tables.push(LootTable {
+                id: text(r, "id")?,
+                name: text(r, "name")?,
+                category: text(r, "category")?,
+                sourcebook_id: int(r, "sourcebook_id")?,
+                page: r.try_get("page")?,
+                d20s: text(r, "dice")?.trim_end_matches("d20").parse().unwrap_or(0),
+                note: text(r, "note")?,
+                rows: Vec::new(),
+            });
         }
-        Ok(map)
+        for r in &sqlx::query("SELECT * FROM loot_rows ORDER BY low, id").fetch_all(&self.pool).await? {
+            let id = text(r, "table_id")?;
+            let Some(t) = tables.iter_mut().find(|t| t.id == id) else { continue };
+            t.rows.push(LootRow {
+                low: int(r, "low")?.max(0) as u32,
+                high: int(r, "high")?.max(0) as u32,
+                kind: text(r, "kind")?,
+                item: r.try_get("item_id")?,
+                quantity: text(r, "quantity")?,
+                label: text(r, "label")?,
+                note: text(r, "note")?,
+                mods: serde_json::from_str(&text(r, "mods")?).unwrap_or_default(),
+                one_of: int(r, "one_of")? != 0,
+                target: r.try_get("target")?,
+            });
+        }
+        Ok(tables)
     }
 
-    /// Every random loot table a background can roll on.
+    /// The same by id, for rolling.
     pub async fn load_loot_tables(&self) -> Result<LootTables, DbError> {
-        let mut t = LootTables {
-            food: self.roll_map("core_food_loot", "consumable_id").await?,
-            forage: self.roll_map("core_foraging_loot", "consumable_id").await?,
-            beverage: self.roll_map("core_beverage_loot", "consumable_id").await?,
-            chem: self.roll_map("core_chem_loot", "consumable_id").await?,
-            ..LootTables::default()
-        };
-        for r in &sqlx::query("SELECT roll_value, ammo_id, other FROM core_ammo_loot")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            t.ammo.insert(
-                int(r, "roll_value")?.max(0) as u32,
-                (int(r, "ammo_id")?, text(r, "other")?),
-            );
-        }
-        for r in &sqlx::query("SELECT id, roll_quantity FROM ammo").fetch_all(&self.pool).await? {
-            t.ammo_quantity.insert(int(r, "id")?, text(r, "roll_quantity")?);
-        }
-        for r in &sqlx::query("SELECT roll_value, consumable_id FROM core_random_loot_consumables")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            t.odd_consumables
-                .entry(int(r, "roll_value")?.max(0) as u32)
-                .or_default()
-                .push(int(r, "consumable_id")?);
-        }
-        for r in &sqlx::query("SELECT roll_value, gear_id, quantity FROM core_random_loot_gear")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            t.odd_gear
-                .entry(int(r, "roll_value")?.max(0) as u32)
-                .or_default()
-                .push((int(r, "gear_id")?, text(r, "quantity")?));
-        }
-        for r in &sqlx::query("SELECT roll_value, item FROM core_random_loot_misc")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            t.odd_misc
-                .entry(int(r, "roll_value")?.max(0) as u32)
-                .or_default()
-                .push(text(r, "item")?);
-        }
-        for r in &sqlx::query("SELECT roll_value, prewar, d20s FROM core_random_loot_money")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            t.odd_money
-                .entry(int(r, "roll_value")?.max(0) as u32)
-                .or_default()
-                .push((int(r, "prewar")? != 0, int(r, "d20s")?.max(0) as u32));
-        }
-        for r in &sqlx::query("SELECT roll_value, robot_module_id FROM core_random_loot_robot_modules")
-            .fetch_all(&self.pool)
-            .await?
-        {
-            t.odd_modules
-                .entry(int(r, "roll_value")?.max(0) as u32)
-                .or_default()
-                .push(int(r, "robot_module_id")?);
-        }
-        Ok(t)
+        Ok(LootTables { tables: self.loot_tables().await?.into_iter().map(|t| (t.id.clone(), t)).collect() })
     }
 
     /// Saves the background and replaces the character's starting items,

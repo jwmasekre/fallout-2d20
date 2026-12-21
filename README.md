@@ -48,6 +48,9 @@ click to open it in the reference (there's a setting to turn this off).
 actions, attacks and ways to spend AP and luck, with the character's own
 numbers.
 
+**Loot tables**: every table from the books in one place, with the chance of
+each result. Search for an item to see where it turns up and how often.
+
 **Your own books**: choose your sourcebook PDFs in settings (or let the app
 find them in a folder), and page references open them at that page. Hover an
 item's name for its page, click to open it. The app has page numbers only,

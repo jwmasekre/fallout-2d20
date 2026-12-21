@@ -14,6 +14,7 @@ mod crt;
 mod items_window;
 mod layout;
 mod levelup_flow;
+mod loot_page;
 mod manage_page;
 mod menu;
 mod mods_window;

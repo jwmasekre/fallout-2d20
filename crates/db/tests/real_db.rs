@@ -239,7 +239,7 @@ async fn creation_data_loads_and_the_origin_step_saves() {
     let backgrounds = db.load_backgrounds().await.unwrap();
     assert!(backgrounds.iter().any(|b| b.origin_id == survivor.id));
     let tables = db.load_loot_tables().await.unwrap();
-    assert!(tables.food.len() > 30);
+    assert!(tables.tables["core_food"].rows.len() > 30);
     let mut rng = Rng::new(1);
     assert!(!tables.roll(RollTable::Food, &mut rng).found.is_empty());
     let names = db.load_item_names().await.unwrap();
@@ -1326,4 +1326,64 @@ async fn every_page_belongs_to_an_entry() {
     assert!(perks.iter().filter(|p| p.sourcebook_id != 2).all(|p| page("perks", p.id.to_string()).map(|x| x.0) == Some(p.sourcebook_id)));
     // the supplements' qualities know theirs
     assert!(db.extra_rules().await.unwrap().iter().any(|e| e.name == "Arc" && e.page == Some((3, 88))));
+}
+
+#[tokio::test]
+#[ignore]
+async fn loot_tables_are_whole() {
+    use fallout_core::loot::chance;
+    let path = temp_copy("loot");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let tables = db.loot_tables().await.unwrap();
+    let names = db.load_item_names().await.unwrap();
+    assert_eq!(tables.len(), 58);
+    for t in &tables {
+        assert!(!t.rows.is_empty(), "{}", t.id);
+        // every result once
+        let mut lows: Vec<(u32, u32)> = t.rows.iter().map(|r| (r.low, r.high)).collect();
+        lows.dedup();
+        if t.d20s > 0 {
+            let total: f64 = lows.iter().map(|(l, h)| chance(t.d20s, *l, *h)).sum();
+            assert!((total - 1.0).abs() < 1e-9, "{} adds up to {total}", t.id);
+        }
+        for r in &t.rows {
+            let known = |m: &std::collections::HashMap<i64, String>| r.item.is_some_and(|i| m.contains_key(&i));
+            let ok = match r.kind.as_str() {
+                "consumables" => known(&names.consumables),
+                "ammo" => known(&names.ammo),
+                "gear" => known(&names.gear),
+                "weapons" => known(&names.weapons) && r.mods.iter().all(|m| names.weapon_mods.contains_key(m)),
+                "apparel" => known(&names.apparel),
+                "robot_modules" => known(&names.robot_modules),
+                "weapon_legendary" | "armor_legendary" => r.item.is_some(),
+                "caps" | "prewar" => fallout_core::parse_quantity(&r.quantity).is_some(),
+                "table" => r.target.as_ref().is_some_and(|x| tables.iter().any(|t| t.id == *x)),
+                _ => !r.label.is_empty(),
+            };
+            assert!(ok, "{} {}: {r:?}", t.id, r.low);
+            assert!(r.quantity.is_empty() || fallout_core::parse_quantity(&r.quantity).is_some(), "{} {}", t.id, r.quantity);
+        }
+    }
+    // the rows that used to be wrong
+    let all = db.load_loot_tables().await.unwrap();
+    let name = |table: &str, roll: u32| {
+        let r = all.tables[table].at(roll).next().unwrap();
+        match r.kind.as_str() {
+            "weapons" => names.weapons[&r.item.unwrap()].clone(),
+            "consumables" => names.consumables[&r.item.unwrap()].clone(),
+            _ => r.label.clone(),
+        }
+    };
+    assert_eq!(name("core_melee", 3), "Shishkebab");
+    assert_eq!(name("core_thrown", 2), "Nuka Grenade");
+    assert_eq!(name("core_food", 14), "Squirrel Bits");
+    assert_eq!(name("core_foraging", 20), "Bloodleaf");
+    assert_eq!(name("core_beverages", 15), "Blood Pack");
+    let mut rng = fallout_core::Rng::new(4);
+    for id in all.tables.keys().filter(|k| *k != "core_junk") {
+        for _ in 0..30 {
+            assert!(!all.roll_on(id, &mut rng).found.is_empty(), "{id}");
+        }
+    }
 }

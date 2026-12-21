@@ -527,3 +527,7 @@ what you see.
 - `books.rs`: settings (`Settings::books`: path and offset per sourcebook id, viewer, arguments), finding books by file name, opening a page, and what pages use: `line(ui, table, id)` (a "Core Rulebook p. 96" link, nothing when the page isn't known), `source(label, table, id)` (hover and click on a name), `page_link(ui, book, page)`.
 - PDF page = printed page + offset. Defaults fit the publisher's PDFs (core and Winter of Atom 2, the others 4).
 - No operating system can pass a page to "the default PDF program", so each viewer is told its own way: browsers `file:///...#page=N`, Acrobat and PDF-XChange `/A page=N file`, Foxit `file /A page=N`, Sumatra `-page N`, okular / evince / zathura their own. Automatic on Windows: the default PDF program from the registry (`reg query`) when it's a known one, else Edge. Anything else can be given arguments with {page}, {path}, {url}.
+
+## Loot tables page (3.3.0)
+- `loot_page.rs`, from the main menu. A search keeps the tables that have a match (by table name, the item's name or the book's name for it), dims the other rows and adds up the chance. `path` remembers the way through tables that lead to others.
+- The main menu scrolls when the window is too short for its buttons.

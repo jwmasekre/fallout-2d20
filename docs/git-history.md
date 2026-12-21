@@ -660,3 +660,10 @@ $ git add -A
 $ git commit -m "3.2.0: link your sourcebook PDFs and open page references in them; page numbers for 1,723 entries"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.3.0 loot tables (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.3.0: loot tables page; all loot tables in one shape, checked against the books"
+$ git push origin main
+(brought to your folder with a bundle)
