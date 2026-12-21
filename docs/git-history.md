@@ -590,3 +590,10 @@ $ git add -A
 $ git commit -m "Encounters: heavy border on party characters and party NPCs in the turn order"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: party border in the range tables (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Encounters: party border in the pairs range table and the turn panel's range list"
+$ git push origin main
+(brought to your folder with a bundle)

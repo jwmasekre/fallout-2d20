@@ -777,7 +777,7 @@ impl Tracker {
                 egui::Color32::TRANSPARENT
             });
             // the party's side (characters and party NPCs) gets a heavy border
-            let party_side = !matches!(c.source, Source::Npc);
+            let party_side = is_party(&c);
             if party_side {
                 frame = frame.stroke(egui::Stroke::new(px(ui, 2.5), ui.visuals().selection.stroke.color));
             }
@@ -1080,7 +1080,7 @@ impl Tracker {
                 }
                 ui.end_row();
                 for o in &others {
-                    ui.label(o.name.as_str());
+                    party_mark(ui, is_party(o), |ui| ui.label(o.name.as_str()));
                     match self.ranges.between(self.enc.range_mode, &c, o) {
                         Some(b) => {
                             ui.label(b.name());
@@ -1248,11 +1248,11 @@ impl Tracker {
                 egui::Grid::new("enc_pair_grid").spacing([px(ui, 6.0), px(ui, 3.0)]).show(ui, |ui| {
                     ui.label("");
                     for c in &list {
-                        ui.label(header(ui, &abbreviate(&c.name))).on_hover_text(c.name.as_str());
+                        name_cell(ui, c).on_hover_text(c.name.as_str());
                     }
                     ui.end_row();
                     for (i, a) in list.iter().enumerate() {
-                        ui.label(header(ui, &abbreviate(&a.name))).on_hover_text(a.name.as_str());
+                        name_cell(ui, a).on_hover_text(a.name.as_str());
                         for (j, b) in list.iter().enumerate() {
                             if i == j {
                                 ui.label("-");
@@ -1630,6 +1630,31 @@ pub fn abbreviate(name: &str) -> String {
         "?".into()
     } else {
         out
+    }
+}
+
+/// The party's side: characters and party NPCs.
+fn is_party(c: &Combatant) -> bool {
+    !matches!(c.source, Source::Npc)
+}
+
+/// A widget with the party's heavy border around it when `party`.
+fn party_mark(ui: &mut egui::Ui, party: bool, add: impl FnOnce(&mut egui::Ui) -> egui::Response) -> egui::Response {
+    if !party {
+        return add(ui);
+    }
+    let stroke = egui::Stroke::new(px(ui, 2.0), ui.visuals().selection.stroke.color);
+    egui::Frame::default().stroke(stroke).inner_margin(px(ui, 1.0)).show(ui, add).inner
+}
+
+/// A short name in the range table: the party's side outlined (as in the
+/// turn order), everyone else in the usual header style.
+fn name_cell(ui: &mut egui::Ui, c: &Combatant) -> egui::Response {
+    let short = abbreviate(&c.name);
+    if is_party(c) {
+        party_mark(ui, true, |ui| ui.label(egui::RichText::new(short).strong()))
+    } else {
+        ui.label(header(ui, &short))
     }
 }
 
