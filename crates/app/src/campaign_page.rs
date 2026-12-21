@@ -20,7 +20,7 @@ use crate::scale::px;
 use crate::widgets::{header, special_strip};
 use fallout_core::derived::{xp_to_next_level, IMMUNE};
 use fallout_core::{
-    adjust, defences, derive, effective_facts, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Perk,
+    adjust, defenses, derive, effective_facts, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Perk,
     Skill, SkillPlan,
 };
 use fallout_db::{Db, DbError, ItemDetails, ItemNames, PartyRow, PlayerRow, NIL_ID};
@@ -576,7 +576,7 @@ fn resistance(value: i32) -> String {
 
 pub(crate) fn combat_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts) {
     let stats = derive(&effective_facts(facts));
-    let d = defences(facts, &m.worn);
+    let d = defenses(facts, &m.worn);
     ui.horizontal_wrapped(|ui| {
         ui.label(format!("defense {}", stats.defense));
         ui.separator();

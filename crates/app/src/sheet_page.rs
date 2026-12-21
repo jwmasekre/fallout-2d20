@@ -8,7 +8,7 @@ use eframe::egui;
 use crate::scale::px;
 use fallout_core::derived::{xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
-    defences, derive, effective_facts, junk_weight, adrenaline_active, nerd_rage_active, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Loadout, Perk, Skill,
+    defenses, derive, effective_facts, junk_weight, adrenaline_active, nerd_rage_active, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Loadout, Perk, Skill,
     SkillPlan,
 };
 use fallout_db::{BackgroundRow, ItemDetails, ItemNames, OriginRow, SpecialRow, TraitRow};
@@ -135,7 +135,7 @@ fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) -> Option<SheetActio
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
             ui.label(egui::RichText::new(limb.name()).strong());
-            let r = defences(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
+            let r = defenses(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
             ui.label(format!("P: {}  E: {}  R: {}", r.physical, r.energy, resistance(r.radiation)));
             // injuries (2.4.0, set from encounters)
             if let Some(slot) = crate::encounter_page::INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name()) {
@@ -321,7 +321,7 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
                 }
                 Toggle::Locked(why) => {
                     crate::widgets::button_offset(ui);
-                    // a greyed-out box, ticked while the frame it sits on is worn
+                    // a grayed-out box, ticked while the frame it sits on is worn
                     let _ = ui
                         .add_enabled(false, egui::SelectableLabel::new(row.equipped, if row.equipped { "[x]" } else { "[ ]" }))
                         .on_disabled_hover_text(why);
@@ -527,9 +527,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         }
     };
     let mut combat_ui = |ui: &mut egui::Ui| {
-        let poison = resistance(defences(v.facts, v.worn).poison);
+        let poison = resistance(defenses(v.facts, v.worn).poison);
         // the same three columns as the damage resistance blocks below,
-        // each value centred over its column
+        // each value centered over its column
         let cell = |ui: &mut egui::Ui, label: &str, value: String| {
             ui.vertical_centered(|ui| {
                 ui.label(egui::RichText::new(label).weak());

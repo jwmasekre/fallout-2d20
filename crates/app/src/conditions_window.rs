@@ -473,3 +473,6 @@ pub fn prompt(ctx: &egui::Context, p: &mut AddictionPrompt) -> PromptOutcome {
 
 #[path = "tui/page_addiction.rs"]
 pub(crate) mod tui;
+
+#[path = "tui/page_conditions.rs"]
+pub(crate) mod tui_conditions;

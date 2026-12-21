@@ -331,3 +331,6 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
         });
     open
 }
+
+#[path = "tui/page_gear.rs"]
+pub(crate) mod tui;

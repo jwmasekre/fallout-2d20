@@ -5,7 +5,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use fallout_core::derived::{xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
-    defences, derive, effective_facts, junk_weight, origin_enabled, perk_kind, render_description, Attribute,
+    defenses, derive, effective_facts, junk_weight, origin_enabled, perk_kind, render_description, Attribute,
     CharacterFacts, Limb, PerkKind, Skill, SkillPlan, TagSource,
 };
 use fallout_db::{export_character, Db, PerkStep};
@@ -17,6 +17,12 @@ use tokio::runtime::Runtime;
 
 use super::{default_export_path, Creation, Exit, Page, Pending, SheetAction, Stage};
 use crate::background_page::tui as bg;
+use crate::conditions_window::tui_conditions as cond;
+use crate::conditions_window::ConditionAction;
+use crate::gear_windows::{tui as gear, FrameAction, GearView};
+use crate::items_window::{tui as items, ItemAction, ItemsView};
+use crate::mods_window::{tui as mods, ModsView};
+use crate::party_roster::tui as roster;
 use crate::conditions_window::{tui as addiction, PromptOutcome};
 use crate::levelup_flow::{self, tui as lv, FlowCtx};
 use crate::review_page::{carried_weight, weapon_rows};
@@ -44,6 +50,14 @@ enum SheetAct {
     Notes,
     Export,
     Close,
+    /// A weapon (its menu: mods, legendary).
+    Weapon(usize),
+    EditWeapons,
+    EditItems,
+    Fatigue,
+    Diseases,
+    Addictions,
+    Allies,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +86,20 @@ enum Act {
     Sheet(SheetAct),
     Level_(lv::Act),
     Addiction(addiction::Act),
+    Items(items::Act),
+    Mods(mods::Act),
+    Gear(gear::Act),
+    Cond(cond::Act),
+    Roster(roster::Act),
+}
+
+/// What the menu of a weapon or a piece of apparel offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ItemMenu {
+    Toggle,
+    Pieces,
+    Mods,
+    Legendary,
 }
 
 /// What a picker is choosing.
@@ -90,8 +118,15 @@ enum PickFor {
     Either,
     Confirm,
     Level(lv::PickFor, Vec<Skill>),
-    Cure(Vec<i64>),
     Overwrite(String),
+    WeaponMenu(usize, Vec<ItemMenu>),
+    ApparelMenu(usize, Vec<ItemMenu>),
+    ItemConfirm(ItemAction),
+    FrameConfirm(FrameAction),
+    CondConfirm(ConditionAction),
+    AddAddiction(Vec<i64>),
+    AddDisease(Vec<i64>),
+    Roster(roster::Pick),
 }
 
 /// What is being typed.
@@ -105,6 +140,11 @@ enum TypeFor {
     Health,
     Notes,
     Export,
+    ItemSearch,
+    NewMisc,
+    LegendarySearch,
+    PieceHealth(usize),
+    Roster(roster::Type),
 }
 
 enum CheckFor {
@@ -127,6 +167,12 @@ enum View {
     Sheet,
     Level,
     Addiction,
+    Items,
+    Mods,
+    Frame,
+    Legendary,
+    Conditions,
+    Allies,
 }
 
 pub struct CreationTui {
@@ -138,6 +184,8 @@ pub struct CreationTui {
     status: Option<String>,
     /// The list's text width last drawn.
     width: usize,
+    /// Where the sheet's cursor was when a window opened over it.
+    sheet_cursor: Option<Cursor>,
 }
 
 fn button(text: &str, act: Act) -> Item<Act> {
@@ -188,7 +236,7 @@ fn amount(text: &str, current: i64) -> Option<i64> {
 
 impl CreationTui {
     pub fn new(c: Creation) -> CreationTui {
-        CreationTui { c, cursor: Cursor::default(), view: View::Setup, modal: None, status: None, width: 80 }
+        CreationTui { c, cursor: Cursor::default(), view: View::Setup, modal: None, status: None, width: 80, sheet_cursor: None }
     }
 
     fn current_view(&self) -> View {
@@ -197,6 +245,18 @@ impl CreationTui {
                 View::Addiction
             } else if self.c.level_flow.is_some() {
                 View::Level
+            } else if self.c.items_window.is_some() {
+                View::Items
+            } else if self.c.mods_window.is_some() {
+                View::Mods
+            } else if self.c.frame_window.is_some() {
+                View::Frame
+            } else if self.c.legendary_window.is_some() {
+                View::Legendary
+            } else if self.c.conditions_window.is_some() {
+                View::Conditions
+            } else if self.c.allies_window.is_some() {
+                View::Allies
             } else {
                 View::Sheet
             }
@@ -213,7 +273,7 @@ impl CreationTui {
         match self.current_view() {
             View::Setup => "new character".to_string(),
             View::Page(p) => format!("new character: {}", p.label()),
-            View::Sheet | View::Level | View::Addiction => {
+            _ => {
                 let name = self.c.sheet.as_ref().map(|r| r.name.trim().to_string()).unwrap_or_default();
                 format!("character sheet: {}", if name.is_empty() { "(unnamed)" } else { name.as_str() })
             }
@@ -231,6 +291,9 @@ impl CreationTui {
             View::Sheet => "up/down: move   enter: use   left/right: less/more   l: level up   n: notes   e: export   esc: menu",
             View::Level => "up/down: move   enter: choose   f: flag a perk   tab: next step   shift+tab: back   esc: cancel",
             View::Addiction => "up/down: move   enter: choose   left/right: change   esc: cancel",
+            View::Items | View::Legendary => "up/down: move   enter: add / remove / choose   left/right: less / more   esc: back to the sheet",
+            View::Frame => "up/down: move   enter: choose   left/right: damage / repair   x: take a piece off   esc: back to the sheet",
+            _ => "up/down: move   enter: choose   left/right: less / more   esc: back to the sheet",
         }
     }
 
@@ -240,6 +303,16 @@ impl CreationTui {
         }
         if let Some(e) = &self.c.error {
             return Some(e.clone());
+        }
+        if self.current_view() == View::Allies {
+            if let Some(n) = self.c.allies_window.as_ref().and_then(roster::status) {
+                return Some(n);
+            }
+        }
+        if self.current_view() == View::Frame {
+            if let Some(n) = &self.c.frame_note {
+                return Some(n.clone());
+            }
         }
         if self.c.accepted {
             if let Some(n) = self.c.sheet_note.as_ref().or(self.c.equip_note.as_ref()) {
@@ -259,11 +332,23 @@ impl CreationTui {
     pub fn prepare(&mut self, runtime: &Runtime, db: &Db) {
         let view = self.current_view();
         if view != self.view {
-            self.view = view;
+            // back on the sheet where it was left
+            if self.view == View::Sheet {
+                self.sheet_cursor = Some(self.cursor.clone());
+            }
             self.cursor.reset();
+            if view == View::Sheet {
+                if let Some(c) = self.sheet_cursor.take() {
+                    self.cursor = c;
+                }
+            }
+            self.view = view;
         }
         if self.c.accepted {
             self.c.load_sheet(runtime, db);
+            if let Some(r) = self.c.allies_window.as_mut() {
+                roster::prepare(r, runtime, db);
+            }
             return;
         }
         let Stage::Page(page) = self.c.stage else {
@@ -370,6 +455,45 @@ impl CreationTui {
                 let ctx = FlowCtx { record, perks: &self.c.catalog.perks, books: &books };
                 wrap_acts(lv::rows(flow, &ctx, width), Act::Level_)
             }
+            View::Items => {
+                let (Some(state), Some(record)) = (self.c.items_window.as_ref(), self.c.sheet.as_ref()) else {
+                    return Vec::new();
+                };
+                let view = ItemsView { record, names: &self.c.catalog.names, details: &self.c.catalog.details };
+                wrap_acts(items::rows(&view, state, width), Act::Items)
+            }
+            View::Mods => {
+                let (Some(state), Some(record)) = (self.c.mods_window.as_ref(), self.c.sheet.as_ref()) else {
+                    return Vec::new();
+                };
+                let view = ModsView { record, details: &self.c.catalog.details, names: &self.c.catalog.names };
+                wrap_acts(mods::rows(&view, state, width), Act::Mods)
+            }
+            View::Frame => {
+                let (Some(frame), Some(record)) = (self.c.frame_window, self.c.sheet.as_ref()) else {
+                    return Vec::new();
+                };
+                let view = GearView { record, details: &self.c.catalog.details, names: &self.c.catalog.names };
+                wrap_acts(gear::frame_rows(&view, frame, self.c.frame_note.as_deref(), width), Act::Gear)
+            }
+            View::Legendary => {
+                let (Some(w), Some(record)) = (self.c.legendary_window.as_ref(), self.c.sheet.as_ref()) else {
+                    return Vec::new();
+                };
+                let view = GearView { record, details: &self.c.catalog.details, names: &self.c.catalog.names };
+                wrap_acts(gear::legendary_rows(&view, w, width), Act::Gear)
+            }
+            View::Conditions => {
+                let (Some(w), Some(record)) = (self.c.conditions_window.as_ref(), self.c.sheet.as_ref()) else {
+                    return Vec::new();
+                };
+                let view = self.c.conditions_view(record);
+                wrap_acts(cond::rows(&view, w, width), Act::Cond)
+            }
+            View::Allies => match self.c.allies_window.as_ref() {
+                Some(r) => wrap_acts(roster::rows(r, width), Act::Roster),
+                None => Vec::new(),
+            },
             View::Addiction => match self.c.addiction_prompt.as_ref() {
                 Some(p) => {
                     let mut out = vec![Item::head(addiction::title(p)), Item::blank()];
@@ -744,7 +868,7 @@ impl CreationTui {
             out.push(Item::styled("  no weapons", ui::dim()));
         }
         for w in weapon_rows(&inventory.weapons, &facts, skills.plan(), details, names) {
-            push_weapon(&mut out, &w);
+            push_weapon(&mut out, &w, Act::Info);
         }
         out.push(Item::blank());
         out.push(Item::head("apparel (worn as shown when accepted)"));
@@ -904,7 +1028,7 @@ impl CreationTui {
                 .detail("left / right: one less / more\nenter: type an amount (+5 heals, -3 is damage, =10 sets)"),
         );
         out.push(Item::act(field("radiation", &r.rad_points.to_string()), s(SheetAct::Rads)).detail("left / right: one less / more"));
-        let def = defences(&facts, &worn);
+        let def = defenses(&facts, &worn);
         for (k, v) in [
             ("defense", stats.defense.to_string()),
             ("initiative", stats.initiative.to_string()),
@@ -932,16 +1056,18 @@ impl CreationTui {
             .map(|d| format!("{}: {}", d.name, d.effect))
             .collect();
         out.push(
-            Item::act(
-                format!("fatigue {fatigue}   diseases {}   addictions {}", r.diseases.len(), addictions.len()),
-                s(SheetAct::Info),
-            )
-            .detail(format!(
-                "fatigue: {fatigue}\n\ndiseases:\n{}\n\naddictions:\n{}\n\n(change these in the GUI's fatigue, disease and addiction windows)",
-                if diseases.is_empty() { "none".to_string() } else { diseases.join("\n") },
-                if addiction_names.is_empty() { "none".to_string() } else { addiction_names.join("\n") }
-            )),
+            Item::act(field("fatigue", &fatigue.to_string()), s(SheetAct::Fatigue))
+                .detail("enter: hunger, thirst, sleep and exposure"),
         );
+        out.push(
+            Item::act(field("diseases", &r.diseases.len().to_string()), s(SheetAct::Diseases))
+                .detail(format!("{}\n\nenter: the diseases window", if diseases.is_empty() { "none".to_string() } else { diseases.join("\n") })),
+        );
+        out.push(
+            Item::act(field("addictions", &addictions.len().to_string()), s(SheetAct::Addictions))
+                .detail(format!("{}\n\nenter: the addictions window", if addiction_names.is_empty() { "none".to_string() } else { addiction_names.join("\n") })),
+        );
+        out.push(button("companion / allies", s(SheetAct::Allies)));
         if !c.effects.is_empty() {
             out.push(Item::blank());
             out.push(Item::head("active effects (enter ends one)"));
@@ -1017,9 +1143,10 @@ impl CreationTui {
         if r.weapons.is_empty() {
             out.push(Item::styled("  no weapons", ui::dim()));
         }
-        for w in weapon_rows(&r.weapons, &facts, &plan, d, &c.catalog.names) {
-            push_weapon(&mut out, &w);
+        for (i, w) in weapon_rows(&r.weapons, &facts, &plan, d, &c.catalog.names).iter().enumerate() {
+            push_weapon(&mut out, w, s(SheetAct::Weapon(i)));
         }
+        out.push(button("add / remove weapons", s(SheetAct::EditWeapons)));
 
         // ---- inventory
         out.push(Item::blank());
@@ -1032,7 +1159,7 @@ impl CreationTui {
         let name_of = |m: &std::collections::HashMap<i64, String>, id: i64, what: &str| m.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"));
         if !r.apparel.is_empty() {
             out.push(Item::blank());
-            out.push(Item::styled("apparel (enter: wear / take off; a frame: get in / out)", ui::strong()));
+            out.push(Item::styled("apparel (enter: wear, mods, legendary; a frame: get in, pieces)", ui::strong()));
         }
         for (i, a) in r.apparel.iter().enumerate() {
             let is_frame = d.frames.contains(&a.apparel_id);
@@ -1064,7 +1191,7 @@ impl CreationTui {
                 detail.push_str(&format!("\n\nlegendary: {}: {}", l.name, l.effect));
             }
             if a.on_frame.is_some() {
-                detail.push_str("\n\non a power armor frame (change the pieces in the GUI)");
+                detail.push_str("\n\non a power armor frame (change the pieces from the frame)");
             }
             let style = if a.on_frame.is_some() { ui::dim() } else { ui::base() };
             out.push(Item::act(Line::styled(format!("  {mark} {label}"), style), s(SheetAct::Apparel(i))).detail(detail));
@@ -1125,7 +1252,7 @@ impl CreationTui {
         let junk = junk_weight(&facts) as i64;
         let weight = carried_weight(&record_inventory(r), d) + junk + crate::mods_window::carried_weight(r, d);
         out.push(Item::styled(format!("weight {weight} / {} (junk {junk})", stats.max_carry_weight), ui::dim()));
-        out.push(Item::styled("(add or remove items, mods and legendary effects in the GUI)", ui::dim()));
+        out.push(button("add / remove items", s(SheetAct::EditItems)));
 
         // ---- traits and perks
         out.push(Item::blank());
@@ -1195,6 +1322,10 @@ impl CreationTui {
             }
             (View::Level, KeyCode::BackTab) => {
                 self.level_act(lv::Act::Back, Key::Activate, runtime, db);
+                return Exit::Stay;
+            }
+            (View::Items | View::Mods | View::Frame | View::Legendary | View::Conditions | View::Allies, KeyCode::Esc) => {
+                self.close_sub();
                 return Exit::Stay;
             }
             (View::Addiction, KeyCode::Esc) => {
@@ -1452,6 +1583,11 @@ impl CreationTui {
                 self.sheet_act(a, key, runtime, db);
             }
             Act::Level_(a) => self.level_act(a, key, runtime, db),
+            Act::Items(a) => self.items_act(a, key, runtime, db),
+            Act::Mods(a) => self.mods_act(a, key, runtime, db),
+            Act::Gear(a) => self.gear_act(a, key, runtime, db),
+            Act::Cond(a) => self.cond_act(a, key, runtime, db),
+            Act::Roster(a) => self.roster_act(a, key, runtime, db),
             Act::Addiction(a) => self.addiction_act(a, key, runtime, db),
             _ => {}
         }
@@ -1693,14 +1829,18 @@ impl CreationTui {
                 }
             }
             SheetAct::Effect(id) if activate => self.apply(SheetAction::EndEffect(id), runtime, db),
-            SheetAct::Apparel(i) if activate => self.apply(SheetAction::ToggleApparel(i), runtime, db),
+            SheetAct::Apparel(i) if activate => self.apparel_menu(i),
+            SheetAct::Weapon(i) if activate => self.weapon_menu(i),
+            SheetAct::EditWeapons if activate => self.apply(SheetAction::EditWeapons, runtime, db),
+            SheetAct::EditItems if activate => self.apply(SheetAction::EditItems, runtime, db),
+            SheetAct::Fatigue if activate => self.apply(SheetAction::OpenFatigue, runtime, db),
+            SheetAct::Diseases if activate => self.apply(SheetAction::OpenDiseases, runtime, db),
+            SheetAct::Addictions if activate => self.apply(SheetAction::OpenAddictions, runtime, db),
+            SheetAct::Allies if activate => self.apply(SheetAction::Allies, runtime, db),
             SheetAct::Module(i) if activate => self.apply(SheetAction::ToggleModule(i), runtime, db),
             SheetAct::Consumable(id) if activate => {
+                // Chem Suppressant opens the addictions window, as in the GUI
                 self.apply(SheetAction::UseConsumable(id), runtime, db);
-                // Chem Suppressant: pick the addiction to cure here
-                if self.c.conditions_window.take().is_some() {
-                    self.cure_picker();
-                }
             }
             SheetAct::Notes if activate => {
                 self.modal = Some(Modal::Type(Prompt::new("notes", r.notes.clone()).multiline(), TypeFor::Notes));
@@ -1713,34 +1853,6 @@ impl CreationTui {
             }
             _ => {}
         }
-    }
-
-    fn cure_picker(&mut self) {
-        let Some(r) = self.c.sheet.as_ref() else {
-            return;
-        };
-        let curable: Vec<i64> = r
-            .addictions
-            .iter()
-            .copied()
-            .filter(|c| !self.c.conditions.addiction_type_of(*c).is_some_and(|t| t.permanent))
-            .collect();
-        if curable.is_empty() {
-            return;
-        }
-        let options = curable
-            .iter()
-            .map(|c| {
-                let name = self
-                    .c
-                    .conditions
-                    .addiction_type_of(*c)
-                    .map(|t| t.name.clone())
-                    .unwrap_or_else(|| self.c.catalog.names.consumables.get(c).cloned().unwrap_or_else(|| format!("addiction {c}")));
-                (name, true)
-            })
-            .collect();
-        self.modal = Some(Modal::Pick(Picker::new("cure one addiction", options), PickFor::Cure(curable)));
     }
 
     fn export(&mut self, path: String, overwrite: bool) {
@@ -1765,6 +1877,212 @@ impl CreationTui {
             Ok(()) => format!("saved {path}"),
             Err(e) => format!("could not save: {e}"),
         });
+    }
+
+    // ------------------------------------------------------ sub-screens
+
+    /// Esc on a sub-screen: back to the sheet.
+    fn close_sub(&mut self) {
+        let c = &mut self.c;
+        if c.items_window.take().is_some()
+            || c.mods_window.take().is_some()
+            || c.frame_window.take().is_some()
+            || c.legendary_window.take().is_some()
+            || c.conditions_window.take().is_some()
+        {
+            c.frame_note = None;
+            return;
+        }
+        c.allies_window = None;
+    }
+
+    fn weapon_menu(&mut self, i: usize) {
+        let Some(r) = self.c.sheet.as_ref() else {
+            return;
+        };
+        let Some(w) = r.weapons.get(i) else {
+            return;
+        };
+        let d = &self.c.catalog.details;
+        let name = d.weapons.get(&w.weapon_id).map(|x| x.name.clone()).unwrap_or_else(|| "weapon".into());
+        let mut opts = Vec::new();
+        let mut labels = Vec::new();
+        if d.weapon_mod_slots.contains_key(&w.weapon_id) {
+            opts.push(ItemMenu::Mods);
+            labels.push((format!("mods ({} on)", w.mod_ids.len()), true));
+        }
+        opts.push(ItemMenu::Legendary);
+        labels.push(("legendary effect".to_string(), true));
+        self.modal = Some(Modal::Pick(Picker::new(name, labels), PickFor::WeaponMenu(i, opts)));
+    }
+
+    fn apparel_menu(&mut self, i: usize) {
+        let Some(r) = self.c.sheet.as_ref() else {
+            return;
+        };
+        let Some(a) = r.apparel.get(i) else {
+            return;
+        };
+        let d = &self.c.catalog.details;
+        let name = self.c.catalog.names.apparel.get(&a.apparel_id).cloned().unwrap_or_else(|| "apparel".into());
+        let mut opts = Vec::new();
+        let mut labels = Vec::new();
+        if d.frames.contains(&a.apparel_id) {
+            opts.push(ItemMenu::Toggle);
+            labels.push((if a.equipped { "get out".to_string() } else { "get in".to_string() }, true));
+            opts.push(ItemMenu::Pieces);
+            labels.push(("pieces on the frame".to_string(), true));
+        } else {
+            if a.on_frame.is_none() {
+                opts.push(ItemMenu::Toggle);
+                labels.push((if a.equipped { "take off".to_string() } else { "wear".to_string() }, true));
+            }
+            if d.apparel_mod_slots.contains_key(&a.apparel_id) {
+                opts.push(ItemMenu::Mods);
+                labels.push((format!("mods ({} on)", a.mod_ids.len()), true));
+            }
+            opts.push(ItemMenu::Legendary);
+            labels.push(("legendary effect".to_string(), true));
+        }
+        let mut p = Picker::new(name, labels);
+        if a.on_frame.is_some() {
+            p = p.with_note("on a power armor frame: take it off from the frame's pieces");
+        }
+        self.modal = Some(Modal::Pick(p, PickFor::ApparelMenu(i, opts)));
+    }
+
+    fn confirm(&mut self, question: String, what: PickFor) {
+        self.modal = Some(Modal::Pick(
+            Picker::new(format!("{question}?"), vec![("yes".to_string(), true), ("no".to_string(), true)]),
+            what,
+        ));
+    }
+
+    fn items_act(&mut self, a: items::Act, key: Key, runtime: &Runtime, db: &Db) {
+        let out = {
+            let (Some(state), Some(record)) = (self.c.items_window.as_mut(), self.c.sheet.as_ref()) else {
+                return;
+            };
+            let view = ItemsView { record, names: &self.c.catalog.names, details: &self.c.catalog.details };
+            items::act(&view, state, a, key)
+        };
+        match out {
+            items::Out::None => {}
+            items::Out::Do(action) => self.c.apply_item_action(runtime, db, action),
+            items::Out::Confirm(q, action) => self.confirm(q, PickFor::ItemConfirm(action)),
+            items::Out::Search => {
+                let current = self.c.items_window.as_ref().map(items::filter).unwrap_or_default();
+                self.modal = Some(Modal::Type(Prompt::new("search", current), TypeFor::ItemSearch));
+            }
+            items::Out::NewMisc => {
+                self.modal = Some(Modal::Type(Prompt::new("a custom item", ""), TypeFor::NewMisc));
+            }
+            items::Out::Close => self.c.items_window = None,
+        }
+    }
+
+    fn mods_act(&mut self, a: mods::Act, key: Key, runtime: &Runtime, db: &Db) {
+        let out = {
+            let (Some(state), Some(record)) = (self.c.mods_window.as_ref(), self.c.sheet.as_ref()) else {
+                return;
+            };
+            let view = ModsView { record, details: &self.c.catalog.details, names: &self.c.catalog.names };
+            mods::act(&view, state, a, key)
+        };
+        match out {
+            mods::Out::None => {}
+            mods::Out::Note(n) => self.status = Some(n),
+            mods::Out::Do(action) => self.c.apply_mod_action(runtime, db, action),
+            mods::Out::Close => self.c.mods_window = None,
+        }
+    }
+
+    fn gear_act(&mut self, a: gear::Act, key: Key, runtime: &Runtime, db: &Db) {
+        let out = {
+            let Some(record) = self.c.sheet.as_ref() else {
+                return;
+            };
+            let view = GearView { record, details: &self.c.catalog.details, names: &self.c.catalog.names };
+            if let Some(frame) = self.c.frame_window {
+                gear::frame_act(&view, frame, a, key)
+            } else if let Some(w) = self.c.legendary_window.as_mut() {
+                gear::legendary_act(&view, w, a, key)
+            } else {
+                return;
+            }
+        };
+        match out {
+            gear::Out::None => {}
+            gear::Out::Frame(action) => self.c.apply_gear(runtime, db, Some(action), None),
+            gear::Out::Confirm(q, action) => self.confirm(q, PickFor::FrameConfirm(action)),
+            gear::Out::Legendary(chosen) => self.c.apply_gear(runtime, db, None, Some(chosen)),
+            gear::Out::PieceHealth(i) => {
+                let note = self
+                    .c
+                    .sheet
+                    .as_ref()
+                    .and_then(|r| r.apparel.get(i))
+                    .map(|p| {
+                        let d = &self.c.catalog.details;
+                        format!("currently {}/{}: +5 repairs, -3 is damage, =10 sets", d.piece_current_health(p), d.piece_health(p))
+                    })
+                    .unwrap_or_default();
+                self.modal = Some(Modal::Type(Prompt::new("piece health", "").with_note(note), TypeFor::PieceHealth(i)));
+            }
+            gear::Out::Search => {
+                let current = self.c.legendary_window.as_ref().map(gear::filter).unwrap_or_default();
+                self.modal = Some(Modal::Type(Prompt::new("search", current), TypeFor::LegendarySearch));
+            }
+            gear::Out::Close => {
+                self.c.frame_window = None;
+                self.c.legendary_window = None;
+                self.c.frame_note = None;
+            }
+        }
+    }
+
+    fn cond_act(&mut self, a: cond::Act, key: Key, runtime: &Runtime, db: &Db) {
+        let Some(mut w) = self.c.conditions_window.take() else {
+            return;
+        };
+        // (what to do, the choices a picker offers)
+        let (out, addictive, diseases) = match self.c.sheet.as_ref() {
+            Some(record) => {
+                let view = self.c.conditions_view(record);
+                let out = cond::act(&view, &mut w, a, key);
+                (out, cond::addictive(&view), cond::disease_options(&view))
+            }
+            None => (cond::Out::None, Vec::new(), Vec::new()),
+        };
+        self.c.conditions_window = Some(w);
+        match out {
+            cond::Out::PickAddiction => {
+                let ids: Vec<i64> = addictive.iter().map(|(id, _)| *id).collect();
+                let labels = addictive.into_iter().map(|(_, n)| (n, true)).collect();
+                self.modal = Some(Modal::Pick(Picker::new("addicted to", labels), PickFor::AddAddiction(ids)));
+            }
+            cond::Out::PickDisease => {
+                let ids: Vec<i64> = diseases.iter().map(|(id, _, _)| *id).collect();
+                let labels = diseases.into_iter().map(|(_, n, ok)| (n, ok)).collect();
+                self.modal = Some(Modal::Pick(Picker::new("catch which disease", labels), PickFor::AddDisease(ids)));
+            }
+            cond::Out::Do(action) => self.c.apply_condition_action(runtime, db, action),
+            cond::Out::Confirm(q, action) => self.confirm(q, PickFor::CondConfirm(action)),
+            cond::Out::Close => self.c.conditions_window = None,
+            cond::Out::None => {}
+        }
+    }
+
+    fn roster_act(&mut self, a: roster::Act, key: Key, runtime: &Runtime, db: &Db) {
+        let Some(r) = self.c.allies_window.as_mut() else {
+            return;
+        };
+        match roster::act(r, a, key, runtime, db) {
+            roster::Out::None => {}
+            roster::Out::Close => self.c.allies_window = None,
+            roster::Out::Pick(p, what) => self.modal = Some(Modal::Pick(p, PickFor::Roster(what))),
+            roster::Out::Type(p, what) => self.modal = Some(Modal::Type(p, TypeFor::Roster(what))),
+        }
     }
 
     // ---------------------------------------------------------- level up
@@ -2030,18 +2348,48 @@ impl CreationTui {
                     lv::picked(flow, which, *skill);
                 }
             }
-            PickFor::Cure(list) => {
-                let (Some(cid), Some(id)) = (list.get(i).copied(), self.c.sheet.as_ref().map(|r| r.id.clone())) else {
-                    return;
-                };
-                match runtime.block_on(db.remove_addictions(&id, &[cid])) {
-                    Ok(()) => {
-                        if let Some(r) = self.c.sheet.as_mut() {
-                            r.addictions.retain(|c| *c != cid);
-                        }
-                        self.status = Some("addiction cured".to_string());
+            PickFor::WeaponMenu(index, opts) => match opts.get(i) {
+                Some(ItemMenu::Mods) => self.apply(SheetAction::EditWeaponMods(index), runtime, db),
+                Some(ItemMenu::Legendary) => self.apply(SheetAction::WeaponLegendary(index), runtime, db),
+                _ => {}
+            },
+            PickFor::ApparelMenu(index, opts) => match opts.get(i) {
+                Some(ItemMenu::Toggle) => self.apply(SheetAction::ToggleApparel(index), runtime, db),
+                Some(ItemMenu::Pieces) => self.apply(SheetAction::EditFrame(index), runtime, db),
+                Some(ItemMenu::Mods) => self.apply(SheetAction::EditApparelMods(index), runtime, db),
+                Some(ItemMenu::Legendary) => self.apply(SheetAction::ApparelLegendary(index), runtime, db),
+                None => {}
+            },
+            PickFor::ItemConfirm(action) => {
+                if i == 0 {
+                    self.c.apply_item_action(runtime, db, action);
+                }
+            }
+            PickFor::FrameConfirm(action) => {
+                if i == 0 {
+                    self.c.apply_gear(runtime, db, Some(action), None);
+                }
+            }
+            PickFor::CondConfirm(action) => {
+                if i == 0 {
+                    self.c.apply_condition_action(runtime, db, action);
+                }
+            }
+            PickFor::AddAddiction(list) => {
+                if let Some(id) = list.get(i) {
+                    self.c.apply_condition_action(runtime, db, ConditionAction::AddAddiction(*id));
+                }
+            }
+            PickFor::AddDisease(list) => {
+                if let Some(id) = list.get(i) {
+                    self.c.apply_condition_action(runtime, db, ConditionAction::AddDisease(*id));
+                }
+            }
+            PickFor::Roster(pick) => {
+                if let Some(r) = self.c.allies_window.as_mut() {
+                    if let Some((p, next)) = roster::picked(r, pick, i, runtime, db) {
+                        self.modal = Some(Modal::Pick(p, PickFor::Roster(next)));
                     }
-                    Err(e) => self.status = Some(format!("could not save that: {e}")),
                 }
             }
             PickFor::Overwrite(path) => {
@@ -2125,6 +2473,44 @@ impl CreationTui {
                 }
             }
             TypeFor::Export => self.export(text, false),
+            TypeFor::ItemSearch => {
+                if let Some(state) = self.c.items_window.as_mut() {
+                    items::set_filter(state, text);
+                }
+            }
+            TypeFor::NewMisc => {
+                if !text.trim().is_empty() {
+                    self.c.apply_item_action(runtime, db, ItemAction::AddMisc(text.trim().to_string()));
+                }
+            }
+            TypeFor::LegendarySearch => {
+                if let Some(w) = self.c.legendary_window.as_mut() {
+                    gear::set_filter(w, text);
+                }
+            }
+            TypeFor::PieceHealth(index) => {
+                let Some(r) = self.c.sheet.as_ref() else {
+                    return;
+                };
+                let Some(piece) = r.apparel.get(index) else {
+                    return;
+                };
+                let d = &self.c.catalog.details;
+                let (now, max) = (d.piece_current_health(piece), d.piece_health(piece));
+                let Some(value) = amount(&text, now) else {
+                    self.status = Some("type a number: +5 repairs, -3 is damage, =10 sets".to_string());
+                    return;
+                };
+                let lost = max - value.clamp(0, max);
+                self.c.apply_gear(runtime, db, Some(FrameAction::SetDamage { piece: index, lost }), None);
+            }
+            TypeFor::Roster(what) => {
+                if let Some(r) = self.c.allies_window.as_mut() {
+                    if let Some((p, next)) = roster::typed(r, what, text, runtime, db) {
+                        self.modal = Some(Modal::Pick(p, PickFor::Roster(next)));
+                    }
+                }
+            }
         }
     }
 
@@ -2166,6 +2552,12 @@ impl CreationTui {
             View::Sheet => "character sheet".to_string(),
             View::Level => "level".to_string(),
             View::Addiction => "addiction roll".to_string(),
+            View::Items => "items".to_string(),
+            View::Mods => "mods".to_string(),
+            View::Frame => "power armor".to_string(),
+            View::Legendary => "legendary".to_string(),
+            View::Conditions => "conditions".to_string(),
+            View::Allies => "companion and allies".to_string(),
         };
         self.cursor.render(f, body, &items, &title);
         match self.modal.as_mut() {
@@ -2179,7 +2571,7 @@ impl CreationTui {
 
 /// A weapon as two rows: the name with its numbers, and the rest in the
 /// detail pane.
-fn push_weapon(out: &mut Vec<Item<Act>>, w: &crate::review_page::WeaponRow) {
+fn push_weapon(out: &mut Vec<Item<Act>>, w: &crate::review_page::WeaponRow, act: Act) {
     let line = Line::from(vec![
         Span::styled(format!("  {}{}", if w.tagged { "* " } else { "" }, w.name), ui::strong()),
         Span::styled(format!("   {} TN {}   {} {}   rate {}   {}", w.skill, w.tn, w.damage, w.damage_type, w.rate, w.range), ui::dim()),
@@ -2202,7 +2594,10 @@ fn push_weapon(out: &mut Vec<Item<Act>>, w: &crate::review_page::WeaponRow) {
     if !w.mods.is_empty() {
         detail.push_str(&format!("\n\n{}", w.mods));
     }
-    out.push(Item::act(line, Act::Sheet(SheetAct::Info)).detail(detail));
+    if matches!(act, Act::Sheet(SheetAct::Weapon(_))) {
+        detail.push_str("\n\nenter: mods, legendary effect");
+    }
+    out.push(Item::act(line, act).detail(detail));
 }
 
 /// Page-specific rows wrapped in this screen's action type.

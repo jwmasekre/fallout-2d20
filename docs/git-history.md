@@ -625,3 +625,10 @@ $ git add -A
 $ git commit -m "2.7.0: terminal version (--tui): creation, character sheet, level up"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: 2.7.1 American spelling, full terminal sheet (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "2.7.1: American English spelling; the terminal sheet gets items, mods, legendary, power armor, conditions, allies"
+$ git push origin main
+(brought to your folder with a bundle)

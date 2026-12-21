@@ -49,8 +49,8 @@ pub use equipment::{best_loadout, can_equip, loadout_of, ApparelKind, ApparelPie
 pub use facts::{CharacterFacts, Limb, OriginKind, RobotType};
 pub use origin_traits::{trait_options, trait_options_for, OriginTraitRow, TraitOptions, TraitSelectionError};
 pub use perk_effects::{
-    adrenaline_active, apply_to_effects, apply_to_qualities, defences, effective_facts, full_armor_set, junk_weight,
-    nerd_rage_active, weapon_bonus, Defences, WeaponBonus, WeaponInfo, JUNK_WEIGHT,
+    adrenaline_active, apply_to_effects, apply_to_qualities, defenses, effective_facts, full_armor_set, junk_weight,
+    nerd_rage_active, weapon_bonus, Defenses, WeaponBonus, WeaponInfo, JUNK_WEIGHT,
 };
 pub use perk_filter::PerkFilter;
 pub use text::fix_newlines;

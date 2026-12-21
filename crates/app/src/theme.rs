@@ -76,7 +76,7 @@ impl ThemeId {
     }
 }
 
-/// Every colour the UI uses. `tint` is the CRT phosphor colour.
+/// Every color the UI uses. `tint` is the CRT phosphor color.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Palette {
     pub background: [u8; 3],
@@ -104,7 +104,7 @@ fn c(rgb: [u8; 3]) -> Color32 {
     Color32::from_rgb(rgb[0], rgb[1], rgb[2])
 }
 
-/// Linear blend of two colours, `t` = 0 gives `a`, 1 gives `b`.
+/// Linear blend of two colors, `t` = 0 gives `a`, 1 gives `b`.
 pub fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
     let t = t.clamp(0.0, 1.0);
     let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
@@ -151,7 +151,7 @@ pub fn visuals(p: &Palette) -> Visuals {
     v
 }
 
-/// The phosphor colour as 0..1 floats, for the CRT shader.
+/// The phosphor color as 0..1 floats, for the CRT shader.
 pub fn tint_f32(p: &Palette) -> [f32; 3] {
     [
         p.tint[0] as f32 / 255.0,

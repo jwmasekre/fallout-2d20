@@ -69,7 +69,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 2.5.0 - gm console - extended test tracking (gm's toolkit: effort, breakthroughs, resistance, difficulty, time limit, possible skills, 2 + rank CD per success, AP options, breakthrough benefits, attempt log) and variable initiative in encounters
     * 2.6.0 - gm console - client/server LAN interactions: the gm hosts parties (join codes) from "host a game"; players find them with "join a game" (LAN discovery), pick or make a player on the gm's db, and keep local copies of that player's characters in step (gm's copy wins in a session; offline changes go to the gm to accept); players can bring in characters they built, see the party overview, and look after their companions
     * 2.7.0 - ui cleanup - ready for testing
-        * terminal version (tui): character creation, character sheets and level up / de-level, in ratatui. runs with `--tui`, or from the gui main menu with the hidden ` (backquote / tilde) key, which opens it in its own console window. uses the gui's theme colours or the terminal's own (a setting). the pages are children of the gui's page modules, so both share one set of rules and saves. gm tools, item / mod / legendary editing and the fatigue / disease windows stay in the gui
+        * terminal version (tui): character creation, character sheets and level up / de-level, in ratatui. runs with `--tui`, or from the gui main menu with the hidden ` (backquote / tilde) key, which opens it in its own console window. uses the gui's theme colors or the terminal's own (a setting). the pages are children of the gui's page modules, so both share one set of rules and saves. gm tools stay in the gui
+        * 2.7.1: the terminal sheet does everything the gui sheet does: add / remove weapons and items (with carried mods), weapon and apparel mods, legendary effects, power armor frames and pieces, fatigue, addictions, diseases, and the companion / allies window (add from the codex, hp, luck, injuries, notes, reputation, companion levelling and perks). american english spelling throughout
         * consider dependency upgrade (see above)
 * 3.0 - gm experience update
     * 3.0.0 - campaigns can be fully managed by gms
@@ -508,7 +509,7 @@ the user must select a perk for every every level, plus any additional granted b
 
 this window should show the number of perks taken and how many are remaining. there should also be boxes for filtering perks. by default, a box is enabled for showing traits that have been already taken. additionally, another box should exist to only show the perks that have been taken. checking this box automatically checks the first one. another filter box should only show perks that the character is eligible to take. the final filter box should show all perks that the user has flagged for this character.
 
-there should also be a filter for every special attribute, all true by default. when turned off, any perks that have a requirement in that attribute are filtered out. there should also be one labelled `X` for perks that do not have any special attribute requirement.
+there should also be a filter for every special attribute, all true by default. when turned off, any perks that have a requirement in that attribute are filtered out. there should also be one labeled `X` for perks that do not have any special attribute requirement.
 
 some perks have multiple ranks. perks with multiple ranks will have an initial level requirement, as well as a value that the next rank's level requirement increments by.
 

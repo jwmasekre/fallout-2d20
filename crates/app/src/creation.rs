@@ -177,7 +177,7 @@ struct ReviewCache {
     loadout: Loadout,
 }
 
-/// A decision a perk needs, shown in a pop-up until confirmed or cancelled.
+/// A decision a perk needs, shown in a pop-up until confirmed or canceled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     Intense { drop: bool, choice: Option<Attribute> },
@@ -1761,6 +1761,21 @@ impl Creation {
         }
     }
 
+    /// What the fatigue / addiction / disease windows show.
+    fn conditions_view<'a>(&'a self, record: &'a CharacterRecord) -> ConditionsView<'a> {
+        let disease_fatigue = fallout_core::condition_mods(
+            &fallout_core::Needs::default(),
+            &record
+                .diseases
+                .iter()
+                .filter_map(|d| self.conditions.diseases.iter().find(|x| x.id == *d))
+                .map(|d| d.effect.as_str())
+                .collect::<Vec<_>>(),
+        )
+        .fatigue;
+        ConditionsView { record, conditions: &self.conditions, names: &self.catalog.names, effects: &self.effects, disease_fatigue }
+    }
+
     /// The character on the sheet as the rules see it right now.
     fn sheet_facts(&self, record: &CharacterRecord, special: fallout_core::Special) -> CharacterFacts {
         CharacterFacts {
@@ -2255,18 +2270,25 @@ impl Creation {
     /// the character is read back so the sheet shows what the database holds.
     fn items_window_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
         let mut action: Option<ItemAction> = None;
-        let (open, id, misc) = {
+        let open = {
             let (Some(state), Some(record)) = (self.items_window.as_mut(), self.sheet.as_ref()) else {
                 return;
             };
             let view = ItemsView { record, names: &self.catalog.names, details: &self.catalog.details };
-            let open = items_window::show(ctx, &view, state, &mut action);
-            (open, record.id.clone(), record.misc.clone())
+            items_window::show(ctx, &view, state, &mut action)
         };
         if !open {
             self.items_window = None;
         }
         let Some(action) = action else {
+            return;
+        };
+        self.apply_item_action(runtime, db, action);
+    }
+
+    /// Writes an add / remove items change and reads the character back.
+    fn apply_item_action(&mut self, runtime: &Runtime, db: &Db, action: ItemAction) {
+        let Some((id, misc)) = self.sheet.as_ref().map(|r| (r.id.clone(), r.misc.clone())) else {
             return;
         };
         let result: Result<(), DbError> = runtime.block_on(async {
@@ -2312,13 +2334,12 @@ impl Creation {
     ///   off) comes off into the inventory too.
     fn mods_window_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
         let mut action: Option<ModAction> = None;
-        let (open, record) = {
+        let open = {
             let (Some(state), Some(record)) = (self.mods_window.as_mut(), self.sheet.as_ref()) else {
                 return;
             };
             let view = ModsView { record, details: &self.catalog.details, names: &self.catalog.names };
-            let open = mods_window::show(ctx, &view, state, &mut action);
-            (open, record.clone())
+            mods_window::show(ctx, &view, state, &mut action)
         };
         if !open {
             self.mods_window = None;
@@ -2326,10 +2347,18 @@ impl Creation {
         let Some(action) = action else {
             return;
         };
+        self.apply_mod_action(runtime, db, action);
+    }
+
+    /// Writes a mods window change (on the item the window is open for) and
+    /// reads the character back.
+    fn apply_mod_action(&mut self, runtime: &Runtime, db: &Db, action: ModAction) {
         let Some((kind, mut index)) = self.mods_window.as_ref().map(|s| (s.kind, s.index)) else {
             return;
         };
-        let id = record.id.clone();
+        let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) else {
+            return;
+        };
         let change = match action {
             ModAction::Attach { mod_id, for_id } => fallout_db::ModChange::Attach { mod_id, for_id },
             ModAction::Detach(mod_id) => fallout_db::ModChange::Detach(mod_id),
@@ -2391,6 +2420,16 @@ impl Creation {
         let Some(action) = action else {
             return;
         };
+        let _ = id;
+        self.apply_condition_action(runtime, db, action);
+    }
+
+    /// Writes a fatigue / addiction / disease change and reads the
+    /// character back.
+    fn apply_condition_action(&mut self, runtime: &Runtime, db: &Db, action: ConditionAction) {
+        let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) else {
+            return;
+        };
         let result = runtime.block_on(async {
             match action {
                 ConditionAction::SetNeeds(needs) => db.set_needs(&id, &needs).await,
@@ -2427,18 +2466,35 @@ impl Creation {
         if let Some(w) = self.legendary_window.as_mut() {
             close_legendary = !gear_windows::legendary_window(ctx, &view, w, &mut legendary_action);
         }
-        // getting in checks the pieces can be worn by this character
-        let kind = OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL));
-        let blocked = match frame_action {
-            Some(FrameAction::SetIn(true)) => fallout_core::can_wear_power_armor(kind).err().map(|b| b.message()),
-            _ => None,
-        };
+        let _ = id;
         if close_frame {
             self.frame_window = None;
         }
         if close_legendary {
             self.legendary_window = None;
         }
+        self.apply_gear(runtime, db, frame_action, legendary_action);
+    }
+
+    /// Writes a frame window or legendary window change (on the item the
+    /// window is open for) and reads the character back.
+    fn apply_gear(
+        &mut self,
+        runtime: &Runtime,
+        db: &Db,
+        frame_action: Option<FrameAction>,
+        legendary_action: gear_windows::LegendaryAction,
+    ) {
+        let Some(record) = self.sheet.as_ref() else {
+            return;
+        };
+        let id = record.id.clone();
+        // getting in checks the pieces can be worn by this character
+        let kind = OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL));
+        let blocked = match frame_action {
+            Some(FrameAction::SetIn(true)) => fallout_core::can_wear_power_armor(kind).err().map(|b| b.message()),
+            _ => None,
+        };
         if let Some(message) = blocked {
             self.frame_note = Some(message.clone());
             self.equip_note = Some(message);

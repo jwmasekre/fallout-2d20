@@ -699,3 +699,6 @@ impl Roster {
         }
     }
 }
+
+#[path = "tui/page_roster.rs"]
+pub(crate) mod tui;

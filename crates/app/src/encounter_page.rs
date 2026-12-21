@@ -29,7 +29,7 @@ use crate::scale::px;
 use crate::widgets::header;
 use fallout_core::combat::{dying_test, injuries_from_hit, resolve_hit, HitTable, InjuryKind, RangeBand};
 use fallout_core::dice::Rng;
-use fallout_core::{adjust, defences, derive, effective_facts, Limb};
+use fallout_core::{adjust, defenses, derive, effective_facts, Limb};
 use fallout_db::{
     ties, turn_order, Combatant, Db, DbError, Encounter, ItemDetails, ItemNames, NpcDraft, NpcKind, NpcRole,
     NpcSummary, PartyNpc, RangeMode, Ranges, Source, StackKind, Zone, IMMUNE,
@@ -423,7 +423,7 @@ impl Tracker {
     fn resistance(&self, c: &Combatant, ctx: &Ctx, dtype: &str, location: &str) -> (i64, bool) {
         if let Some(m) = Self::member(ctx, c) {
             let Some(f) = &m.facts else { return (0, false) };
-            let d = defences(f, &m.worn);
+            let d = defenses(f, &m.worn);
             let core_immune = fallout_core::derived::IMMUNE;
             if dtype == "Poi" {
                 return (d.poison as i64, d.poison >= core_immune);
@@ -1543,7 +1543,7 @@ impl Tracker {
                 Op::RemoveInjury(id, loc) => self.change_injury(runtime, db, ctx, &id, &loc, false),
                 Op::Initiative(id, v) => self.update(runtime, db, &id, |c| c.initiative = v),
                 Op::Tie(id, dir) => {
-                    // swap places with the neighbour in the tie group
+                    // swap places with the neighbor in the tie group
                     let groups = ties(&self.combatants);
                     let Some(g) = groups.into_iter().find(|g| g.contains(&id)) else { continue };
                     let pos = g.iter().position(|x| x == &id).unwrap_or(0) as i64;

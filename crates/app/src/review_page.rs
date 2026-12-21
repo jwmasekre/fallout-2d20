@@ -373,7 +373,7 @@ pub fn weapons_table(
             if buttons {
                 ui.label("");
             }
-            // right-aligned: TN, damage, rate, range, weight; centred:
+            // right-aligned: TN, damage, rate, range, weight; centered:
             // skill, T, type (the font is monospaced, so by padding)
             use crate::widgets::{cell, pad_center, pad_right, text_width};
             let width = |head: &'static str, cells: Vec<&str>| text_width(cells.into_iter().chain([head]));
@@ -607,7 +607,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
         );
     }
 
-    // ---- inventory, organised like the sheet
+    // ---- inventory, organized like the sheet
     section(ui, "inventory");
     ui.label(format!("caps {}", v.inventory.caps));
     let name_of = |map: &HashMap<i64, String>, id: i64, what: &str| {

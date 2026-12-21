@@ -22,7 +22,7 @@ pub struct CrtParams {
     /// 0 = flat. About 0.1 is a gentle bulge, 0.5 is extreme.
     pub distortion: f32,
     pub scanline_strength: f32,
-    /// Distance from the centre where the vignette starts (0..1).
+    /// Distance from the center where the vignette starts (0..1).
     pub vignette_size: f32,
     pub vignette_strength: f32,
     /// Full screen heights per second the bright roll bar travels; 0 = off.
@@ -316,7 +316,7 @@ mod tests {
     use eframe::egui::{pos2, vec2};
 
     #[test]
-    fn centre_is_fixed_and_zero_is_identity() {
+    fn center_is_fixed_and_zero_is_identity() {
         let c = barrel([0.5, 0.5], 0.3);
         assert!((c[0] - 0.5).abs() < 1e-6 && (c[1] - 0.5).abs() < 1e-6);
         assert_eq!(barrel([0.2, 0.9], 0.0), [0.2, 0.9]);
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn pointer_is_untouched_without_distortion_and_at_the_centre() {
+    fn pointer_is_untouched_without_distortion_and_at_the_center() {
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
         assert_eq!(remap_pointer(pos2(123.0, 45.0), screen, 0.0), pos2(123.0, 45.0));
         let mid = remap_pointer(pos2(400.0, 300.0), screen, 0.3);

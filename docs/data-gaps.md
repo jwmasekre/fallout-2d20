@@ -153,7 +153,7 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Cazador and Gecko DR are dashes; Hermit Crab Poison DR and Guns / Other are dashes. Honey Beast DR has no "(All)".
   - Angler Spit TN 14 (Body 9 + Guns 5), Bite 13 (9 + 4); Gulper Bite / Slam TN 15 (8 + 5 = 13); Cave Cricket Piercer TN 12 (7 + 3 = 10); Radrat Bite TN 10 (7 + 3); Scorchbeast Wing Strike TN 15 (11 + 4); Matriarch Heavy Object TN 15 (12 + 5 = 17).
 - **Wanderer's Guide part 2 (0033)**, entered as printed:
-  - Vengeful Mothman is labelled "Major Character" with a creature (BODY / MIND) block: stored as a creature with that rank. Wise Mothman's melee bonus is printed 0; Colonel Gutsy's 2 (STR 8 gives +1).
+  - Vengeful Mothman is labeled "Major Character" with a creature (BODY / MIND) block: stored as a creature with that rank. Wise Mothman's melee bonus is printed 0; Colonel Gutsy's 2 (STR 8 gives +1).
   - Cyberdog DR has no "(All)"; Mega Sloth Mind 4 with Rad. DR 9.
   - Grafton Monster Sticky Tar / Heavy Object TN 9 (Body 9 + Guns -); Mega Sloth Claw TN 15 (10 + 5), Dirt Throw 13 (10 + 3); Wendigo Scream TN 15 (11 + 4), Claws 16 (11 + 5); Snallygaster TN 12 (8 + 4); Wise Mothman TN 15 (PER 10 + 5); Colonel Gutsy Buzzsaw 12 (8 + 4), Laser 15 (10 + 5), Flamer 11 (END 7 + 4).
 - **Wanderer's Guide part 3 (0034)**:
@@ -175,7 +175,7 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Repeats: Mirage Security Guard (twice, same), Children of Atom Soldier (twice: Rad. DR 3 with Rad Resistant, or Immune with Immunities; the second is an option), Children of Atom Fanatic (Shotgun, luck printed "-" here and 3 in 0036), Minuteman Rifleman (luck 3 here, "-" in 0036).
   - Copy slips kept as printed: Radiod Freak's Immunities says "The brahmin"; the Super Mutant's ability names Thrash; Shock Trooper has Rad. DR Immune but Rad Resistant says DR 5.
   - Memorial Battle Armor Plating stays a note on the Mister Gutsy Patriot (your call).
-  - Gigapede is labelled "Legendary Character" with a creature block; Radiod Freak Forked Tongue TN 7 (Body 8 + 3 = 11); Sister Dawn Debris Throw TN 12 (Guns -).
+  - Gigapede is labeled "Legendary Character" with a creature block; Radiod Freak Forked Tongue TN 7 (Body 8 + 3 = 11); Sister Dawn Debris Throw TN 12 (Guns -).
 - **Winter of Atom part 3 (0038)**: The Last Son of Atom's overall Phys. / Energy DR is stored as the torso's (11 / 9) with the rest by location; the Berserker has Rad. DR 5 (All) with Rad Resistant (DR 5).
 - **New Vegas (0039)**:
   - Not added again: Caesar and Legate Lanius (same as the Wanderer's Guide), Craig Boone (same as the Settler's Guide, plus 6+3CD .308 rounds).

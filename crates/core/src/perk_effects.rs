@@ -86,7 +86,7 @@ fn is_metal(piece: &ApparelPiece) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Defences {
+pub struct Defenses {
     /// Damage resistance on each limb: what is worn plus the perks.
     pub limbs: BTreeMap<Limb, Resistance>,
     /// Poison resistance (the same everywhere).
@@ -96,7 +96,7 @@ pub struct Defences {
 /// Resistances on every limb and against poison, with every perk counted:
 /// the base ones from `derived` (applied to every limb), the ones that
 /// depend on hp, junk or what is worn, and the apparel itself.
-pub fn defences(f: &CharacterFacts, worn: &[ApparelPiece]) -> Defences {
+pub fn defenses(f: &CharacterFacts, worn: &[ApparelPiece]) -> Defenses {
     let eff = effective_facts(f);
     let base: DamageResistance = crate::derived::base_damage_resistance(&eff);
     let kind = f.kind();
@@ -171,7 +171,7 @@ pub fn defences(f: &CharacterFacts, worn: &[ApparelPiece]) -> Defences {
             }
         }
     }
-    Defences { limbs, poison }
+    Defenses { limbs, poison }
 }
 
 // ---------------------------------------------------------------- weapons
@@ -403,7 +403,7 @@ mod tests {
         f.current_health = Some(2);
         let w = gun("10mm Pistol", SMALL_GUNS, 2, false);
         assert_eq!(weapon_bonus(&f, &w).extra_cd, 2);
-        let d = defences(&f, &[piece(1, "Vest", ApparelKind::Armor, &[Limb::Torso])]);
+        let d = defenses(&f, &[piece(1, "Vest", ApparelKind::Armor, &[Limb::Torso])]);
         assert_eq!(d.limbs[&Limb::Torso].physical, 1 + 2);
         assert_eq!(d.limbs[&Limb::Head].energy, 2);
     }
@@ -412,11 +412,11 @@ mod tests {
     fn junk_shield_counts_fives_up_to_its_rank() {
         let mut f = facts(&[(perk::JUNK_SHIELD, 2)]);
         f.junk = 12;
-        assert_eq!(defences(&f, &[]).limbs[&Limb::Torso].physical, 2);
+        assert_eq!(defenses(&f, &[]).limbs[&Limb::Torso].physical, 2);
         f.junk = 7;
-        assert_eq!(defences(&f, &[]).limbs[&Limb::Torso].energy, 1);
+        assert_eq!(defenses(&f, &[]).limbs[&Limb::Torso].energy, 1);
         f.junk = 4;
-        assert_eq!(defences(&f, &[]).limbs[&Limb::Torso].physical, 0);
+        assert_eq!(defenses(&f, &[]).limbs[&Limb::Torso].physical, 0);
     }
 
     #[test]
@@ -434,10 +434,10 @@ mod tests {
         let all = [Limb::Head, Limb::LeftArm, Limb::RightArm, Limb::Torso, Limb::LeftLeg, Limb::RightLeg];
         let partial = [piece(1, "Armor", ApparelKind::Armor, &all[1..])];
         assert!(!full_armor_set(&partial, &f));
-        assert_eq!(defences(&f, &partial).poison, 0);
+        assert_eq!(defenses(&f, &partial).poison, 0);
         let full = [piece(1, "Armor", ApparelKind::Armor, &all[1..]), piece(2, "Helmet", ApparelKind::Headgear, &[Limb::Head])];
         assert!(full_armor_set(&full, &f));
-        let d = defences(&f, &full);
+        let d = defenses(&f, &full);
         assert_eq!(d.poison, 8);
         assert_eq!(d.limbs[&Limb::Torso].physical, 1 + 2);
         // clothing does not count
@@ -449,13 +449,13 @@ mod tests {
     fn in_shining_armor_follows_the_piece() {
         let f1 = facts(&[(perk::IN_SHINING_ARMOR, 1)]);
         let worn = [piece(1, "Metal Torso", ApparelKind::Armor, &[Limb::Torso])];
-        let d = defences(&f1, &worn);
+        let d = defenses(&f1, &worn);
         assert_eq!(d.limbs[&Limb::Torso].energy, 1 + 2);
         assert_eq!(d.limbs[&Limb::Head].energy, 0);
         let f2 = facts(&[(perk::IN_SHINING_ARMOR, 2)]);
         let worn = [piece(2, "Sunglasses", ApparelKind::Headgear, &[Limb::Head])];
-        assert_eq!(defences(&f2, &worn).limbs[&Limb::Head].energy, 1 + 1);
-        assert_eq!(defences(&f1, &worn).limbs[&Limb::Head].energy, 1);
+        assert_eq!(defenses(&f2, &worn).limbs[&Limb::Head].energy, 1 + 1);
+        assert_eq!(defenses(&f1, &worn).limbs[&Limb::Head].energy, 1);
     }
 
     #[test]

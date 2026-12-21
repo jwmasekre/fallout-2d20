@@ -443,7 +443,7 @@ fn list_header(ui: &mut egui::Ui, [n, l, r, b]: [usize; 4]) {
 }
 
 /// A row of header cells over a row of values, each column as wide as its
-/// widest text and the values centred under the headers (like the book's
+/// widest text and the values centered under the headers (like the book's
 /// stat tables).
 fn stat_table(ui: &mut egui::Ui, id: &str, headers: &[&str], values: &[String]) {
     let widths: Vec<usize> = headers

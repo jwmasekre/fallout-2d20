@@ -148,12 +148,12 @@ impl App {
         } else {
             format!("the {} theme", self.settings.theme.label())
         };
-        out.push(Item::act(format!("  colours: {colors}"), MenuAct::Colors));
+        out.push(Item::act(format!("  colors: {colors}"), MenuAct::Colors));
         out.push(Item::act("  quit", MenuAct::Quit));
         out.push(Item::blank());
         out.push(Item::styled(self.db_line(), ui::dim()));
         out.extend(ui::para(
-            "colours switches between the GUI's theme (picked in the GUI) and the terminal's own colours. \
+            "colors switches between the GUI's theme (picked in the GUI) and the terminal's own colors. \
              Managing parties, players and campaigns, the NPC codex and hosting stay in the GUI.",
             80,
             0,

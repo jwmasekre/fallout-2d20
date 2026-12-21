@@ -41,7 +41,7 @@ loads rows and builds a `CharacterFacts`; frontends call into it.
 
 ## Perks (0.1.5)
 
-* `perks::perk_kind` recognises the five perks that need a decision;
+* `perks::perk_kind` recognizes the five perks that need a decision;
   `invalid_taken` lists taken perks that no longer qualify
 * `SkillPlan` gained Tag! slots (`add_perk_tag`, `remove_last_perk_tag`),
   Skilled selections (`add_skilled`, `remove_skilled`) and `set_intelligence`
@@ -86,10 +86,10 @@ toolchain. Run `cargo test -p fallout_core` and send me any errors.
 Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat additions stay in `derived.rs`.
 - `CharacterFacts` gained `current_health: Option<i32>` (None = full) and `junk: u32`.
 - `effective_facts`: Adrenaline Rush sets STR to 10 while current hp < max hp. Sheet and weapon table use it.
-- `defences(facts, worn)`: per-limb P/E/R = apparel + base perk DR + Nerd Rage (hp < 1/4 max, +rank P and E) + Junk Shield (min(rank, junk/5)) + Ironclad (full set) + In Shining Armor; poison adds Funky Duds 5/8/10 (full set).
+- `defenses(facts, worn)`: per-limb P/E/R = apparel + base perk DR + Nerd Rage (hp < 1/4 max, +rank P and E) + Junk Shield (min(rank, junk/5)) + Ironclad (full set) + In Shining Armor; poison adds Funky Duds 5/8/10 (full set).
 - "Full set" = every limb the character has is covered by worn armor, headgear, robot armor or power armor.
 - In Shining Armor: "Metal ..." pieces +2 energy on the limbs they cover (rank 1); eyewear named sunglasses/glasses/goggles/shades +1 energy on the head (rank 2). Perk id 200 is not in the supplied db.
-- `weapon_bonus(facts, WeaponInfo)`: extra CD, vicious, piercing, rate, remove-unreliable. Iron Fist's rank-1 die is in `derived` already. Rifleman gives +rank CD, and at rank 2 also +1 piercing. Gunslinger/Rifleman are guns only. Fire and bladed weapons are recognised by name.
+- `weapon_bonus(facts, WeaponInfo)`: extra CD, vicious, piercing, rate, remove-unreliable. Iron Fist's rank-1 die is in `derived` already. Rifleman gives +rank CD, and at rank 2 also +1 piercing. Gunslinger/Rifleman are guns only. Fire and bladed weapons are recognized by name.
 - Junk weighs `JUNK_WEIGHT` (2) each, halved (rounded up) by Pack Rat.
 
 ## Forced origin traits (0.7.0)

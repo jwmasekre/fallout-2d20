@@ -108,7 +108,7 @@ pub fn pad_right(text: &str, width: usize) -> String {
     text.lines().map(|l| format!("{l:>width$}")).collect::<Vec<_>>().join("\n")
 }
 
-/// Each line padded on both sides to `width` characters (centred).
+/// Each line padded on both sides to `width` characters (centered).
 pub fn pad_center(text: &str, width: usize) -> String {
     text.lines().map(|l| format!("{l:^width$}")).collect::<Vec<_>>().join("\n")
 }
@@ -131,7 +131,7 @@ pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, St
         return;
     }
     let [name_w, weight_w, last_w] = inv_widths(ui);
-    // weight and quantity right-aligned, "eq?" centred
+    // weight and quantity right-aligned, "eq?" centered
     let ww = text_width(rows.iter().map(|r| r.1.as_str()).chain(["wgt"]));
     let lw = text_width(rows.iter().map(|r| r.2.as_str()).chain([third]));
     let last_cell = |t: &str| if third == "eq?" { pad_center(t, lw) } else { pad_right(t, lw) };
@@ -162,7 +162,7 @@ pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, St
     });
 }
 
-/// A line of widgets centred in the space available. egui cannot centre a
+/// A line of widgets centered in the space available. egui cannot center a
 /// row of mixed widgets directly, so the width the row took last frame is
 /// remembered and the next frame is padded by half of what is left over.
 pub fn centered_row(ui: &mut egui::Ui, id: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
@@ -183,7 +183,7 @@ pub fn centered_row(ui: &mut egui::Ui, id: &str, add_contents: impl FnOnce(&mut 
     }
 }
 
-/// A button with the text and background colours swapped, for the main
+/// A button with the text and background colors swapped, for the main
 /// navigation buttons so they stand out from the page.
 pub fn inverted(ui: &egui::Ui, text: impl Into<String>) -> egui::Button<'static> {
     let visuals = ui.visuals();
@@ -191,7 +191,7 @@ pub fn inverted(ui: &egui::Ui, text: impl Into<String>) -> egui::Button<'static>
         .fill(visuals.strong_text_color())
 }
 
-/// Header text for tables: the text and background colours swapped, so the
+/// Header text for tables: the text and background colors swapped, so the
 /// header row stands out from the rows below.
 pub fn header(ui: &egui::Ui, text: &str) -> egui::RichText {
     let visuals = ui.visuals();

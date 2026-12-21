@@ -26,7 +26,7 @@ pub struct Settings {
     pub font_size: f32,
     /// Use the operating system's title bar instead of the app's own.
     pub native_titlebar: bool,
-    /// The terminal version uses the terminal's own colours instead of the
+    /// The terminal version uses the terminal's own colors instead of the
     /// theme's (2.7.0).
     pub tui_terminal_colors: bool,
 }

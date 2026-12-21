@@ -654,7 +654,7 @@ fn review_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_nee
 
 /// Levelling up: the filter boxes, the tint key, and every perk the
 /// filters let through as a tinted card. Takeable perks have a radio button
-/// to choose them; the rest are greyed out with the reasons on hover. Each
+/// to choose them; the rest are grayed out with the reasons on hover. Each
 /// card has a flag / unflag button.
 fn perk_cards(
     ui: &mut egui::Ui,

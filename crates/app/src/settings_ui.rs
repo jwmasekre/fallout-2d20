@@ -81,7 +81,7 @@ pub fn show(
     reconnect
 }
 
-/// Colour pickers for the custom theme, plus named palettes to save and load.
+/// Color pickers for the custom theme, plus named palettes to save and load.
 pub fn palette_window(ctx: &egui::Context, open: &mut bool, settings: &mut Settings, name: &mut String) {
     egui::Window::new("custom palette")
         .open(open)

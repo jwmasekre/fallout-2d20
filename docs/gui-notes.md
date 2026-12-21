@@ -364,7 +364,7 @@ what you see.
 ## Reactive layout (0.6.3)
 - `layout.rs`: `columns_that_fit(ui, min_px, max)` says how many columns of at least `min_px` layout pixels fit the width left (scaled by the font size). `column_count_for` is the pure, tested version.
 - Sheet: skills and combat sit side by side from ~700 px of room and stack below that; perks use 1 to 3 columns of ~420 px. The top bar's theme radios switch to a dropdown below a font-scaled 780 px.
-- Rehoming (0.6.2) was dropped: the module layout is already organised by page.
+- Rehoming (0.6.2) was dropped: the module layout is already organized by page.
 - Not done: a width cap/centering for very wide windows; the other pages already flow with the window. Window minimum stays 800x600.
 
 ### 0.6.3 fixes
@@ -382,9 +382,9 @@ what you see.
 ## UI/UX cleanup (0.7.0)
 - File dialogs: `files.rs` wraps `rfd` (system dialogs; the desktop portal on Linux). "browse..." buttons beside the database and font paths (settings), the import path, the export path and the CSV path. Typing a path still works.
 - Title bar: the OS bar is off by default (`with_decorations(false)` from the saved setting). `topbar::titlebar` draws a drag area (double-click maximizes) and minimize / maximize / close. The "system title bar" checkbox in the top bar switches live and is saved (`native_titlebar`). Windows resizes undecorated windows from the edges; on Linux, use the system title bar if edge-resizing does not work.
-- Content editor: removed in favour of the NPC codex (the database is edited through migrations now).
-- NPC codex (`npc_page.rs`, main menu "npc codex"): filters on top (search on name, keyword or family; book; creatures / characters; level range; clear), the list on the left (header kept above its scroll area, one padded monospace line per row, no book column (the filter and the stat block show it), as wide as its rows up to half the page) and the selected stat block on the right, laid out like the book: name, level line, book, description, the family's intro in an "about ..." expander, BODY/MIND/MELEE/GUNS/OTHER or SPECIAL plus skills (* tag), HP/INITIATIVE/DEFENSE, CARRY WEIGHT/MELEE BONUS/LUCK POINTS, the four DRs (by location, wrapped to 12 characters), attacks, special abilities, optional rules, inventory. Stat tables pad each column to its widest text and centre values under the headers.
-- Perk cards are tinted: taken (green), eligible (blue), eligible with no picks left (amber), not eligible or book off (grey), taken but no longer qualifies (red); flagged cards get an amber outline. A key sits above the list.
+- Content editor: removed in favor of the NPC codex (the database is edited through migrations now).
+- NPC codex (`npc_page.rs`, main menu "npc codex"): filters on top (search on name, keyword or family; book; creatures / characters; level range; clear), the list on the left (header kept above its scroll area, one padded monospace line per row, no book column (the filter and the stat block show it), as wide as its rows up to half the page) and the selected stat block on the right, laid out like the book: name, level line, book, description, the family's intro in an "about ..." expander, BODY/MIND/MELEE/GUNS/OTHER or SPECIAL plus skills (* tag), HP/INITIATIVE/DEFENSE, CARRY WEIGHT/MELEE BONUS/LUCK POINTS, the four DRs (by location, wrapped to 12 characters), attacks, special abilities, optional rules, inventory. Stat tables pad each column to its widest text and center values under the headers.
+- Perk cards are tinted: taken (green), eligible (blue), eligible with no picks left (amber), not eligible or book off (gray), taken but no longer qualifies (red); flagged cards get an amber outline. A key sits above the list.
 - Descriptions: `/n` and a literal backslash-n become line breaks (`fallout_core::fix_newlines`, applied when descriptions are loaded). `/n` followed by a letter or digit is left alone ("and/not").
 - Stat calculation and review: derived stats / identity use `widgets::pairs_grid` (two or more columns); SPECIAL is one wrapped line (`special_strip`); stats shows skills and perks side by side (stacked when narrow), taken perks as expanders in two or more columns; review lists the worn apparel next to each limb and follows the sheet's order and form for inventory (tables per category), traits (expanders) and perks (expanders in columns).
 
@@ -398,25 +398,25 @@ what you see.
 - Perk card tints are about half as strong.
 
 ## Sheet alignment (0.7.2)
-- Header is three zones per line: name (with the back button) / xp and level / export on line one; party / xp to next and add-remove xp / notes on line two. The middle zone uses `widgets::centered_row`, which centres a row of mixed widgets using the width it took last frame.
-- Luck points follow LCK on the SPECIAL line. Skills get a fixed ~260 px slice; combat gets the rest. DR block lines are centred.
+- Header is three zones per line: name (with the back button) / xp and level / export on line one; party / xp to next and add-remove xp / notes on line two. The middle zone uses `widgets::centered_row`, which centers a row of mixed widgets using the width it took last frame.
+- Luck points follow LCK on the SPECIAL line. Skills get a fixed ~260 px slice; combat gets the rest. DR block lines are centered.
 - Inventory tables (and the equip tables) share column widths (`widgets::inv_widths`, `fixed_cell`) so name, weight and last columns line up across tables.
 - The add/remove items dialog groups apparel by type (armor, power armor, robot armor, headgear, outfit, clothing, dog armor), in both the carried list and the add list.
 
 ### 0.7.3 fixes
-- Identity block: a right-to-left layout with centred alignment placed directly in a column takes the column's whole remaining height and centres in it, which pushed export halfway down the window. The right zones are now a one-row `horizontal` first. The close button is back at the top right with a fixed width; notes is offset by that width so it lines up with export.
-- Combat stats use the same `ui.columns(3)` as the DR blocks, each value centred, so they sit over the block columns.
+- Identity block: a right-to-left layout with centered alignment placed directly in a column takes the column's whole remaining height and centers in it, which pushed export halfway down the window. The right zones are now a one-row `horizontal` first. The close button is back at the top right with a fixed width; notes is offset by that width so it lines up with export.
+- Combat stats use the same `ui.columns(3)` as the DR blocks, each value centered, so they sit over the block columns.
 - 0.7.4: `fixed_cell` is a `horizontal` with a minimum width. The earlier version allocated a zero-height box, which clipped labels and made inventory rows uneven.
 
 ## Notes round (0.7.5)
-- Creation: the bottom navigation buttons use `widgets::inverted` (text and background colours swapped).
+- Creation: the bottom navigation buttons use `widgets::inverted` (text and background colors swapped).
 - Stat calculation: derived stats in the order max health, defense, initiative, melee damage, damage resistance (one line: `Ph: X  En: X  Rd: X  Po: X`), max carry weight, max luck points. Skills get a ~320 px slice and perks the rest.
 - Perk descriptions put each rank on its own line (`render_description`), on stat calculation, review and the sheet.
 - Weapons: mods are applied by `fallout_core::weapon_mods` before perks (damage set/add, rate, range steps C-M-L-X, damage type, ammo, gain/lose effects and qualities sorted by the `dam_effects` and `qualities` names, anything else kept as a note shown with the qualities). The weapon name carries the mods' prefixes; hovering it lists the mods. Values fill the "X" in names such as "Piercing X".
-- Sheet: origin, background and notes share a three-column line; the notes text shows under the notes button. Junk is one line: `junk: [-] X [+] common | ... uncommon | ... rare`. Table header rows use `widgets::header` (inverted colours) in the inventory and weapons tables and the skills table. Skills are one monospace line each, the name padded to the rank with dots.
+- Sheet: origin, background and notes share a three-column line; the notes text shows under the notes button. Junk is one line: `junk: [-] X [+] common | ... uncommon | ... rare`. Table header rows use `widgets::header` (inverted colors) in the inventory and weapons tables and the skills table. Skills are one monospace line each, the name padded to the rank with dots.
 
 ## 0.7.7
-- Stat calculation: the resistance line is labelled `DR`, immune shows as `imm`.
+- Stat calculation: the resistance line is labeled `DR`, immune shows as `imm`.
 - Sheet: the notes button is back on the second header line; the notes open as an expander under it, at the right of the origin / background line. Skill lines have a space after the tag column (`* Small Guns........3`).
 - Weapons table: skills as two letters (At, BG, EW, Ex, MW, SG, Th, Un), tagged column `T` with `*`, melee/unarmed bonus folded into the dice (`3 CD +2` -> `5 CD`), range as R/C/M/L/X, qualities wrapped between names at 16 characters (`wrap_list`). Rules-text mod effects show only in the weapon name's tooltip.
 
@@ -453,7 +453,7 @@ what you see.
 - 1.8.0: apparel tables: a frame row has "get in" / "get out" in place of [x] and a "pieces" button (`gear_windows::frame_window`: the six locations with piece, DR, health, take off; inventory pieces by location with put on / swap in); a piece on a frame shows "on frame" and can't be worn on its own. Every weapon and non-frame apparel row has a "legendary" button (`legendary_window`: current effect with remove, fitting effects with set / swap, search). Legendary names go in front of the item name; the effect is in the hover text.
 - 1.8.1: needs steppers: "+" is better (food, drink, rest). Picking a disease shows its effect before applying. Weapons table buttons are "M" (mods) and "L" (legendary). Legendary window: "roll (1 in N)" picks evenly among the effects that fit, then "set". Get in checks `can_wear_power_armor` (the old per-piece check refused all power armor, so get in never happened); refusals show in the frame window. Addiction prompt: immune characters get no roll, Chem Resistant rolls fewer dice, Blood Cleanser offers one re-roll; alcohol asks for drinks this session. Party Boy/Girl heals 2 HP per alcoholic drink. Cure-all consumables clear curable addictions; Chem Suppressant opens the addictions window to cure one. Fatigue counts Sludge Lung.
 - 1.8.2: frame window: health now / max per piece with damage (-) and repair (+), "repair all", broken pieces marked. Weapon legendary effects that always apply change the weapons table's numbers.
-- 1.8.3: tables say `wgt`, `qty`, `eq?`; the font is monospaced, so columns are aligned by padding (`widgets::pad_right` / `pad_center` / `text_width`): weight, quantity, TN, damage, rate and range right-aligned; skill, T, type and equipped centred. Weapon effects wrap at 12 characters. A power armor piece on a frame shows a greyed-out box (ticked while the frame is worn). In power armor, each DR block shows the frame's piece with its health and -/+ (damage / repair). Notes editor is 20 rows by up to 960 px. Inventory: a "two columns" box next to add / remove items puts apparel in its own column (kept in egui memory); `inv_widths` narrows the name column to fit. The sheet scroll sticks to the bottom when something below grows. Level up: the perk step has the perk page's filters (starting with "only eligible"), tint key, tinted cards (radio to choose; greyed with reasons otherwise) and flag / unflag (saved at once, `Db::set_flagged`). Using a chem the character is already addicted to (that kind) skips the roll; a disease already had can't be caught again (UI and `add_disease`).
+- 1.8.3: tables say `wgt`, `qty`, `eq?`; the font is monospaced, so columns are aligned by padding (`widgets::pad_right` / `pad_center` / `text_width`): weight, quantity, TN, damage, rate and range right-aligned; skill, T, type and equipped centered. Weapon effects wrap at 12 characters. A power armor piece on a frame shows a grayed-out box (ticked while the frame is worn). In power armor, each DR block shows the frame's piece with its health and -/+ (damage / repair). Notes editor is 20 rows by up to 960 px. Inventory: a "two columns" box next to add / remove items puts apparel in its own column (kept in egui memory); `inv_widths` narrows the name column to fit. The sheet scroll sticks to the bottom when something below grows. Level up: the perk step has the perk page's filters (starting with "only eligible"), tint key, tinted cards (radio to choose; grayed with reasons otherwise) and flag / unflag (saved at once, `Db::set_flagged`). Using a chem the character is already addicted to (that kind) skips the roll; a disease already had can't be caught again (UI and `add_disease`).
 - 1.8.4: clicking the health number (character, a power armor piece on a DR block or in the frame window) opens an add / remove box (`SheetDialog::Health` / `PieceHealth`, `health_box`). Table cells get the header's one-space margins (`widgets::cell`) so values sit under the header text; `[x]` and the eq? buttons are nudged to match (`button_offset`); column widths come from the font's character width (`char_width`, `button_width`), so "get out" no longer widens a table. Equipment tables have two fixed button columns (mods / pieces, legendary) and the weapons table keeps M's place, so buttons line up across tables. The sheet follows its bottom itself (only when it was at the bottom and has grown; egui's stick_to_bottom also jumped a newly opened sheet to the end). Checked on screen in a virtual display.
 - 2.0.1: no console window in release builds (`windows_subsystem`). `settings::resolve`: a relative database or font path is looked for next to the program, then in the folder it was started from (`Settings::db_file`); checked by starting the release build from another folder.
 
@@ -475,7 +475,7 @@ what you see.
 ## Terminal version (2.7.0)
 
 - `crates/app/src/tui/`: `mod.rs` (start-up, menu, character list, the
-  console on Windows, opening it from the GUI), `ui.rs` (colours, the row
+  console on Windows, opening it from the GUI), `ui.rs` (colors, the row
   list with cursor and detail pane, pickers, text prompts, checklists).
 - Each page is a child module of the GUI page it mirrors (`#[path]` into
   `tui/`): `creation::tui` (page_creation.rs), `special_page::tui`,
@@ -484,9 +484,18 @@ what you see.
   checks and save calls; nothing about the rules is written twice.
 - `Creation::load_sheet` and `Creation::sheet_facts` were split out of
   `sheet_ui` so both front ends load and read the sheet the same way.
-- Colours: `Look::from_palette` (the active theme) or `Look::terminal`
-  (named ANSI colours, reverse video for the cursor), by
+- Colors: `Look::from_palette` (the active theme) or `Look::terminal`
+  (named ANSI colors, reverse video for the cursor), by
   `settings.tui_terminal_colors`.
-- Not in the terminal: GM tools, adding / removing items, mods, legendary
-  effects, power armor pieces, the fatigue / disease / addiction windows
-  (a Chem Suppressant's cure is picked in the terminal).
+- Not in the terminal: GM tools, editing a party NPC's stat block (the NPC
+  builder), and the party's whole NPC roster (the sheet's companion / allies
+  window is there).
+- 2.7.1: the sheet's windows have terminal versions too, each a child of its
+  window module: `items_window::tui` (page_items.rs), `mods_window::tui`
+  (page_mods.rs), `gear_windows::tui` (page_gear.rs: frame and legendary),
+  `conditions_window::tui_conditions` (page_conditions.rs),
+  `party_roster::tui` (page_roster.rs). `Creation::apply_item_action`,
+  `apply_mod_action`, `apply_condition_action`, `apply_gear` and
+  `conditions_view` were split out of the GUI's window functions so both
+  front ends write changes the same way. Returning from a window puts the
+  sheet's cursor back where it was.

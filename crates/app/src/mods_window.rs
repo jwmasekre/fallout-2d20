@@ -412,6 +412,9 @@ pub fn apparel_mods_tooltip(details: &ItemDetails, mod_ids: &[i64]) -> String {
         .join("\n")
 }
 
+#[path = "tui/page_mods.rs"]
+pub(crate) mod tui;
+
 #[cfg(test)]
 mod tests {
     use super::*;

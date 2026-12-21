@@ -39,8 +39,10 @@ CSV, for entering sourcebook material without a separate database tool.
 system file dialogs, keyboard navigation, and a layout that scales with the
 font size and window width.
 
-**Terminal version**: character creation, sheets and level up in a terminal
-(`--tui`, or a hidden key in the GUI), in the theme's colours or the
+**Terminal version**: character creation, the full character sheet (items,
+mods, legendary effects, power armor, conditions, companion and allies) and
+level up in a terminal
+(`--tui`, or a hidden key in the GUI), in the theme's colors or the
 terminal's own.
 
 ## Building
@@ -103,7 +105,7 @@ character sheet and levelling (it shares the database, the rules and the
 settings file with the GUI). From the GUI, press the backquote / tilde key
 on the main menu to open it in a console window of its own. Keys: arrows to
 move, enter to choose, left / right for less / more, tab and shift+tab
-between creation pages, esc to go back. The menu switches its colours
+between creation pages, esc to go back. The menu switches its colors
 between the GUI's theme and the terminal's own.
 
 ## Tests

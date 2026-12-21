@@ -620,3 +620,6 @@ fn mod_slots_page(
         }
     });
 }
+
+#[path = "tui/page_items.rs"]
+pub(crate) mod tui;

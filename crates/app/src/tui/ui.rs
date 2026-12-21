@@ -1,4 +1,4 @@
-//! The pieces every terminal screen is built from: the colours (the GUI
+//! The pieces every terminal screen is built from: the colors (the GUI
 //! theme or the terminal's own), a scrolling list of rows with a cursor and
 //! a detail pane, and the pop-ups (pick one, type something, tick boxes).
 
@@ -13,12 +13,12 @@ use ratatui::Frame;
 
 use crate::theme::Palette;
 
-// ------------------------------------------------------------------ colours
+// ------------------------------------------------------------------ colors
 
-/// The colours a screen is drawn in.
+/// The colors a screen is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
-    /// The terminal's own colours (named ANSI colours and its default
+    /// The terminal's own colors (named ANSI colors and its default
     /// foreground and background) instead of the theme's RGB values.
     pub terminal: bool,
     pub bg: Color,
@@ -497,14 +497,14 @@ impl Cursor {
 
 // ------------------------------------------------------------------- pop-ups
 
-/// A centred box `w` by `h` cells (clamped to the screen).
+/// A centered box `w` by `h` cells (clamped to the screen).
 pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
     let h = h.min(area.height);
     Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
 }
 
-/// Pick one of a list. Greyed options can't be picked.
+/// Pick one of a list. Grayed options can't be picked.
 pub struct Picker {
     pub title: String,
     /// Text over the options.

@@ -542,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn special_perks_are_recognised() {
+    fn special_perks_are_recognized() {
         assert_eq!(perk_kind(ids::perk::INTENSE_TRAINING), PerkKind::IntenseTraining);
         assert_eq!(perk_kind(ids::perk::SKILLED), PerkKind::Skilled);
         assert_eq!(perk_kind(ids::perk::TAG), PerkKind::Tag);

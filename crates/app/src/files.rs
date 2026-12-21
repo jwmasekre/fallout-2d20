@@ -27,12 +27,12 @@ fn base(title: &str, kind: &FileKind, current: &str) -> rfd::FileDialog {
     dialog
 }
 
-/// Asks for an existing file. `None` when the dialog is cancelled.
+/// Asks for an existing file. `None` when the dialog is canceled.
 pub fn pick_file(title: &str, kind: &FileKind, current: &str) -> Option<String> {
     base(title, kind, current).pick_file().map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Asks where to save. `None` when the dialog is cancelled.
+/// Asks where to save. `None` when the dialog is canceled.
 pub fn save_file(title: &str, kind: &FileKind, current: &str) -> Option<String> {
     let mut dialog = base(title, kind, current);
     if let Some(name) = Path::new(current.trim()).file_name() {
