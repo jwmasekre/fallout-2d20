@@ -314,14 +314,14 @@ impl Builder {
                     ui.set_min_size(egui::vec2(editor_width, height));
                     ui.set_max_width(editor_width);
                     egui::ScrollArea::vertical().id_salt("npc_builder_editor").auto_shrink([false, false]).show(ui, |ui| {
-                        ui.set_max_width(editor_width - px(ui, 14.0));
+                        ui.set_max_width((editor_width - px(ui, 14.0)).max(px(ui, 100.0)));
                         self.editor_ui(ui);
                     });
                 },
             );
             ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
             ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), height),
+                egui::vec2(ui.available_width().max(px(ui, 200.0)), height),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     egui::ScrollArea::vertical().id_salt("npc_builder_preview").auto_shrink([false, false]).show(ui, |ui| {

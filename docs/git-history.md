@@ -569,3 +569,10 @@ $ git add -A
 $ git commit -m "2.4.0: encounter tracking"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-20: fix the range panel crash (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "Encounters: range grids scroll sideways; side-by-side columns never get a negative width"
+$ git push origin main
+(brought to your folder with a bundle)

@@ -430,7 +430,7 @@ impl AutomatronPage {
                 ui.set_min_size(egui::vec2(left_w, height));
                 ui.set_max_width(left_w);
                 egui::ScrollArea::vertical().id_salt("auto_left").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.set_max_width(left_w - px(ui, 14.0));
+                    ui.set_max_width((left_w - px(ui, 14.0)).max(px(ui, 100.0)));
                     self.parts_ui(ui);
                     ui.add_space(px(ui, 6.0));
                     requirements_ui(ui, &req);
@@ -438,12 +438,12 @@ impl AutomatronPage {
             });
             ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
             ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), height),
+                egui::vec2(ui.available_width().max(px(ui, 200.0)), height),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     let w = ui.available_width();
                     egui::ScrollArea::vertical().id_salt("auto_right").auto_shrink([false, false]).show(ui, |ui| {
-                        ui.set_max_width(w - px(ui, 14.0));
+                        ui.set_max_width((w - px(ui, 14.0)).max(px(ui, 100.0)));
                         block_ui(ui, &draft.to_block("Automatron"));
                     });
                 },

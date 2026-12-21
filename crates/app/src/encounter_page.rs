@@ -493,7 +493,7 @@ impl Tracker {
                 ui.set_min_size(egui::vec2(left_w, height));
                 ui.set_max_width(left_w);
                 egui::ScrollArea::vertical().id_salt("enc_left").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.set_max_width(left_w - px(ui, 14.0));
+                    ui.set_max_width((left_w - px(ui, 14.0)).max(px(ui, 100.0)));
                     egui::CollapsingHeader::new(header(ui, "ADD TO THE FIGHT"))
                         .id_salt("enc_setup")
                         .open(Some(self.show_setup))
@@ -514,12 +514,12 @@ impl Tracker {
             });
             ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
             ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), height),
+                egui::vec2(ui.available_width().max(px(ui, 200.0)), height),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     let w = ui.available_width();
                     egui::ScrollArea::vertical().id_salt("enc_right").auto_shrink([false, false]).show(ui, |ui| {
-                        ui.set_max_width(w - px(ui, 14.0));
+                        ui.set_max_width((w - px(ui, 14.0)).max(px(ui, 100.0)));
                         self.damage_ui(ui, ctx, &mut ops);
                         ui.add_space(px(ui, 6.0));
                         self.turn_ui(ui, ctx, &mut ops);
@@ -1202,6 +1202,7 @@ impl Tracker {
                 if self.zones.len() >= 2 {
                     ui.label(egui::RichText::new("zones apart").strong());
                 }
+                egui::ScrollArea::horizontal().id_salt("enc_zone_scroll").show(ui, |ui| {
                 egui::Grid::new("enc_zone_grid").spacing([px(ui, 8.0), px(ui, 3.0)]).show(ui, |ui| {
                     ui.label("");
                     for z in &self.zones {
@@ -1233,10 +1234,12 @@ impl Tracker {
                         ui.end_row();
                     }
                 });
+                });
             }
             RangeMode::Pairs => {
                 ui.label(egui::RichText::new("set the range between each pair").weak());
                 let list = self.combatants.clone();
+                egui::ScrollArea::horizontal().id_salt("enc_pair_scroll").show(ui, |ui| {
                 egui::Grid::new("enc_pair_grid").spacing([px(ui, 6.0), px(ui, 3.0)]).show(ui, |ui| {
                     ui.label("");
                     for c in &list {
@@ -1268,6 +1271,7 @@ impl Tracker {
                         }
                         ui.end_row();
                     }
+                });
                 });
             }
         }
