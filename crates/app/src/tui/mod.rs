@@ -21,6 +21,7 @@ use tokio::runtime::Runtime;
 
 use crate::creation::tui::CreationTui;
 use crate::creation::{Creation, Exit};
+use crate::rules_page::tui::RulesTui;
 use crate::settings::Settings;
 use ui::{Cursor, Item, Key, Look};
 
@@ -96,6 +97,8 @@ struct App {
     cursor: Cursor,
     status: Option<String>,
     quit: bool,
+    /// The rules reference, over whatever screen is up (F1).
+    rules: Option<RulesTui>,
 }
 
 impl App {
@@ -104,7 +107,7 @@ impl App {
         let runtime = Runtime::new().expect("tokio runtime");
         let db = connect(&runtime, settings.db_file());
         ui::set_look(look_for(&settings));
-        App { settings, runtime, db, screen: Screen::Menu, cursor: Cursor::default(), status: None, quit: false }
+        App { settings, runtime, db, screen: Screen::Menu, cursor: Cursor::default(), status: None, quit: false, rules: None }
     }
 
     fn go(&mut self, screen: Screen) {
@@ -194,6 +197,16 @@ impl App {
             DbState::Ready(db) => Some(db.clone()),
             _ => None,
         };
+        if let Some(rules) = self.rules.as_mut() {
+            if rules.key(&ev) {
+                self.rules = None;
+            }
+            return;
+        }
+        if ev.code == KeyCode::F(1) {
+            self.rules = Some(RulesTui::new(&self.runtime, db.as_ref()));
+            return;
+        }
         match &mut self.screen {
             Screen::Edit(t) => {
                 if let Some(db) = db.as_ref() {
@@ -300,7 +313,10 @@ impl App {
             Screen::Characters(_) => ("characters".to_string(), "up/down: move   enter: open   esc: back", None),
             Screen::Edit(t) => (t.title(), t.hints(), t.status()),
         };
-        let status = self.status.clone().or(status);
+        let (title, hints, status) = match &self.rules {
+            Some(r) => ("rules".to_string(), r.hints(), None),
+            None => (title, hints, self.status.clone().or(status)),
+        };
         let header = Line::from(vec![
             Span::styled(" FALLOUT 2d20 ", ui::cursor()),
             Span::styled(format!("  {title}"), ui::strong()),
@@ -308,6 +324,11 @@ impl App {
         f.render_widget(Paragraph::new(header).style(ui::base()), parts[0]);
         let body = parts[1];
         match &mut self.screen {
+            _ if self.rules.is_some() => {
+                if let Some(r) = self.rules.as_mut() {
+                    r.draw(f, body);
+                }
+            }
             Screen::Menu => {
                 let items = self.menu_rows();
                 let w = body.width.min(84);
@@ -327,7 +348,10 @@ impl App {
             None => Line::default(),
         };
         f.render_widget(
-            Paragraph::new(vec![status_line, Line::styled(format!(" {hints}"), ui::dim())]).style(ui::base()),
+            Paragraph::new(vec![
+                status_line,
+                Line::styled(format!(" {hints}{}", if self.rules.is_none() { "   F1: rules" } else { "" }), ui::dim()),
+            ]).style(ui::base()),
             parts[2],
         );
     }

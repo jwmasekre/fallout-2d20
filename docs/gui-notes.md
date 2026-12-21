@@ -499,3 +499,10 @@ what you see.
   `conditions_view` were split out of the GUI's window functions so both
   front ends write changes the same way. Returning from a window puts the
   sheet's cursor back where it was.
+
+## Rules reference (3.1.0)
+- `rules_page.rs`, opened with F1 or the top bar's "rules" button. It docks on the right, but always leaves the page 800 px (what pages are made for); with less room it floats, and "own window" makes it a separate viewport. Open / own window are kept in the settings.
+- Search: every typed word must start a word in the entry. A new search looks in all sections.
+- The terminal has the same with F1 over any screen (`tui/page_rules.rs`); house rules are read-only there.
+- Sheet fix: a right-to-left layout at the end of a wrapped row does not wrap, it pushes the whole page wider. The Addictions / Diseases / Fatigue buttons now measure themselves and go to the next line when there's no room; under about 1140 px the xp, companion and notes buttons share one wrapped row.
+- Encounter page: the turn column's range table scrolls sideways and the ammo buttons come first, so both work beside the docked rules.

@@ -88,6 +88,13 @@ pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarStat
             ui.checkbox(&mut settings.native_titlebar, "system title bar")
                 .on_hover_text("on: the operating system draws the title bar and window edges");
             ui.separator();
+            if ui
+                .add(egui::Button::new("rules").selected(settings.rules_open))
+                .on_hover_text("the rules cheat sheet (F1)")
+                .clicked()
+            {
+                settings.rules_open = !settings.rules_open;
+            }
             if ui.button("settings").clicked() {
                 state.settings_open = !state.settings_open;
             }

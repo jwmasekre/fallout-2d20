@@ -632,3 +632,10 @@ $ git add -A
 $ git commit -m "2.7.1: American English spelling; the terminal sheet gets items, mods, legendary, power armor, conditions, allies"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.1.0 rules reference (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.1.0: rules reference (F1) with search, page numbers and house rules; the character sheet fits narrow windows"
+$ git push origin main
+(brought to your folder with a bundle)

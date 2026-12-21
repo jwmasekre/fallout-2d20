@@ -393,38 +393,57 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             });
         });
     });
-    ui.columns(3, |cols| {
-        cols[0].label(v.party);
-        centered_row(&mut cols[1], "xp_next", |ui| {
-            if to_next <= 0 {
-                if ui.button("level up").clicked() {
-                    action = SheetAction::LevelUp;
-                }
-            } else {
-                ui.label(format!("{to_next} xp to next level"));
+    let mut xp_ui = |ui: &mut egui::Ui| {
+        if to_next <= 0 {
+            if ui.button("level up").clicked() {
+                action = SheetAction::LevelUp;
             }
-            if ui.button("add / remove xp").clicked() {
-                action = SheetAction::Xp;
-            }
-            if r.level > 1 && r.xp < xp_for_level(r.level) {
-                if ui.button("de-level").clicked() {
-                    action = SheetAction::DeLevel;
-                }
-            }
-        });
-        cols[2].horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // the width of the close button above, so notes lines up with export
-                ui.add_space(close_w + ui.spacing().item_spacing.x);
-                if ui.button("notes").on_hover_text("add or change notes").clicked() {
-                    action = SheetAction::Notes;
-                }
-                if ui.button("companion / allies").on_hover_text("this character's companion and allies").clicked() {
-                    action = SheetAction::Allies;
-                }
+        } else {
+            ui.label(format!("{to_next} xp to next level"));
+        }
+        if ui.button("add / remove xp").clicked() {
+            action = SheetAction::Xp;
+        }
+        if r.level > 1 && r.xp < xp_for_level(r.level) && ui.button("de-level").clicked() {
+            action = SheetAction::DeLevel;
+        }
+    };
+    let mut notes_clicked = false;
+    let mut allies_clicked = false;
+    let mut notes_button = |ui: &mut egui::Ui| {
+        notes_clicked |= ui.button("notes").on_hover_text("add or change notes").clicked();
+    };
+    let mut allies_button = |ui: &mut egui::Ui| {
+        allies_clicked |= ui.button("companion / allies").on_hover_text("this character's companion and allies").clicked();
+    };
+    // three columns only when the buttons in them fit side by side
+    if crate::layout::columns_that_fit(ui, 380.0, 3) == 3 {
+        ui.columns(3, |cols| {
+            cols[0].label(v.party);
+            centered_row(&mut cols[1], "xp_next", |ui| xp_ui(ui));
+            cols[2].horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // the width of the close button above, so notes lines up with export
+                    ui.add_space(close_w + ui.spacing().item_spacing.x);
+                    notes_button(ui);
+                    allies_button(ui);
+                });
             });
         });
-    });
+    } else {
+        ui.label(v.party);
+        ui.horizontal_wrapped(|ui| {
+            xp_ui(ui);
+            allies_button(ui);
+            notes_button(ui);
+        });
+    }
+    if notes_clicked {
+        action = SheetAction::Notes;
+    }
+    if allies_clicked {
+        action = SheetAction::Allies;
+    }
     if let Some(note) = v.note {
         ui.colored_label(egui::Color32::from_rgb(255, 190, 80), note);
     }
@@ -470,24 +489,35 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         if let Some(d) = delta {
             action = SheetAction::Luck(d);
         }
-        // addictions, diseases and fatigue, on the right
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let fatigue = r.needs.total_fatigue() + v.facts.conditions.fatigue;
-            if ui
-                .button(format!("Fatigue: {fatigue}"))
-                .on_hover_text("hunger, thirst, sleep and exposure")
-                .clicked()
-            {
-                action = SheetAction::OpenFatigue;
+        // addictions, diseases and fatigue: on the right, or wrapped onto the
+        // next line when there is no room (a right-to-left layout would push
+        // the whole page wider than its window)
+        let fatigue = r.needs.total_fatigue() + v.facts.conditions.fatigue;
+        let addictions = fallout_db::addictions_by_type(v.conditions, &r.addictions).len();
+        let buttons = [
+            (format!("Fatigue: {fatigue}"), "hunger, thirst, sleep and exposure", SheetAction::OpenFatigue),
+            (format!("Diseases: {}", r.diseases.len()), "", SheetAction::OpenDiseases),
+            (format!("Addictions: {addictions}"), "", SheetAction::OpenAddictions),
+        ];
+        let needed: f32 =
+            buttons.iter().map(|(t, ..)| crate::widgets::button_width(ui, t.len() + 1) + ui.spacing().item_spacing.x).sum();
+        let mut condition_button = |ui: &mut egui::Ui, (text, hover, open): (String, &str, SheetAction)| {
+            let mut button = ui.button(text);
+            if !hover.is_empty() {
+                button = button.on_hover_text(hover);
             }
-            if ui.button(format!("Diseases: {}", r.diseases.len())).clicked() {
-                action = SheetAction::OpenDiseases;
+            if button.clicked() {
+                action = open;
             }
-            let addictions = fallout_db::addictions_by_type(v.conditions, &r.addictions).len();
-            if ui.button(format!("Addictions: {addictions}")).clicked() {
-                action = SheetAction::OpenAddictions;
-            }
-        });
+        };
+        if ui.available_size_before_wrap().x >= needed {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                buttons.into_iter().for_each(|b| condition_button(ui, b));
+            });
+        } else {
+            ui.end_row();
+            buttons.into_iter().rev().for_each(|b| condition_button(ui, b));
+        }
     });
     if adrenaline_active(v.facts) {
         ui.label(egui::RichText::new("* adrenaline rush: strength counts as 10 while hurt").weak());

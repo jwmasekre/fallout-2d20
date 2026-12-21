@@ -496,7 +496,7 @@ impl Tracker {
         }
         ui.separator();
         let height = (ui.available_height() - px(ui, 6.0)).max(px(ui, 200.0));
-        let left_w = (ui.available_width() * 0.5).max(px(ui, 420.0));
+        let left_w = (ui.available_width() * 0.45).max(px(ui, 420.0));
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(egui::vec2(left_w, height), egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.set_min_size(egui::vec2(left_w, height));
@@ -1115,10 +1115,8 @@ impl Tracker {
                 .collect();
             if !rows.is_empty() {
                 ui.label(egui::RichText::new("ammo").strong());
-                egui::Grid::new(("enc_ammo", &c.id)).num_columns(4).spacing([px(ui, 8.0), px(ui, 2.0)]).show(ui, |ui| {
+                egui::Grid::new(("enc_ammo", &c.id)).num_columns(2).spacing([px(ui, 8.0), px(ui, 2.0)]).show(ui, |ui| {
                     for (weapon, ammo, name, qty, rate) in rows {
-                        ui.label(weapon);
-                        ui.label(format!("{name}: {qty}"));
                         ui.horizontal(|ui| {
                             if ui.small_button("-1").on_hover_text("one shot").clicked() {
                                 ops.push(Op::Ammo(c.id.clone(), ammo, -1));
@@ -1130,6 +1128,8 @@ impl Tracker {
                                 ops.push(Op::Ammo(c.id.clone(), ammo, 1));
                             }
                         });
+                        // thrown weapons are their own ammo
+                        ui.label(if name == weapon { format!("{weapon}: {qty}") } else { format!("{weapon} ({name}: {qty})") });
                         ui.end_row();
                     }
                 });
@@ -1140,32 +1140,35 @@ impl Tracker {
         let others: Vec<Combatant> = self.combatants.iter().filter(|o| o.id != c.id).cloned().collect();
         if !others.is_empty() {
             ui.label(egui::RichText::new("range").strong());
-            egui::Grid::new(("enc_turn_range", &c.id)).striped(true).spacing([px(ui, 10.0), px(ui, 2.0)]).show(ui, |ui| {
-                ui.label(header(ui, "to"));
-                ui.label(header(ui, "range"));
-                for (w, b) in &weapons {
-                    ui.label(header(ui, &format!("{w} ({})", b.letter())));
-                }
-                ui.end_row();
-                for o in &others {
-                    party_mark(ui, is_party(o), |ui| ui.label(o.name.as_str()));
-                    match self.ranges.between(self.enc.range_mode, &c, o) {
-                        Some(b) => {
-                            ui.label(b.name());
-                            for (_, wb) in &weapons {
-                                let d = fallout_core::combat::range_difficulty(b, *wb);
-                                ui.label(if d == 0 { "+0".to_string() } else { format!("+{d}") });
-                            }
-                        }
-                        None => {
-                            ui.label(egui::RichText::new("?").weak());
-                            for _ in &weapons {
-                                ui.label("");
-                            }
-                        }
+            // scrolls sideways rather than stretching the column
+            egui::ScrollArea::horizontal().id_salt("enc_turn_range_scroll").show(ui, |ui| {
+                egui::Grid::new(("enc_turn_range", &c.id)).striped(true).spacing([px(ui, 10.0), px(ui, 2.0)]).show(ui, |ui| {
+                    ui.label(header(ui, "to"));
+                    ui.label(header(ui, "range"));
+                    for (w, b) in &weapons {
+                        ui.label(header(ui, &format!("{w} ({})", b.letter())));
                     }
                     ui.end_row();
-                }
+                    for o in &others {
+                        party_mark(ui, is_party(o), |ui| ui.label(o.name.as_str()));
+                        match self.ranges.between(self.enc.range_mode, &c, o) {
+                            Some(b) => {
+                                ui.label(b.name());
+                                for (_, wb) in &weapons {
+                                    let d = fallout_core::combat::range_difficulty(b, *wb);
+                                    ui.label(if d == 0 { "+0".to_string() } else { format!("+{d}") });
+                                }
+                            }
+                            None => {
+                                ui.label(egui::RichText::new("?").weak());
+                                for _ in &weapons {
+                                    ui.label("");
+                                }
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
             });
             ui.label(
                 egui::RichText::new("+1 difficulty per band away from a weapon's ideal range; +2 to any non-melee test while an enemy is in Reach")

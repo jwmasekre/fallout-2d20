@@ -24,6 +24,7 @@ pub mod origin_traits;
 pub mod perk_effects;
 pub mod perk_filter;
 pub mod record;
+pub mod rules;
 pub mod perks;
 pub mod skill_plan;
 pub mod skills;

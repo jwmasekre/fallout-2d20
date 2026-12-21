@@ -29,6 +29,10 @@ pub struct Settings {
     /// The terminal version uses the terminal's own colors instead of the
     /// theme's (2.7.0).
     pub tui_terminal_colors: bool,
+    /// The rules reference is showing (3.1.0).
+    pub rules_open: bool,
+    /// It has a window of its own instead of the side of this one.
+    pub rules_detached: bool,
 }
 
 impl Default for Settings {
@@ -45,6 +49,8 @@ impl Default for Settings {
             font_size: 16.0,
             native_titlebar: false,
             tui_terminal_colors: false,
+            rules_open: false,
+            rules_detached: false,
         }
     }
 }

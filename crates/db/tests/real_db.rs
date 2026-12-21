@@ -1271,3 +1271,34 @@ async fn characters_replace_in_place_and_sync_round_trip() {
     db.delete_character(&fresh.id).await.unwrap();
     assert!(db.remote_links().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+#[ignore]
+async fn house_rules_and_extra_rules() {
+    use fallout_db::HouseRule;
+    let path = temp_copy("house_rules");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    assert!(db.house_rules().await.unwrap().is_empty());
+    let mut rule = HouseRule {
+        section: "luck".into(),
+        about: Some("luck_reroll".into()),
+        title: "Kinder re-rolls".into(),
+        text: "Keep the better die.".into(),
+        ..Default::default()
+    };
+    rule.id = db.save_house_rule(&rule).await.unwrap();
+    rule.text = "Keep either die.".into();
+    db.save_house_rule(&rule).await.unwrap();
+    assert_eq!(db.house_rules().await.unwrap(), vec![rule.clone()]);
+    db.delete_house_rule(rule.id).await.unwrap();
+    assert!(db.house_rules().await.unwrap().is_empty());
+
+    let extra = db.extra_rules().await.unwrap();
+    // the supplements' are there, the core book's are not repeated
+    assert!(extra.iter().any(|r| r.name == "Surge" && !r.effect));
+    assert!(extra.iter().any(|r| r.name == "Arc" && r.effect));
+    for core in ["Accurate", "Two-Handed", "Piercing X", "Vicious", "Stun"] {
+        assert!(!extra.iter().any(|r| r.name == core), "{core}");
+    }
+}

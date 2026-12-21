@@ -39,6 +39,10 @@ CSV, for entering sourcebook material without a separate database tool.
 system file dialogs, keyboard navigation, and a layout that scales with the
 font size and window width.
 
+**Rules reference** (F1, or "rules" in the top bar): the table's cheat
+sheet, searchable, with core rulebook page numbers and room for your own
+house rules. It docks beside any page or opens in its own window.
+
 **Terminal version**: character creation, the full character sheet (items,
 mods, legendary effects, power armor, conditions, companion and allies) and
 level up in a terminal

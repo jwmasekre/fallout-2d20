@@ -207,3 +207,9 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `fallout_net`: UDP discovery (47620; hosts answer with their name, version and hosted party names), one JSON request per TCP connection (47621). Server: join (version + join code) -> session token, players, new player, choose, poll (the player's characters with revisions, offers, party cards, companions), pull, push (refused when the host's revision moved: the GM's copy wins), upload (new character), offer (offline changes; the GM accepts or rejects), companion (HP / Luck / injuries / notes), leave. Client: syncs every 2 s; on the first sync after joining, local changes since the last sync are offered instead of pushed. `fallout_net::mark_changed` / `generation` / `changed_after` let open pages (sheet, campaign) reload what the other side changed.
 - Test: `FALLOUT_DB=path cargo test -p fallout_net -- --ignored` runs a host and a player against two copies of the database.
 - Address fallback: `Request::Hello` answers with the same `Announce` over TCP; `ask_address("192.168.1.20[:port]")`. `local_address()` is what the host screen shows players.
+
+## House rules (3.1.0): migration 0049, `house_rules.rs`, core `rules.rs`
+- The official rules reference is code, not data: `fallout_core::rules::RULES` (key, section, group, title, one-line `short`, `text`, core rulebook page). It is written in our own words; book text must not be pasted in, because the repository and the release zips are public. Keep the keys stable: house rules refer to them.
+- `house_rules` (section key, `about` = the key of an official rule or NULL, title, text). They never replace an official entry; they show under it, or at the end of their section.
+- `extra_rules()`: weapon qualities and damage effects in the database that the core list lacks (from other books or custom).
+- Not sent to joined players by the LAN sync yet.

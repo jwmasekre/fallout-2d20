@@ -99,6 +99,7 @@ pub struct App {
     join_page: crate::lan_page::JoinPage,
     /// What happened when the terminal version was last opened.
     tui_note: Option<String>,
+    rules: crate::rules_page::RulesPage,
 }
 
 impl App {
@@ -131,6 +132,7 @@ impl App {
             host_page: Default::default(),
             join_page: Default::default(),
             tui_note: None,
+            rules: Default::default(),
         }
     }
 
@@ -162,8 +164,12 @@ impl App {
     fn screen_ui(&mut self, ui: &mut egui::Ui) {
         match self.screen {
             Screen::MainMenu => {
-                // the hidden key: ` (or ~) opens the terminal version (2.7.0)
-                if ui.input(|i| i.key_pressed(egui::Key::Backtick)) {
+                // the hidden key: ` (or ~) opens the terminal version (2.7.0),
+                // unless it's being typed into the rules search
+                let typing = ui
+                    .memory(|m| m.focused())
+                    .is_some_and(|id| egui::TextEdit::load_state(ui.ctx(), id).is_some());
+                if !typing && ui.input(|i| i.key_pressed(egui::Key::Backtick)) {
                     self.tui_note = Some(match crate::tui::launch() {
                         Ok(()) => "opened the terminal version".to_string(),
                         Err(e) => format!("could not open the terminal version: {e}"),
@@ -408,6 +414,19 @@ impl App {
         }
     }
 
+    /// The rules reference (3.1.0). Drawn before the page, so docked it
+    /// takes its room from the side.
+    fn rules_ui(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
+            self.settings.rules_open = !self.settings.rules_open;
+        }
+        let db = match &self.db {
+            DbState::Ready(db) => Some(db.clone()),
+            _ => None,
+        };
+        self.rules.show(ctx, &mut self.settings, &self.runtime, db.as_ref());
+    }
+
     fn windows(&mut self, ctx: &egui::Context) {
         if self.topbar.about_open {
             about::show(ctx, &mut self.topbar.about_open);
@@ -423,6 +442,7 @@ impl App {
                 &crt_status,
             );
             if reconnect {
+                self.rules.forget();
                 self.db = connect_db(&self.runtime, self.settings.db_file());
             }
         }
@@ -462,7 +482,10 @@ impl App {
                 });
             });
         match choice {
-            Some(true) => self.db = migrate_db(&self.runtime, path),
+            Some(true) => {
+                self.db = migrate_db(&self.runtime, path);
+                self.rules.forget();
+            }
             Some(false) => {
                 self.db = DbState::Failed("update skipped; use connect in settings to retry".to_string())
             }
@@ -562,6 +585,10 @@ impl eframe::App for App {
     /// Pointer positions go through the screen distortion before egui sees
     /// them, so clicks land on what is drawn under the cursor.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        // the rules window is not drawn through the shader
+        if raw_input.viewport_id != egui::ViewportId::ROOT {
+            return;
+        }
         let k = self.settings.crt.distortion;
         if !self.settings.crt_enabled || k == 0.0 {
             return;
@@ -588,6 +615,7 @@ impl eframe::App for App {
         self.fit_window(ctx);
         self.apply_style(ctx);
         topbar::show(ctx, &mut self.settings, &mut self.topbar);
+        self.rules_ui(ctx);
         egui::CentralPanel::default().show(ctx, |ui| self.screen_ui(ui));
         self.windows(ctx);
         self.persist(ctx);
