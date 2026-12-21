@@ -428,6 +428,7 @@ impl App {
     }
 
     fn windows(&mut self, ctx: &egui::Context) {
+        crate::books::notice_ui(ctx);
         if self.topbar.about_open {
             about::show(ctx, &mut self.topbar.about_open);
         }
@@ -469,8 +470,8 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(format!("{} was made by an older version.", path.display()));
-                ui.label("Updating removes duplicated rows, reshapes the skill tables and");
-                ui.label("adds cascading deletes. A backup copy is saved next to it first.");
+                ui.label("Updating adds what this version needs; your characters and");
+                ui.label("custom entries stay. A backup copy is saved next to it first.");
                 ui.add_space(px(ui, 8.0));
                 ui.horizontal(|ui| {
                     if ui.button("update").clicked() {

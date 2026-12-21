@@ -255,6 +255,8 @@ fn skill_header_line() -> String {
 
 /// One row of an equipment table.
 struct EquipRow {
+    /// Its table and id, for its page in the books.
+    from: (&'static str, i64),
     name: String,
     weight: String,
     equipped: bool,
@@ -308,11 +310,12 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
         use crate::widgets::cell;
         for (i, row) in rows.iter().enumerate() {
             fixed_cell(ui, name_w, |ui| {
-                if row.hover.is_empty() {
-                    ui.label(cell(&row.name));
+                let label = if row.hover.is_empty() {
+                    ui.label(cell(&row.name))
                 } else {
-                    let _ = ui.label(cell(&format!("{} *", row.name))).on_hover_text(&row.hover);
-                }
+                    ui.label(cell(&format!("{} *", row.name))).on_hover_text(&row.hover)
+                };
+                crate::books::source(label, row.from.0, row.from.1);
             });
             fixed_cell(ui, weight_w, |ui| {
                 ui.label(cell(&crate::widgets::pad_right(&row.weight, ww)));
@@ -465,18 +468,20 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             &mut cols[0],
             &format!("origin: {}", v.origin.map(|o| o.name.as_str()).unwrap_or("?")),
             v.origin.map(|o| o.description.as_str()).unwrap_or(""),
+            v.origin.map(|o| ("origins", o.id)),
         );
         cols[1].vertical_centered(|ui| {
             expander(
                 ui,
                 &format!("background: {}", v.background.map(|b| b.name.as_str()).unwrap_or("?")),
                 v.background.map(|b| b.description.as_str()).unwrap_or(""),
+                v.background.map(|b| ("backgrounds", b.id)),
             );
         });
         // the notes open here, under the notes button above
         if !r.notes.trim().is_empty() {
             cols[2].with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                expander(ui, "notes", &r.notes);
+                expander(ui, "notes", &r.notes, None);
             });
         }
     });
@@ -763,7 +768,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     ui.horizontal_wrapped(|ui| {
         for id in &r.trait_ids {
             match v.traits.get(id) {
-                Some(t) => expander(ui, &t.name, &t.description),
+                Some(t) => expander(ui, &t.name, &t.description, Some(("traits", *id))),
                 None => {
                     ui.label(format!("trait {id}"));
                 }
@@ -785,7 +790,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
                     } else {
                         p.name.clone()
                     };
-                    expander(ui, &title, &fallout_core::render_description(&p.description, *rank as u32));
+                    expander(ui, &title, &fallout_core::render_description(&p.description, *rank as u32), Some(("perks", *id)));
                 }
                 None => {
                     ui.label(format!("perk {id}"));
@@ -803,6 +808,10 @@ fn name_of(map: &HashMap<i64, String>, id: i64, what: &str) -> String {
     map.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"))
 }
 
+fn ids(items: &[(i64, u32)]) -> Vec<i64> {
+    items.iter().map(|(id, _)| *id).collect()
+}
+
 fn stack_rows(items: &[(i64, u32)], names: &HashMap<i64, String>, weights: &HashMap<i64, i64>, what: &str) -> Vec<(String, String, String)> {
     items
         .iter()
@@ -810,8 +819,8 @@ fn stack_rows(items: &[(i64, u32)], names: &HashMap<i64, String>, weights: &Hash
         .collect()
 }
 
-fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, String, String)>, third: &str) {
-    crate::widgets::inv_table(ui, id, title, rows, third)
+fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, String, String)>, third: &str, from: (&str, &[i64])) {
+    crate::widgets::inv_table(ui, id, title, rows, third, from)
 }
 
 /// `None` for "nothing clicked".
@@ -825,7 +834,7 @@ fn clicked(action: SheetAction) -> Option<SheetAction> {
 
 fn ammo_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
     let r = v.record;
-    inv_table(ui, "ammo", "ammo", stack_rows(&r.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "qty");
+    inv_table(ui, "ammo", "ammo", stack_rows(&r.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "qty", ("ammo", &ids(&r.ammo)));
     None
 }
 
@@ -905,7 +914,7 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
             for (id, qty) in &r.consumables {
                 let info = v.consumables.get(id);
                 fixed_cell(ui, name_w, |ui| {
-                    let label = ui.label(crate::widgets::cell(&name_of(&v.names.consumables, *id, "consumable")));
+                    let mut label = ui.label(crate::widgets::cell(&name_of(&v.names.consumables, *id, "consumable")));
                     if let Some(info) = info {
                         let mut what: Vec<String> = Vec::new();
                         if info.heals > 0 {
@@ -916,9 +925,10 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
                         }
                         what.extend(info.effects.iter().cloned());
                         if !what.is_empty() {
-                            let _ = label.on_hover_text(format!("{} ({})", what.join(", "), fallout_core::duration_label(&info.duration)));
+                            label = label.on_hover_text(format!("{} ({})", what.join(", "), fallout_core::duration_label(&info.duration)));
                         }
                     }
+                    crate::books::source(label, "consumables", *id);
                 });
                 fixed_cell(ui, weight_w, |ui| {
                     ui.label(crate::widgets::cell(&crate::widgets::pad_right(
@@ -940,6 +950,7 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
         .modules
         .iter()
         .map(|m| EquipRow {
+            from: ("robot_modules", m.module_id),
             name: name_of(&v.names.robot_modules, m.module_id, "module"),
             weight: v.details.module_weight.get(&m.module_id).copied().unwrap_or(0).to_string(),
             equipped: m.equipped,
@@ -951,8 +962,8 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
     if let Some(EquipClick::Toggle(i)) = equip_table(ui, "modules", "module", &module_rows) {
         action = SheetAction::ToggleModule(i);
     }
-    inv_table(ui, "gear", "gear", stack_rows(&r.gear, &v.names.gear, &v.details.gear_weight, "gear"), "qty");
-    inv_table(ui, "mods", "mods", crate::mods_window::carried_rows(r, v.details, v.names), "qty");
+    inv_table(ui, "gear", "gear", stack_rows(&r.gear, &v.names.gear, &v.details.gear_weight, "gear"), "qty", ("gear", &ids(&r.gear)));
+    inv_table(ui, "mods", "mods", crate::mods_window::carried_rows(r, v.details, v.names), "qty", ("", &[]));
     if !r.misc.is_empty() {
         ui.add_space(px(ui, 4.0));
         ui.label(egui::RichText::new("misc").strong());
@@ -1029,6 +1040,7 @@ fn apparel_row(v: &SheetView, a: &fallout_core::OwnedApparel) -> EquipRow {
         None => a.equipped,
     };
     EquipRow {
+        from: ("apparel", a.apparel_id),
         name,
         weight: (own + mods).to_string(),
         equipped,

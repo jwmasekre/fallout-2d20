@@ -18,6 +18,7 @@ mod extended_tests;
 mod owners;
 mod error;
 mod house_rules;
+mod page_refs;
 mod migrate;
 mod npc_edit;
 mod npc_templates;
@@ -41,6 +42,7 @@ pub use npc_edit::{export_npcs, parse_npc_file, skill_attribute, Budgets, Derive
 pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAttack, NpcBlock, NpcKind, NpcStats, NpcSummary, IMMUNE, SKILL_COLUMNS};
 pub use effects::ActiveEffect;
 pub use error::DbError;
+pub use page_refs::PageRefs;
 pub use house_rules::{ExtraRule, HouseRule};
 pub use owners::name_problem;
 pub use extended_tests::{Attempt, ExtendedTest, TestSkill};

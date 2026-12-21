@@ -653,3 +653,10 @@ $ git add -A
 $ git commit -m "3.1.2: what can I do? on the character sheet and in encounters; joined players see the party's AP"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.2.0 sourcebook PDFs (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.2.0: link your sourcebook PDFs and open page references in them; page numbers for 1,723 entries"
+$ git push origin main
+(brought to your folder with a bundle)

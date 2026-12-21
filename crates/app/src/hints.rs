@@ -96,7 +96,10 @@ fn find(id: &str, notes: &Notes) -> Option<Shown> {
         title: e.name.clone(),
         short: e.text.clone(),
         text: String::new(),
-        source: "from another sourcebook".to_string(),
+        source: match e.page {
+            Some((book, page)) => format!("{} p. {page}", crate::books::book(book).map(|b| b.title).unwrap_or("sourcebook")),
+            None => "from another sourcebook".to_string(),
+        },
         page: 0,
         house: Vec::new(),
     })
@@ -240,8 +243,8 @@ mod tests {
         let notes = Notes {
             house: vec![],
             extra: vec![
-                ExtraRule { name: "Delay (X)".into(), text: "later".into(), effect: false },
-                ExtraRule { name: "Arc".into(), text: "jumps".into(), effect: true },
+                ExtraRule { name: "Delay (X)".into(), text: "later".into(), effect: false, page: None },
+                ExtraRule { name: "Arc".into(), text: "jumps".into(), effect: true, page: None },
             ],
         };
         assert_eq!(trait_id("Piercing 2", true, &notes).as_deref(), Some("fx_piercing"));

@@ -271,6 +271,8 @@ fn perk_card(
             ui.label(egui::RichText::new(format!("limits: {limits}")).weak());
         }
 
+        crate::books::line(ui, "perks", perk.id);
+
         ui.horizontal(|ui| {
             let can_take = blockers.is_empty() && picks_left > 0;
             let take_label = if taken == 0 { "take" } else { "rank+" };

@@ -1302,3 +1302,28 @@ async fn house_rules_and_extra_rules() {
         assert!(!extra.iter().any(|r| r.name == core), "{core}");
     }
 }
+
+#[tokio::test]
+#[ignore]
+async fn every_page_belongs_to_an_entry() {
+    let path = temp_copy("page_refs");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let refs = db.load_page_refs().await.unwrap();
+    assert!(refs.len() > 1700);
+    let books: Vec<i64> = db.load_sourcebooks().await.unwrap().iter().map(|b| b.id).collect();
+    assert!(refs.values().all(|(b, p)| books.contains(b) && (1..=436).contains(p)));
+
+    let details = db.load_item_details().await.unwrap();
+    let page = |kind: &str, id: String| refs.get(&(kind.to_string(), id)).copied();
+    let weapon = |name: &str| details.weapons.values().find(|w| w.name == name).unwrap().id.to_string();
+    assert_eq!(page("weapons", weapon("10mm Pistol")), Some((1, 96)));
+    assert!(refs.keys().filter(|(k, _)| k == "weapons").all(|(_, id)| details.weapons.contains_key(&id.parse().unwrap())));
+    for (kind, id) in refs.keys().filter(|(k, _)| k.starts_with("npc_")) {
+        assert!(db.list_npcs().await.unwrap().iter().any(|n| n.id == *id), "{kind} {id}");
+    }
+    let perks = db.load_perks().await.unwrap();
+    assert!(perks.iter().filter(|p| p.sourcebook_id != 2).all(|p| page("perks", p.id.to_string()).map(|x| x.0) == Some(p.sourcebook_id)));
+    // the supplements' qualities know theirs
+    assert!(db.extra_rules().await.unwrap().iter().any(|e| e.name == "Arc" && e.page == Some((3, 88))));
+}

@@ -285,6 +285,7 @@ fn diseases_ui(
             });
             if let Some(d) = disease(*id) {
                 ui.label(d.effect.as_str());
+                crate::books::line(ui, "diseases", d.id);
             }
         });
     }
@@ -336,6 +337,7 @@ fn diseases_ui(
     // what the picked disease does, before applying it
     if let Some(d) = pick.and_then(disease) {
         ui.label(egui::RichText::new(format!("{} (duration {})", d.effect, d.duration)).weak());
+        crate::books::line(ui, "diseases", d.id);
     }
 }
 

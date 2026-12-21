@@ -77,8 +77,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 3.1.0 - add cheetsheet and hint functionality: rules reference (F1 or the rules button) docked, floating or in its own window, and F1 in the terminal; searchable, page references, house rules
         * 3.1.1 - hints on the character sheet: hover shows the rule (and a skill's target number and critical range), click opens it in the reference (on by default, a setting turns them off); "own window" is now "pop-out"
         * 3.1.2 - "what can I do?" on the character sheet and on a character's turn in an encounter: the actions, attacks, AP and luck spends with the character's own numbers, and what they can't do right now and why. joined players see the party's AP
-    * 3.2.0 - integrate references
-        * maybe look at how chummer 5 handles books
+    * 3.2.0 - integrate references, the way chummer does: the user links their own pdfs (path and page offset per book, in settings) and page references open the pdf at that page. page numbers for weapons, apparel, consumables, ammo, gear, robot modules, diseases, perks, traits, origins, backgrounds, qualities, damage effects, legendary effects, npcs and the rules reference
     * 3.3.0 - add loot tables
     * 3.4.0 - add dice roller/loot table roller
     * 3.5.0 - add crafting guide

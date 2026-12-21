@@ -27,6 +27,7 @@ mod npc_page;
 mod options_panel;
 mod owners_page;
 mod perk_page;
+mod books;
 mod hints;
 mod rules_page;
 mod scale;

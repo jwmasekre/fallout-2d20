@@ -10,6 +10,7 @@ use fallout_core::rules::{self, Section, RULES};
 use fallout_db::{Db, ExtraRule, HouseRule};
 use tokio::runtime::Runtime;
 
+use crate::books;
 use crate::hints::{self, Notes};
 use crate::scale::{px, px_ctx};
 use crate::settings::Settings;
@@ -32,6 +33,8 @@ pub struct RulesPage {
     extra: Vec<ExtraRule>,
     /// The same, for the hints on the sheet.
     notes: Arc<Notes>,
+    /// Every entry's page in the books.
+    refs: Arc<fallout_db::PageRefs>,
     /// The entry a hint opened: marked until another one is clicked.
     marked: Option<String>,
     /// Bring the marked entry into view on the next draw.
@@ -62,6 +65,7 @@ impl RulesPage {
         self.house.clear();
         self.extra.clear();
         self.notes = Arc::default();
+        self.refs = Arc::default();
     }
 
     fn load(&mut self, runtime: &Runtime, db: Option<&Db>) {
@@ -69,8 +73,9 @@ impl RulesPage {
             return;
         };
         self.loaded = true;
-        match runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.house_rules().await?, db.extra_rules().await?)) }) {
-            Ok((house, extra)) => {
+        match runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.house_rules().await?, db.extra_rules().await?, db.load_page_refs().await?)) }) {
+            Ok((house, extra, refs)) => {
+                self.refs = Arc::new(refs);
                 self.house = house;
                 self.extra = extra;
                 self.notes = Arc::new(Notes { house: self.house.clone(), extra: self.extra.clone() });
@@ -88,9 +93,8 @@ impl RulesPage {
             settings.rules_open = true;
             self.go_to(id);
         }
-        if settings.rules_open || settings.rule_hints {
-            self.load(runtime, db);
-        }
+        self.load(runtime, db);
+        books::publish(ctx, &self.refs, &settings.books);
         hints::publish(ctx, settings.rule_hints.then(|| self.notes.clone()));
         if !settings.rules_open {
             return;
@@ -299,7 +303,12 @@ impl RulesPage {
                     ui.label(&entry.text);
                 }
                 ui.horizontal_wrapped(|ui| {
-                    ui.weak(&entry.source);
+                    match entry.page {
+                        Some((book, page)) => books::page_link(ui, book, page),
+                        None => {
+                            ui.weak(&entry.source);
+                        }
+                    }
                     if ready {
                         if let Some(key) = entry.key {
                             if ui.small_button("add a house rule").clicked() {
@@ -372,6 +381,8 @@ pub struct Entry {
     pub text: String,
     /// Where it comes from: the book and page, "house rule", ...
     pub source: String,
+    /// (sourcebook id, page), to open its PDF there.
+    pub page: Option<(i64, i64)>,
     /// The official rule's key, when it is one.
     pub key: Option<&'static str>,
     /// The house rules about it (or the one it is).
@@ -390,6 +401,7 @@ pub fn section_view(section: Section, search: &str, house: &[HouseRule], extra: 
         short: e.text.clone(),
         text: String::new(),
         source: "from another sourcebook".to_string(),
+        page: e.page,
         key: None,
         house: Vec::new(),
     };
@@ -410,6 +422,7 @@ pub fn section_view(section: Section, search: &str, house: &[HouseRule], extra: 
             short: r.short.to_string(),
             text: r.text.to_string(),
             source: r.reference(),
+            page: Some((books::CORE, i64::from(r.page))),
             key: Some(r.key),
             house: house.iter().filter(|h| h.about.as_deref() == Some(r.key)).cloned().collect(),
         });
@@ -429,6 +442,7 @@ pub fn section_view(section: Section, search: &str, house: &[HouseRule], extra: 
             short: String::new(),
             text: String::new(),
             source: "house rule".to_string(),
+            page: None,
             key: None,
             house: vec![h.clone()],
         });
@@ -470,7 +484,7 @@ mod tests {
 
     #[test]
     fn supplement_effects_join_the_damage_effects() {
-        let extra = vec![ExtraRule { name: "Arc".into(), text: "jumps".into(), effect: true }];
+        let extra = vec![ExtraRule { name: "Arc".into(), text: "jumps".into(), effect: true, page: None }];
         let view = section_view(Section::Combat, "", &[], &extra);
         let i = view.iter().position(|e| e.title == "Arc").unwrap();
         assert_eq!(view[i - 1].group, "damage effects");

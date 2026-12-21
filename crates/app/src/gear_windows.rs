@@ -253,6 +253,7 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
     let list = if weapon { &d.weapon_legendary } else { &d.armor_legendary };
     let screen = ctx.screen_rect().height();
     let mut open = true;
+    let legendary_kind = if weapon { "weapon_legendary" } else { "armor_legendary" };
     egui::Window::new(format!("legendary: {name}"))
         .id(egui::Id::new("legendary_window"))
         .collapsible(false)
@@ -270,6 +271,7 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
                         }
                     });
                     ui.label(l.effect.as_str());
+                    crate::books::line(ui, legendary_kind, l.id);
                 }
                 None => {
                     ui.label("no legendary effect");
@@ -319,7 +321,7 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
                             if ui.add_enabled(current != Some(l.id), egui::Button::new(verb).small()).clicked() {
                                 *action = Some(Some(l.id));
                             }
-                            ui.label(egui::RichText::new(&l.name).strong());
+                            crate::books::source(ui.label(egui::RichText::new(&l.name).strong()), legendary_kind, l.id);
                             ui.label(egui::RichText::new(&l.effect).weak());
                         });
                     }

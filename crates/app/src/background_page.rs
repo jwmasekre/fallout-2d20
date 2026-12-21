@@ -467,6 +467,7 @@ impl BackgroundPage {
         };
         ui.add_space(px(ui, 8.0));
         ui.label(d.row.description.as_str());
+        crate::books::line(ui, "backgrounds", d.row.id);
 
         // ---- money and loose items
         ui.add_space(px(ui, 8.0));

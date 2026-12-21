@@ -48,6 +48,11 @@ click to open it in the reference (there's a setting to turn this off).
 actions, attacks and ways to spend AP and luck, with the character's own
 numbers.
 
+**Your own books**: choose your sourcebook PDFs in settings (or let the app
+find them in a folder), and page references open them at that page. Hover an
+item's name for its page, click to open it. The app has page numbers only,
+never the books' text.
+
 **Terminal version**: character creation, the full character sheet (items,
 mods, legendary effects, power armor, conditions, companion and allies) and
 level up in a terminal

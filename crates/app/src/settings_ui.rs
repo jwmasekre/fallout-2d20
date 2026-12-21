@@ -20,6 +20,7 @@ pub fn show(
     egui::Window::new("settings")
         .open(open)
         .default_width(crate::scale::px_ctx(ctx, 460.0))
+        .vscroll(true)
         .show(ctx, |ui| {
             egui::CollapsingHeader::new("paths")
                 .default_open(true)
@@ -64,6 +65,10 @@ pub fn show(
                     ui.checkbox(&mut settings.rule_hints, "rule hints (character sheet and weapons)")
                         .on_hover_text("hover a number for the rule behind it, click to open it in the rules (F1)");
                 });
+
+            egui::CollapsingHeader::new("sourcebook PDFs").show(ui, |ui| {
+                crate::books::settings_ui(ui, &mut settings.books);
+            });
 
             egui::CollapsingHeader::new("crt shader")
                 .default_open(true)

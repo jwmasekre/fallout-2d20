@@ -8,7 +8,8 @@ use crate::scale::px;
 use fallout_core::Attribute;
 
 /// A heading that opens to show a description.
-pub fn expander(ui: &mut egui::Ui, title: &str, text: &str) {
+/// `from` is the entry's table and id, for a link to its page in the books.
+pub fn expander(ui: &mut egui::Ui, title: &str, text: &str, from: Option<(&str, i64)>) {
     egui::CollapsingHeader::new(title.to_string())
         .id_salt(title.to_string())
         .show(ui, |ui| {
@@ -16,6 +17,9 @@ pub fn expander(ui: &mut egui::Ui, title: &str, text: &str) {
                 ui.label(egui::RichText::new("no description").weak());
             } else {
                 ui.label(text);
+            }
+            if let Some((kind, id)) = from {
+                crate::books::line(ui, kind, id);
             }
         });
 }
@@ -125,8 +129,9 @@ pub fn fixed_cell(ui: &mut egui::Ui, width: f32, add_contents: impl FnOnce(&mut 
     });
 }
 
-/// A three-column table: name, weight, and a last column.
-pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, String, String)>, third: &str) {
+/// A three-column table: name, weight, and a last column. `from` is the
+/// rows' table in the database and their ids, for their pages in the books.
+pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, String, String)>, third: &str, from: (&str, &[i64])) {
     if rows.is_empty() {
         return;
     }
@@ -147,9 +152,12 @@ pub fn inv_table(ui: &mut egui::Ui, id: &str, title: &str, rows: Vec<(String, St
             ui.label(header(ui, &last_cell(third)));
         });
         ui.end_row();
-        for (name, weight, last) in rows {
+        for (i, (name, weight, last)) in rows.into_iter().enumerate() {
             fixed_cell(ui, name_w, |ui| {
-                ui.label(cell(&name));
+                let label = ui.label(cell(&name));
+                if let Some(item) = from.1.get(i) {
+                    crate::books::source(label, from.0, item);
+                }
             });
             fixed_cell(ui, weight_w, |ui| {
                 ui.label(cell(&pad_right(&weight, ww)));

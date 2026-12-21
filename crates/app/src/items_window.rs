@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use eframe::egui;
 
+use crate::books::source;
 use crate::scale::px;
 use fallout_core::{CharacterRecord, Skill};
 use fallout_db::{ItemDetails, ItemNames, ModKind, StackKind};
@@ -156,11 +157,12 @@ fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, actio
                 .get(&w.weapon_id)
                 .map(|d| d.name.clone())
                 .unwrap_or_else(|| format!("weapon {}", w.weapon_id));
-            if w.mod_ids.is_empty() {
-                ui.label(name);
+            let label = if w.mod_ids.is_empty() {
+                ui.label(name)
             } else {
-                ui.label(format!("{name} ({} mods)", w.mod_ids.len()));
-            }
+                ui.label(format!("{name} ({} mods)", w.mod_ids.len()))
+            };
+            source(label, "weapons", w.weapon_id);
         });
     }
     ui.separator();
@@ -179,7 +181,7 @@ fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, actio
                             if ui.small_button("add").clicked() {
                                 *action = Some(ItemAction::AddWeapon(id));
                             }
-                            ui.label(name);
+                            source(ui.label(name), "weapons", id);
                         });
                     }
                 });
@@ -280,7 +282,7 @@ fn add_list(ui: &mut egui::Ui, names: &HashMap<i64, String>, filter: &mut String
                 if ui.small_button("add").clicked() {
                     *action = Some(add(id));
                 }
-                ui.label(name);
+                source(ui.label(name), "robot_modules", id);
             });
         }
     });
@@ -295,6 +297,11 @@ fn stack_tab(
     filter: &mut String,
     action: &mut Option<ItemAction>,
 ) {
+    let table = match kind {
+        StackKind::Ammo => "ammo",
+        StackKind::Consumable => "consumables",
+        StackKind::Gear => "gear",
+    };
     // rows for the same item are shown as one
     let mut totals: Vec<(i64, u32)> = Vec::new();
     for (id, qty) in owned {
@@ -316,7 +323,7 @@ fn stack_tab(
             if ui.small_button("+").clicked() {
                 *action = Some(ItemAction::SetStack(kind, *id, qty + 1));
             }
-            ui.label(name_of(names, *id));
+            source(ui.label(name_of(names, *id)), table, id);
         });
     }
     ui.separator();
@@ -329,7 +336,7 @@ fn stack_tab(
                     let have = totals.iter().find(|(i, _)| *i == id).map(|(_, q)| *q).unwrap_or(0);
                     *action = Some(ItemAction::SetStack(kind, id, have + 1));
                 }
-                ui.label(name);
+                source(ui.label(name), table, id);
             });
         }
     });
@@ -387,7 +394,7 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
                 if ui.small_button("remove").clicked() {
                     *action = Some(ItemAction::RemoveApparel(i));
                 }
-                ui.label(name_of(&view.names.apparel, a.apparel_id));
+                source(ui.label(name_of(&view.names.apparel, a.apparel_id)), "apparel", a.apparel_id);
                 if a.equipped {
                     ui.label(egui::RichText::new("worn").weak());
                 }
@@ -417,7 +424,7 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
                             if ui.small_button("add").clicked() {
                                 *action = Some(ItemAction::AddApparel(id));
                             }
-                            ui.label(name);
+                            source(ui.label(name), "apparel", id);
                         });
                     }
                 });

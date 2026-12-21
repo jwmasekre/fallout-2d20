@@ -35,6 +35,8 @@ pub struct Settings {
     pub rules_detached: bool,
     /// Hovering a number on the character sheet shows its rule (3.1.1).
     pub rule_hints: bool,
+    /// The player's sourcebook PDFs (3.2.0).
+    pub books: crate::books::BookSettings,
 }
 
 impl Default for Settings {
@@ -54,6 +56,7 @@ impl Default for Settings {
             rules_open: false,
             rules_detached: false,
             rule_hints: true,
+            books: Default::default(),
         }
     }
 }

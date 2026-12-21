@@ -25,6 +25,8 @@ pub struct ExtraRule {
     pub text: String,
     /// A damage effect; otherwise a quality.
     pub effect: bool,
+    /// (sourcebook id, page), when known.
+    pub page: Option<(i64, i64)>,
 }
 
 impl Db {
@@ -76,8 +78,11 @@ impl Db {
     /// Qualities and damage effects the core rules list has no entry for.
     pub async fn extra_rules(&self) -> Result<Vec<ExtraRule>, DbError> {
         let rows = sqlx::query(
-            "SELECT name, description, 0 AS effect FROM qualities \
-             UNION ALL SELECT name, description, 1 AS effect FROM dam_effects ORDER BY name COLLATE NOCASE",
+            "SELECT q.name, q.description, 0 AS effect, p.sourcebook_id, p.page FROM qualities q \
+             LEFT JOIN page_refs p ON p.kind = 'qualities' AND p.item_id = CAST(q.id AS TEXT) \
+             UNION ALL SELECT d.name, d.description, 1 AS effect, p.sourcebook_id, p.page FROM dam_effects d \
+             LEFT JOIN page_refs p ON p.kind = 'dam_effects' AND p.item_id = CAST(d.id AS TEXT) \
+             ORDER BY 1 COLLATE NOCASE",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -91,6 +96,7 @@ impl Db {
                 name,
                 text: r.try_get::<Option<String>, _>("description")?.unwrap_or_default(),
                 effect: r.try_get::<i64, _>("effect")? != 0,
+                page: r.try_get::<Option<i64>, _>("sourcebook_id")?.zip(r.try_get::<Option<i64>, _>("page")?),
             });
         }
         Ok(out)

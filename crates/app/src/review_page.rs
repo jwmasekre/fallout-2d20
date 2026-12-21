@@ -448,9 +448,8 @@ pub fn weapons_table(
                     // a marker that hovering shows more
                     ui.label(cell(&wrap_words(&format!("{} *", row.name), NAME_LINE)))
                 };
-                if !row.mods.is_empty() {
-                    let _ = name.on_hover_text(&row.mods);
-                }
+                let name = if row.mods.is_empty() { name } else { name.on_hover_text(&row.mods) };
+                crate::books::source(name, "weapons", weapons[i].weapon_id);
                 hint(ui.label(cell(&pad_center(&row.skill, w_skill))), attack_rules(row));
                 hint(ui.label(cell(&pad_right(&row.tn, w_tn))), attack_rules(row));
                 ui.label(cell(if row.tagged { "*" } else { " " }));
@@ -471,7 +470,7 @@ pub fn weapons_table(
         ui.group(|ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(&row.name).strong());
+                crate::books::source(ui.label(egui::RichText::new(&row.name).strong()), "weapons", weapons[i].weapon_id);
                 if let Some(out) = mod_clicked.as_deref_mut() {
                     if moddable(i) && ui.small_button("M").on_hover_text("mods").clicked() {
                         *out = Some((i, WeaponButton::Mods));
@@ -644,6 +643,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
     let name_of = |map: &HashMap<i64, String>, id: i64, what: &str| {
         map.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"))
     };
+    let ids = |items: &BTreeMap<i64, u32>| items.keys().copied().collect::<Vec<i64>>();
     let stack_rows = |items: &BTreeMap<i64, u32>, names: &HashMap<i64, String>, weights: &HashMap<i64, i64>, what: &str| {
         items
             .iter()
@@ -656,7 +656,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
             })
             .collect::<Vec<_>>()
     };
-    inv_table(ui, "ammo", "ammo", stack_rows(&v.inventory.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "qty");
+    inv_table(ui, "ammo", "ammo", stack_rows(&v.inventory.ammo, &v.names.ammo, &v.details.ammo_weight, "ammo"), "qty", ("ammo", &ids(&v.inventory.ammo)));
     let worn_ids: Vec<i64> = v
         .loadout
         .equipped
@@ -676,13 +676,14 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
             )
         })
         .collect();
-    inv_table(ui, "apparel", "apparel", apparel_rows, "eq?");
+    inv_table(ui, "apparel", "apparel", apparel_rows, "eq?", ("apparel", &v.inventory.apparel));
     inv_table(
         ui,
         "consumables",
         "consumable",
         stack_rows(&v.inventory.consumables, &v.names.consumables, &v.details.consumable_weight, "consumable"),
         "qty",
+        ("consumables", &ids(&v.inventory.consumables)),
     );
     let module_rows: Vec<(String, String, String)> = v
         .inventory
@@ -696,8 +697,8 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
             )
         })
         .collect();
-    inv_table(ui, "modules", "module", module_rows, "qty");
-    inv_table(ui, "gear", "gear", stack_rows(&v.inventory.gear, &v.names.gear, &v.details.gear_weight, "gear"), "qty");
+    inv_table(ui, "modules", "module", module_rows, "qty", ("robot_modules", &v.inventory.robot_modules));
+    inv_table(ui, "gear", "gear", stack_rows(&v.inventory.gear, &v.names.gear, &v.details.gear_weight, "gear"), "qty", ("gear", &ids(&v.inventory.gear)));
     if !v.inventory.misc.is_empty() {
         ui.add_space(px(ui, 4.0));
         ui.label(egui::RichText::new("misc").strong());
@@ -724,7 +725,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
     ui.horizontal_wrapped(|ui| {
         for id in &v.facts.trait_ids {
             match v.traits.get(id) {
-                Some(t) => expander(ui, &t.name, &t.description),
+                Some(t) => expander(ui, &t.name, &t.description, Some(("traits", *id))),
                 None => {
                     ui.label(format!("trait {id}"));
                 }
@@ -755,7 +756,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
             if let Some(choice) = v.choices.get(&perk.id) {
                 text.push_str(&format!("\nyour choice: {choice}"));
             }
-            expander(ui, &title, &text);
+            expander(ui, &title, &text, Some(("perks", perk.id)));
         }
     });
 }

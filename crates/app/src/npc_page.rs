@@ -537,7 +537,14 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, block: &NpcBlock) {
     let s = &block.summary;
     ui.label(egui::RichText::new(s.name.to_uppercase()).heading().strong());
     ui.label(egui::RichText::new(level_line(block)).italics().strong());
-    ui.label(egui::RichText::new(&s.sourcebook).weak());
+    let kind = match s.kind {
+        NpcKind::Creature => "npc_creatures",
+        NpcKind::Character => "npc_characters",
+    };
+    if !crate::books::known(ui.ctx(), kind, &s.id) {
+        ui.label(egui::RichText::new(&s.sourcebook).weak());
+    }
+    crate::books::line(ui, kind, &s.id);
     if let Some(d) = block.description.as_deref().filter(|d| !d.trim().is_empty()) {
         ui.add_space(px(ui, 4.0));
         ui.label(d);

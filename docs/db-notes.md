@@ -213,3 +213,9 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `house_rules` (section key, `about` = the key of an official rule or NULL, title, text). They never replace an official entry; they show under it, or at the end of their section.
 - `extra_rules()`: weapon qualities and damage effects in the database that the core list lacks (from other books or custom).
 - Not sent to joined players by the LAN sync yet.
+
+## Pages in the books (3.2.0): migration 0050, `page_refs.rs`
+- `page_refs` (kind = the entry's table, item_id = its id as text, sourcebook_id, page = the number printed on the page). 1,723 entries; custom items have none.
+- Made by matching each name against the text of the six PDFs, inside the chapter it belongs to: the description's heading first, then the table row, and for NPCs the stat block. Armor pieces point at their armor's page. Page numbers only: no text from the books.
+- Without a page (not found in their book): Large Bayonet, Shock Hand, Assaultron Claw, the NPCs Boomer, False Viper and Jagger Skirmisher, the qualities Lightning Quick and Targeting. Weapon and apparel mods aren't covered.
+- New official entries need a row here (in a new migration) to get a link.

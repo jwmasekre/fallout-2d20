@@ -986,6 +986,7 @@ impl Creation {
         };
         ui.add_space(px(ui, 8.0));
         ui.label(origin.description.as_str());
+        crate::books::line(ui, "origins", origin.id);
 
         if origin.can_ghoul {
             let mut ghoul = self.draft.ghoul_checked();
@@ -1004,6 +1005,7 @@ impl Creation {
                 let (name, description) = self.trait_text(*id);
                 ui.label(egui::RichText::new(name).strong());
                 ui.label(description);
+                crate::books::line(ui, "traits", *id);
                 ui.add_space(px(ui, 4.0));
             }
         }
@@ -1029,6 +1031,7 @@ impl Creation {
                 });
                 ui.indent(("trait_description", id), |ui| {
                     ui.label(egui::RichText::new(description).weak());
+                    crate::books::line(ui, "traits", id);
                     self.trait_pack_ui(ui, runtime, db, id);
                 });
             }
