@@ -277,3 +277,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `ammo.effects`: json list in the words weapon mods use (`parse_mod_effect`); anything it doesn't know is a note. Set for the books' syringes, arrows, bolts and tranquilizers. The Custom kinds have none until the player writes them (`set_ammo_effects`, sourcebook 2 only).
 - `character_weapons.ammo_id`: the kind loaded, null for the usual one. `ItemDetails::weapon_ammo` works out what fits (a mod's caliber first, then `ammo_variants`) and ignores a kind that no longer does. Applied after mods, before the legendary effect.
 - Data fixes: the crossbow shoots bolts; the Gatling Plasma uses plasma cores, which are no longer a kind of bolt.
+
+## Store keepers (4.5.1): migration 0061
+- `stores.keeper_npc`: "party:<uuid>", "creature:<id>" or "character:<uuid>"; `Db::store_keeper` gives the npc as they are now, or None once they're deleted. `keeper` keeps the name, so the GM can call them something else.
+- Picking one copies their haggling (`NpcDraft::haggling`): CHA + Barter, or a creature's Mind + Other. Later changes to the npc don't change the store's.

@@ -8,7 +8,7 @@ use eframe::egui;
 use fallout_core::loot::LootTables;
 use fallout_core::store::{add_stock, availability, roll_stock, services, special_item, Goods, Good, Source, Stock, StoreKind, StoreSize};
 use fallout_core::{Attribute, Rng};
-use fallout_db::{Db, DbError, ItemDetails, ItemNames, Store};
+use fallout_db::{keeper_ref, Db, DbError, ItemDetails, ItemNames, NpcDraft, NpcKind, NpcSummary, PartyNpc, Store};
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -63,6 +63,15 @@ pub struct StoreTab {
     usual: bool,
     text: String,
     confirm_clear: bool,
+    /// Who could run a store: the party's npcs, then the codex.
+    npcs: Vec<NpcSummary>,
+    party_npcs: Vec<PartyNpc>,
+    find_npc: String,
+    /// The open store's npc, as last looked up.
+    keeper: Option<(String, Option<NpcDraft>)>,
+    show_keeper: bool,
+    /// Just picked: take over their haggling.
+    set_haggling: bool,
     /// Trading for a character at the open store.
     review: Option<Review>,
     /// `fallout_net::generation()` when the stores were read.
@@ -132,6 +141,12 @@ impl StoreTab {
             usual: true,
             text: String::new(),
             confirm_clear: false,
+            npcs: Vec::new(),
+            party_npcs: Vec::new(),
+            find_npc: String::new(),
+            keeper: None,
+            show_keeper: false,
+            set_haggling: false,
             review: None,
             generation: 0,
         }
@@ -146,9 +161,12 @@ impl StoreTab {
         self.generation = fallout_net::generation();
         self.weapon_fits = fits(&details.weapon_mod_slots, &names.weapons);
         self.apparel_fits = fits(&details.apparel_mod_slots, &names.apparel);
-        let read = runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.load_goods().await?, db.load_loot_tables().await?, db.stores(&self.party_id).await?)) });
+        let read = runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.load_goods().await?, db.load_loot_tables().await?, db.stores(&self.party_id).await?, db.list_npcs().await?, db.party_npcs(&self.party_id).await?)) });
         match read {
-            Ok((goods, tables, stores)) => {
+            Ok((goods, tables, stores, mut npcs, party_npcs)) => {
+                npcs.sort_by_key(|n| n.name.to_lowercase());
+                self.npcs = npcs;
+                self.party_npcs = party_npcs;
                 self.goods = goods;
                 self.tables = tables;
                 self.stores = stores;
@@ -207,7 +225,15 @@ impl StoreTab {
         };
         match self.open {
             Some(i) if i < self.stores.len() && self.review.is_some() => self.trade_ui(ui, runtime, db),
-            Some(i) if i < self.stores.len() => self.store_ui(ui, i, members, &mut ask),
+            Some(i) if i < self.stores.len() => {
+                let tied = self.stores[i].keeper_npc.clone();
+                if let Some(k) = tied.filter(|k| self.keeper.as_ref().map(|(x, _)| x) != Some(k)) {
+                    let found = runtime.block_on(db.store_keeper(&self.stores[i])).unwrap_or_default();
+                    self.keeper = Some((k, found));
+                }
+                self.store_ui(ui, i, members, &mut ask);
+                self.keeper_window(ui.ctx(), i);
+            }
             _ => {
                 egui::ScrollArea::vertical().id_salt("stores").auto_shrink([false, false]).show(ui, |ui| self.list_ui(ui, &mut ask));
             }
@@ -367,6 +393,7 @@ impl StoreTab {
             ui.add(egui::TextEdit::singleline(&mut store.name).id_salt("store_name").desired_width(px(ui, 240.0)));
             ui.label("run by");
             ui.add(egui::TextEdit::singleline(&mut store.keeper).id_salt("store_keeper").hint_text("nobody yet").desired_width(px(ui, 180.0)));
+            self.keeper_ui(ui, store);
         });
         // pickers don't wrap, so they start a row
         ui.horizontal_wrapped(|ui| {
@@ -427,6 +454,86 @@ impl StoreTab {
             }
             books::page_link(ui, 3, 50);
         });
+    }
+
+    /// Tying the store to an npc: their name and haggling, and a look at them.
+    fn keeper_ui(&mut self, ui: &mut egui::Ui, store: &mut Store) {
+        let mut picked = None;
+        let label = if store.keeper_npc.is_some() { "another npc" } else { "pick an npc" };
+        ui.menu_button(label, |ui| {
+            ui.set_min_width(px(ui, 320.0));
+            ui.add(egui::TextEdit::singleline(&mut self.find_npc).id_salt("store_find_npc").hint_text("name or keyword").desired_width(px(ui, 300.0)));
+            let find = self.find_npc.trim().to_lowercase();
+            egui::ScrollArea::vertical().max_height(px(ui, 420.0)).show(ui, |ui| {
+                let party: Vec<&PartyNpc> = self.party_npcs.iter().filter(|n| find.is_empty() || n.name().to_lowercase().contains(&find)).collect();
+                if !party.is_empty() {
+                    ui.weak("the party's npcs");
+                }
+                for n in party {
+                    if ui.selectable_label(false, n.name()).clicked() {
+                        picked = Some((format!("party:{}", n.id), n.name().to_string()));
+                    }
+                }
+                ui.weak("the codex");
+                // people unless something is typed
+                for n in self.npcs.iter().filter(|n| if find.is_empty() { n.kind == NpcKind::Character } else { n.matches(&find) }) {
+                    if ui.selectable_label(false, format!("{} (level {}, {})", n.name, n.level, n.sourcebook)).clicked() {
+                        picked = Some((keeper_ref(n.kind, &n.id), n.name.clone()));
+                    }
+                }
+            });
+            if picked.is_some() {
+                ui.close_menu();
+            }
+        })
+        .response
+        .on_hover_text("their name, Barter and stat block come along; the name can still be changed");
+        if let Some((key, name)) = picked {
+            store.keeper_npc = Some(key);
+            store.keeper = name;
+            self.keeper = None;
+            self.find_npc.clear();
+            self.set_haggling = true;
+            return;
+        }
+        if store.keeper_npc.is_none() {
+            return;
+        }
+        let Some((_, npc)) = self.keeper.as_ref().filter(|(k, _)| Some(k) == store.keeper_npc.as_ref()) else { return };
+        match npc {
+            Some(d) => {
+                if std::mem::take(&mut self.set_haggling) {
+                    (store.haggle_target, store.haggle_critical, store.master_trader) = d.haggling();
+                }
+                if ui.selectable_label(self.show_keeper, "stat block").clicked() {
+                    self.show_keeper = !self.show_keeper;
+                }
+            }
+            None => {
+                self.set_haggling = false;
+                ui.colored_label(WARN, "that npc is gone");
+            }
+        }
+        if ui.button("untie").on_hover_text("keeps the name and the haggling").clicked() {
+            store.keeper_npc = None;
+        }
+    }
+
+    fn keeper_window(&mut self, ctx: &egui::Context, i: usize) {
+        let store = &self.stores[i];
+        let Some((k, Some(d))) = &self.keeper else { return };
+        if !self.show_keeper || Some(k) != store.keeper_npc.as_ref() {
+            return;
+        }
+        let from = if k.starts_with("party:") { "party NPC" } else { "codex" };
+        egui::Window::new(&d.name)
+            .id(egui::Id::new("store_keeper_block"))
+            .open(&mut self.show_keeper)
+            .default_size([crate::scale::px_ctx(ctx, 560.0), crate::scale::px_ctx(ctx, 560.0)])
+            .max_height(ctx.screen_rect().height() - crate::scale::px_ctx(ctx, 80.0))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::npc_page::block_ui(ui, &d.to_block(from)));
+            });
     }
 
     fn stock_ui(&mut self, ui: &mut egui::Ui, store: &mut Store, ask: &mut Option<Ask>) {
@@ -662,6 +769,12 @@ impl StoreTab {
             }
             Ask::Open(i) => {
                 self.open = Some(i);
+                // npcs may have come, gone or changed since
+                self.keeper = None;
+                self.set_haggling = false;
+                if let Ok(list) = runtime.block_on(db.party_npcs(&self.party_id)) {
+                    self.party_npcs = list;
+                }
                 self.lines = self.stores[i].size.lines();
                 self.confirm_clear = false;
                 self.confirm_delete = None;

@@ -5,7 +5,7 @@ use fallout_core::trade::sellables;
 use sqlx::Row;
 
 use crate::records::{ModKind, StackKind};
-use crate::{Db, DbError, Gift};
+use crate::{Db, DbError, Gift, NpcDraft, NpcKind};
 
 /// What changes hands. Goods are named by `Stock::key`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -78,6 +78,8 @@ pub struct Store {
     pub party_id: String,
     pub name: String,
     pub keeper: String,
+    /// The npc it's tied to, for `Db::store_keeper`.
+    pub keeper_npc: Option<String>,
     pub kind: StoreKind,
     pub size: StoreSize,
     pub office: bool,
@@ -107,6 +109,7 @@ impl Store {
             party_id: party_id.to_string(),
             name: name.to_string(),
             keeper: String::new(),
+            keeper_npc: None,
             kind,
             size,
             office: false,
@@ -130,7 +133,27 @@ impl Store {
     }
 }
 
+/// How a store points at a codex npc.
+pub fn keeper_ref(kind: NpcKind, id: &str) -> String {
+    format!("{}:{id}", if kind == NpcKind::Creature { "creature" } else { "character" })
+}
+
 impl Db {
+    /// The npc a store is tied to, as they are now; None when they're gone.
+    pub async fn store_keeper(&self, store: &Store) -> Result<Option<NpcDraft>, DbError> {
+        let Some((from, id)) = store.keeper_npc.as_deref().and_then(|k| k.split_once(':')) else { return Ok(None) };
+        let found = match from {
+            "party" => self.party_npc(id).await.map(|n| n.draft),
+            "creature" => self.npc_draft(NpcKind::Creature, id).await,
+            _ => self.npc_draft(NpcKind::Character, id).await,
+        };
+        match found {
+            Ok(d) => Ok(Some(d)),
+            Err(DbError::NotFound(_) | DbError::Sqlx(sqlx::Error::RowNotFound)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// A party's stores with their stock, by name.
     pub async fn stores(&self, party_id: &str) -> Result<Vec<Store>, DbError> {
         // a settlement's stockpile isn't one
@@ -172,6 +195,7 @@ impl Db {
                 party_id: r.try_get("party_id")?,
                 name: r.try_get("name")?,
                 keeper: r.try_get("keeper")?,
+                keeper_npc: r.try_get("keeper_npc")?,
                 office: r.try_get::<i64, _>("office")? != 0,
                 max_rarity: r.try_get("max_rarity")?,
                 caps: r.try_get("caps")?,
@@ -201,11 +225,11 @@ impl Db {
     async fn save_store_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, s: &Store) -> Result<i64, DbError> {
         let done = sqlx::query(
             "INSERT INTO stores (id, party_id, name, keeper, kind, size, office, max_rarity, caps, price_percent, notes, \
-             visible, free, haggle_target, haggle_critical, master_trader, rev) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 + 1) \
+             visible, free, haggle_target, haggle_critical, master_trader, keeper_npc, rev) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?18, ?17 + 1) \
              ON CONFLICT (id) DO UPDATE SET name = ?3, keeper = ?4, kind = ?5, size = ?6, office = ?7, max_rarity = ?8, \
              caps = ?9, price_percent = ?10, notes = ?11, visible = ?12, free = ?13, haggle_target = ?14, \
-             haggle_critical = ?15, master_trader = ?16, rev = ?17 + 1 WHERE rev = ?17",
+             haggle_critical = ?15, master_trader = ?16, keeper_npc = ?18, rev = ?17 + 1 WHERE rev = ?17",
         )
         .bind(&s.id)
         .bind(&s.party_id)
@@ -224,6 +248,7 @@ impl Db {
         .bind(s.haggle_critical)
         .bind(s.master_trader)
         .bind(s.rev)
+        .bind(&s.keeper_npc)
         .execute(&mut **tx)
         .await?;
         if done.rows_affected() == 0 {

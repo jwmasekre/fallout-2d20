@@ -54,7 +54,7 @@ pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use page_refs::PageRefs;
 pub use gifts::Gift;
-pub use stores::{quote, Deal, Store};
+pub use stores::{keeper_ref, quote, Deal, Store};
 pub use house_rules::{ExtraRule, HouseRule};
 pub use owners::name_problem;
 pub use extended_tests::{Attempt, ExtendedTest, TestSkill};

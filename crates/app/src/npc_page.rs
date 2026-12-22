@@ -41,6 +41,55 @@ impl KindFilter {
     }
 }
 
+/// What the list is grouped by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Grouping {
+    #[default]
+    None,
+    Tag,
+    Family,
+}
+
+impl Grouping {
+    fn label(self) -> &'static str {
+        match self {
+            Grouping::None => "no groups",
+            Grouping::Tag => "group by tag",
+            Grouping::Family => "group by family",
+        }
+    }
+
+    /// The groups an npc is in: one for each of its tags.
+    fn of(self, s: &NpcSummary) -> Vec<String> {
+        let mut list = match self {
+            Grouping::None => Vec::new(),
+            Grouping::Tag => s.keywords.iter().map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect(),
+            Grouping::Family => s.family.iter().cloned().collect(),
+        };
+        list.sort();
+        list.dedup();
+        if list.is_empty() {
+            list.push(if self == Grouping::Tag { "no tag" } else { "no family" }.to_string());
+        }
+        list
+    }
+}
+
+/// (group, its npcs in the list's order), by name with the ungrouped last.
+fn grouped(shown: &[NpcSummary], by: Grouping) -> Vec<(String, Vec<NpcSummary>)> {
+    let mut out: Vec<(String, Vec<NpcSummary>)> = Vec::new();
+    for s in shown {
+        for g in by.of(s) {
+            match out.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&g)) {
+                Some((_, l)) => l.push(s.clone()),
+                None => out.push((g, vec![s.clone()])),
+            }
+        }
+    }
+    out.sort_by_key(|(n, _)| (n.starts_with("no "), n.to_lowercase()));
+    out
+}
+
 /// The list filters, kept apart from the page so they can be tested.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NpcFilter {
@@ -79,6 +128,7 @@ pub struct NpcPage {
     list: Vec<NpcSummary>,
     loaded: bool,
     filter: NpcFilter,
+    grouping: Grouping,
     selected: Option<(NpcKind, String)>,
     block: Option<NpcBlock>,
     error: Option<String>,
@@ -311,7 +361,20 @@ impl NpcPage {
                 ui.label(egui::RichText::new(format!("{} of {}", shown.len(), self.list.len())).weak());
                 list_header(ui, widths);
                 egui::ScrollArea::both().id_salt("npc_list").auto_shrink([false, false]).show(ui, |ui| {
-                    clicked = self.list_ui(ui, &shown, widths);
+                    if self.grouping == Grouping::None || shown.is_empty() {
+                        clicked = self.list_ui(ui, &shown, widths);
+                        return;
+                    }
+                    // open while searching
+                    let search = !self.filter.search.trim().is_empty();
+                    for (name, list) in grouped(&shown, self.grouping) {
+                        let head = egui::CollapsingHeader::new(format!("{name} ({})", list.len())).id_salt((self.grouping.label(), &name, search)).default_open(search);
+                        head.show_unindented(ui, |ui| {
+                            if let Some(s) = self.list_ui(ui, &list, widths) {
+                                clicked = Some(s);
+                            }
+                        });
+                    }
                 });
             });
             ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
@@ -358,6 +421,11 @@ impl NpcPage {
             egui::ComboBox::from_id_salt("npc_kind").selected_text(self.filter.kind.label()).show_ui(ui, |ui| {
                 for k in [KindFilter::All, KindFilter::Creatures, KindFilter::Characters] {
                     ui.selectable_value(&mut self.filter.kind, k, k.label());
+                }
+            });
+            egui::ComboBox::from_id_salt("npc_group").selected_text(self.grouping.label()).show_ui(ui, |ui| {
+                for g in [Grouping::None, Grouping::Tag, Grouping::Family] {
+                    ui.selectable_value(&mut self.grouping, g, g.label());
                 }
             });
             ui.add_space(px(ui, 8.0));
@@ -688,6 +756,18 @@ mod tests {
     fn dr_cells_wrap_narrow() {
         assert_eq!(wrap_words("9 (Torso); 7 (Head, Arms, Legs)", 12), "9 (Torso);\n7 (Head,\nArms, Legs)");
         assert_eq!(wrap_words("4 (All)", 12), "4 (All)");
+    }
+
+    #[test]
+    fn grouping_lists_an_npc_under_each_tag() {
+        let mut a = npc(NpcKind::Creature, "Ant", 1, 1);
+        a.keywords.push("Mutated".into());
+        let mut b = npc(NpcKind::Creature, "Blob", 1, 1);
+        b.keywords.clear();
+        b.family = Some("Blobs".into());
+        let names = |by| grouped(&[a.clone(), b.clone()], by).into_iter().map(|(n, l)| (n, l.len())).collect::<Vec<_>>();
+        assert_eq!(names(Grouping::Tag), [("Insect".to_string(), 1), ("Mutated".into(), 1), ("no tag".into(), 1)]);
+        assert_eq!(names(Grouping::Family), [("Blobs".to_string(), 1), ("no family".into(), 1)]);
     }
 
     #[test]

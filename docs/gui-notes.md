@@ -585,3 +585,6 @@ what you see.
 - `weapons_table` takes the carried ammo; the ammo button and stepper only show where the table has buttons (the sheet).
 - Two inventory columns need 1040 layout pixels, or it stays at one.
 - Items window: what's carried takes at most 38% of the height, the list has the rest.
+
+## Codex groups (4.5.1)
+- An npc is listed under each of its tags. "Robot" and "Robotic" are both printed in the books and stay apart.

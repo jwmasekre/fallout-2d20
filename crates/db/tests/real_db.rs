@@ -1552,6 +1552,21 @@ async fn stores_are_rolled_and_saved() {
     // one that was read before the last change isn't saved over it
     assert!(matches!(db.save_store(&old).await, Err(fallout_db::DbError::Conflict)));
     assert_eq!(db.stores(&party).await.unwrap(), [store.clone()]);
+    // tied to an npc
+    let codex = db.list_npcs().await.unwrap();
+    let trader = codex.iter().find(|n| n.name == "Trader / Caravan Merchant").unwrap();
+    store.keeper_npc = Some(fallout_db::keeper_ref(trader.kind, &trader.id));
+    store.rev = db.save_store(&store).await.unwrap();
+    assert_eq!(db.stores(&party).await.unwrap(), [store.clone()]);
+    let d = db.store_keeper(&store).await.unwrap().unwrap();
+    assert!(d.name == trader.name && d.haggling().2);
+    println!("{:?}", d.haggling());
+    for gone in ["party:nobody", "creature:999999", "character:nobody"] {
+        store.keeper_npc = Some(gone.into());
+        assert_eq!(db.store_keeper(&store).await.unwrap(), None, "{gone}");
+    }
+    store.keeper_npc = None;
+    store.rev = db.save_store(&store).await.unwrap();
     let mut copy = store.copy();
     copy.rev = db.save_store(&copy).await.unwrap();
     db.delete_store(&store.id).await.unwrap();

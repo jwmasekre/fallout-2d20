@@ -91,7 +91,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 4.3.0 - add settlement management: a party's settlements day by day (settler's guide): what's built and what it gives, who does what, construction from the stockpile, trade and caravans, stores' income, reputation, cashing out, attacks. the end of the day works all of it out. start from scratch or from one of the book's four places. the gm runs it; players in a hosted game see how it's doing and what their characters could do there, and say so at the table
     * 4.4.0 - add faction management: reputation (0 to 5) with factions and settlements, for the party or for a character of their own. 57 from the books with their starting ranks, or your own. note what was done for and against them, roll the reputation test, ask for help or supplies. players in a hosted game see where they stand
     * 4.5.0 - ui cleanup, from the notes of 2026-12-22. weapons table: ammo count with -/+, swap between kinds of ammo and see what it changes. inventory in two columns by default. add/remove items: bigger, ammo grouped by caliber, consumables by type; your own ammo's effects can be written there. "title bar". inverted headings under "what can i do?". injuries from the sheet. gm tools menu. attributes in the turn order
-    * 4.5.1 - tie an npc to a storefront; group the codex by tag
+    * 4.5.1 - tie an npc from the party or the codex to a storefront: their name, barter and stat block; group the codex by tag or family
     * 4.5.2 - custom encounter tables (from scratch or copied, any number of d20s) and custom loot tables
     * 4.5.3 - make an npc from a character and a character from an npc
         * consider dependency upgrade (see above)

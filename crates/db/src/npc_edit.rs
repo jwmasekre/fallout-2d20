@@ -127,6 +127,20 @@ pub struct NpcDraft {
 }
 
 impl NpcDraft {
+    /// For haggling: CHA + Barter (a creature's Mind + Other), the highest
+    /// roll that's a critical, and whether they're a Master Trader.
+    pub fn haggling(&self) -> (i64, i64, bool) {
+        let master = self.abilities.iter().any(|a| a.name.as_deref().is_some_and(|n| n.trim().eq_ignore_ascii_case("Master Trader")));
+        let (target, critical) = match self.kind {
+            NpcKind::Creature => (self.mind + self.other.unwrap_or(0), 1),
+            NpcKind::Character => {
+                let at = SKILL_COLUMNS.iter().position(|(_, n)| *n == "Barter").unwrap_or(1);
+                (self.special[3] + self.skills[at], if self.tags[at] { self.skills[at] } else { 1 })
+            }
+        };
+        (target.clamp(0, 20), critical.clamp(1, 20), master)
+    }
+
     pub fn new(kind: NpcKind) -> NpcDraft {
         let creature = kind == NpcKind::Creature;
         let mut d = NpcDraft {
