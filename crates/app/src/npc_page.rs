@@ -680,6 +680,7 @@ mod tests {
             family: None,
             sourcebook_id: book,
             sourcebook: "Core".into(),
+            xp: 10,
         }
     }
 

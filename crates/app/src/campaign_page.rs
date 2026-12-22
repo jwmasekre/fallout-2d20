@@ -68,6 +68,7 @@ enum View {
     Characters,
     PartyNpcs,
     Encounters,
+    Tables,
     ExtendedTests,
     Stores,
 }
@@ -111,6 +112,7 @@ pub struct CampaignPage {
     view: View,
     roster: Option<crate::party_roster::Roster>,
     encounters: Option<crate::encounter_page::EncounterTab>,
+    tables: Option<crate::encounter_tables_page::TablesTab>,
     extended: Option<crate::extended_page::ExtendedTab>,
     stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
@@ -137,6 +139,7 @@ impl CampaignPage {
             message: None,
             view: View::Characters,
             roster: None,
+            tables: None,
             encounters: None,
             extended: None,
             stores: None,
@@ -406,16 +409,20 @@ impl CampaignPage {
         });
         ui.separator();
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (v, label, tip) in [
                 (View::Characters, "characters", "the party's characters"),
                 (View::PartyNpcs, "party NPCs", "companions, allies and recurring NPCs"),
                 (View::Encounters, "encounters", "combat: turn order, range, damage"),
+                (View::Tables, "random encounters", "roll on the books' encounter tables, or draw from the encounter deck"),
                 (View::ExtendedTests, "extended tests", "long tasks worn down by skill tests (GM's toolkit)"),
                 (View::Stores, "storefronts", "stores with stock and prices"),
             ] {
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
+                    if let Some(t) = &mut self.tables {
+                        t.refresh();
+                    }
                 }
             }
         });
@@ -451,6 +458,14 @@ impl CampaignPage {
                     let tab = self.stores.as_mut().expect("just set");
                     tab.show(ui, runtime, db, &self.members, &self.details, &self.names);
                 } else {
+                    let mut fight = None;
+                    if self.view == View::Tables {
+                        if self.tables.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                            self.tables = Some(crate::encounter_tables_page::TablesTab::new(&party));
+                        }
+                        let tab = self.tables.as_mut().expect("just set");
+                        fight = tab.show(ui, runtime, db, &self.members);
+                    }
                     if self.encounters.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
                         self.encounters = Some(crate::encounter_page::EncounterTab::new(&party));
                     }
@@ -463,7 +478,12 @@ impl CampaignPage {
                         traits: &self.traits,
                         party_ap: self.ap.0,
                     };
-                    tab.show(ui, runtime, db, &mut ctx);
+                    if let Some(fight) = fight {
+                        tab.receive(runtime, db, &mut ctx, fight);
+                        self.view = View::Encounters;
+                    } else if self.view == View::Encounters {
+                        tab.show(ui, runtime, db, &mut ctx);
+                    }
                 }
             }
             if let Some(id) = pick {

@@ -13,6 +13,7 @@
 mod catalog;
 mod conditions;
 mod effects;
+mod encounter_tables;
 mod encounters;
 mod extended_tests;
 mod owners;

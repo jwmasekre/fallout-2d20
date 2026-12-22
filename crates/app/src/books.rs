@@ -27,13 +27,18 @@ pub struct Book {
 
 pub const CORE: i64 = 1;
 
-pub const BOOKS: [Book; 6] = [
+/// The GM's Toolkit has tables and rules but no items, so it isn't in
+/// `sourcebooks`.
+pub const TOOLKIT: i64 = 100;
+
+pub const BOOKS: [Book; 7] = [
     Book { id: CORE, title: "Core Rulebook", offset: 2, words: &[&["core", "rule"], &["corebook"]] },
     Book { id: 3, title: "Settler's Guide", offset: 4, words: &[&["settler"]] },
     Book { id: 4, title: "Wanderer's Guide", offset: 4, words: &[&["wanderer"]] },
     Book { id: 5, title: "Winter of Atom", offset: 2, words: &[&["winter", "atom"]] },
     Book { id: 6, title: "New Vegas Setting Guide", offset: 4, words: &[&["new", "vegas"]] },
     Book { id: 7, title: "Royal Flush", offset: 4, words: &[&["royal", "flush"]] },
+    Book { id: TOOLKIT, title: "GM's Toolkit", offset: 0, words: &[&["toolkit"]] },
 ];
 
 pub fn book(id: i64) -> Option<&'static Book> {
@@ -514,7 +519,7 @@ mod tests {
             ("6.Fallout RPG [2d20] - New Vegas Setting Guide.pdf", Some(6)),
             ("7.[Quest Book] Royal Flush.pdf", Some(7)),
             (".6.Fallout - Starter Set - Rules Booklet [OEF][2022-02-28].pdf", None),
-            ("0.MUH052193 Fallout - GM's Toolkit Booklet [2021-04-22].pdf", None),
+            ("0.MUH052193 Fallout - GM's Toolkit Booklet [2021-04-22].pdf", Some(TOOLKIT)),
             ("Core Rulebook.txt", None),
             ("Winter of Atom map pack.pdf", None),
         ] {

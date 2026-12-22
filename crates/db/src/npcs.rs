@@ -31,6 +31,7 @@ pub struct NpcSummary {
     pub family: Option<String>,
     pub sourcebook_id: i64,
     pub sourcebook: String,
+    pub xp: i64,
 }
 
 impl NpcSummary {
@@ -261,7 +262,7 @@ impl Db {
     pub async fn list_npcs(&self) -> Result<Vec<NpcSummary>, DbError> {
         let mut out = Vec::new();
         let rows = sqlx::query(
-            "SELECT n.id, n.name, n.lvl, t.name AS rank, n.rank AS rank_override, n.keywords, n.family, n.sourcebook_id, s.name AS book
+            "SELECT n.id, n.name, n.lvl, t.name AS rank, n.rank AS rank_override, n.keywords, n.family, n.sourcebook_id, n.xp, s.name AS book
              FROM npc_creatures n
              LEFT JOIN creature_types t ON t.id = n.type
              LEFT JOIN sourcebooks s ON s.id = n.sourcebook_id",
@@ -282,10 +283,11 @@ impl Db {
                 family: r.get("family"),
                 sourcebook_id: r.get::<Option<i64>, _>("sourcebook_id").unwrap_or(0),
                 sourcebook: r.get::<Option<String>, _>("book").unwrap_or_default(),
+                xp: r.get::<Option<i64>, _>("xp").unwrap_or(0),
             });
         }
         let rows = sqlx::query(
-            "SELECT n.id, n.name, n.lvl, t.name AS rank, n.keywords, n.family, n.sourcebook_id, s.name AS book
+            "SELECT n.id, n.name, n.lvl, t.name AS rank, n.keywords, n.family, n.sourcebook_id, n.xp, s.name AS book
              FROM npc_characters n
              LEFT JOIN character_types t ON t.id = n.type
              LEFT JOIN sourcebooks s ON s.id = n.sourcebook_id",
@@ -303,6 +305,7 @@ impl Db {
                 family: r.get("family"),
                 sourcebook_id: r.get::<Option<i64>, _>("sourcebook_id").unwrap_or(0),
                 sourcebook: r.get::<Option<String>, _>("book").unwrap_or_default(),
+                xp: r.get::<Option<i64>, _>("xp").unwrap_or(0),
             });
         }
         out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.level.cmp(&b.level)));
@@ -489,6 +492,7 @@ mod tests {
             family: Some("Raiders".into()),
             sourcebook_id: 1,
             sourcebook: "Core".into(),
+            xp: 222,
         };
         assert!(s.matches(""));
         assert!(s.matches("boss"));

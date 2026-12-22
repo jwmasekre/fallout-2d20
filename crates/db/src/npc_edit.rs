@@ -442,6 +442,7 @@ impl NpcDraft {
                 family: blank(&self.family).map(String::from),
                 sourcebook_id: CUSTOM_BOOK,
                 sourcebook: sourcebook.to_string(),
+                xp: self.xp.unwrap_or(0),
             },
             xp: self.xp,
             description: blank(&self.description).map(String::from),

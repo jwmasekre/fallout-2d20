@@ -22,6 +22,7 @@ mod mods_window;
 mod automatron;
 mod dice_window;
 mod encounter_page;
+mod encounter_tables_page;
 mod extended_page;
 mod lan_page;
 mod npc_builder;

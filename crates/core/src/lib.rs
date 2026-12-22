@@ -15,6 +15,7 @@ pub mod crafting;
 pub mod dice_pool;
 pub mod store;
 pub mod trade;
+pub mod encounter_tables;
 pub mod equipment;
 pub mod facts;
 pub mod ids;

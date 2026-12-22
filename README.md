@@ -61,6 +61,11 @@ it fills in that character's target numbers and weapons.
 what they know and what they're short of, then craft: the app rolls the test
 (or takes the table's result), uses up the materials and adds the item.
 
+**Random encounters** (manage campaign): the books' encounter tables, and
+Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
+pick a result, settle who turns up and how many with the difficulty in view,
+and send them to the encounter tracker.
+
 **Storefronts** (manage campaign): stores for the party by type and size, with
 rolled caps and stock at the rarities the books give them. Change anything by
 hand, look for something rare, and copy the price list to share. "Open to

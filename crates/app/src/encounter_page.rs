@@ -95,6 +95,47 @@ impl EncounterTab {
         }
     }
 
+    /// A result from the random encounter tables: open it as an encounter.
+    pub fn receive(&mut self, runtime: &Runtime, db: &Db, ctx: &mut Ctx, fight: crate::encounter_tables_page::Fight) {
+        let made = runtime.block_on(async {
+            let mut enc = match &fight.into {
+                Some(id) => db.encounter(id).await?,
+                None => db.create_encounter(&self.party_id, &fight.name).await?,
+            };
+            if !enc.notes.trim().is_empty() {
+                enc.notes.push('\n');
+            }
+            enc.notes.push_str(&fight.notes);
+            db.save_encounter(&enc).await?;
+            Ok::<_, DbError>(enc)
+        });
+        let mut t = match made {
+            Ok(enc) => Tracker::open(runtime, db, enc),
+            Err(e) => {
+                self.message = Some((false, e.to_string()));
+                return;
+            }
+        };
+        let mut failed = None;
+        for (kind, id, name, count) in &fight.npcs {
+            match runtime.block_on(db.npc_draft(*kind, id)) {
+                Ok(draft) => t.add_npcs(runtime, db, draft, name, *count),
+                Err(e) => failed = Some(e.to_string()),
+            }
+        }
+        if fight.with_party {
+            let there: HashSet<&String> = t.combatants.iter().filter_map(|c| if let Source::Character(id) = &c.source { Some(id) } else { None }).collect();
+            t.add_chars = ctx.members.iter().filter(|m| m.facts.is_some() && !there.contains(&m.record.id)).map(|m| m.record.id.clone()).collect();
+            if !t.add_chars.is_empty() {
+                t.add_characters(runtime, db, ctx);
+            }
+        }
+        if let Some(e) = failed {
+            t.say(false, format!("not everyone could be added: {e}"));
+        }
+        self.tracker = Some(t);
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, ctx: &mut Ctx) {
         if !self.loaded {
             self.reload(runtime, db);
@@ -520,6 +561,7 @@ impl Tracker {
                     if ui.small_button(if self.show_ranges { "hide range" } else { "set range" }).clicked() {
                         self.show_ranges = !self.show_ranges;
                     }
+                    self.notes_ui(ui, runtime, db);
                     ui.add_space(px(ui, 4.0));
                     self.order_ui(ui, ctx, &mut ops);
                 });
@@ -605,6 +647,17 @@ impl Tracker {
                 }
                 if ui.button("end encounter").clicked() {
                     ops.push(Op::End);
+                }
+            }
+        });
+    }
+
+    fn notes_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        egui::CollapsingHeader::new(header(ui, "NOTES")).id_salt("enc_notes").default_open(!self.enc.notes.trim().is_empty()).show(ui, |ui| {
+            let edit = egui::TextEdit::multiline(&mut self.enc.notes).id_salt("enc_notes_text").desired_rows(2).desired_width(f32::INFINITY);
+            if ui.add(edit).changed() {
+                if let Err(e) = runtime.block_on(db.save_encounter(&self.enc)) {
+                    self.say(false, e.to_string());
                 }
             }
         });
@@ -719,6 +772,11 @@ impl Tracker {
                 }
             }
         });
+        let xp: i64 = self.combatants.iter().filter_map(|c| c.draft.as_ref()?.xp).sum();
+        if xp > 0 {
+            let party = crate::encounter_tables_page::party_size(ctx.members);
+            ui.weak(format!("the NPCs so far: {}", crate::encounter_tables_page::difficulty_text(xp, party)));
+        }
     }
 
     /// Someone joining a fight already under way with variable initiative

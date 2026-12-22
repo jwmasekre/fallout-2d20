@@ -86,7 +86,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 3.8.0 - skipped: released as 4.0.0 instead, ui cleanup moves to 4.5.0
 * 4.0 - gameplay integration update
     * 4.0.0 - better utility for gameplay: everything from 3.x (rules, sourcebook links, loot, dice, crafting, storefronts), and the app has its own icon
-    * 4.1.0 - add encounter tables
+    * 4.1.0 - add encounter tables: every random encounter table from the core book, the gm's toolkit, winter of atom and royal flush (with its 52-card encounter deck, kept per party). a roll follows on to the tables it leads to, says who turns up and how many, and how hard a fight that is for the party (xp budget); change it and send it to the encounter tracker. encounters have notes. adds the mole rat, missing from the codex
     * 4.2.0 - add scavenging locations and management
     * 4.3.0 - add settlement management
     * 4.4.0 - add faction managment

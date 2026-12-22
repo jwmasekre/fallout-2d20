@@ -556,3 +556,8 @@ what you see.
 - A character whose offline changes wait for the GM can't trade: accepting those replaces the GM's copy, and would undo the trade.
 - The open storefront page reads its stores again when a trade changes them.
 - Not listed for sale: what's worn or installed, legendary or damaged things, frames with pieces on them, and anything without a price.
+
+## Random encounters (4.1.0)
+- `encounter_tables_page.rs`, a view on the manage-campaign page. A roll replaces what's there; "roll one more" and cards add to it. "To the tracker" hands a `Fight` to `EncounterTab::receive`, which makes the encounter (or adds to one), its NPCs, its notes and the party.
+- Where the book leaves the number open, `fit` fills an average fight (Winter of Atom p. 42), at most two for each character. NPCs who aren't out for a fight don't count toward the difficulty.
+- The GM's Toolkit can be linked in settings like the other books (`books::TOOLKIT`).

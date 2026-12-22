@@ -250,3 +250,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Trading (3.7.0): migration 0055, `Db::trade`
 - `stores` gains `visible` and `free` (both off), the keeper's haggling numbers (`haggle_target`, `haggle_critical`, `master_trader`) and `rev`, which goes up with each change. `save_store` answers with the new `rev`, or `DbError::Conflict` when someone traded there since the store was read.
 - `trade` moves goods and caps both ways in one transaction, and refuses when either side is short. The store keeps what it buys and sells it at the book's price.
+
+## Random encounters (4.1.0): migration 0056, `encounter_tables.rs`
+- `encounter_tables` (`dice` is `1d20` or `deck`) and `encounter_rows`: a title, our own summary, `who` turns up (json; the comment in the migration says how to read it) and the table to roll on next (`target`, `times`). `encounter_decks` has the cards out, per party. The original `encounter_tables` was empty and is replaced.
+- Sourcebook 100 is the GM's Toolkit: it has no items, so it isn't in `sourcebooks` and nobody can pick it for a party.
+- A count with `~` is ours, where the book gives none; the page says so.
+- The book's Glowing Sea table prints 17-18 and then 20: 19 counts with 17-18 here.
+- The mole rat (core p. 348) was missing from the codex. Its id depends on how many custom creatures there are, so look it up by name.

@@ -1636,3 +1636,46 @@ async fn trades_move_goods_and_caps() {
     assert!(db.load_character(id).await.unwrap().apparel.iter().any(|a| a.apparel_id == armor && a.mod_ids == [armor_mod]));
     let _ = ModKind::Weapon;
 }
+
+#[tokio::test]
+#[ignore]
+async fn encounter_tables_are_whole() {
+    use fallout_core::encounter_tables::{roll, HowMany};
+    let path = temp_copy("encounter_tables");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let tables = db.encounter_tables().await.unwrap();
+    assert_eq!(tables.len(), 19);
+    let npcs = db.list_npcs().await.unwrap();
+    let mut rng = fallout_core::Rng::new(11);
+    for t in &tables {
+        for v in 1..=if t.deck { 52 } else { 20 } {
+            assert_eq!(t.rows.iter().filter(|r| r.low <= v && v <= r.high).count(), 1, "{} {v}", t.id);
+        }
+        for r in &t.rows {
+            assert!(r.target.as_ref().is_none_or(|x| tables.iter().any(|t| t.id == *x)), "{} {}", t.id, r.title);
+            for g in &r.who {
+                assert!(HowMany::read(&g.count, 4, &mut rng).is_some(), "{} {}", t.id, g.count);
+                assert!(!g.npcs.is_empty());
+                for (kind, id) in &g.npcs {
+                    let kind = if kind == "creature" { fallout_db::NpcKind::Creature } else { fallout_db::NpcKind::Character };
+                    let n = npcs.iter().find(|n| n.kind == kind && n.id == *id);
+                    assert!(n.is_some_and(|n| n.xp > 0), "{} {}: {id}", t.id, r.title);
+                }
+            }
+        }
+        for _ in 0..50 {
+            let hits = roll(&tables, &t.id, &mut Vec::new(), &mut rng);
+            assert!(!hits.is_empty() && hits.iter().all(|h| tables.iter().any(|t| t.id == h.table() && t.at(h.value()).is_some())), "{}", t.id);
+        }
+    }
+    let rats = npcs.iter().find(|n| n.name == "Mole Rat" && n.sourcebook_id == 1).unwrap();
+    assert!(tables.iter().any(|t| t.id == "rf_deck" && t.at(3).unwrap().who[0].npcs == vec![("creature".to_string(), rats.id.clone())]));
+    // the block reads
+    assert_eq!(db.npc_draft(rats.kind, &rats.id).await.unwrap().health, Some(7));
+    let party: String = db.load_parties().await.unwrap()[0].id.clone();
+    assert!(db.deck_out(&party).await.unwrap().is_empty());
+    db.set_deck_out(&party, &[4, 52]).await.unwrap();
+    db.set_deck_out(&party, &[4, 52, 1]).await.unwrap();
+    assert_eq!(db.deck_out(&party).await.unwrap(), vec![4, 52, 1]);
+}

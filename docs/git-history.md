@@ -702,3 +702,10 @@ $ git add -A
 $ git commit -m "4.0.0: app icon"
 $ git push origin main
 (brought to your folder with a bundle; `git add crates/app/assets/icon.png` there first, so git sees your copy is the same file)
+
+## 2026-12-21: 4.1.0 random encounter tables (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.1.0: random encounter tables and the encounter deck, sent to the tracker; mole rat"
+$ git push origin main
+(brought to your folder with a bundle)
