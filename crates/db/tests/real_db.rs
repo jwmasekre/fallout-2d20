@@ -1679,3 +1679,64 @@ async fn encounter_tables_are_whole() {
     db.set_deck_out(&party, &[4, 52, 1]).await.unwrap();
     assert_eq!(db.deck_out(&party).await.unwrap(), vec![4, 52, 1]);
 }
+
+#[tokio::test]
+#[ignore]
+async fn places_are_whole_and_copy() {
+    let path = temp_copy("locations");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let books = db.book_locations().await.unwrap();
+    assert_eq!(books.len(), 27);
+    let tables = db.load_loot_tables().await.unwrap();
+    let names = db.load_item_names().await.unwrap();
+    let npcs = db.list_npcs().await.unwrap();
+    let mut rng = fallout_core::Rng::new(3);
+    for l in &books {
+        assert!(!l.lines.is_empty() && !l.about.is_empty(), "{}", l.id);
+        assert!(fallout_core::scavenging::CATEGORIES.iter().any(|c| c.key == l.category), "{}", l.category);
+        for line in &l.lines {
+            assert!(line.table == "weapons" || tables.tables.contains_key(&line.table), "{} {}", l.id, line.table);
+            assert!(line.min <= line.max);
+            for i in &line.items {
+                let map = match i.kind.as_str() {
+                    "weapons" => &names.weapons,
+                    "ammo" => &names.ammo,
+                    "apparel" => &names.apparel,
+                    "consumables" => &names.consumables,
+                    "gear" => &names.gear,
+                    "robot_modules" => &names.robot_modules,
+                    _ => continue,
+                };
+                assert!(!i.ids.is_empty() && i.quantity > 0 && i.ids.iter().all(|id| map.contains_key(id)), "{} {i:?}", l.id);
+            }
+        }
+        for r in l.problems.iter().flat_map(|p| &p.who) {
+            assert!(fallout_core::encounter_tables::HowMany::read(&r.count, 4, &mut rng).is_some(), "{}", r.count);
+            for (kind, id) in &r.npcs {
+                assert!(npcs.iter().any(|n| n.id == *id && (n.kind == fallout_db::NpcKind::Creature) == (kind == "creature")), "{} {id}", l.id);
+            }
+        }
+    }
+    // the power plant: three zones, and a room in two of them
+    let party = db.load_parties().await.unwrap()[0].id.clone();
+    let mut copy = fallout_db::copy_location(&books, "wg_poseidon", &party);
+    assert_eq!(copy.len(), 6);
+    assert_eq!(copy.iter().filter(|c| c.parent.as_ref() == Some(&copy[0].id)).count(), 3);
+    copy[0].lines[0].taken = 2;
+    for c in &copy {
+        db.save_location(c).await.unwrap();
+    }
+    copy[0].closed = true;
+    db.save_location(&copy[0]).await.unwrap();
+    let mine = db.locations(&party).await.unwrap();
+    assert_eq!(mine.len(), 6);
+    let first = mine.iter().find(|m| m.id == copy[0].id).unwrap();
+    assert_eq!(first, &copy[0]);
+    db.delete_location(&copy[0].id).await.unwrap();
+    assert!(db.locations(&party).await.unwrap().is_empty());
+    // the books' own stay
+    assert!(db.save_location(&books[0]).await.is_err());
+    db.delete_location("wg_poseidon").await.unwrap();
+    assert_eq!(db.book_locations().await.unwrap().len(), 27);
+}

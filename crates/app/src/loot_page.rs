@@ -8,7 +8,8 @@ use eframe::egui;
 use fallout_core::loot::{chance, Drop, LootRow, LootTable, LootTables, Outcome};
 use fallout_core::rules::matches;
 use fallout_core::{Perk, Rng};
-use fallout_db::{CharacterSummary, Db, Gift, ItemDetails, ItemNames, StackKind};
+use fallout_db::{CharacterSummary, Db, Gift, ItemDetails, ItemNames, Lying, StackKind};
+use serde_json::json;
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -459,6 +460,129 @@ impl LootPage {
         });
     }
 
+    /// For another page's finds (a place that's searched, 4.2.0): reads the
+    /// tables, and who in the party can be given things.
+    pub(crate) fn ready(&mut self, runtime: &Runtime, db: &Db, party_id: &str) {
+        self.load(runtime, db);
+        if self.characters.is_none() {
+            let mut list = runtime.block_on(db.list_characters()).unwrap_or_default();
+            list.retain(|c| c.accepted && c.party_id == party_id);
+            list.sort_by_key(|c| c.name.to_lowercase());
+            self.characters = Some(list);
+        }
+    }
+
+    /// The party changed: read again who there is.
+    pub(crate) fn new_people(&mut self) {
+        self.characters = None;
+    }
+
+    pub(crate) fn name_of(&self, table: &str) -> String {
+        self.table_name(table).to_string()
+    }
+
+    /// The name of something lying somewhere, with its number.
+    pub(crate) fn lying_name(&self, l: &Lying) -> String {
+        let row = LootRow { kind: l.kind.clone(), item: l.ids.first().copied(), label: l.label.clone(), ..Default::default() };
+        let many = if l.quantity == 1 { String::new() } else { l.quantity.to_string() };
+        match l.kind.as_str() {
+            "prewar" if l.quantity == 0 => format!("Pre-war money worth {} caps", l.label),
+            _ => self.describe_as(&row, &many).0,
+        }
+    }
+
+    /// One roll on a table goes on the list; `quantity` instead of the
+    /// table's own when it isn't empty.
+    pub(crate) fn find_on(&mut self, table: &str, quantity: &str) {
+        let mut rng = self.rng.clone();
+        let outcome = self.by_id.outcome(table, &mut rng);
+        let mut items = self.items_of(&outcome, &mut rng);
+        if !quantity.is_empty() {
+            if let Some(first) = items.first_mut() {
+                first.quantity = fallout_core::roll_quantity(&mut rng, quantity);
+            }
+        }
+        self.rng = rng;
+        self.found.insert(0, Haul { table: table.to_string(), outcome, items });
+    }
+
+    /// Something that was lying there goes on the list.
+    pub(crate) fn find_lying(&mut self, table: &str, l: &Lying) {
+        let item = (!l.ids.is_empty()).then(|| l.ids[self.rng.below(l.ids.len() as u32) as usize]);
+        let dice = l.kind == "prewar" && l.quantity == 0;
+        let quantity = if dice { fallout_core::roll_quantity(&mut self.rng, &l.label) } else { l.quantity };
+        let row = LootRow {
+            kind: l.kind.clone(),
+            item,
+            label: if dice { String::new() } else { l.label.clone() },
+            mods: l.mods.clone(),
+            one_of: l.ids.len() > 1,
+            ..Default::default()
+        };
+        self.found.insert(0, Haul { table: table.to_string(), outcome: Outcome::default(), items: vec![Item { row, quantity, given: None }] });
+    }
+
+    /// The list of finds, to hand out.
+    pub(crate) fn finds_ui(&mut self, ui: &mut egui::Ui, height: f32, runtime: &Runtime, db: &Db) {
+        let mut ask = None;
+        // its own area: the list takes what's left of `height`
+        ui.vertical(|ui| self.found_ui(ui, height, &mut ask));
+        if let Some(ask) = ask {
+            self.answer(ask, runtime, db);
+        }
+    }
+
+    pub(crate) fn any_found(&self) -> bool {
+        !self.found.is_empty()
+    }
+
+    /// The list as json, to keep with the place.
+    pub(crate) fn export_finds(&self) -> serde_json::Value {
+        let haul = |h: &Haul| {
+            json!({
+                "table": h.table,
+                "steps": h.outcome.steps.iter().map(|s| json!([s.table, s.dice, s.value])).collect::<Vec<_>>(),
+                "items": h.items.iter().map(|i| json!({
+                    "kind": i.row.kind, "item": i.row.item, "label": i.row.label, "note": i.row.note, "mods": i.row.mods,
+                    "one_of": i.row.one_of, "quantity": i.quantity, "given": i.given,
+                })).collect::<Vec<_>>(),
+            })
+        };
+        self.found.iter().map(haul).collect()
+    }
+
+    pub(crate) fn import_finds(&mut self, finds: &serde_json::Value) {
+        let text = |v: &serde_json::Value, key: &str| v[key].as_str().unwrap_or_default().to_string();
+        let step = |s: &serde_json::Value| fallout_core::loot::Step {
+            table: s[0].as_str().unwrap_or_default().to_string(),
+            dice: s[1].as_array().into_iter().flatten().filter_map(|d| d.as_u64()).map(|d| d as u32).collect(),
+            value: s[2].as_u64().unwrap_or(0) as u32,
+        };
+        let item = |i: &serde_json::Value| Item {
+            row: LootRow {
+                kind: text(i, "kind"),
+                item: i["item"].as_i64(),
+                label: text(i, "label"),
+                note: text(i, "note"),
+                mods: i["mods"].as_array().into_iter().flatten().filter_map(|m| m.as_i64()).collect(),
+                one_of: i["one_of"].as_bool().unwrap_or(false),
+                ..Default::default()
+            },
+            quantity: i["quantity"].as_u64().unwrap_or(1) as u32,
+            given: i["given"].as_str().map(String::from),
+        };
+        let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
+        self.found = list(finds)
+            .iter()
+            .map(|h| Haul {
+                table: text(h, "table"),
+                outcome: Outcome { steps: list(&h["steps"]).iter().map(step).collect(), drops: Vec::new() },
+                items: list(&h["items"]).iter().map(item).collect(),
+            })
+            .collect();
+        self.message = None;
+    }
+
     fn items_of(&self, outcome: &Outcome, rng: &mut Rng) -> Vec<Item> {
         let item = |d: &Drop| Item { row: d.row.clone(), quantity: d.quantity, given: None };
         let mut items: Vec<Item> = outcome.drops.iter().map(item).collect();
@@ -635,7 +759,7 @@ impl LootPage {
                 *ask = Some(Ask::Drop(i));
             }
             ui.strong(self.table_name(&haul.table));
-            if let Some(t) = self.by_id.tables.get(&haul.table).filter(|t| t.d20s > 0) {
+            if let Some(t) = self.by_id.tables.get(&haul.table).filter(|t| t.d20s > 0 && first.is_some()) {
                 let dice = first.map(|s| s.dice.iter().map(u32::to_string).collect::<Vec<_>>().join(" + ")).unwrap_or_default();
                 let rolled: u32 = first.map(|s| s.dice.iter().sum()).unwrap_or(0);
                 let tip = "move the result: 1 Luck point moves it by up to the location's level (legendary and junk tables: by your LCK)";
@@ -787,6 +911,23 @@ mod tests {
 
     fn found(kind: &str, item: Option<i64>, label: &str, quantity: u32) -> Item {
         Item { row: LootRow { kind: kind.into(), item, label: label.into(), ..Default::default() }, quantity, given: None }
+    }
+
+    #[test]
+    fn finds_are_kept() {
+        let mut p = page();
+        p.by_id.tables.insert("x".into(), p.tables[0].clone());
+        p.find_on("x", "3");
+        p.find_lying("", &Lying { kind: "prewar".into(), label: "2d20".into(), ..Default::default() });
+        p.find_lying("", &Lying { kind: "apparel".into(), ids: vec![1, 2], quantity: 1, label: "Synth armor".into(), ..Default::default() });
+        p.found[1].items[0].given = Some("Ada".into());
+        let kept = p.export_finds();
+        assert_eq!(p.found[2].items[0].quantity, 3);
+        assert!((2..=40).contains(&p.found[1].items[0].quantity));
+        let mut q = page();
+        q.import_finds(&kept);
+        assert_eq!(q.export_finds(), kept);
+        assert!(q.found[0].items[0].row.one_of && q.found[1].items[0].given.is_some());
     }
 
     #[test]

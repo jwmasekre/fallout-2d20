@@ -709,3 +709,10 @@ $ git add -A
 $ git commit -m "4.1.0: random encounter tables and the encounter deck, sent to the tracker; mole rat"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 4.2.0 scavenging places (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.2.0: places to scavenge, rolled up or from the books, kept per party"
+$ git push origin main
+(brought to your folder with a bundle)

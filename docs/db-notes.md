@@ -257,3 +257,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - A count with `~` is ours, where the book gives none; the page says so.
 - The book's Glowing Sea table prints 17-18 and then 20: 19 counts with 17-18 here.
 - The mole rat (core p. 348) was missing from the codex. Its id depends on how many custom creatures there are, so look it up by name.
+
+## Scavenging (4.2.0): migration 0057, `locations.rs`
+- `locations`: a party's places, and the books' (no `party_id`), which are only copied from (`copy_location`, with everything inside). `parent` is the place it's inside. Loot, problems and finds are json; the comments in the migration say how to read them.
+- A loot line either rolls on its table or has `items` lying there (Wanderer's Guide lists them one by one); what's found is taken off the list.
+- The Wanderer's Guide prints "2-4 rolls: 21 junk, +10 per AP"; here that's 1 to 3 rolls, 21 junk first and 10 each after.
+- Winter of Atom gives its places no level or scale: level 0 becomes the party's on copying, and the scale goes by how long a search takes.
+- The original `scavenging_locations` had only an id and is dropped.

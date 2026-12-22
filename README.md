@@ -66,6 +66,12 @@ Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
 pick a result, settle who turns up and how many with the difficulty in view,
 and send them to the encounter tracker.
 
+**Scavenging** (manage campaign): places for the party to search. Roll one up
+by the Toolkit's rules or add one of the books' own, change anything, then
+play it: who lives there goes to the encounter tracker, the search uses the
+characters' numbers, and finds go straight to a character. Each party's places
+remember what's been searched, found and dealt with.
+
 **Storefronts** (manage campaign): stores for the party by type and size, with
 rolled caps and stock at the rarities the books give them. Change anything by
 hand, look for something rare, and copy the price list to share. "Open to

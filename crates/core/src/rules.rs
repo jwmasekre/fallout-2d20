@@ -956,6 +956,15 @@ pub const RULES: &[Rule] = &[
         page: 208,
     },
     Rule {
+        key: "scavenging",
+        section: Section::Junk,
+        group: "",
+        title: "Scavenging a place",
+        short: "PER + Survival against how searched it is (0 to 3): the minimum of each kind of loot, and 1 AP for each roll more",
+        text: "A search takes 1 minute for something tiny, 10 for a room, 30 for a small building and 2 hours for a large one; 2 AP halves that. One character leads and the others can assist. A failure finds nothing, but they can try again. After a roll on a loot table, 1 Luck point moves it by up to the place's level.",
+        page: 196,
+    },
+    Rule {
         key: "crafting",
         section: Section::Junk,
         group: "",

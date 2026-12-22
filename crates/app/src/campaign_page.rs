@@ -69,6 +69,7 @@ enum View {
     PartyNpcs,
     Encounters,
     Tables,
+    Places,
     ExtendedTests,
     Stores,
 }
@@ -113,6 +114,7 @@ pub struct CampaignPage {
     roster: Option<crate::party_roster::Roster>,
     encounters: Option<crate::encounter_page::EncounterTab>,
     tables: Option<crate::encounter_tables_page::TablesTab>,
+    places: Option<crate::scavenging_page::PlacesTab>,
     extended: Option<crate::extended_page::ExtendedTab>,
     stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
@@ -140,6 +142,7 @@ impl CampaignPage {
             view: View::Characters,
             roster: None,
             tables: None,
+            places: None,
             encounters: None,
             extended: None,
             stores: None,
@@ -415,6 +418,7 @@ impl CampaignPage {
                 (View::PartyNpcs, "party NPCs", "companions, allies and recurring NPCs"),
                 (View::Encounters, "encounters", "combat: turn order, range, damage"),
                 (View::Tables, "random encounters", "roll on the books' encounter tables, or draw from the encounter deck"),
+                (View::Places, "scavenging", "places to search: loot, obstacles, hazards and who lives there"),
                 (View::ExtendedTests, "extended tests", "long tasks worn down by skill tests (GM's toolkit)"),
                 (View::Stores, "storefronts", "stores with stock and prices"),
             ] {
@@ -464,6 +468,13 @@ impl CampaignPage {
                             self.tables = Some(crate::encounter_tables_page::TablesTab::new(&party));
                         }
                         let tab = self.tables.as_mut().expect("just set");
+                        fight = tab.show(ui, runtime, db, &self.members);
+                    }
+                    if self.view == View::Places {
+                        if self.places.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                            self.places = Some(crate::scavenging_page::PlacesTab::new(&party));
+                        }
+                        let tab = self.places.as_mut().expect("just set");
                         fight = tab.show(ui, runtime, db, &self.members);
                     }
                     if self.encounters.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {

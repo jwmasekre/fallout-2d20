@@ -561,3 +561,9 @@ what you see.
 - `encounter_tables_page.rs`, a view on the manage-campaign page. A roll replaces what's there; "roll one more" and cards add to it. "To the tracker" hands a `Fight` to `EncounterTab::receive`, which makes the encounter (or adds to one), its NPCs, its notes and the party.
 - Where the book leaves the number open, `fit` fills an average fight (Winter of Atom p. 42), at most two for each character. NPCs who aren't out for a fight don't count toward the difficulty.
 - The GM's Toolkit can be linked in settings like the other books (`books::TOOLKIT`).
+
+## Scavenging (4.2.0)
+- `scavenging_page.rs`, a view on the manage-campaign page. The open place is saved whenever it differs from what was saved, but not in the middle of a drag.
+- The finds are a `LootPage` of its own, used only for its list (`find_on`, `find_lying`, `finds_ui`) and kept with the place as json (`export_finds`).
+- The Toolkit leaves to the GM where the degree's points come off, and what a problem is: both are by chance here, and open to change. The number of inhabitants is the party's, within the range for the scale.
+- "Fresh again" lets rolled loot be found again; what a book lists one by one stays gone until that line is empty, and is rolled for after.

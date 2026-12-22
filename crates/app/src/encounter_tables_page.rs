@@ -107,7 +107,7 @@ pub(crate) fn difficulty_text(xp: i64, (pcs, level): (i64, i64)) -> String {
     format!("{xp} XP: {fight} for {who} at level {level} (average {} to {}, hard up to {hard})", xp_budget(level, pcs), xp_budget(level + 1, pcs))
 }
 
-fn kind_of(kind: &str) -> NpcKind {
+pub(crate) fn kind_of(kind: &str) -> NpcKind {
     if kind == "creature" {
         NpcKind::Creature
     } else {
@@ -115,7 +115,7 @@ fn kind_of(kind: &str) -> NpcKind {
     }
 }
 
-fn ref_kind(kind: NpcKind) -> &'static str {
+pub(crate) fn ref_kind(kind: NpcKind) -> &'static str {
     match kind {
         NpcKind::Creature => "npc_creatures",
         NpcKind::Character => "npc_characters",
