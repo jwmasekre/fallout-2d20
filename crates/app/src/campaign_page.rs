@@ -18,7 +18,7 @@ use tokio::runtime::Runtime;
 use crate::review_page::weapons_table;
 use crate::scale::px;
 use crate::widgets::{header, special_strip};
-use fallout_core::derived::{xp_to_next_level, IMMUNE};
+use fallout_core::derived::{full_health, health_with_rads, max_health, xp_to_next_level, IMMUNE};
 use fallout_core::{
     adjust, defenses, derive, effective_facts, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Perk,
     Skill, SkillPlan,
@@ -89,6 +89,23 @@ pub(crate) struct Member {
     pub(crate) plan: Option<SkillPlan>,
     pub(crate) worn: Vec<ApparelPiece>,
     pub(crate) player: String,
+}
+
+impl Member {
+    /// Saves their rads and cuts current HP to what those leave of the
+    /// maximum. (maximum, current)
+    pub(crate) fn set_rads(&mut self, runtime: &Runtime, db: &Db, rads: i64) -> Result<(i64, i64), DbError> {
+        let health = match &self.facts {
+            Some(f) => health_with_rads(i64::from(full_health(f)), rads, self.record.current_health),
+            None => self.record.current_health,
+        };
+        runtime.block_on(db.set_rads(&self.record.id, rads, health))?;
+        (self.record.rad_points, self.record.current_health) = (rads, health);
+        let Some(f) = self.facts.as_mut() else { return Ok((health, health)) };
+        f.rads = rads.clamp(0, i32::MAX as i64) as i32;
+        f.current_health = Some(health as i32);
+        Ok((i64::from(max_health(f)), health))
+    }
 }
 
 /// A change to make once the frame is drawn.
@@ -359,9 +376,7 @@ impl CampaignPage {
             Change::Rads(i, d) => {
                 let Some(m) = self.members.get_mut(i) else { return };
                 let value = adjust(m.record.rad_points, d, 0, i64::MAX);
-                runtime
-                    .block_on(db.set_rad_points(&m.record.id, value))
-                    .map(|()| m.record.rad_points = value)
+                m.set_rads(runtime, db, value).map(|_| ())
             }
             Change::PartyAp(d) | Change::GmAp(d) => {
                 let Some(id) = self.party_id.clone() else { return };
@@ -757,6 +772,9 @@ impl CampaignPage {
                         stepper(ui, "hp", m.record.current_health, Some(stats.max_health as i64), |d| {
                             changes.push(Change::Health(i, d))
                         });
+                        if m.record.rad_points > 0 {
+                            ui.weak(format!("of {}", full_health(facts))).on_hover_text(crate::sheet_page::RADS_HOLD);
+                        }
                         ui.separator();
                         stepper(ui, "luck", m.record.luck_points, Some(stats.max_luck_points as i64), |d| {
                             changes.push(Change::Luck(i, d))

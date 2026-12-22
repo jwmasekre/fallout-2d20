@@ -110,7 +110,7 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 `CharacterRecord::facts(perk_name)` and `CharacterRecord::plan()` build the rules facts (current health and junk included) and the restored skill plan from a saved record; the campaign page uses them for every party member.
 
 ## Consumables (1.4.0): `consumables.rs`
-`use_consumable(info, health, max_health, rads)` -> new health and rads, a lasting `NewEffect` for rules-text effects (unless the duration is instant, when they become one-time notes). "+N HP" effects count as healing; "+N MaxHP" does not. Duration codes: I instant, B brief, L lasting, anything else until ended.
+`use_consumable(info, health, full, rads, gained)` (`full`: maximum HP before rads; `gained`: rads from `irradiated`) -> new health and rads: cured first ("-4RadDam", "Heals 2 Radiation damage"), then healing up to what the rads left allow, then the new ones; a lasting `NewEffect` for rules-text effects (unless the duration is instant, when they become one-time notes). "+N HP" effects count as healing; "+N MaxHP" does not. Duration codes: I instant, B brief, L lasting, anything else until ended.
 
 ## Mod slots (1.6.0): `mod_slots.rs`
 `build_slots(listed, available)` merges an item's listed slots with the slots of its available mods (id order). `carried_for_slot` filters carried mods to one slot; `attached_in_slot` finds what is on it. `CarriedMod { mod_id, for_id, quantity }` lives on `CharacterRecord.weapon_mods` / `apparel_mods`.
@@ -165,3 +165,9 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - `mining`: ore is gear, and coal is found as the material. The sidebar (p. 94) calls acid uncommon and the material list (p. 126) rare: with generic junk smelting takes an uncommon material, with specific junk it takes acid.
 - `clinic`: the vendor's numbers and prices by store size. The stimpak heals even when First Aid fails.
 - `Faction::ratings`: outlook, defenses and water of a place, `None` until the GM keeps track. `RATINGS` has the words. Where Royal Flush prints a number that doesn't match its word (Arsenal), the word counts.
+
+## Rads and maximum HP (6.4.1)
+
+- `derived::full_health` is the maximum before radiation, `max_health` takes `CharacterFacts::rads` off it (never under 0). `health_with_rads(full, rads, health)` cuts current HP to what's left. Core rulebook p. 31.
+- `CharacterRecord::facts` fills in the rads, and now also counts what diseases and active effects say about maximum HP (`condition_texts`, read with the character), so the campaign page and the sheet agree.
+- `irradiated(rng, info, lead_belly, immune)`: `consumables.rads` is a number of combat dice, not rads; each Effect is 1 rad, whatever they wear (p. 35). Lead Belly rolls again at rank 1 and ends it at rank 2.

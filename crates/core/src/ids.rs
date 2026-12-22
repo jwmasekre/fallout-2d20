@@ -46,6 +46,7 @@ pub mod perk {
     pub const DODGER: i64 = 27;
     pub const HEALER: i64 = 40;
     pub const CHEM_RESISTANT: i64 = 20;
+    pub const LEAD_BELLY: i64 = 50;
     pub const PARTY_BOY_GIRL: i64 = 65;
     pub const ADRENALINE_RUSH: i64 = 3;
     pub const BARBARIAN: i64 = 8;

@@ -106,6 +106,9 @@ pub enum SheetAction {
     PieceHealthBox(usize),
 }
 
+/// Why the maximum HP is lower than it was.
+pub(crate) const RADS_HOLD: &str = "each rad takes 1 off their maximum HP until it's cured";
+
 /// [-] 3/5 [+]
 pub(crate) fn stepper(ui: &mut egui::Ui, current: i64, max: Option<i64>, delta: &mut Option<i64>) {
     if ui.small_button("-").clicked() {
@@ -122,13 +125,18 @@ pub(crate) fn stepper(ui: &mut egui::Ui, current: i64, max: Option<i64>, delta: 
 
 /// [-] 3/5 [+] where clicking the number asks for an amount to add or
 /// remove. Returns `true` when the number was clicked.
-fn health_stepper(ui: &mut egui::Ui, current: i64, max: i64, delta: &mut Option<i64>) -> bool {
+fn health_stepper(ui: &mut egui::Ui, current: i64, max: i64, full: i64, delta: &mut Option<i64>) -> bool {
     if ui.add_enabled(current > 0, egui::Button::new("-").small()).clicked() {
         *delta = Some(-1);
     }
     let number = ui
         .add(egui::Label::new(format!("{current}/{max}")).sense(egui::Sense::click()))
-        .on_hover_text("click to add or remove an amount");
+        .on_hover_ui(|ui| {
+            ui.label("click to add or remove an amount");
+            if full > max {
+                ui.label(format!("{full} without rads: {RADS_HOLD}"));
+            }
+        });
     if ui.add_enabled(current < max, egui::Button::new("+").small()).clicked() {
         *delta = Some(1);
     }
@@ -201,7 +209,7 @@ fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) -> Option<SheetActio
                                 ui.label(name);
                             }
                             let mut delta = None;
-                            if health_stepper(ui, now, max, &mut delta) {
+                            if health_stepper(ui, now, max, max, &mut delta) {
                                 action = Some(SheetAction::PieceHealthBox(i));
                             }
                             if let Some(d) = delta {
@@ -642,7 +650,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             });
             centered_row(&mut cols[1], "health", |ui| {
                 let mut delta = None;
-                if health_stepper(ui, r.current_health, max_hp as i64, &mut delta) {
+                if health_stepper(ui, r.current_health, max_hp as i64, fallout_core::derived::full_health(&eff) as i64, &mut delta) {
                     action = SheetAction::HealthBox;
                 }
                 if let Some(d) = delta {

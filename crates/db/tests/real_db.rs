@@ -344,7 +344,7 @@ async fn creation_data_loads_and_the_origin_step_saves() {
     // sheet edits
     db.set_luck_points(&imported.id, 3).await.unwrap();
     db.set_current_health(&imported.id, 7).await.unwrap();
-    db.set_rad_points(&imported.id, 2).await.unwrap();
+    db.set_rads(&imported.id, 2, 7).await.unwrap();
     db.set_xp(&imported.id, 1234).await.unwrap();
     db.set_caps(&imported.id, -5).await.unwrap(); // never below zero
     db.set_notes(&imported.id, "line one\nline two").await.unwrap();
@@ -354,6 +354,15 @@ async fn creation_data_loads_and_the_origin_step_saves() {
         (3, 7, 2, 1234, 0)
     );
     assert_eq!(edited.notes, "line one\nline two");
+    // rads take from the maximum, and saved HP over it is read as the maximum
+    let full = i64::from(fallout_core::derived::full_health(&edited.facts(|_| None).unwrap()));
+    let now = i64::from(fallout_core::derive(&edited.facts(|_| None).unwrap()).max_health);
+    assert_eq!(now, full - 2);
+    db.set_rads(&imported.id, 3, full).await.unwrap();
+    assert_eq!(db.load_character(&imported.id).await.unwrap().current_health, full - 3);
+    db.set_rads(&imported.id, full + 5, full).await.unwrap();
+    assert_eq!(db.load_character(&imported.id).await.unwrap().current_health, 0);
+    db.set_rads(&imported.id, 2, 7).await.unwrap();
     if !edited.apparel.is_empty() {
         let last = edited.apparel.len() - 1;
         let flipped = !edited.apparel[last].equipped;
@@ -481,7 +490,7 @@ async fn using_a_consumable_takes_one_and_keeps_its_effect_until_ended() {
     let character = db.list_characters().await.unwrap()[0].id.clone();
     db.set_stack(&character, fallout_db::StackKind::Consumable, cid, 2).await.unwrap();
 
-    let out = fallout_core::use_consumable(&buffout, 3, 10, 0);
+    let out = fallout_core::use_consumable(&buffout, 3, 10, 0, 0);
     db.use_consumable(&character, cid, out.health, out.rads, out.lasting.as_ref()).await.unwrap();
     let record = db.load_character(&character).await.unwrap();
     let left: u32 = record.consumables.iter().filter(|(i, _)| *i == cid).map(|(_, q)| *q).sum();

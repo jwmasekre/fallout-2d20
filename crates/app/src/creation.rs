@@ -8,7 +8,7 @@ use eframe::egui;
 
 use crate::scale::px;
 use fallout_core::ids;
-use fallout_core::derived::perk_slots;
+use fallout_core::derived::{full_health, health_with_rads, perk_slots};
 use fallout_core::skills::skill_points_total;
 use fallout_core::{
     adjust, best_loadout, can_equip, derive, loadout_of, invalid_taken, ApparelPiece, Loadout, LootTables, perk_kind, Attribute, CharacterFacts, Perk, PerkFilter, PerkKind, Skill, SkillPlan,
@@ -1178,6 +1178,7 @@ impl Creation {
             junk_pounds: None,
             book_perks_unlocked: HashSet::new(),
             conditions: Default::default(),
+            rads: 0,
         })
     }
 
@@ -1870,6 +1871,7 @@ impl Creation {
             junk_pounds: record.junk_pounds(),
             book_perks_unlocked: HashSet::new(),
             // well rested, and diseases like Needle Spine and Sludge Lung
+            rads: record.rad_points.clamp(0, i32::MAX as i64) as i32,
             conditions: fallout_core::condition_mods(
                 &record.needs,
                 &record
@@ -2065,6 +2067,10 @@ impl Creation {
         self.sheet_note = None;
         self.junk_note = None;
         self.equip_note = None;
+        // maximum HP before rads, and whether radiation does anything to them
+        let facts = self.sheet.as_ref().and_then(|r| Some(self.sheet_facts(r, r.special?)));
+        let full_hp = facts.as_ref().map_or(max_hp, |f| i64::from(full_health(f)));
+        let no_rads = facts.as_ref().is_some_and(|f| derive(f).damage_resistance.radiation >= fallout_core::derived::IMMUNE);
         let Some(record) = self.sheet.as_mut() else {
             return;
         };
@@ -2088,9 +2094,11 @@ impl Creation {
             }
             SheetAction::Rads(d) => {
                 let value = adjust(record.rad_points, d, 0, i64::MAX);
-                let r = runtime.block_on(db.set_rad_points(&id, value));
+                let health = health_with_rads(full_hp, value, record.current_health);
+                let r = runtime.block_on(db.set_rads(&id, value, health));
                 if r.is_ok() {
                     record.rad_points = value;
+                    record.current_health = health;
                 }
                 r
             }
@@ -2163,21 +2171,28 @@ impl Creation {
             SheetAction::UseConsumable(cid) => match self.consumable_info.get(&cid) {
                 None => Err(DbError::NotFound(format!("consumable {cid}"))),
                 Some(info) => {
-                    let mut out = fallout_core::use_consumable(info, record.current_health, max_hp, record.rad_points);
+                    let lead_belly = record.perks.iter().find(|(p, _)| *p == ids::perk::LEAD_BELLY).map_or(0, |(_, r)| *r);
+                    let (gained, rolled) = fallout_core::irradiated(&mut fallout_core::Rng::from_time(), info, lead_belly, no_rads);
+                    let mut out = fallout_core::use_consumable(info, record.current_health, full_hp, record.rad_points, gained);
+                    if !rolled.is_empty() {
+                        out.notes.insert(0, rolled);
+                    }
                     let alcoholic = fallout_core::is_alcoholic(&info.effects);
                     let party = record.perks.iter().any(|(p, r)| *p == ids::perk::PARTY_BOY_GIRL && *r > 0);
                     // Party Boy/Girl heals 2 HP drinking alcohol
                     if alcoholic && party {
-                        out.health = (out.health + 2).min(max_hp.max(out.health));
+                        let most = (full_hp - out.rads).max(0);
+                        out.health = (out.health + 2).min(most.max(out.health));
                     }
                     let r = runtime.block_on(db.use_consumable(&id, cid, out.health, out.rads, out.lasting.as_ref()));
                     if r.is_ok() {
                         record.current_health = out.health;
                         record.rad_points = out.rads;
-                        let total: u32 = record.consumables.iter().filter(|(i, _)| *i == cid).map(|(_, q)| *q).sum();
-                        record.consumables.retain(|(i, _)| *i != cid);
-                        if total > 1 {
-                            record.consumables.push((cid, total - 1));
+                        if let Some(n) = record.consumables.iter().position(|(i, q)| *i == cid && *q > 0) {
+                            record.consumables[n].1 -= 1;
+                            if record.consumables[n].1 == 0 {
+                                record.consumables.remove(n);
+                            }
                         }
                         if !out.notes.is_empty() {
                             self.sheet_note = Some(format!("{}: {}", info.name, out.notes.join(", ")));

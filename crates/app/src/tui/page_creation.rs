@@ -1029,7 +1029,7 @@ impl CreationTui {
             Item::act(field("health", &format!("{}/{}", r.current_health, limits.max_health)), s(SheetAct::Health))
                 .detail("left / right: one less / more\nenter: type an amount (+5 heals, -3 is damage, =10 sets)"),
         );
-        out.push(Item::act(field("radiation", &r.rad_points.to_string()), s(SheetAct::Rads)).detail("left / right: one less / more"));
+        out.push(Item::act(field("radiation", &r.rad_points.to_string()), s(SheetAct::Rads)).detail("each one takes 1 off maximum hp\nleft / right: one less / more"));
         let def = defenses(&facts, &worn);
         for (k, v) in [
             ("defense", stats.defense.to_string()),

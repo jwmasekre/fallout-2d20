@@ -1690,11 +1690,18 @@ impl Tracker {
             if let Source::Character(cid) = &c.source {
                 if let Some(m) = ctx.members.iter_mut().find(|m| &m.record.id == cid) {
                     let rads = m.record.rad_points + hit.damage;
-                    runtime.block_on(db.set_rad_points(cid, rads))?;
-                    m.record.rad_points = rads;
+                    let (max, health) = m.set_rads(runtime, db, rads)?;
+                    text.push_str(&format!(" as rads: {health}/{max} HP now"));
+                    // nothing left of the maximum: down, like any other way
+                    if health == 0 && live.hp > 0 {
+                        self.set_hp(runtime, db, ctx, &c.id, 0)?;
+                        text.push_str(". Falls prone and is dying");
+                    }
+                    if max == 0 {
+                        text.push_str(". They can't be stabilized until some of the rads are gone");
+                    }
                 }
             }
-            text.push_str(" as rads (lowers max HP)");
             self.dmg.last = Some(text);
             return Ok(());
         }

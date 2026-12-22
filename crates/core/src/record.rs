@@ -93,6 +93,8 @@ pub struct CharacterRecord {
     /// Their party plays with specific junk. Not the character's own: it's read
     /// from the party.
     pub specific_junk: bool,
+    /// What their diseases and active effects say, read with the character.
+    pub condition_texts: Vec<String>,
     pub notes: String,
 
     pub luck_points: i64,
@@ -145,6 +147,7 @@ impl CharacterRecord {
             junk: [0; 3],
             materials: Default::default(),
             specific_junk: false,
+            condition_texts: Vec::new(),
             notes: String::new(),
             luck_points: 0,
             current_health: 0,
@@ -226,8 +229,8 @@ impl CharacterRecord {
             junk: self.junk.iter().map(|j| (*j).max(0) as u32).sum(),
             junk_pounds: self.junk_pounds(),
             book_perks_unlocked: std::collections::HashSet::new(),
-            // needs only; diseases need their text (the sheet adds them)
-            conditions: crate::needs::condition_mods(&self.needs, &[]),
+            conditions: crate::needs::condition_mods(&self.needs, &self.condition_texts.iter().map(String::as_str).collect::<Vec<_>>()),
+            rads: self.rad_points.clamp(0, i32::MAX as i64) as i32,
         })
     }
 

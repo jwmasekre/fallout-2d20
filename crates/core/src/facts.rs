@@ -198,6 +198,8 @@ pub struct CharacterFacts {
     pub book_perks_unlocked: HashSet<i64>,
     /// What needs and diseases change (maximum HP, carry weight, Fatigue).
     pub conditions: crate::needs::ConditionMods,
+    /// Radiation damage: each point takes 1 off their maximum HP.
+    pub rads: i32,
 }
 
 impl CharacterFacts {

@@ -77,7 +77,7 @@ fn draft_of(r: &CharacterRecord, facts: &CharacterFacts, plan: &SkillPlan, worn:
     }
     d.apply_derived();
     // what the character really has, perks and all
-    d.health = Some(i64::from(stats.max_health));
+    d.health = Some(i64::from(fallout_core::derived::full_health(facts)));
     d.initiative = Some(i64::from(stats.initiative));
     d.defense = Some(i64::from(stats.defense));
     d.carry_weight = Some(i64::from(stats.max_carry_weight));

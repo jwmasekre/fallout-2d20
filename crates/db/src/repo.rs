@@ -185,6 +185,7 @@ impl Db {
             junk_pounds: None,
             book_perks_unlocked: Default::default(),
             conditions: Default::default(),
+            rads: 0,
         })
     }
 

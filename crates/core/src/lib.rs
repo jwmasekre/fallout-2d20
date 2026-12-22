@@ -58,7 +58,7 @@ pub mod weather;
 
 pub use attribute::{Attribute, Special};
 pub use consumables::{
-    addiction_cure, addiction_result, addiction_rules, combat_face_is_effect, is_alcoholic, AddictionCure, AddictionRules, combat_face_label, duration_label, roll_addiction, use_consumable, AddictionRoll,
+    addiction_cure, addiction_result, addiction_rules, combat_face_is_effect, is_alcoholic, AddictionCure, AddictionRules, combat_face_label, duration_label, roll_addiction, irradiated, use_consumable, AddictionRoll,
     ConsumableInfo, NewEffect, UseOutcome,
 };
 pub use choices::{resolve_choices, ChoiceGroup, ChoiceItem, ChoiceOption, ChoiceRow, ItemKind, ResolvedChoices};

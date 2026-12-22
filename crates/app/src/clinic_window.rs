@@ -4,7 +4,7 @@
 use eframe::egui;
 use fallout_core::clinic::Clinic;
 use fallout_core::dice_pool::{combat_dice, combat_total, d20s, Test};
-use fallout_core::{effective_facts, Need, Rng};
+use fallout_core::{Need, Rng};
 use fallout_db::{Conditions, Treatment};
 
 use crate::campaign_page::Member;
@@ -81,7 +81,7 @@ impl ClinicWindow {
         }
         let r = &m.record;
         // rads hold the maximum down until they're gone
-        let max = (i64::from(fallout_core::derived::derive(&effective_facts(facts)).max_health) - r.rad_points).max(0);
+        let max = i64::from(fallout_core::derived::max_health(facts));
         let injuries: Vec<(usize, i64)> = r.injuries.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| (i, *n)).collect();
         let count: i64 = injuries.iter().map(|(_, n)| n).sum();
 

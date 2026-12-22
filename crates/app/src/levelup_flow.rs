@@ -171,6 +171,7 @@ fn facts_of(record: &CharacterRecord, perks: &[Perk]) -> Option<CharacterFacts> 
         junk_pounds: None,
         book_perks_unlocked: HashSet::new(),
         conditions: Default::default(),
+        rads: 0,
     })
 }
 

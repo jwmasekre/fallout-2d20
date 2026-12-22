@@ -392,12 +392,26 @@ impl Db {
         {
             record.recipes.push(int(r, "recipe_id")?);
         }
+        // what their diseases and active effects say: some change maximum HP
+        let said: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT d.eff FROM character_diseases c JOIN diseases d ON d.id = c.disease_id WHERE c.character_id = ?1",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        record.condition_texts = said.into_iter().flatten().collect();
+        record.condition_texts.extend(self.load_effects(id).await?.into_iter().flat_map(|e| e.effects));
         let mut tx = self.pool.begin().await?;
         record.materials = Self::materials_in(&mut tx, id).await?;
         tx.commit().await?;
         record.specific_junk = self.specific_junk(&record.party_id).await?;
         let parched = self.parched(&record.party_id).await?;
         record.needs.use_parched(parched);
+        // rads hold the maximum down, whatever was saved before (6.4.1)
+        if let Some(f) = record.facts(|_| None) {
+            let full = i64::from(fallout_core::derived::full_health(&f));
+            record.current_health = fallout_core::derived::health_with_rads(full, record.rad_points, record.current_health);
+        }
         Ok(record)
     }
 
@@ -762,7 +776,7 @@ impl Db {
     /// Writes one whole-number column of a character. Only the columns the
     /// sheet edits are allowed.
     async fn set_number(&self, id: &str, column: &'static str, value: i64) -> Result<(), DbError> {
-        debug_assert!(matches!(column, "luck_points" | "current_health" | "rad_points" | "xp" | "caps"));
+        debug_assert!(matches!(column, "luck_points" | "current_health" | "xp" | "caps"));
         let done = sqlx::query(&format!("UPDATE characters SET {column} = ?1 WHERE id = ?2"))
             .bind(value)
             .bind(id)
@@ -782,8 +796,18 @@ impl Db {
         self.set_number(id, "current_health", value).await
     }
 
-    pub async fn set_rad_points(&self, id: &str, value: i64) -> Result<(), DbError> {
-        self.set_number(id, "rad_points", value).await
+    /// Their rads, and the current HP those leave them with.
+    pub async fn set_rads(&self, id: &str, rads: i64, health: i64) -> Result<(), DbError> {
+        let done = sqlx::query("UPDATE characters SET rad_points = ?1, current_health = ?2 WHERE id = ?3")
+            .bind(rads.max(0))
+            .bind(health.max(0))
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::NotFound(format!("character {id}")));
+        }
+        Ok(())
     }
 
     pub async fn set_xp(&self, id: &str, value: i64) -> Result<(), DbError> {

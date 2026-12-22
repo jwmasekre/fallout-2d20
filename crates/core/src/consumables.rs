@@ -4,7 +4,7 @@
 //! Most consumable effects are rules text ("+2 Radiation damage
 //! resistance", "RR1d20 STR&END"), so they are not applied to the numbers;
 //! they are listed as active effects the player ends when they run out.
-//! Healing and radiation are applied. A plain "+N HP" effect counts as
+//! Healing and radiation, taken or cured, are applied. A plain "+N HP" effect counts as
 //! healing.
 
 /// A consumable as the database describes it.
@@ -61,17 +61,65 @@ fn plain_heal(effect: &str) -> Option<i64> {
     number.parse().ok()
 }
 
-pub fn use_consumable(info: &ConsumableInfo, health: i64, max_health: i64, rads: i64) -> UseOutcome {
+/// "-4RadDam", "Heals 2 Radiation damage", "Heal 10 Radiation Damage" ->
+/// that many rads gone.
+fn plain_cure(effect: &str) -> Option<i64> {
+    let t = effect.trim().to_ascii_lowercase();
+    if let Some(n) = t.strip_prefix('-').and_then(|r| r.strip_suffix("raddam")) {
+        return n.trim().parse().ok();
+    }
+    let rest = t.strip_prefix("heals ").or_else(|| t.strip_prefix("heal "))?;
+    let n = rest.strip_suffix(" radiation damage").or_else(|| rest.strip_suffix(" rad damage"))?;
+    n.trim().parse().ok()
+}
+
+/// Radiation from irradiated food or drink (core rulebook p. 35): a combat
+/// die for each level of it, 1 rad for each Effect, whatever they wear. Lead
+/// Belly rolls again at rank 1, and at 2 there is none. (rads, what to say)
+pub fn irradiated(rng: &mut crate::Rng, info: &ConsumableInfo, lead_belly: u32, immune: bool) -> (i64, String) {
+    // some say so in words: "Roll 2 DC rather than 1..."
+    let more = info.effects.iter().find_map(|e| e.strip_prefix("Roll ")?.split_whitespace().next()?.parse::<i64>().ok());
+    let dice = if info.rads > 0 { more.unwrap_or(info.rads) } else { 0 };
+    if dice == 0 {
+        return (0, String::new());
+    }
+    if immune || lead_belly >= 2 {
+        return (0, "irradiated, but it does nothing to them".into());
+    }
+    let mut roll = || crate::combat::roll_combat_dice_detail(rng, dice).1;
+    let mut rads = roll();
+    let mut again = "";
+    if rads > 0 && lead_belly == 1 {
+        rads = rads.min(roll());
+        again = ", rolled again for Lead Belly";
+    }
+    let what = match rads {
+        0 => "no rads".to_string(),
+        1 => "1 rad".into(),
+        n => format!("{n} rads"),
+    };
+    (rads, format!("irradiated, {dice} CD: {what}{again}"))
+}
+
+/// `full`: their maximum HP before radiation. `gained`: the rads it gives
+/// them (`irradiated`). Rads are cured before anything heals, and new ones
+/// come last.
+pub fn use_consumable(info: &ConsumableInfo, health: i64, full: i64, rads: i64, gained: i64) -> UseOutcome {
+    let cured: i64 = info.effects.iter().filter_map(|e| plain_cure(e)).sum();
+    let left = (rads - cured).max(0);
+    let max_health = (full - left).max(0);
     let mut heal = info.heals.max(0);
     let mut rest: Vec<String> = Vec::new();
     for effect in &info.effects {
         match plain_heal(effect) {
             Some(n) => heal += n.max(0),
+            None if plain_cure(effect).is_some() => {}
             None => rest.push(effect.clone()),
         }
     }
-    let new_health = (health + heal).min(max_health.max(health)).max(0);
-    let new_rads = (rads + info.rads.max(0)).max(0);
+    let new_rads = left + gained.max(0);
+    let healed = (health + heal).min(max_health.max(health)).max(0);
+    let new_health = crate::derived::health_with_rads(full, new_rads, healed);
     let instant = matches!(info.duration.trim(), "I" | "i");
     let (lasting, notes) = if rest.is_empty() {
         (None, Vec::new())
@@ -213,17 +261,17 @@ mod tests {
 
     #[test]
     fn food_heals_and_irradiates() {
-        let out = use_consumable(&item(4, 1, &[], "0"), 5, 12, 2);
+        let out = use_consumable(&item(4, 1, &[], "0"), 5, 12, 2, 1);
         assert_eq!((out.health, out.rads), (9, 3));
         assert!(out.lasting.is_none() && out.notes.is_empty());
         // never past the maximum, never lowers health already above it
-        assert_eq!(use_consumable(&item(10, 0, &[], "0"), 8, 12, 0).health, 12);
-        assert_eq!(use_consumable(&item(1, 0, &[], "0"), 14, 12, 0).health, 14);
+        assert_eq!(use_consumable(&item(10, 0, &[], "0"), 8, 12, 0, 0).health, 12);
+        assert_eq!(use_consumable(&item(1, 0, &[], "0"), 14, 12, 0, 0).health, 14);
     }
 
     #[test]
     fn plain_hp_effects_count_as_healing() {
-        let out = use_consumable(&item(0, 0, &["+2HP"], "I"), 3, 10, 0);
+        let out = use_consumable(&item(0, 0, &["+2HP"], "I"), 3, 10, 0, 0);
         assert_eq!(out.health, 5);
         assert!(out.notes.is_empty());
         assert_eq!(plain_heal("+3MaxHP"), None);
@@ -232,15 +280,15 @@ mod tests {
 
     #[test]
     fn text_effects_last_or_are_told_once() {
-        let out = use_consumable(&item(0, 0, &["RR1d20 STR&END", "+3MaxHP"], "L"), 5, 10, 0);
+        let out = use_consumable(&item(0, 0, &["RR1d20 STR&END", "+3MaxHP"], "L"), 5, 10, 0, 0);
         let effect = out.lasting.unwrap();
         assert_eq!(effect.effects, vec!["RR1d20 STR&END".to_string(), "+3MaxHP".to_string()]);
         assert_eq!(effect.duration, "L");
-        let instant = use_consumable(&item(0, 0, &["Cure Illness"], "I"), 5, 10, 0);
+        let instant = use_consumable(&item(0, 0, &["Cure Illness"], "I"), 5, 10, 0, 0);
         assert!(instant.lasting.is_none());
         assert_eq!(instant.notes, vec!["Cure Illness".to_string()]);
         // food with an effect and no duration lasts until ended
-        assert!(use_consumable(&item(6, 0, &["+2 Radiation damage resistance"], "0"), 5, 10, 0).lasting.is_some());
+        assert!(use_consumable(&item(6, 0, &["+2 Radiation damage resistance"], "0"), 5, 10, 0, 0).lasting.is_some());
     }
 
     #[test]
@@ -290,5 +338,34 @@ mod tests {
         assert_eq!(addiction_cure(&s(&["+1AP"])), AddictionCure::None);
         assert!(is_alcoholic(&s(&["Alcoholic", "+1AP"])));
         assert!(!is_alcoholic(&s(&["Heal +2 HP with Alcohol"])));
+    }
+
+    #[test]
+    fn rads_are_cured_first_and_hold_health_down() {
+        // RadAway: 4 fewer, and the HP stays as it was
+        let out = use_consumable(&item(0, 0, &["-4RadDam"], "I"), 6, 12, 6, 0);
+        assert_eq!((out.health, out.rads, out.notes.len(), out.lasting.is_none()), (6, 2, 0, true));
+        // healing stops at what the rads left leave
+        let out = use_consumable(&item(8, 0, &["Heals 2 Radiation damage"], "0"), 5, 12, 4, 0);
+        assert_eq!((out.health, out.rads, out.lasting), (10, 2, None));
+        assert_eq!(use_consumable(&item(1, 0, &["Heal 2 Rad Damage"], "0"), 5, 12, 1, 0).rads, 0);
+        // full health, then a rad: one less
+        assert_eq!(use_consumable(&item(2, 1, &[], "0"), 12, 12, 0, 1).health, 11);
+        // resistance isn't a cure
+        assert_eq!(plain_cure("+2 Radiation damage resistance"), None);
+    }
+
+    #[test]
+    fn irradiated_food_is_rolled_for() {
+        let mut rng = crate::Rng::new(3);
+        let meat = item(2, 1, &[], "0");
+        let hits = (0..600).filter(|_| irradiated(&mut rng, &meat, 0, false).0 == 1).count();
+        assert!((140..260).contains(&hits), "a third of the time, not {hits} of 600");
+        let again = (0..600).filter(|_| irradiated(&mut rng, &meat, 1, false).0 == 1).count();
+        assert!(again < hits);
+        assert_eq!(irradiated(&mut rng, &meat, 2, false).0 + irradiated(&mut rng, &meat, 0, true).0, 0);
+        assert_eq!(irradiated(&mut rng, &item(2, 0, &[], "0"), 0, false), (0, String::new()));
+        let potted = item(6, 1, &["Roll 2 DC rather than 1 for determining Radiation damage when consumed"], "0");
+        assert!(irradiated(&mut rng, &potted, 0, false).1.starts_with("irradiated, 2 CD"));
     }
 }

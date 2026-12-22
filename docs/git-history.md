@@ -856,3 +856,10 @@ $ git add -A
 $ git commit -m "6.4.0: gambling, mining, clinics, ratings for places"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 6.4.1 rads lower maximum hp (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "6.4.1: rads lower maximum hp"
+$ git push origin main
+(brought to your folder with a bundle)

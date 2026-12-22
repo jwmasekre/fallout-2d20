@@ -112,12 +112,28 @@ pub fn initiative(f: &CharacterFacts) -> i32 {
 }
 
 /// END + LCK, +1 for each level after the first, + END per Life Giver rank,
-/// + what conditions add (well rested, ...).
-pub fn max_health(f: &CharacterFacts) -> i32 {
+/// + what conditions add (well rested, ...), before radiation.
+pub fn full_health(f: &CharacterFacts) -> i32 {
     let endurance = f.special[Attribute::Endurance];
     let luck = f.special[Attribute::Luck];
     let levels = f.level.saturating_sub(1) as i32;
     endurance + luck + levels + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + f.conditions.max_health
+}
+
+/// The most HP they can have now: radiation takes 1 off for each point
+/// (core rulebook p. 31).
+pub fn max_health(f: &CharacterFacts) -> i32 {
+    (full_health(f) - f.rads.max(0)).max(0)
+}
+
+/// Current HP once they have this much radiation: never over what's left of
+/// the maximum.
+pub fn health_with_rads(full: i64, rads: i64, health: i64) -> i64 {
+    if rads > 0 {
+        health.min((full - rads).max(0))
+    } else {
+        health
+    }
 }
 
 pub fn melee_damage(f: &CharacterFacts) -> MeleeDamage {
@@ -324,5 +340,16 @@ mod tests {
         assert_eq!(max_health(&f), 11);
         f.level = 5;
         assert_eq!(max_health(&f), 15);
+    }
+
+    #[test]
+    fn radiation_lowers_the_maximum() {
+        let mut f = CharacterFacts { level: 5, special: Special::uniform(5), ..CharacterFacts::default() };
+        assert_eq!((full_health(&f), max_health(&f)), (14, 14));
+        f.rads = 4;
+        assert_eq!((full_health(&f), max_health(&f)), (14, 10));
+        f.rads = 40;
+        assert_eq!(max_health(&f), 0);
+        assert_eq!([(14, 4, 12), (14, 4, 8), (14, 20, 8), (14, 0, 16)].map(|(m, r, h)| health_with_rads(m, r, h)), [10, 8, 0, 16]);
     }
 }

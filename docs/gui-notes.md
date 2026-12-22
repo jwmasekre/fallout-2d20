@@ -639,4 +639,11 @@ what you see.
 ## Gambling, smelting, treatment, ratings (6.4.0)
 - `gambling_page.rs`: a campaign tab. Nothing changes until "settle" or "pay up"; characters can't go below 0 caps, so a debt is only a warning.
 - Smelting is a tab of its own in crafting. It shares the dice with the recipes, so switching to or from it clears them.
-- `clinic_window.rs` opens from a medical storefront ("treat someone") that's at least a first aid station. Rads lower the most HP it can heal to; the sheet and the campaign cards don't do that yet.
+- `clinic_window.rs` opens from a medical storefront ("treat someone") that's at least a first aid station. Rads lower the most HP it can heal to (everywhere else too since 6.4.1).
+
+## Rads and HP (6.4.1)
+
+- Changing rads always goes through `Db::set_rads`, which saves rads and current HP together: the sheet's stepper, the campaign cards and radiation damage in the tracker (`Member::set_rads`). A character loaded with more HP than their rads allow is read as being at the maximum.
+- Campaign cards show the maximum without rads in dim text ("10/10 of 15"); on the sheet it's in the health hover.
+- Radiation damage that leaves 0 HP starts dying, like any other damage. With a maximum of 0 the tracker says they can't be stabilized yet.
+- Using a consumable keeps its place in the list, so clicking `use` twice uses the same thing twice.

@@ -92,19 +92,16 @@ impl Db {
         if have <= 0 {
             return Err(DbError::Invalid("there are none left to use".to_string()));
         }
-        sqlx::query("DELETE FROM character_consumables WHERE character_id = ?1 AND consumable_id = ?2")
-            .bind(character_id)
-            .bind(consumable_id)
-            .execute(&mut *tx)
-            .await?;
-        if have > 1 {
-            sqlx::query("INSERT INTO character_consumables (consumable_id, quantity, character_id) VALUES (?1, ?2, ?3)")
-                .bind(consumable_id)
-                .bind(have - 1)
-                .bind(character_id)
-                .execute(&mut *tx)
-                .await?;
-        }
+        // one fewer in the first row that has any, so it keeps its place
+        let row: i64 = sqlx::query_scalar(
+            "SELECT id FROM character_consumables WHERE character_id = ?1 AND consumable_id = ?2 AND quantity > 0 ORDER BY id LIMIT 1",
+        )
+        .bind(character_id)
+        .bind(consumable_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE character_consumables SET quantity = quantity - 1 WHERE id = ?1").bind(row).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM character_consumables WHERE id = ?1 AND quantity <= 0").bind(row).execute(&mut *tx).await?;
         sqlx::query("UPDATE characters SET current_health = ?1, rad_points = ?2 WHERE id = ?3")
             .bind(health)
             .bind(rads)
