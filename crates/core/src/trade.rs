@@ -92,7 +92,14 @@ pub fn sellables(r: &CharacterRecord, goods: &Goods) -> Vec<Stock> {
         }
     }
     for (slot, n) in r.junk.iter().enumerate() {
-        add(Stock { quantity: (*n).clamp(0, i64::from(u32::MAX)) as u32, ..one("materials", slot as i64, &[]) });
+        // with specific junk, each material by name and then what's left over
+        let n = if r.specific_junk { r.generic_junk(slot) } else { (*n).clamp(0, i64::from(u32::MAX)) as u32 };
+        add(Stock { quantity: n, ..one("materials", slot as i64, &[]) });
+    }
+    if r.specific_junk {
+        for (m, n) in &r.materials {
+            add(Stock::of_material(*m, *n));
+        }
     }
     out
 }

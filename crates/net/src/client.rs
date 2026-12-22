@@ -495,6 +495,13 @@ pub async fn sync_once(db: &Db, state: &Arc<Mutex<ClientState>>, addr: SocketAdd
             db.set_party_ap(&lparty, status.ap, gm).await.map_err(|e| e.to_string())?;
         }
     }
+    // and whether its junk is specific
+    if db.specific_junk(&lparty).await.map_err(|e| e.to_string())? != status.specific_junk {
+        db.set_specific_junk(&lparty, status.specific_junk).await.map_err(|e| e.to_string())?;
+        for c in &status.characters {
+            crate::mark_changed(&c.id);
+        }
+    }
     // characters that aren't this player's in this party any more
     for l in db.remote_links().await.map_err(|e| e.to_string())? {
         if l.host == host && l.remote_party_id == party_id && l.remote_player_id == player_id && !status.characters.iter().any(|c| c.id == l.character_id) {

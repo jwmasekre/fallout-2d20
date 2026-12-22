@@ -144,7 +144,7 @@ fn perk_rank(r: &CharacterRecord, id: i64) -> u32 {
 }
 
 /// "Hubflower x3" or "3 Hubflower" as a name and a number.
-fn split_misc(text: &str) -> (String, u32) {
+pub fn split_misc(text: &str) -> (String, u32) {
     let text = text.trim();
     if let Some((name, n)) = text.rsplit_once(" x") {
         if let Ok(n) = n.trim().parse() {
@@ -186,6 +186,8 @@ pub fn take_misc(misc: &[String], name: &str, quantity: u32) -> Option<Vec<Strin
 pub fn have(r: &CharacterRecord, need: &Need) -> u32 {
     let stack = |list: &[(i64, u32)], id: i64| list.iter().filter(|(i, _)| *i == id).map(|(_, q)| *q).sum();
     match need {
+        // specific junk: not before it's said what it is
+        Need::Material(slot) if r.specific_junk => crate::junk::known(&r.materials, *slot),
         Need::Material(slot) => r.junk.get(*slot).copied().unwrap_or(0).clamp(0, i64::from(u32::MAX)) as u32,
         Need::Consumable(id) => stack(&r.consumables, *id),
         Need::Ammo(id) => stack(&r.ammo, *id),

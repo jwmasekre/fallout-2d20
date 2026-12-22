@@ -48,7 +48,7 @@ pub fn effective_facts(f: &CharacterFacts) -> CharacterFacts {
 
 /// What the junk weighs: half (rounded up) with Pack Rat.
 pub fn junk_weight(f: &CharacterFacts) -> i32 {
-    let total = f.junk as i32 * JUNK_WEIGHT;
+    let total = f.junk_pounds.unwrap_or(f.junk as i32 * JUNK_WEIGHT);
     if f.perk_rank(perk::PACK_RAT) > 0 {
         (total + 1) / 2
     } else {

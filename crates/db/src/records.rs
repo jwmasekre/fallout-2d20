@@ -16,12 +16,12 @@ pub const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
     "a1_inj", "a2_inj", "a3_inj", "thrust_inj", "lt_inj", "rt_inj", "wheel_inj",
 ];
 /// Tables holding what a `CharacterRecord` carries, by `character_id`.
-const CHILD_TABLES: [&str; 20] = [
+const CHILD_TABLES: [&str; 21] = [
     "character_traits", "character_special", "character_special_boosts", "character_skills", "character_skill_tags",
     "character_skilled_choices", "character_perks", "flagged_perks", "character_perk_choices", "character_weapons",
     "character_apparel", "character_robot_modules", "character_consumables", "character_gear", "character_ammo",
     "character_carried_weapon_mods", "character_carried_apparel_mods", "character_addictions", "character_diseases",
-    "character_recipes",
+    "character_recipes", "character_materials",
 ];
 const NEED_COLUMNS: [&str; 7] =
     ["hunger", "thirst", "sleep", "exposure", "hunger_fatigue", "thirst_fatigue", "sleep_fatigue"];
@@ -391,6 +391,10 @@ impl Db {
         {
             record.recipes.push(int(r, "recipe_id")?);
         }
+        let mut tx = self.pool.begin().await?;
+        record.materials = Self::materials_in(&mut tx, id).await?;
+        tx.commit().await?;
+        record.specific_junk = self.specific_junk(&record.party_id).await?;
         Ok(record)
     }
 
@@ -705,6 +709,7 @@ impl Db {
                 .execute(&mut *tx)
                 .await?;
         }
+        Self::save_materials(&mut tx, id, &record.materials).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -784,25 +789,6 @@ impl Db {
 
     pub async fn set_caps(&self, id: &str, value: i64) -> Result<(), DbError> {
         self.set_number(id, "caps", value.max(0)).await
-    }
-
-    /// Sets one junk count: slot 0, 1 or 2 (common, uncommon, rare).
-    pub async fn set_junk(&self, id: &str, slot: usize, value: i64) -> Result<(), DbError> {
-        let column = match slot {
-            0 => "junk_c",
-            1 => "junk_u",
-            2 => "junk_r",
-            _ => return Err(DbError::Invalid(format!("no junk slot {slot}"))),
-        };
-        let done = sqlx::query(&format!("UPDATE characters SET {column} = ?1 WHERE id = ?2"))
-            .bind(value.max(0))
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-        if done.rows_affected() == 0 {
-            return Err(DbError::NotFound(format!("character {id}")));
-        }
-        Ok(())
     }
 
     pub async fn set_notes(&self, id: &str, notes: &str) -> Result<(), DbError> {

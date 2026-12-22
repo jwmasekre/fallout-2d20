@@ -21,6 +21,8 @@ pub enum Gift {
     Caps(u32),
     /// Common, uncommon or rare (0, 1, 2) junk.
     Junk(usize, u32),
+    /// Junk of a kind that's known (5.3.0).
+    Material(fallout_core::junk::Material, u32),
     Misc(String),
 }
 
@@ -136,6 +138,7 @@ impl Db {
                         .execute(&mut **tx)
                         .await?;
                 }
+                Gift::Material(m, n) => Self::change_material(tx, id, *m, i64::from(*n)).await?,
                 Gift::Misc(text) => misc.push(text.clone()),
             }
         }

@@ -26,6 +26,7 @@ mod page_refs;
 mod locations;
 mod factions;
 mod settlements;
+mod materials;
 mod migrate;
 mod npc_edit;
 mod npc_templates;

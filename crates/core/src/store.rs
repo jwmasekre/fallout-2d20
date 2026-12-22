@@ -1,6 +1,7 @@
 //! Storefronts (3.6.0): what a store of a type and size sells, its caps, and
 //! rolling its stock. Settler's Guide p. 49-50, core rulebook p. 85.
 
+use crate::junk::Material;
 use std::collections::HashMap;
 
 use crate::dice_pool::{combat_dice, combat_total};
@@ -197,6 +198,16 @@ impl Stock {
         Stock { kind: g.kind.clone(), item: Some(g.id), quantity, ..Default::default() }
     }
 
+    /// This many of a specific material (5.3.0): a materials line with its name.
+    pub fn of_material(m: Material, quantity: u32) -> Stock {
+        Stock { kind: "materials".into(), item: Some(m.rarity() as i64), label: m.name().into(), quantity, ..Default::default() }
+    }
+
+    /// The specific material this is, if it's said.
+    pub fn material(&self) -> Option<Material> {
+        if self.kind == "materials" { Material::named(&self.label) } else { None }
+    }
+
     /// Everything but the number: lines with the same key are one line.
     pub fn key(&self) -> String {
         format!(
@@ -247,6 +258,9 @@ impl Goods {
 
     /// "Laser Gun"
     pub fn plain_name(&self, s: &Stock) -> String {
+        if let Some(m) = s.material() {
+            return m.name().to_string();
+        }
         match self.of(s) {
             Some(g) => g.name.clone(),
             None if !s.label.is_empty() => s.label.clone(),
@@ -273,6 +287,9 @@ impl Goods {
 
     /// The book's price for one, with the mods on it.
     pub fn book_price(&self, s: &Stock) -> i64 {
+        if let Some(m) = s.material() {
+            return m.cost();
+        }
         let table = if s.kind == "apparel" { "apparel_mods" } else { "weapon_mods" };
         let mods: i64 = s.mods.iter().filter_map(|m| self.get(table, *m)).map(|m| m.cost).sum();
         self.of(s).map(|g| g.cost).unwrap_or(0) + mods

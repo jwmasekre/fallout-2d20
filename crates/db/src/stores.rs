@@ -4,6 +4,7 @@ use fallout_core::store::{add_stock, Good, Goods, Stock, StoreKind, StoreSize};
 use fallout_core::trade::sellables;
 use sqlx::Row;
 
+use crate::materials::First;
 use crate::records::{ModKind, StackKind};
 use crate::{Db, DbError, Gift, NpcDraft, NpcKind};
 
@@ -49,7 +50,7 @@ fn stock_gifts(s: &Stock, n: u32, goods: &Goods) -> Vec<Gift> {
             }
             out
         }
-        "materials" => vec![Gift::Junk(item as usize, n)],
+        "materials" => vec![s.material().map(|m| Gift::Material(m, n)).unwrap_or(Gift::Junk(item as usize, n))],
         "robot_modules" => each(Gift::Module(item)),
         "apparel" if s.mods.is_empty() => each(Gift::Apparel(item)),
         "apparel" => each(Gift::ModdedApparel { id: item, mods: s.mods.clone() }),
@@ -327,7 +328,12 @@ impl Db {
         let gone = || DbError::Invalid("they don't have that any more".into());
         let item = s.item.ok_or_else(gone)?;
         let (rows, mods) = match s.kind.as_str() {
-            "materials" => return Self::take_junk(tx, id, item as usize, s.quantity).await,
+            "materials" => {
+                return match s.material() {
+                    Some(m) => Self::change_material(tx, id, m, -i64::from(s.quantity)).await,
+                    None => Self::take_junk(tx, id, item as usize, s.quantity, First::Generic).await,
+                }
+            }
             "consumables" | "gear" | "ammo" => {
                 let kind = match s.kind.as_str() {
                     "consumables" => StackKind::Consumable,

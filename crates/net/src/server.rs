@@ -973,5 +973,5 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
         s.trades.retain(|t| t.decided.is_none_or(|d| now.duration_since(d) < OFFER_KEEP));
         s.trades.iter().filter(|t| t.party_id == party && t.player_id == player).map(Trade::status).collect()
     };
-    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements, factions, vehicles }))
+    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements, factions, vehicles, specific_junk: db.specific_junk(party).await? }))
 }

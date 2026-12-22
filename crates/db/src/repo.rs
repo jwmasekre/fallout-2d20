@@ -182,6 +182,7 @@ impl Db {
             has_companion: false,
             current_health: None,
             junk: 0,
+            junk_pounds: None,
             book_perks_unlocked: Default::default(),
             conditions: Default::default(),
         })

@@ -206,6 +206,8 @@ pub struct Status {
     pub settlements: Vec<SettlementView>,
     pub factions: Vec<FactionView>,
     pub vehicles: Vec<VehicleView>,
+    /// The party plays with specific junk (5.3.0).
+    pub specific_junk: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

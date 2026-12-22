@@ -2061,3 +2061,85 @@ async fn a_party_keeps_its_vehicles() {
     assert!(db.store(&v.id).await.is_err());
     assert_eq!(db.combatants(&a.id).await.unwrap()[0].current_health, 11);
 }
+
+#[tokio::test]
+#[ignore]
+async fn specific_junk_goes_back_and_forth() {
+    use fallout_core::crafting::{Ingredient, Need};
+    use fallout_core::junk::{is_junk_item, Known, Material};
+    use fallout_core::store::{StoreKind, StoreSize};
+    use fallout_core::trade::sellables;
+    use fallout_db::{Deal, Gift, Store};
+    let path = temp_copy("specific_junk");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let m = |n: &str| Material::named(n).unwrap();
+    // every junk item the loot tables can turn up is known
+    let all = db.load_loot_tables().await.unwrap();
+    for r in all.tables.values().filter(|t| t.id.starts_with("junk")).flat_map(|t| &t.rows).filter(|r| r.kind == "junk") {
+        assert!(is_junk_item(&r.label), "{}", r.label);
+    }
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted && !c.party.is_empty()).unwrap();
+    let (id, party) = (who.id.as_str(), who.party_id.as_str());
+    for (slot, n) in [(0, 10), (1, 4), (2, 0)] {
+        db.set_junk(id, slot, n).await.unwrap();
+    }
+    // generic: as ever
+    let r = db.load_character(id).await.unwrap();
+    assert!(!r.specific_junk && r.materials.is_empty());
+    let spend = |slot, quantity| vec![Ingredient { need: Need::Material(slot), quantity }];
+    db.craft(id, &spend(0, 2), &[]).await.unwrap();
+
+    // specific: nothing can be used until it's said what it is
+    db.set_specific_junk(party, true).await.unwrap();
+    assert!(db.craft(id, &spend(0, 1), &[]).await.is_err());
+    assert!(db.identify_junk(id, &Known::from([(m("Steel"), 9)])).await.is_err());
+    db.identify_junk(id, &Known::from([(m("Steel"), 5), (m("Wood"), 1), (m("Gear"), 1)])).await.unwrap();
+    db.craft(id, &spend(0, 2), &[Gift::Material(m("Acid"), 3)]).await.unwrap();
+    let r = db.load_character(id).await.unwrap();
+    assert_eq!((r.junk, r.materials.clone()), ([6, 4, 3], Known::from([(m("Steel"), 3), (m("Wood"), 1), (m("Gear"), 1), (m("Acid"), 3)])));
+    assert_eq!([0, 1, 2].map(|s| r.generic_junk(s)), [2, 3, 0]);
+
+    // trading by name; it's still steel on the other side
+    let goods = db.load_goods().await.unwrap();
+    let mut store = Store::new(party, "Trunk", StoreKind::General, StoreSize::Stand);
+    store.rev = db.save_store(&store).await.unwrap();
+    let has = sellables(&r, &goods);
+    let steel = has.iter().find(|s| s.label == "Steel").unwrap();
+    assert_eq!((steel.quantity, goods.stock_name(steel).as_str(), goods.book_price(steel)), (3, "Steel", 1));
+    let plain = has.iter().find(|s| s.kind == "materials" && s.label.is_empty() && s.item == Some(0)).unwrap();
+    assert_eq!(plain.quantity, 2);
+    let deal = |buy: Vec<(String, u32)>, sell: Vec<(String, u32)>| Deal { store_id: store.id.clone(), character_id: id.into(), buy, sell, caps: 0 };
+    db.trade(&deal(vec![], vec![(steel.key(), 2), (plain.key(), 1)]), &goods).await.unwrap();
+    let r = db.load_character(id).await.unwrap();
+    assert_eq!((r.junk[0], r.materials[&m("Steel")], r.generic_junk(0)), (3, 1, 1));
+    db.trade(&deal(vec![(steel.key(), 1)], vec![]), &goods).await.unwrap();
+
+    // back to generic: used up generic first, and what's known is kept
+    db.set_specific_junk(party, false).await.unwrap();
+    db.craft(id, &spend(0, 1), &[]).await.unwrap();
+    let r = db.load_character(id).await.unwrap();
+    assert_eq!((r.junk[0], r.materials[&m("Steel")], r.materials[&m("Wood")]), (3, 2, 1));
+    db.give(id, &[Gift::Junk(0, 5)]).await.unwrap();
+    db.set_specific_junk(party, true).await.unwrap();
+    let r = db.load_character(id).await.unwrap();
+    assert_eq!((r.junk[0], r.generic_junk(0), r.specific_junk), (8, 5, true));
+    // fewer than what's known: that shrinks
+    db.set_junk(id, 0, 1).await.unwrap();
+    let r = db.load_character(id).await.unwrap();
+    assert_eq!((r.generic_junk(0), fallout_core::junk::known(&r.materials, 0)), (0, 1));
+
+    // junk items come apart, and it all survives a trip over the network
+    db.give(id, &[Gift::Misc("Bucket x2".into())]).await.unwrap();
+    db.salvage_junk_item(id, "Bucket", &Known::from([(m("Steel"), 2)])).await.unwrap();
+    let r = db.load_character(id).await.unwrap();
+    assert!(r.misc.iter().any(|x| x == "Bucket"));
+    db.salvage_junk_item(id, "Bucket", &Known::from([(m("Steel"), 2)])).await.unwrap();
+    assert!(db.salvage_junk_item(id, "Bucket", &Known::new()).await.is_err());
+    let r = db.load_character(id).await.unwrap();
+    let mut back = fallout_db::record_from_sync(&fallout_db::sync_text(&r), &r.id, &r.player_id, &r.party_id).unwrap();
+    assert_eq!((back.junk, back.materials.clone()), (r.junk, r.materials.clone()));
+    back.materials.insert(m("Cork"), 0);
+    db.replace_character(&back).await.unwrap();
+    assert_eq!(db.load_character(id).await.unwrap().materials, r.materials);
+}

@@ -88,6 +88,11 @@ pub struct CharacterRecord {
     pub misc: Vec<String>,
     /// common, uncommon, rare
     pub junk: [i64; 3],
+    /// What part of the junk is known to be something (5.3.0).
+    pub materials: crate::junk::Known,
+    /// Their party plays with specific junk. Not the character's own: it's read
+    /// from the party.
+    pub specific_junk: bool,
     pub notes: String,
 
     pub luck_points: i64,
@@ -138,6 +143,8 @@ impl CharacterRecord {
             caps: 0,
             misc: Vec::new(),
             junk: [0; 3],
+            materials: Default::default(),
+            specific_junk: false,
             notes: String::new(),
             luck_points: 0,
             current_health: 0,
@@ -190,6 +197,17 @@ mod tests {
 }
 
 impl CharacterRecord {
+    /// Junk of a rarity nobody has said the kind of.
+    pub fn generic_junk(&self, rarity: usize) -> u32 {
+        crate::junk::generic(&self.junk, &self.materials, rarity)
+    }
+
+    /// What the junk weighs where each material has its own weight.
+    pub fn junk_pounds(&self) -> Option<i32> {
+        let generic: u32 = (0..3).map(|r| self.generic_junk(r)).sum();
+        self.specific_junk.then(|| crate::junk::pounds(&self.materials) as i32 + generic as i32 * crate::JUNK_WEIGHT)
+    }
+
     /// The facts the rules need, as the sheet sees them (current health and
     /// junk included). `None` while the character has no SPECIAL saved.
     /// `perk_name` looks up a perk's name, for "no X perk" limits.
@@ -206,6 +224,7 @@ impl CharacterRecord {
             has_companion: false,
             current_health: Some(self.current_health.clamp(0, i32::MAX as i64) as i32),
             junk: self.junk.iter().map(|j| (*j).max(0) as u32).sum(),
+            junk_pounds: self.junk_pounds(),
             book_perks_unlocked: std::collections::HashSet::new(),
             // needs only; diseases need their text (the sheet adds them)
             conditions: crate::needs::condition_mods(&self.needs, &[]),

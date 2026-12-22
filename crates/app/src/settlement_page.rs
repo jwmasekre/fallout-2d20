@@ -101,8 +101,10 @@ fn plural(n: i32, one: &str) -> String {
 /// Pounds in a stockpile or a trunk.
 pub(crate) fn stock_weight(stock: &[Stock], weights: &fallout_db::ItemDetails) -> i64 {
     let of = |map: &HashMap<i64, i64>, id: i64| map.get(&id).copied().unwrap_or(0);
-    stock
+    let known: i64 = stock.iter().filter_map(|s| Some(s.material()?.tenths() * i64::from(s.quantity))).sum();
+    let rest: i64 = stock
         .iter()
+        .filter(|s| s.material().is_none())
         .map(|s| {
             let id = s.item.unwrap_or(-1);
             let each = match s.kind.as_str() {
@@ -117,7 +119,8 @@ pub(crate) fn stock_weight(stock: &[Stock], weights: &fallout_db::ItemDetails) -
             };
             each * i64::from(s.quantity)
         })
-        .sum()
+        .sum();
+    rest + (known + 9) / 10
 }
 
 /// What's in a stockpile or a trunk (`out`), or what a character could put in

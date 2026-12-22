@@ -228,6 +228,11 @@ pub struct Creation {
     sheet: Option<CharacterRecord>,
     export: Option<ExportDialog>,
     sheet_dialog: Option<SheetDialog>,
+    /// Saying what the generic junk is, and whether they've been asked.
+    sort_junk: Option<crate::junk_ui::SortJunk>,
+    junk_asked: bool,
+    /// What the last junk item broke down into.
+    junk_note: Option<String>,
     level_flow: Option<LevelFlow>,
     items_window: Option<ItemsState>,
     /// The mods window for one weapon on the sheet.
@@ -344,6 +349,9 @@ impl Creation {
             sheet: None,
             export: None,
             sheet_dialog: None,
+            sort_junk: None,
+            junk_asked: false,
+            junk_note: None,
             level_flow: None,
             items_window: None,
             mods_window: None,
@@ -1167,6 +1175,7 @@ impl Creation {
             has_companion: false,
             current_health: None,
             junk: 0,
+            junk_pounds: None,
             book_perks_unlocked: HashSet::new(),
             conditions: Default::default(),
         })
@@ -1858,6 +1867,7 @@ impl Creation {
             has_companion: false,
             current_health: Some(record.current_health.clamp(0, i32::MAX as i64) as i32),
             junk: record.junk.iter().map(|j| (*j).max(0) as u32).sum(),
+            junk_pounds: record.junk_pounds(),
             book_perks_unlocked: HashSet::new(),
             // well rested, and diseases like Needle Spine and Sludge Lung
             conditions: fallout_core::condition_mods(
@@ -1945,6 +1955,7 @@ impl Creation {
             loadout: &loadout,
             attributes: &self.catalog.special_info,
             note: self.sheet_note.as_deref(),
+            junk_note: self.junk_note.as_deref(),
             equip_note: self.equip_note.as_deref(),
             effects: &self.effects,
             consumables: &self.consumable_info,
@@ -2052,6 +2063,7 @@ impl Creation {
     /// update the copy on screen, so the two never disagree.
     fn apply_sheet_action(&mut self, runtime: &Runtime, db: &Db, action: SheetAction, max_lp: i64, max_hp: i64) {
         self.sheet_note = None;
+        self.junk_note = None;
         self.equip_note = None;
         let Some(record) = self.sheet.as_mut() else {
             return;
@@ -2242,8 +2254,42 @@ impl Creation {
                     if let Some(cell) = record.junk.get_mut(slot) {
                         *cell = value;
                     }
+                    let over = i64::from(fallout_core::junk::known(&record.materials, slot)) - value;
+                    fallout_core::junk::trim(&mut record.materials, slot, over.max(0) as u32);
                 }
                 r
+            }
+            SheetAction::Material(m, d) => {
+                let r = runtime.block_on(db.add_material(&id, m, d));
+                if r.is_ok() {
+                    let n = record.materials.entry(m).or_insert(0);
+                    *n = (i64::from(*n) + d).max(0) as u32;
+                    record.materials.retain(|_, n| *n > 0);
+                    record.junk[m.rarity()] += d;
+                }
+                r
+            }
+            SheetAction::SortJunk => {
+                self.sort_junk = Some(crate::junk_ui::SortJunk::new());
+                Ok(())
+            }
+            SheetAction::BreakDown(at, way) => {
+                let item = record.misc.get(at).and_then(|m| fallout_core::junk::item_name(&fallout_core::crafting::split_misc(m).0)).unwrap_or_default();
+                match fallout_core::junk::parts(item).get(way) {
+                Some(p) => {
+                    let got = p.roll(&mut fallout_core::Rng::from_time());
+                    let r = runtime.block_on(async {
+                        db.salvage_junk_item(&id, item, &got).await?;
+                        db.load_character(&id).await
+                    });
+                    r.map(|now| {
+                        *record = now;
+                        let got = if got.is_empty() { "nothing usable".to_string() } else { fallout_core::junk::text(&got) };
+                        self.junk_note = Some(format!("{item}: {got}"));
+                    })
+                }
+                None => Ok(()),
+                }
             }
             SheetAction::Injury(slot, d) => {
                 let mut injuries = record.injuries;
@@ -2791,7 +2837,59 @@ impl Creation {
         }
     }
 
+    /// Fills in what the generic junk is at random (the terminal version).
+    pub(crate) fn guess_junk(&mut self, runtime: &Runtime, db: &Db) {
+        let Some(record) = self.sheet.as_mut() else { return };
+        let mut rng = fallout_core::Rng::from_time();
+        let mut what = fallout_core::junk::Known::new();
+        for slot in 0..3 {
+            what.extend(fallout_core::junk::guess(&mut rng, slot, record.generic_junk(slot)));
+        }
+        match runtime.block_on(db.identify_junk(&record.id, &what)) {
+            Ok(()) => {
+                for (m, n) in what {
+                    *record.materials.entry(m).or_insert(0) += n;
+                }
+            }
+            Err(e) => self.sheet_note = Some(format!("could not save that: {e}")),
+        }
+    }
+
+    /// Specific junk: asks what the generic junk is, once when the sheet is
+    /// opened, or whenever it's called up.
+    fn junk_window(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let Some(record) = self.sheet.as_mut() else { return };
+        if !record.specific_junk {
+            self.junk_asked = false;
+            self.sort_junk = None;
+            return;
+        }
+        if !self.junk_asked {
+            self.junk_asked = true;
+            if crate::junk_ui::generic_text(record).is_some() {
+                self.sort_junk = Some(crate::junk_ui::SortJunk::new());
+            }
+        }
+        let Some(w) = self.sort_junk.as_mut() else { return };
+        match w.show(ctx, record) {
+            crate::junk_ui::Sorted::Not => {}
+            crate::junk_ui::Sorted::Later => self.sort_junk = None,
+            crate::junk_ui::Sorted::Is(what) => {
+                match runtime.block_on(db.identify_junk(&record.id, &what)) {
+                    Ok(()) => {
+                        for (m, n) in what {
+                            *record.materials.entry(m).or_insert(0) += n;
+                        }
+                    }
+                    Err(e) => self.sheet_note = Some(format!("could not save that: {e}")),
+                }
+                self.sort_junk = None;
+            }
+        }
+    }
+
     fn sheet_windows(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        self.junk_window(ctx, runtime, db);
         let Some(dialog) = self.sheet_dialog.as_mut() else {
             return;
         };

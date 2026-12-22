@@ -7,6 +7,7 @@ use fallout_core::crafting::{ammosmith, take_misc, Ingredient, Need, Recipe, Sta
 use fallout_core::Skill;
 use sqlx::Row;
 
+use crate::materials::First;
 use crate::records::StackKind;
 use crate::{Db, DbError, Gift};
 
@@ -98,7 +99,7 @@ impl Db {
         for i in spend {
             let (table, column, item) = match &i.need {
                 Need::Material(slot) => {
-                    Self::take_junk(&mut tx, id, *slot, i.quantity).await?;
+                    Self::take_junk(&mut tx, id, *slot, i.quantity, First::Known).await?;
                     continue;
                 }
                 Need::Named(name) => {
@@ -120,20 +121,6 @@ impl Db {
         }
         Self::give_in(&mut tx, id, gifts).await?;
         tx.commit().await?;
-        Ok(())
-    }
-
-    pub(crate) async fn take_junk(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: &str, slot: usize, n: u32) -> Result<(), DbError> {
-        let column =
-            ["junk_c", "junk_u", "junk_r"].get(slot).ok_or_else(|| DbError::Invalid(format!("no junk slot {slot}")))?;
-        let done = sqlx::query(&format!("UPDATE characters SET {column} = {column} - ?1 WHERE id = ?2 AND {column} >= ?1"))
-            .bind(n)
-            .bind(id)
-            .execute(&mut **tx)
-            .await?;
-        if done.rows_affected() == 0 {
-            return Err(DbError::Invalid("not enough materials".into()));
-        }
         Ok(())
     }
 

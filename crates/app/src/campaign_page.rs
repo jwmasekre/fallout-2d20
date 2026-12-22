@@ -123,6 +123,10 @@ pub struct CampaignPage {
     settlements: Option<crate::settlement_page::SettlementTab>,
     factions: Option<crate::faction_page::FactionTab>,
     garage: Option<crate::garage_page::GarageTab>,
+    /// The party plays with specific junk (5.3.0).
+    specific_junk: bool,
+    /// Whose generic junk is being sorted out.
+    sorting: Option<(String, crate::junk_ui::SortJunk)>,
     extended: Option<crate::extended_page::ExtendedTab>,
     stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
@@ -154,6 +158,8 @@ impl CampaignPage {
             settlements: None,
             factions: None,
             garage: None,
+            specific_junk: false,
+            sorting: None,
             encounters: None,
             extended: None,
             stores: None,
@@ -224,10 +230,11 @@ impl CampaignPage {
                     records.push(db.load_character(&c.id).await?);
                 }
             }
-            Ok::<_, DbError>((ap, records))
+            Ok::<_, DbError>((ap, records, db.specific_junk(id).await?))
         });
         match loaded {
-            Ok((ap, records)) => {
+            Ok((ap, records, specific_junk)) => {
+                self.specific_junk = specific_junk;
                 self.ap = ap;
                 self.members = records.into_iter().map(|r| self.member_of(r)).collect();
                 self.chosen = self.members.iter().map(|m| m.record.id.clone()).collect();
@@ -235,6 +242,56 @@ impl CampaignPage {
             Err(e) => {
                 self.members.clear();
                 self.say(false, e.to_string());
+            }
+        }
+    }
+
+    /// Generic or specific junk, for the whole party.
+    fn switch_junk(&mut self, runtime: &Runtime, db: &Db, on: bool) {
+        let Some(party) = self.party_id.clone() else { return };
+        if let Err(e) = runtime.block_on(db.set_specific_junk(&party, on)) {
+            return self.say(false, e.to_string());
+        }
+        // open sheets and joined players read it again
+        for m in &self.members {
+            fallout_net::mark_changed(&m.record.id);
+        }
+        self.reread(runtime, db);
+        let who: Vec<&str> = self.members.iter().filter(|m| crate::junk_ui::generic_text(&m.record).is_some()).map(|m| m.record.name.as_str()).collect();
+        let text = match (on, who.is_empty()) {
+            (false, _) => "generic junk: what was specific is remembered in case you switch back".to_string(),
+            (true, true) => "specific junk: nobody has any generic junk to sort out".to_string(),
+            (true, false) => format!("specific junk: {} still have to say what theirs is (on their sheets, or here)", who.join(", ")),
+        };
+        self.say(true, text);
+    }
+
+    /// The members as they are now, with the same ones ticked.
+    fn reread(&mut self, runtime: &Runtime, db: &Db) {
+        let chosen = self.chosen.clone();
+        if let Some(id) = self.party_id.clone() {
+            self.choose_party(runtime, db, &id);
+            self.chosen = chosen;
+        }
+    }
+
+    fn sort_window(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
+        let Some((id, w)) = self.sorting.as_mut() else { return };
+        let Some(m) = self.members.iter().find(|m| m.record.id == *id) else {
+            self.sorting = None;
+            return;
+        };
+        match w.show(ctx, &m.record) {
+            crate::junk_ui::Sorted::Not => {}
+            crate::junk_ui::Sorted::Later => self.sorting = None,
+            crate::junk_ui::Sorted::Is(what) => {
+                let done = runtime.block_on(db.identify_junk(id, &what));
+                fallout_net::mark_changed(id);
+                self.sorting = None;
+                match done {
+                    Ok(()) => self.reread(runtime, db),
+                    Err(e) => self.say(false, e.to_string()),
+                }
             }
         }
     }
@@ -351,6 +408,8 @@ impl CampaignPage {
         }
 
         // ---- party picker and action points
+        let mut specific = None;
+        let mut sort = None;
         let mut pick: Option<String> = None;
         let facts: Vec<&CharacterFacts> = self.members.iter().filter_map(|m| m.facts.as_ref()).collect();
         let ap_max = party_ap_max(&facts);
@@ -391,7 +450,26 @@ impl CampaignPage {
             if ui.small_button("+").clicked() {
                 changes.push(Change::GmAp(1));
             }
+            // the word and both choices stay together
+            if ui.available_size_before_wrap().x < px(ui, 190.0) {
+                ui.end_row();
+            } else {
+                ui.separator();
+            }
+            ui.label("junk");
+            for (on, label, tip) in [
+                (false, "generic", "common, uncommon and rare; what's known about the junk is kept"),
+                (true, "specific", "steel, screws, circuitry... (Wanderer's Guide p. 120): everyone says what their junk is before using it"),
+            ] {
+                if ui.selectable_label(self.specific_junk == on, label).on_hover_text(tip).clicked() && self.specific_junk != on {
+                    specific = Some(on);
+                }
+            }
         });
+        if let Some(on) = specific {
+            self.switch_junk(runtime, db, on);
+        }
+        self.sort_window(ui.ctx(), runtime, db);
         if ap_max > PARTY_AP_MAX {
             ui.label(egui::RichText::new("inspirational: the party pool holds one more").weak());
         }
@@ -583,6 +661,13 @@ impl CampaignPage {
                         if !m.record.accepted {
                             ui.label(egui::RichText::new("(in creation)").weak());
                         }
+                        if m.record.specific_junk {
+                            if let Some(text) = crate::junk_ui::generic_text(&m.record) {
+                                if ui.small_button("sort out junk").on_hover_text(format!("{text} generic: can't be used until it's said what it is")).clicked() {
+                                    sort = Some(id.clone());
+                                }
+                            }
+                        }
                     });
                     let Some(facts) = m.facts.as_ref() else {
                         return;
@@ -627,6 +712,9 @@ impl CampaignPage {
                 });
             }
         });
+        if let Some(id) = sort {
+            self.sorting = Some((id, crate::junk_ui::SortJunk::new()));
+        }
 
         if let Some(id) = pick {
             self.choose_party(runtime, db, &id);
@@ -765,6 +853,9 @@ pub(crate) fn gear_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts, 
         "caps {}  |  junk {} common, {} uncommon, {} rare",
         r.caps, r.junk[0], r.junk[1], r.junk[2]
     ));
+    if r.specific_junk && !r.materials.is_empty() {
+        ui.weak(fallout_core::junk::text(&r.materials));
+    }
 }
 
 #[cfg(test)]

@@ -61,6 +61,12 @@ it fills in that character's target numbers and weapons.
 what they know and what they're short of, then craft: the app rolls the test
 (or takes the table's result), uses up the materials and adds the item.
 
+**Specific junk** (manage campaign, the junk switch): instead of common,
+uncommon and rare, the sheet lists steel, screws, circuitry and so on, and
+junk items break down into them. Junk from before the switch stays generic,
+and can't be used, until its owner or the GM says what it is. Switching back
+keeps the names.
+
 **Vehicles** (gm tools): the ones from the Wanderer's Guide and Royal Flush,
 and your own. In an encounter, add one, put people in it, and it moves on its
 pilot's turn: driving, mounted guns, ramming, going out of control, and what

@@ -402,6 +402,9 @@ impl CraftingPage {
                 ui.separator();
                 let j = w.record.junk;
                 ui.label(format!("materials: {} common, {} uncommon, {} rare", j[0], j[1], j[2]));
+                if let Some(text) = crate::junk_ui::generic_text(&w.record).filter(|_| w.record.specific_junk) {
+                    ui.colored_label(WARN, format!("({text} generic)")).on_hover_text("can't be used until it's said what it is, on their sheet or the campaign page");
+                }
             });
         }
         ui.separator();

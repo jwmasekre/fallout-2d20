@@ -94,6 +94,7 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "caps": r.caps,
             "misc": r.misc,
             "junk": r.junk,
+            "materials": r.materials.iter().map(|(m, n)| json!([m.name(), n])).collect::<Vec<_>>(),
             "notes": r.notes,
             "luck_points": r.luck_points,
             "current_health": r.current_health,
@@ -304,6 +305,18 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     r.caps = int(field(c, "caps")?, "caps")?;
     r.misc = list(c, "misc")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
     r.junk = fixed::<3>(c, "junk")?;
+    // specific junk arrived in 5.3.0
+    for v in c.get("materials").and_then(Value::as_array).into_iter().flatten() {
+        let m = v.get(0).and_then(Value::as_str).and_then(fallout_core::junk::Material::named);
+        if let (Some(m), Some(n)) = (m, v.get(1).and_then(Value::as_u64)) {
+            r.materials.insert(m, n.min(u64::from(u32::MAX)) as u32);
+        }
+    }
+    // never more than the totals
+    for slot in 0..3 {
+        let over = i64::from(fallout_core::junk::known(&r.materials, slot)) - r.junk[slot].max(0);
+        fallout_core::junk::trim(&mut r.materials, slot, over.max(0) as u32);
+    }
     r.notes = field(c, "notes")?.as_str().unwrap_or_default().to_string();
     r.luck_points = int(field(c, "luck_points")?, "luck_points")?;
     r.current_health = int(field(c, "current_health")?, "current_health")?;
@@ -369,6 +382,7 @@ mod tests {
         r.caps = 77;
         r.misc = vec!["a note".into()];
         r.junk = [1, 2, 3];
+        r.materials = [(fallout_core::junk::Material::named("Acid").unwrap(), 2)].into();
         r.recipes = vec![4, 9];
         r.notes = "line one\nline two".into();
         r.luck_points = 4;

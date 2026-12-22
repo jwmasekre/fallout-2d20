@@ -542,7 +542,7 @@ what you see.
 - `crafting_page.rs`, from the main menu or "craft" beside the junk on a sheet (`Exit::Craft`; the sheet stays open behind it and is read again on return). Without a character it is only a guide.
 - A mod is made for one item: what they own is offered first. Power armor chest pieces and robot bodies take one more uncommon.
 - `finish()` spends and gives: a failure costs ingredients only at a cooking or chemistry station. "They have it" waives an ingredient the app doesn't track; it isn't taken.
-- The junk counts are the materials. Separate junk items come with 5.3.0.
+- The junk counts are the materials (named ones: 5.3.0 and 5.4.0).
 
 ## Storefronts (3.6.0) and the icon
 - `store_page.rs`, a view on the manage-campaign page. Changes are saved at once, but not in the middle of a drag. Rolled stock leaves out things with no price, one-offs (rarity 9) and books the party doesn't use; anything can be added by hand.
@@ -608,3 +608,8 @@ what you see.
 - `garage_page.rs` is the campaign's vehicles tab. It and an open encounter change the same vehicles, so switching tabs makes both read again (`refresh`).
 - `settlement_page::stock_rows` and `stock_weight` list and weigh a stockpile or a trunk.
 - Players get `VehicleView` in `Status`, without the GM's notes.
+
+## Specific junk (5.3.0): `junk_ui.rs`
+- The switch is in the header of manage campaign. Switching to specific names who still has generic junk; each card gets "sort out junk", and a sheet asks once by itself when it's opened.
+- With specific junk the sheet's junk line becomes a section: materials by rarity, add material, what's still generic, and break down for junk items among the misc entries.
+- Joined players follow the host's switch. The terminal version lists the materials and can only fill generic junk in at random.

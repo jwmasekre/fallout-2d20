@@ -38,6 +38,7 @@ pub struct SheetView<'a> {
     pub attributes: &'a [SpecialRow],
     /// A message from the last thing the player tried (a refused equip).
     pub note: Option<&'a str>,
+    pub junk_note: Option<&'a str>,
     /// Why the last equip was refused; shown under the apparel.
     pub equip_note: Option<&'a str>,
     /// Consumable effects that last until ended.
@@ -67,6 +68,11 @@ pub enum SheetAction {
     /// Open the crafting page for them.
     Craft,
     Junk(usize, i64),
+    /// Specific junk (5.3.0): one more or less, what the generic is, and
+    /// breaking down a junk item (which of misc, which way).
+    Material(fallout_core::junk::Material, i64),
+    SortJunk,
+    BreakDown(usize, usize),
     /// Injury slot and +1 or -1.
     Injury(usize, i64),
     /// This much more or less of the ammunition loaded in a weapon.
@@ -101,7 +107,7 @@ pub enum SheetAction {
 }
 
 /// [-] 3/5 [+]
-fn stepper(ui: &mut egui::Ui, current: i64, max: Option<i64>, delta: &mut Option<i64>) {
+pub(crate) fn stepper(ui: &mut egui::Ui, current: i64, max: Option<i64>, delta: &mut Option<i64>) {
     if ui.small_button("-").clicked() {
         *delta = Some(-1);
     }
@@ -727,23 +733,29 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             action = SheetAction::Caps;
         }
     });
-    ui.horizontal_wrapped(|ui| {
-        hint(ui.label("junk:"), &["junk_find", "salvage", "luck_junk"]);
-        for (slot, label) in ["common", "uncommon", "rare"].iter().enumerate() {
-            if slot > 0 {
-                ui.label("|");
-            }
-            let mut delta = None;
-            stepper(ui, r.junk[slot], None, &mut delta);
-            hint(ui.label(*label), &[["mat_common", "mat_uncommon", "mat_rare"][slot]]);
-            if let Some(d) = delta {
-                action = SheetAction::Junk(slot, d);
-            }
+    if r.specific_junk {
+        if let Some(a) = crate::junk_ui::section(ui, r, v.junk_note) {
+            action = a;
         }
-        if ui.button("craft").on_hover_text("what they can make with these").clicked() {
-            action = SheetAction::Craft;
-        }
-    });
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            hint(ui.label("junk:"), &["junk_find", "salvage", "luck_junk"]);
+            for (slot, label) in ["common", "uncommon", "rare"].iter().enumerate() {
+                if slot > 0 {
+                    ui.label("|");
+                }
+                let mut delta = None;
+                stepper(ui, r.junk[slot], None, &mut delta);
+                hint(ui.label(*label), &[["mat_common", "mat_uncommon", "mat_rare"][slot]]);
+                if let Some(d) = delta {
+                    action = SheetAction::Junk(slot, d);
+                }
+            }
+            if ui.button("craft").on_hover_text("what they can make with these").clicked() {
+                action = SheetAction::Craft;
+            }
+        });
+    }
     // two columns (everything else | apparel) or one, as toggled below
     let split_key = egui::Id::new("sheet_split_inventory");
     let split = ui.data_mut(|d| *d.get_persisted_mut_or(split_key, true));

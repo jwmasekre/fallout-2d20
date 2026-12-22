@@ -53,6 +53,7 @@ mod topbar;
 mod trade_ui;
 mod tui;
 mod garage_page;
+mod junk_ui;
 mod vehicles_page;
 mod widgets;
 

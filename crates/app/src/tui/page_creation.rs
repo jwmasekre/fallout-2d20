@@ -44,6 +44,8 @@ enum SheetAct {
     Effect(i64),
     Caps,
     Junk(usize),
+    Material(fallout_core::junk::Material),
+    GuessJunk,
     Apparel(usize),
     Module(usize),
     Consumable(i64),
@@ -1155,6 +1157,14 @@ impl CreationTui {
         for (slot, label) in ["common junk", "uncommon junk", "rare junk"].iter().enumerate() {
             out.push(Item::act(field(label, &r.junk[slot].to_string()), s(SheetAct::Junk(slot))).detail("left / right: one less / more"));
         }
+        if r.specific_junk {
+            for (m, n) in &r.materials {
+                out.push(Item::act(field(&format!("  {}", m.name().to_lowercase()), &n.to_string()), s(SheetAct::Material(*m))).detail("left / right: one less / more"));
+            }
+            if let Some(text) = crate::junk_ui::generic_text(r) {
+                out.push(button("say what the generic junk is", s(SheetAct::GuessJunk)).detail(&format!("{text} generic, which can't be used yet. enter: fill it in at random (the app's window lets you choose)")));
+            }
+        }
         let names = &c.catalog.names;
         let name_of = |m: &std::collections::HashMap<i64, String>, id: i64, what: &str| m.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"));
         if !r.apparel.is_empty() {
@@ -1828,6 +1838,12 @@ impl CreationTui {
                     self.apply(SheetAction::Junk(slot, d), runtime, db);
                 }
             }
+            SheetAct::Material(m) => {
+                if let Some(d) = step {
+                    self.apply(SheetAction::Material(m, d), runtime, db);
+                }
+            }
+            SheetAct::GuessJunk if activate => self.c.guess_junk(runtime, db),
             SheetAct::Effect(id) if activate => self.apply(SheetAction::EndEffect(id), runtime, db),
             SheetAct::Apparel(i) if activate => self.apparel_menu(i),
             SheetAct::Weapon(i) if activate => self.weapon_menu(i),

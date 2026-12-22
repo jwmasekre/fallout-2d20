@@ -191,6 +191,8 @@ pub struct CharacterFacts {
     pub current_health: Option<i32>,
     /// Junk carried (all rarities).
     pub junk: u32,
+    /// What it weighs, with specific junk; `None`: 2 lbs. each.
+    pub junk_pounds: Option<i32>,
     /// Perk ids whose required book has been read. TODO: the db has no link
     /// from `character_publications_read` to a perk yet.
     pub book_perks_unlocked: HashSet<i64>,

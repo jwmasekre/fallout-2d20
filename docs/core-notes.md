@@ -135,3 +135,8 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - `vehicle::Owned` keeps the vehicle as it came and its mods apart; `built` puts them together. Change mods with `change_mods`, so more HP or a smaller tank carries over.
 - A mod's effects are lines read by `Change::parse`: "+1 Speed", "3 Speed", "Gain Rugged", "Lose Exposed"; anything else is a note.
 - `trip` remembers the miles driven since the last point of fuel. Five bottles of liquor are 1 fuel.
+
+## Specific junk (5.3.0): `junk.rs`
+- A character's three totals (`junk`) always count everything; `materials` says what part of them is known. Generic is the difference, so switching a campaign either way loses nothing, and stores, trunks and settlements keep working with the totals.
+- 33 materials: the Wanderer's Guide's (p. 126) plus coal, iron, crystal and gold, which its own item table uses. 123 junk items with what they break down into (`parts`; more than one way for some).
+- `crafting::have` only counts known materials while the party plays with specific junk (`CharacterRecord::specific_junk`, read with the character).

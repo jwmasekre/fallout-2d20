@@ -222,6 +222,21 @@ fn host_and_player_stay_in_step() {
     rt.block_on(gm.save_party_vehicle(&v)).unwrap();
     s.sync_now(&rt);
     assert!(s.lock().status.as_ref().unwrap().vehicles.is_empty());
+    // the party's junk is specific, for the player as well, by name and count
+    let steel = fallout_core::junk::Material::named("Steel").unwrap();
+    rt.block_on(gm.set_specific_junk(&party.id, true)).unwrap();
+    rt.block_on(gm.add_material(&id, steel, 3)).unwrap();
+    s.sync_now(&rt);
+    let theirs = rt.block_on(pc.load_character(&id)).unwrap();
+    assert!(theirs.specific_junk);
+    assert_eq!(theirs.materials.get(&steel), Some(&3));
+    // and what the player changes comes back
+    rt.block_on(pc.add_material(&id, steel, -1)).unwrap();
+    s.sync_now(&rt);
+    assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().materials.get(&steel), Some(&2));
+    rt.block_on(gm.set_specific_junk(&party.id, false)).unwrap();
+    s.sync_now(&rt);
+    assert!(!rt.block_on(pc.load_character(&id)).unwrap().specific_junk);
     let key = store.stock[0].key();
     let want = |n: u32| vec![(key.clone(), n)];
     assert!(s.trade(&rt, &store.id, &id, want(1), vec![], "").is_err());
