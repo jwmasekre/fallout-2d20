@@ -254,9 +254,11 @@ pub(crate) fn weapon_rows(
             .and_then(Skill::from_name)
             .or_else(|| Skill::from_id(detail.skill_id));
         let ammo = details.weapon_ammo(weapon);
-        if let Some(kind) = ammo.as_ref().and_then(|a| details.ammo.get(&a.loaded)).filter(|k| !k.effects.is_empty()) {
-            apply_mod(&mut modded, &kind.effects, &details.effect_names);
-            mod_lines.push(format!("{}: {}", kind.name, kind.effects.join(", ")));
+        let loaded = ammo.as_ref().map(|a| (a.loaded, details.ammo_effects(a.usual, a.loaded))).filter(|(_, e)| !e.is_empty());
+        if let Some((id, effects)) = loaded {
+            apply_mod(&mut modded, &effects, &details.effect_names);
+            let kind = details.ammo.get(&id).map(|k| k.name.as_str()).unwrap_or("ammo");
+            mod_lines.push(format!("{kind}: {}", effects.join(", ")));
         }
         let legendary = weapon.legendary_id.and_then(|l| details.weapon_legendary.iter().find(|x| x.id == l));
         if let Some(l) = legendary {
@@ -402,7 +404,7 @@ fn ammo_ui(ui: &mut egui::Ui, w: &WeaponItem, carried: &[(i64, u32)], details: &
                     for id in list {
                         let text = if carried { format!("{} ({})", name(id), have(id)) } else { name(id) };
                         let r = ui.selectable_label(id == a.loaded, text);
-                        let what = details.ammo.get(&id).map(|k| k.effects.join("\n")).unwrap_or_default();
+                        let what = details.ammo_effects(a.usual, id).join("\n");
                         let r = if what.is_empty() { r } else { r.on_hover_text(what) };
                         if r.clicked() {
                             out = Some(WeaponButton::Load(id));

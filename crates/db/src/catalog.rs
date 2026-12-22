@@ -247,6 +247,9 @@ pub struct ItemDetails {
     pub ammo: HashMap<i64, AmmoDetail>,
     /// Each kind of ammunition's variants (Syringe: Pax, Bleed-Out, ...).
     pub ammo_variants: HashMap<i64, Vec<i64>>,
+    /// What a (base, variant) pair changes besides the variant's own effects:
+    /// .38 is weaker in a .357, but not in a pipe gun.
+    pub ammo_pair_effects: HashMap<(i64, i64), Vec<String>>,
     /// `consumable_types.name` of each consumable.
     pub consumable_type: HashMap<i64, String>,
     pub module_weight: HashMap<i64, i64>,
@@ -299,6 +302,13 @@ impl ItemDetails {
         fits.insert(0, usual);
         let loaded = w.ammo_id.filter(|id| fits.contains(id)).unwrap_or(usual);
         Some(WeaponAmmo { usual, fits, loaded })
+    }
+
+    /// What a kind of ammunition changes in a weapon that usually takes
+    /// `usual`.
+    pub fn ammo_effects(&self, usual: i64, ammo: i64) -> Vec<String> {
+        let pair = self.ammo_pair_effects.get(&(usual, ammo)).into_iter().flatten();
+        pair.chain(self.ammo.get(&ammo).into_iter().flat_map(|a| &a.effects)).cloned().collect()
     }
 
     /// What the character has on, for damage resistance: in power armor,
@@ -1205,8 +1215,13 @@ impl Db {
                 },
             );
         }
-        for r in &sqlx::query("SELECT DISTINCT base, variant FROM ammo_variants WHERE base IS NOT NULL AND variant IS NOT NULL").fetch_all(&self.pool).await? {
-            details.ammo_variants.entry(int(r, "base")?).or_default().push(int(r, "variant")?);
+        for r in &sqlx::query("SELECT base, variant, MAX(effects) AS effects FROM ammo_variants WHERE base IS NOT NULL AND variant IS NOT NULL GROUP BY base, variant").fetch_all(&self.pool).await? {
+            let (base, variant) = (int(r, "base")?, int(r, "variant")?);
+            details.ammo_variants.entry(base).or_default().push(variant);
+            let effects = parse_string_list(&text(r, "effects")?);
+            if !effects.is_empty() {
+                details.ammo_pair_effects.insert((base, variant), effects);
+            }
         }
         for r in &sqlx::query("SELECT name FROM dam_effects ORDER BY id").fetch_all(&self.pool).await? {
             details.effect_names.effects.push(text(r, "name")?);

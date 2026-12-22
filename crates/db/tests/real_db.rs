@@ -1907,3 +1907,37 @@ async fn backgrounds_give_something_to_throw() {
     .unwrap();
     assert_eq!(missing, 0);
 }
+
+#[tokio::test]
+#[ignore]
+async fn custom_ammunition_does_something() {
+    let path = temp_copy("custom_ammo");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let d = db.load_item_details().await.unwrap();
+    let ammo = |name: &str| *d.ammo.iter().filter(|(_, a)| a.name == name).map(|(id, _)| id).min().unwrap();
+    // every variant changes something, but the plain old .45-70
+    let mut plain: Vec<&str> = Vec::new();
+    for (base, variants) in &d.ammo_variants {
+        plain.extend(variants.iter().filter(|v| d.ammo_effects(*base, **v).is_empty()).map(|v| d.ammo[v].name.as_str()));
+    }
+    assert_eq!(plain, [".45-70 Gov\u{2019}t"]);
+    // names the app knows: nothing meant as a number is left as a note
+    for a in d.ammo.values().filter(|a| a.custom) {
+        for e in &a.effects {
+            match fallout_core::parse_mod_effect(e) {
+                fallout_core::ModEffect::Gain(n, _) | fallout_core::ModEffect::Lose(n, _) => {
+                    let known = d.effect_names.effects.iter().chain(&d.effect_names.qualities).any(|k| k.trim_end_matches(" X") == n);
+                    assert!(known, "{}: {e}", a.name);
+                }
+                // the editor splits on commas
+                fallout_core::ModEffect::Note(n) => assert!(n.starts_with("Against robots") && !n.contains(','), "{}: {e}", a.name),
+                _ => {}
+            }
+        }
+    }
+    // .38 is only weaker in a .357
+    assert_eq!(d.ammo_effects(ammo(".357 Magnum"), ammo(".38")), ["-1CD Dam", "Gain Reliable"]);
+    assert_eq!(d.ammo_effects(ammo(".357 Magnum"), ammo(".38 SWC")), ["-1CD Dam", "Gain Reliable", "Gain Piercing 1"]);
+    assert!(d.ammo_effects(ammo(".38"), ammo(".38")).is_empty());
+}

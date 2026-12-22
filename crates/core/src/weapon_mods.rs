@@ -261,6 +261,12 @@ pub fn apply_mod(stats: &mut WeaponStats, effect_strings: &[String], names: &Eff
                     let c = EffectNames::canonical(&names.effects, &name);
                     gain(&mut stats.effects, c, &name, value);
                 } else {
+                    // a weapon can't be both (Core p. 90): the newer one stays
+                    match base_name(&name).as_str() {
+                        "reliable" => lose(&mut stats.qualities, "Unreliable", None),
+                        "unreliable" => lose(&mut stats.qualities, "Reliable", None),
+                        _ => {}
+                    }
                     let c = EffectNames::canonical(&names.qualities, &name);
                     gain(&mut stats.qualities, c, &name, value);
                 }
@@ -427,6 +433,17 @@ mod tests {
         apply_mod(&mut w, &strings(&["Gain Ammo-Hungry (2)", "Gain Persistent(Energy)"]), &names());
         assert!(w.qualities.contains(&("Ammo-Hungry (X)".to_string(), Some(2))));
         assert!(w.effects.contains(&("Persistent (Energy)".to_string(), None)));
+    }
+
+    #[test]
+    fn reliable_or_unreliable_not_both() {
+        let mut w = pistol();
+        w.qualities = vec![("Reliable".to_string(), None)];
+        apply_mod(&mut w, &strings(&["Gain Unreliable 2"]), &names());
+        assert_eq!(w.qualities, vec![("Unreliable".to_string(), Some(2))]);
+        assert_eq!(show_with_value("Unreliable", Some(2)), "Unreliable 2");
+        apply_mod(&mut w, &strings(&["Gain Reliable"]), &names());
+        assert_eq!(w.qualities, vec![("Reliable".to_string(), None)]);
     }
 
     #[test]

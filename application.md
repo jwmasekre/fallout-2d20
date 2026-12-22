@@ -94,6 +94,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 4.5.1 - tie an npc from the party or the codex to a storefront: their name, barter and stat block; group the codex by tag or family
     * 4.5.2 - custom encounter tables and custom loot tables, from scratch or copied from any table: 1 to 10 d20s added up, results spread out evenly on request, chances shown, gaps pointed out. they're listed with the books' and work where those do
     * 4.5.3 - make an npc from a character (codex or manage characters; opens in the npc builder) and a character from an npc (codex or the party's npcs; goes through character creation with name, level, origin, special, tags and skills filled in as far as the rules allow)
+    * 4.5.4 - what the custom kinds of ammunition do (AP, HP, JSP, P+, SWC, surplus, junk, shells, grenades, .38 in a .357...)
         * consider dependency upgrade (see above)
 * 5.0 - expanded rules update 1
     * 5.0.0 - support for expanded rules
