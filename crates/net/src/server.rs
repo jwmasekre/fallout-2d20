@@ -927,6 +927,27 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
         let name = |id: &str| everyone.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
         settlements.push(settlement_view(s, &stock, goods, organizer, name));
     }
+    let factions = db
+        .factions(party)
+        .await?
+        .iter()
+        .filter(|f| f.visible)
+        .map(|f| FactionView {
+            name: f.name.clone(),
+            place: f.state.place,
+            about: f.state.about.clone(),
+            rank: f.state.party.rank.clamp(0, 5),
+            meaning: f.state.meaning(f.state.party.rank).into(),
+            own: characters
+                .iter()
+                .filter(|c| f.state.has_own(&c.id))
+                .map(|c| {
+                    let rank = f.state.standing(Some(&c.id)).rank.clamp(0, 5);
+                    (c.name.clone(), rank, f.state.meaning(rank).into())
+                })
+                .collect(),
+        })
+        .collect();
     let shops = db.stores(party).await?.iter().filter(|s| s.visible).map(|s| shop_view(s, goods)).collect();
     let trades = {
         let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -934,5 +955,5 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
         s.trades.retain(|t| t.decided.is_none_or(|d| now.duration_since(d) < OFFER_KEEP));
         s.trades.iter().filter(|t| t.party_id == party && t.player_id == player).map(Trade::status).collect()
     };
-    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements }))
+    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements, factions }))
 }

@@ -73,6 +73,7 @@ enum View {
     ExtendedTests,
     Stores,
     Settlements,
+    Factions,
 }
 
 /// One character in the party, with what its cards need.
@@ -117,6 +118,7 @@ pub struct CampaignPage {
     tables: Option<crate::encounter_tables_page::TablesTab>,
     places: Option<crate::scavenging_page::PlacesTab>,
     settlements: Option<crate::settlement_page::SettlementTab>,
+    factions: Option<crate::faction_page::FactionTab>,
     extended: Option<crate::extended_page::ExtendedTab>,
     stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
@@ -146,6 +148,7 @@ impl CampaignPage {
             tables: None,
             places: None,
             settlements: None,
+            factions: None,
             encounters: None,
             extended: None,
             stores: None,
@@ -425,6 +428,7 @@ impl CampaignPage {
                 (View::ExtendedTests, "extended tests", "long tasks worn down by skill tests (GM's toolkit)"),
                 (View::Stores, "storefronts", "stores with stock and prices"),
                 (View::Settlements, "settlements", "run a settlement day by day"),
+                (View::Factions, "factions", "reputation with factions and places"),
             ] {
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
@@ -458,6 +462,11 @@ impl CampaignPage {
                     let facts: Vec<&CharacterFacts> = self.members.iter().filter_map(|m| m.facts.as_ref()).collect();
                     let ap_max = party_ap_max(&facts);
                     tab.show(ui, runtime, db, &self.members, &mut self.ap, ap_max);
+                } else if self.view == View::Factions {
+                    if self.factions.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        self.factions = Some(crate::faction_page::FactionTab::new(&party));
+                    }
+                    self.factions.as_mut().expect("just set").show(ui, runtime, db, &self.members);
                 } else if self.view == View::Stores {
                     if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
                         let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();

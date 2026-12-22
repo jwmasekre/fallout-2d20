@@ -573,3 +573,9 @@ what you see.
 - `Settlement::end_day` does the book's steps in order. An attack on its way is only on the GM's page; `settlement_view` (net) picks what players get, and `settlement_ui` on the join page shows it with nothing to click, on purpose: they say what they do, the GM runs it.
 - The book's New'k has 13 Water with 54 crops, which by its own rule would drink 18; the place gives 18 to make up for it.
 - Not worked out: supply lines between settlements (Local Leader 1) and Contractor ranks 2 and 3. The page warns when nobody has the perk or skill, and lets the GM go on.
+
+## Factions (4.4.0)
+- `faction_page.rs`, a view on the manage-campaign page. A character without a rank of their own uses the party's; the party tests with its best CHA.
+- What a character with their own rank did alone counts for them and not for the party. This split is ours, not the books'.
+- Two tests: factions (Toolkit p. 8) and settlements (Winter of Atom p. 39). By the Toolkit, no good influences means no dice, so nothing changes; the page says so.
+- A die at or under the rank counts double, so at rank 0 none does, not even a 1.

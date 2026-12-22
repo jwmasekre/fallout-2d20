@@ -186,6 +186,21 @@ fn host_and_player_stay_in_step() {
     rt.block_on(gm.save_settlement(&place)).unwrap();
     s.sync_now(&rt);
     assert!(s.lock().status.as_ref().unwrap().settlements.is_empty());
+    // factions: their own characters' ranks, and nothing the GM keeps back
+    let mut f = fallout_db::FactionRecord::new(&party.id, "The Railroad", fallout_core::faction::Faction::of(fallout_core::faction::known("railroad").unwrap()));
+    f.state.notes = "a mole".into();
+    f.state.set_own(&id, true);
+    f.state.set_own("someone else", true);
+    f.state.set_rank(Some(&id), "x", 3, "a test");
+    rt.block_on(gm.save_faction(&f)).unwrap();
+    s.sync_now(&rt);
+    let view = s.lock().status.as_ref().unwrap().factions[0].clone();
+    assert_eq!((view.rank, view.own.len(), view.own[0].1), (1, 1, 3));
+    assert!(!format!("{view:?}").contains("mole"));
+    f.visible = false;
+    rt.block_on(gm.save_faction(&f)).unwrap();
+    s.sync_now(&rt);
+    assert!(s.lock().status.as_ref().unwrap().factions.is_empty());
     let key = store.stock[0].key();
     let want = |n: u32| vec![(key.clone(), n)];
     assert!(s.trade(&rt, &store.id, &id, want(1), vec![], "").is_err());

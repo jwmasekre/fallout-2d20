@@ -131,6 +131,19 @@ pub struct TradeStatus {
     pub message: String,
 }
 
+/// Where the party stands with a faction or place (4.4.0).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FactionView {
+    pub name: String,
+    pub place: bool,
+    pub about: String,
+    /// 0 hostile to 5 allied
+    pub rank: i32,
+    pub meaning: String,
+    /// This player's characters with a rank of their own: (name, rank, meaning).
+    pub own: Vec<(String, i32, String)>,
+}
+
 /// A settlement as the players see it (4.3.0): how it's doing and what their
 /// characters could do there. The GM runs it, so there's nothing to send back.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -177,6 +190,7 @@ pub struct Status {
     pub shops: Vec<ShopView>,
     pub trades: Vec<TradeStatus>,
     pub settlements: Vec<SettlementView>,
+    pub factions: Vec<FactionView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

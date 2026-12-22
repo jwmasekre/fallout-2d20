@@ -723,3 +723,10 @@ $ git add -A
 $ git commit -m "4.3.0: settlements run by the GM, with a view for joined players"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 4.4.0 factions (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.4.0: reputation with factions and places, for the party or a character"
+$ git push origin main
+(brought to your folder with a bundle)

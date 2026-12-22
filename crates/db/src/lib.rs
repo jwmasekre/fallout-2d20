@@ -24,6 +24,7 @@ mod stores;
 mod house_rules;
 mod page_refs;
 mod locations;
+mod factions;
 mod settlements;
 mod migrate;
 mod npc_edit;
@@ -36,6 +37,7 @@ mod transfer;
 mod repo;
 mod sync;
 
+pub use factions::FactionRecord;
 pub use settlements::SettlementRecord;
 pub use locations::{copy_location, Location, LootLine, Lying, Problem, Resident};
 pub use catalog::{

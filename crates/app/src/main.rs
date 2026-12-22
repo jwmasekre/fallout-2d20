@@ -36,6 +36,7 @@ mod hints;
 mod rules_page;
 mod scale;
 mod scavenging_page;
+mod faction_page;
 mod settlement_page;
 mod review_page;
 mod settings;

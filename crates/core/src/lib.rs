@@ -33,6 +33,7 @@ pub mod record;
 pub mod rules;
 pub mod perks;
 pub mod scavenging;
+pub mod faction;
 pub mod settlement;
 pub mod skill_plan;
 pub mod skills;

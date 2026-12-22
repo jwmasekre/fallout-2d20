@@ -1777,3 +1777,27 @@ async fn settlements_keep_and_share_their_stockpile() {
     db.delete_settlement(&s.id).await.unwrap();
     assert!(db.settlements(&who.party_id).await.unwrap().is_empty() && db.store(&s.id).await.is_err());
 }
+
+#[tokio::test]
+#[ignore]
+async fn factions_are_kept_per_party() {
+    use fallout_core::faction::{known, Faction, KNOWN};
+    use fallout_db::FactionRecord;
+    let path = temp_copy("factions");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap();
+    for k in KNOWN.iter().take(2) {
+        db.save_faction(&FactionRecord::new(&who.party_id, k.name, Faction::of(k))).await.unwrap();
+    }
+    let mut f = db.factions(&who.party_id).await.unwrap().remove(0);
+    assert_eq!(f.state, Faction::of(known("brotherhood").unwrap()));
+    f.state.set_own(&who.id, true);
+    f.state.set_rank(Some(&who.id), "them", 3, "a test");
+    f.visible = false;
+    db.save_faction(&f).await.unwrap();
+    let list = db.factions(&who.party_id).await.unwrap();
+    assert_eq!((list.len(), &list[0]), (2, &f));
+    db.delete_faction(&f.id).await.unwrap();
+    assert_eq!(db.factions(&who.party_id).await.unwrap().len(), 1);
+}

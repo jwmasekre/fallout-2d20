@@ -542,6 +542,7 @@ impl JoinPage {
                 for (i, place) in status.settlements.iter().enumerate() {
                     settlement_ui(ui, i, place);
                 }
+                factions_ui(ui, &status.factions);
             }
             // bring in a character from this computer
             ui.add_space(px(ui, 6.0));
@@ -831,6 +832,40 @@ fn trades_ui(
     }
     for t in status.trades.iter().filter(here).filter(|t| t.state != "pending").rev().take(3) {
         ui.colored_label(if t.state == "approved" { OK } else { WARN }, fallout_net::trade_line(t));
+    }
+}
+
+/// Where the party stands; the GM changes it.
+fn factions_ui(ui: &mut egui::Ui, factions: &[fallout_net::FactionView]) {
+    if factions.is_empty() {
+        return;
+    }
+    let rank = |r: i32| fallout_core::settlement::REPUTATION[r.clamp(0, 5) as usize];
+    ui.add_space(px(ui, 6.0));
+    ui.horizontal_wrapped(|ui| {
+        ui.label(header(ui, "REPUTATION"));
+        ui.weak("when they know of you, you can ask to roll an attribute + your rank (0 to 5) instead of a skill");
+    });
+    for f in factions {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(&f.name).strong());
+            ui.colored_label(crate::faction_page::rank_color(ui, f.rank), format!("{} {}", f.rank, rank(f.rank)));
+            ui.weak(&f.meaning);
+        });
+        for (name, r, meaning) in &f.own {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(px(ui, 12.0));
+                ui.label(name);
+                ui.colored_label(crate::faction_page::rank_color(ui, *r), format!("{r} {}", rank(*r)));
+                ui.weak(meaning);
+            });
+        }
+        if !f.about.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(px(ui, 12.0));
+                ui.label(&f.about);
+            });
+        }
     }
 }
 

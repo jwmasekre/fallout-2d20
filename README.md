@@ -77,6 +77,11 @@ start buildings, trade, and end the day to see what comes of it. The stockpile
 moves things to and from characters. Players in a hosted game see how the place
 is doing and what they could do there; you decide what happens.
 
+**Factions** (manage campaign): where the party stands with factions and
+settlements, from hostile to allied. A character can have a rank of their own.
+Note what they did for and against a faction, roll the reputation test, and see
+how hard it is to get help or supplies. Players in a hosted game see their ranks.
+
 **Storefronts** (manage campaign): stores for the party by type and size, with
 rolled caps and stock at the rarities the books give them. Change anything by
 hand, look for something rare, and copy the price list to share. "Open to

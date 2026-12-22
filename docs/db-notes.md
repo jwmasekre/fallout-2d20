@@ -268,3 +268,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Settlements (4.3.0): migration 0058, `settlements.rs`
 - `settlements.state` is `fallout_core::settlement::Settlement` as json (core has serde behind a feature that only the db crate turns on). New fields need a default, which `serde(default)` gives them.
 - A settlement's stockpile is the row in `stores` with the same id; `Db::stores` leaves those out. Things move with `Db::trade` at 0 caps.
+
+## Factions (4.4.0): migration 0059, `factions.rs`
+- `factions.state` is `fallout_core::faction::Faction` as json. The books' factions are in the program (`KNOWN`, by `key`), not the database, so renaming one keeps its questions and ranks.
+- Party NPCs (`npc_reputation`) and run settlements (`settlements.state`) keep reputations of their own.
