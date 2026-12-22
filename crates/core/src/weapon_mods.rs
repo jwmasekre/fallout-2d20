@@ -151,6 +151,39 @@ pub fn parse_mod_effect(text: &str) -> ModEffect {
     ModEffect::Note(s.to_string())
 }
 
+/// What an attack does to some targets only ("Against robots or power armor:
+/// +4CD Dam"). Kept as notes by `apply_mod`; `against` adds them up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Against {
+    pub who: String,
+    /// Combat dice on top of the usual damage.
+    pub more: i64,
+    /// The damage type, when it's another one.
+    pub damage_type: Option<String>,
+}
+
+/// The first such group of targets in a weapon's notes.
+pub fn against(notes: &[String]) -> Option<Against> {
+    let mut out: Option<Against> = None;
+    for note in notes {
+        let Some((who, effect)) = note.strip_prefix("Against ").and_then(|n| n.split_once(':')) else { continue };
+        let effect = parse_mod_effect(effect);
+        if !matches!(effect, ModEffect::AddDamage(_) | ModEffect::SetDamageType(_)) {
+            continue;
+        }
+        let a = out.get_or_insert_with(|| Against { who: who.trim().to_string(), ..Against::default() });
+        if a.who != who.trim() {
+            continue;
+        }
+        match effect {
+            ModEffect::AddDamage(n) => a.more += n,
+            ModEffect::SetDamageType(t) => a.damage_type = Some(t),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// The names of damage effects and qualities in the database, used to tell
 /// which list a gained or lost name belongs to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -433,6 +466,17 @@ mod tests {
         apply_mod(&mut w, &strings(&["Gain Ammo-Hungry (2)", "Gain Persistent(Energy)"]), &names());
         assert!(w.qualities.contains(&("Ammo-Hungry (X)".to_string(), Some(2))));
         assert!(w.effects.contains(&("Persistent (Energy)".to_string(), None)));
+    }
+
+    #[test]
+    fn some_targets_take_more() {
+        let mut w = pistol();
+        let slug = ["+1CD Dam", "Against robots or power armor: +4CD Dam", "Against robots or power armor: Both Physical and Energy"];
+        apply_mod(&mut w, &strings(&slug), &names());
+        assert_eq!((w.damage, w.damage_type.as_str()), (Some(5), "Ph"));
+        let a = against(&w.notes).unwrap();
+        assert_eq!((a.who.as_str(), a.more, a.damage_type.as_deref()), ("robots or power armor", 4, Some("Ph/En")));
+        assert_eq!(against(&strings(&["Against the odds: a story", "May re-roll"])), None);
     }
 
     #[test]

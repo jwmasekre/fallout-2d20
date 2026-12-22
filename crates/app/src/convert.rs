@@ -123,7 +123,7 @@ fn draft_of(r: &CharacterRecord, facts: &CharacterFacts, plan: &SkillPlan, worn:
             qualities: listed(&row.qualities),
             rate: row.rate.trim().parse().ok().filter(|_| !melee),
             range: Some(row.range.trim().to_string()).filter(|x| !melee && !x.is_empty() && x != "-"),
-            note: None,
+            note: row.against_text(),
         });
         // fists weigh nothing and aren't carried
         if row.weight.trim() != "0" || row.ammo.trim() != "-" {

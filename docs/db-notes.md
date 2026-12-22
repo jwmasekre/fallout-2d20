@@ -289,6 +289,6 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - Backgrounds that start with a thrown weapon now give one of it to throw.
 
 ## Custom ammunition (4.5.4): migration 0063
-- `ammo.effects` for the Custom kinds, only where nothing was written yet. "Unreliable 2" is junk ammo's doubled Unreliable. The pulse kinds' extra damage against machines is a note (they work like Core's pulse grenade, p. 121).
+- `ammo.effects` for the Custom kinds, only where nothing was written yet. "Unreliable 2" is junk ammo's doubled Unreliable. "Against <who>: <mod effect>" changes damage or type for those targets only (pulse rounds, reworded in 0064): `fallout_core::against` reads it and the weapons table marks the number with an asterisk.
 - `ammo_variants.effects`: what the pair changes on top of the variant's own (.38 in a .357). `ItemDetails::ammo_effects(usual, ammo)` gives both.
 - `.45-70 Gov't` has none: it is the older custom .45-70, now a variant of the New Vegas one. Costs and rarities were left as they are.

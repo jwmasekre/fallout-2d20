@@ -47,7 +47,10 @@ pub fn situation(w: &Who) -> Situation {
             let uses = row.ammo.trim().to_string();
             let left = r.ammo.iter().filter(|(id, _)| names.ammo.get(id).is_some_and(|n| n.trim() == uses)).map(|(_, q)| i64::from(*q)).sum();
             Armed {
-                damage: [row.damage.trim(), row.damage_type.trim()].join(" ").trim().to_string(),
+                damage: {
+                    let usual = [row.damage.trim(), row.damage_type.trim()].join(" ").trim().to_string();
+                    row.against_text().map(|a| format!("{usual} ({a})")).unwrap_or(usual)
+                },
                 rate: row.rate.trim().parse().unwrap_or(0),
                 range: RangeBand::parse(&row.range).map(|b| b.name().to_string()).unwrap_or_default(),
                 ammo: (!uses.is_empty() && uses != "-").then_some((uses, left)),

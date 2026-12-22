@@ -65,7 +65,7 @@ pub use perk_effects::{
 };
 pub use perk_filter::PerkFilter;
 pub use text::fix_newlines;
-pub use weapon_mods::{apply_mod, parse_mod_effect, show_with_value, EffectNames, ModEffect, WeaponStats, legendary_mod_effects};
+pub use weapon_mods::{against, apply_mod, parse_mod_effect, show_with_value, EffectNames, ModEffect, WeaponStats, legendary_mod_effects};
 pub use record::{adjust, CharacterRecord, OwnedApparel, OwnedModule, INJURY_SLOTS};
 pub use perks::{check_take, invalid_taken, perk_kind, render_description, Blocker, Limit, Perk, PerkKind, PerkRow, Requirement};
 pub use skill_plan::{PlanError, SkillPlan, SkilledChoice};

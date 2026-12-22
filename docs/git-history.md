@@ -765,3 +765,10 @@ $ git add -A
 $ git commit -m "4.5.4: custom ammo effects"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 4.5.5 pulse rounds (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.5.5: pulse rounds against robots and power armor"
+$ git push origin main
+(brought to your folder with a bundle)

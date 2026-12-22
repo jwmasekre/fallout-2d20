@@ -188,6 +188,44 @@ pub(crate) struct WeaponRow {
     pub(crate) weight: String,
     /// The attached mods and what each does, for a tooltip.
     pub(crate) mods: String,
+    /// What it does to some targets only (pulse rounds and robots).
+    pub(crate) against: Option<RowAgainst>,
+}
+
+/// Damage and type when the target is one of `who`; `None` where nothing
+/// changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RowAgainst {
+    pub(crate) who: String,
+    pub(crate) damage: Option<String>,
+    pub(crate) damage_type: Option<String>,
+}
+
+impl WeaponRow {
+    /// "10 CD Ph/En against robots or power armor"
+    pub(crate) fn against_text(&self) -> Option<String> {
+        let a = self.against.as_ref()?;
+        let damage = a.damage.as_deref().unwrap_or(&self.damage);
+        let kind = a.damage_type.as_deref().unwrap_or(&self.damage_type);
+        Some(format!("{} {} against {}", damage.trim(), kind.trim(), a.who))
+    }
+
+    fn damage_star(&self) -> bool {
+        self.against.as_ref().is_some_and(|a| a.damage.is_some())
+    }
+
+    fn type_star(&self) -> bool {
+        self.against.as_ref().is_some_and(|a| a.damage_type.is_some())
+    }
+
+    /// Damage and type with an asterisk where some targets get another.
+    pub(crate) fn damage_marked(&self) -> String {
+        format!("{}{}", self.damage, if self.damage_star() { "*" } else { "" })
+    }
+
+    pub(crate) fn type_marked(&self) -> String {
+        format!("{}{}", self.damage_type, if self.type_star() { "*" } else { "" })
+    }
 }
 
 pub(crate) fn weapon_rows(
@@ -219,6 +257,7 @@ pub(crate) fn weapon_rows(
                 ammo: "-".into(),
                 weight: String::new(),
                 mods: String::new(),
+                against: None,
             });
             continue;
         };
@@ -306,6 +345,14 @@ pub(crate) fn weapon_rows(
             None if melee_bonus > 0 => format!("{} CD +{melee_bonus}", detail.damage),
             None => format!("{} CD", detail.damage),
         };
+        let against = fallout_core::against(&modded.notes).map(|a| RowAgainst {
+            who: a.who,
+            damage: (a.more != 0).then(|| match modded.damage {
+                Some(n) => format!("{} CD", (n + a.more).max(1) + bonus.extra_cd as i64 + melee_bonus),
+                None => format!("{damage} {:+}", a.more),
+            }),
+            damage_type: a.damage_type.filter(|t| *t != modded.damage_type),
+        });
         let mut shown_effects = modded.effects.clone();
         apply_to_effects(&mut shown_effects, &bonus);
         let effects: Vec<String> = shown_effects.iter().map(|(n, val)| with_value(n, *val)).collect();
@@ -340,6 +387,7 @@ pub(crate) fn weapon_rows(
                 lines.extend(mod_lines);
                 lines.join("\n")
             },
+            against,
         });
     }
     rows
@@ -463,8 +511,12 @@ pub fn weapons_table(
             let width = |head: &'static str, cells: Vec<&str>| text_width(cells.into_iter().chain([head]));
             let w_skill = width("skill", rows.iter().map(|r| r.skill.as_str()).collect());
             let w_tn = width("TN", rows.iter().map(|r| r.tn.as_str()).collect());
-            let w_damage = width("damage", rows.iter().map(|r| r.damage.as_str()).collect());
-            let w_type = width("type", rows.iter().map(|r| r.damage_type.as_str()).collect());
+            // with one marked, the others keep a space so the numbers line up
+            let marked = rows.iter().any(WeaponRow::damage_star);
+            let damages: Vec<String> = rows.iter().map(|r| if marked && !r.damage_star() { format!("{} ", r.damage) } else { r.damage_marked() }).collect();
+            let w_damage = damages.iter().map(|d| d.chars().count()).chain(["damage".len()]).max().unwrap_or(0);
+            let types: Vec<String> = rows.iter().map(WeaponRow::type_marked).collect();
+            let w_type = width("type", types.iter().map(String::as_str).collect());
             let w_rate = width("rate", rows.iter().map(|r| r.rate.as_str()).collect());
             let w_range = width("range", rows.iter().map(|r| r.range.as_str()).collect());
             let w_weight = width("wgt", rows.iter().map(|r| r.weight.as_str()).collect());
@@ -513,9 +565,17 @@ pub fn weapons_table(
                 hint(ui.label(cell(&pad_center(&row.skill, w_skill))), attack_rules(row));
                 hint(ui.label(cell(&pad_right(&row.tn, w_tn))), attack_rules(row));
                 ui.label(cell(if row.tagged { "*" } else { " " }));
-                hint(ui.label(cell(&pad_right(&row.damage, w_damage))), weapon_rules("damage"));
+                let damage = ui.label(cell(&pad_right(&damages[i], w_damage)));
+                let damage = match row.against_text().filter(|_| row.damage_star()) {
+                    Some(text) => damage.on_hover_text(text),
+                    None => damage,
+                };
+                hint(damage, weapon_rules("damage"));
                 trait_list(ui, &row.effects, true, true);
-                ui.label(cell(&pad_center(&row.damage_type, w_type)));
+                let kind = ui.label(cell(&pad_center(&types[i], w_type)));
+                if let Some(text) = row.against_text().filter(|_| row.type_star()) {
+                    kind.on_hover_text(text);
+                }
                 hint(ui.label(cell(&pad_right(&row.rate, w_rate))), weapon_rules("rate"));
                 hint(ui.label(cell(&pad_right(&row.range, w_range))), weapon_rules("range"));
                 trait_list(ui, &row.qualities, false, true);
@@ -555,7 +615,12 @@ pub fn weapons_table(
                 let tagged = if row.tagged { " (tagged)" } else { "" };
                 hint(ui.label(format!("{}: TN {}{tagged}", row.skill, row.tn)), attack_rules(row));
                 ui.separator();
-                hint(ui.label(format!("damage {} {}", row.damage, row.damage_type)), weapon_rules("damage"));
+                let damage = ui.label(format!("damage {} {}", row.damage_marked(), row.type_marked()));
+                let damage = match row.against_text() {
+                    Some(text) => damage.on_hover_text(text),
+                    None => damage,
+                };
+                hint(damage, weapon_rules("damage"));
                 ui.separator();
                 hint(ui.label(format!("rate {}", row.rate)), weapon_rules("rate"));
                 ui.separator();

@@ -1931,7 +1931,7 @@ async fn custom_ammunition_does_something() {
                     assert!(known, "{}: {e}", a.name);
                 }
                 // the editor splits on commas
-                fallout_core::ModEffect::Note(n) => assert!(n.starts_with("Against robots") && !n.contains(','), "{}: {e}", a.name),
+                fallout_core::ModEffect::Note(n) => assert!(fallout_core::against(&[n.clone()]).is_some() && !n.contains(','), "{}: {e}", a.name),
                 _ => {}
             }
         }

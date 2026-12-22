@@ -2574,7 +2574,7 @@ impl CreationTui {
 fn push_weapon(out: &mut Vec<Item<Act>>, w: &crate::review_page::WeaponRow, act: Act) {
     let line = Line::from(vec![
         Span::styled(format!("  {}{}", if w.tagged { "* " } else { "" }, w.name), ui::strong()),
-        Span::styled(format!("   {} TN {}   {} {}   rate {}   {}", w.skill, w.tn, w.damage, w.damage_type, w.rate, w.range), ui::dim()),
+        Span::styled(format!("   {} TN {}   {} {}   rate {}   {}", w.skill, w.tn, w.damage_marked(), w.type_marked(), w.rate, w.range), ui::dim()),
     ]);
     let mut detail = format!(
         "{}\n\nskill: {} (TN {}{})\ndamage: {} {}\neffects: {}\nrate: {}   range: {}\nqualities: {}\nammo: {}\nweight: {}",
@@ -2591,6 +2591,9 @@ fn push_weapon(out: &mut Vec<Item<Act>>, w: &crate::review_page::WeaponRow, act:
         w.ammo,
         w.weight
     );
+    if let Some(text) = w.against_text() {
+        detail.push_str(&format!("\n\n* {text}"));
+    }
     if !w.mods.is_empty() {
         detail.push_str(&format!("\n\n{}", w.mods));
     }
