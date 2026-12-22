@@ -264,3 +264,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - The Wanderer's Guide prints "2-4 rolls: 21 junk, +10 per AP"; here that's 1 to 3 rolls, 21 junk first and 10 each after.
 - Winter of Atom gives its places no level or scale: level 0 becomes the party's on copying, and the scale goes by how long a search takes.
 - The original `scavenging_locations` had only an id and is dropped.
+
+## Settlements (4.3.0): migration 0058, `settlements.rs`
+- `settlements.state` is `fallout_core::settlement::Settlement` as json (core has serde behind a feature that only the db crate turns on). New fields need a default, which `serde(default)` gives them.
+- A settlement's stockpile is the row in `stores` with the same id; `Db::stores` leaves those out. Things move with `Db::trade` at 0 caps.

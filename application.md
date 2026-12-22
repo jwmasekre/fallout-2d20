@@ -88,7 +88,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 4.0.0 - better utility for gameplay: everything from 3.x (rules, sourcebook links, loot, dice, crafting, storefronts), and the app has its own icon
     * 4.1.0 - add encounter tables: every random encounter table from the core book, the gm's toolkit, winter of atom and royal flush (with its 52-card encounter deck, kept per party). a roll follows on to the tables it leads to, says who turns up and how many, and how hard a fight that is for the party (xp budget); change it and send it to the encounter tracker. encounters have notes. adds the mole rat, missing from the codex
     * 4.2.0 - add scavenging locations and management: each party's places to search, rolled up from the gm's toolkit rules (kind, scale, how searched it is, level, loot, inhabitants, obstacles, hazards) or copied from the 13 in wanderer's guide and winter of atom, with places inside places. search with the party's dice, take what's found and hand it out, send whoever lives there to the encounter tracker; what's been searched, found and dealt with is remembered
-    * 4.3.0 - add settlement management
+    * 4.3.0 - add settlement management: a party's settlements day by day (settler's guide): what's built and what it gives, who does what, construction from the stockpile, trade and caravans, stores' income, reputation, cashing out, attacks. the end of the day works all of it out. start from scratch or from one of the book's four places. the gm runs it; players in a hosted game see how it's doing and what their characters could do there, and say so at the table
     * 4.4.0 - add faction managment
     * 4.5.0 - ui cleanup - ready for testing
         * consider dependency upgrade (see above)

@@ -133,7 +133,8 @@ impl Store {
 impl Db {
     /// A party's stores with their stock, by name.
     pub async fn stores(&self, party_id: &str) -> Result<Vec<Store>, DbError> {
-        self.stores_where("party_id = ?1", party_id).await
+        // a settlement's stockpile isn't one
+        self.stores_where("party_id = ?1 AND id NOT IN (SELECT id FROM settlements)", party_id).await
     }
 
     pub async fn store(&self, id: &str) -> Result<Store, DbError> {

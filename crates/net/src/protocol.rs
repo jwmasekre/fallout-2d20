@@ -131,6 +131,40 @@ pub struct TradeStatus {
     pub message: String,
 }
 
+/// A settlement as the players see it (4.3.0): how it's doing and what their
+/// characters could do there. The GM runs it, so there's nothing to send back.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SettlementView {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub leader: String,
+    pub day: i32,
+    /// "friendly"
+    pub reputation: String,
+    /// (name, value, short of what they need)
+    pub numbers: Vec<(String, String, bool)>,
+    pub actions: Vec<ActionView>,
+    /// Odd jobs the locals would give a friend: (name, attribute, what).
+    pub tasks: Vec<(String, String, String)>,
+    /// "lounge: 3 of 5 days"
+    pub building: Vec<String>,
+    /// "guard post x2"
+    pub built: Vec<String>,
+    pub stockpile: Vec<String>,
+    pub residents: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ActionView {
+    pub name: String,
+    pub what: String,
+    /// The characters the GM has doing it today, by name.
+    pub who: Vec<String>,
+    /// And how many of the locals.
+    pub people: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub party: String,
@@ -142,6 +176,7 @@ pub struct Status {
     pub companions: Vec<CompanionView>,
     pub shops: Vec<ShopView>,
     pub trades: Vec<TradeStatus>,
+    pub settlements: Vec<SettlementView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

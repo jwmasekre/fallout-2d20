@@ -72,6 +72,11 @@ play it: who lives there goes to the encounter tracker, the search uses the
 characters' numbers, and finds go straight to a character. Each party's places
 remember what's been searched, found and dealt with.
 
+**Settlements** (manage campaign): give the settlers and characters their work,
+start buildings, trade, and end the day to see what comes of it. The stockpile
+moves things to and from characters. Players in a hosted game see how the place
+is doing and what they could do there; you decide what happens.
+
 **Storefronts** (manage campaign): stores for the party by type and size, with
 rolled caps and stock at the rarities the books give them. Change anything by
 hand, look for something rare, and copy the price list to share. "Open to

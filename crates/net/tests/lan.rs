@@ -170,6 +170,22 @@ fn host_and_player_stay_in_step() {
     rt.block_on(gm.give(&id, &[Gift::Caps(1000)])).unwrap();
     s.sync_now(&rt);
     assert!(s.lock().status.as_ref().unwrap().shops.is_empty());
+    // a settlement: what they could do there, and none of the GM's secrets
+    let mut place = rt.block_on(gm.create_settlement(&party.id, "Farm", &(fallout_core::settlement::RUINS[0].make)())).unwrap();
+    place.state.attack_in = Some(2);
+    place.state.job_mut("guard").who.push(id.clone());
+    rt.block_on(gm.save_settlement(&place)).unwrap();
+    s.sync_now(&rt);
+    let view = s.lock().status.as_ref().unwrap().settlements[0].clone();
+    assert_eq!((view.name.as_str(), view.reputation.as_str(), view.tasks.len()), ("Farm", "friendly", 7));
+    let guard = view.actions.iter().find(|a| a.name == "Guard").unwrap();
+    assert_eq!(guard.who.len(), 1);
+    assert!(!view.actions.iter().any(|a| a.name == "Tend crops"));
+    assert!(!format!("{view:?}").contains("ghouls"));
+    place.visible = false;
+    rt.block_on(gm.save_settlement(&place)).unwrap();
+    s.sync_now(&rt);
+    assert!(s.lock().status.as_ref().unwrap().settlements.is_empty());
     let key = store.stock[0].key();
     let want = |n: u32| vec![(key.clone(), n)];
     assert!(s.trade(&rt, &store.id, &id, want(1), vec![], "").is_err());

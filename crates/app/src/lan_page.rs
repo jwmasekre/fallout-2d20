@@ -539,6 +539,9 @@ impl JoinPage {
                     });
                 }
                 trades_ui(ui, runtime, s, status, None, &mut self.message);
+                for (i, place) in status.settlements.iter().enumerate() {
+                    settlement_ui(ui, i, place);
+                }
             }
             // bring in a character from this computer
             ui.add_space(px(ui, 6.0));
@@ -829,4 +832,65 @@ fn trades_ui(
     for t in status.trades.iter().filter(here).filter(|t| t.state != "pending").rev().take(3) {
         ui.colored_label(if t.state == "approved" { OK } else { WARN }, fallout_net::trade_line(t));
     }
+}
+
+/// A settlement as the GM lets the players see it. There's nothing to click:
+/// they say what they'd like to do, and the GM runs it.
+fn settlement_ui(ui: &mut egui::Ui, i: usize, p: &fallout_net::SettlementView) {
+    ui.add_space(px(ui, 6.0));
+    ui.push_id(("settlement", i), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(header(ui, &p.name.to_uppercase()));
+            let led = if p.leader.is_empty() { String::new() } else { format!(", led by {}", p.leader) };
+            ui.weak(format!("day {}{led}; you're {} here", p.day, p.reputation));
+        });
+        if !p.about.is_empty() {
+            ui.label(&p.about);
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (name, value, short) in &p.numbers {
+                let text = egui::RichText::new(format!("{name} {value}")).strong();
+                ui.label(if *short { text.color(WARN) } else { text });
+                ui.add_space(px(ui, 8.0));
+            }
+        });
+        ui.label("what you could do there, one a day (tell the GM):");
+        for a in &p.actions {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(px(ui, 12.0));
+                ui.label(egui::RichText::new(&a.name).strong());
+                ui.weak(&a.what);
+                if !a.who.is_empty() {
+                    ui.colored_label(OK, format!("today: {}", a.who.join(", ")));
+                }
+                if a.people > 0 {
+                    ui.weak(format!("({} settler{} on it)", a.people, if a.people == 1 { "" } else { "s" }));
+                }
+            });
+        }
+        for line in &p.building {
+            ui.weak(format!("under construction: {line}"));
+        }
+        if !p.tasks.is_empty() {
+            egui::CollapsingHeader::new("odd jobs for friends").id_salt("tasks").show(ui, |ui| {
+                for (name, attribute, what) in &p.tasks {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("{name} ({attribute})"));
+                        ui.weak(what);
+                    });
+                }
+            });
+        }
+        egui::CollapsingHeader::new("what's there, and who").id_salt("there").show(ui, |ui| {
+            let list = |items: &[String]| if items.is_empty() { "nothing".to_string() } else { items.join(", ") };
+            ui.label(format!("built: {}", list(&p.built)));
+            ui.label(format!("stockpile: {}", list(&p.stockpile)));
+            for (name, about) in p.residents.iter().filter(|(n, _)| !n.is_empty()) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(name).strong());
+                    ui.weak(about);
+                });
+            }
+        });
+    });
 }

@@ -1740,3 +1740,40 @@ async fn places_are_whole_and_copy() {
     db.delete_location("wg_poseidon").await.unwrap();
     assert_eq!(db.book_locations().await.unwrap().len(), 27);
 }
+
+#[tokio::test]
+#[ignore]
+async fn settlements_keep_and_share_their_stockpile() {
+    use fallout_core::settlement::{self, RUINS};
+    use fallout_db::Deal;
+    let path = temp_copy("settlements");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    // the perks the building rules name
+    let perks = db.load_perks().await.unwrap();
+    for (id, name) in [(108, "Local Leader"), (settlement::COMMUNITY_ORGANIZER, "Community Organizer"), (settlement::CONTRACTOR, "Contractor"), (78, "Science"), (54, "Medic")] {
+        assert!(perks.iter().any(|p| p.id == id && p.name == name), "{name}");
+    }
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap();
+    let before = db.stores(&who.party_id).await.unwrap().len();
+    let mut s = db.create_settlement(&who.party_id, "New'k", &(RUINS[3].make)()).await.unwrap();
+    s.state.end_day(1, &mut fallout_core::Rng::new(5));
+    s.visible = false;
+    db.save_settlement(&s).await.unwrap();
+    assert_eq!(db.settlements(&who.party_id).await.unwrap(), vec![s.clone()]);
+    // not a storefront, but it trades like one
+    assert_eq!(db.stores(&who.party_id).await.unwrap().len(), before);
+    let goods = db.load_goods().await.unwrap();
+    let corn = goods.list.iter().find(|g| g.name == "Corn").unwrap();
+    let mut stock = db.store(&s.id).await.unwrap();
+    stock.stock = vec![fallout_core::store::Stock::of(corn, 5)];
+    db.save_store(&stock).await.unwrap();
+    let key = stock.stock[0].key();
+    let deal = Deal { store_id: s.id.clone(), character_id: who.id.clone(), buy: vec![(key.clone(), 3)], ..Default::default() };
+    db.trade(&deal, &goods).await.unwrap();
+    db.trade(&Deal { buy: vec![], sell: vec![(key, 1)], ..deal }, &goods).await.unwrap();
+    assert_eq!(db.store(&s.id).await.unwrap().stock.iter().map(|s| s.quantity).sum::<u32>(), 3);
+    assert!(db.irradiated().await.unwrap().contains(&corn.id));
+    db.delete_settlement(&s.id).await.unwrap();
+    assert!(db.settlements(&who.party_id).await.unwrap().is_empty() && db.store(&s.id).await.is_err());
+}

@@ -14,6 +14,7 @@ loads rows and builds a `CharacterFacts`; frontends call into it.
 | `store` | stores by type and size: what they sell, caps, rolling stock, availability, prices |
 | `encounter_tables` | random encounter tables and the encounter deck: rolling, following on, how many, XP budgets and difficulty |
 | `scavenging` | places to search: scales, kinds, loot by degree, level, obstacles and hazards |
+| `settlement` | settlements: what can be built, a day's numbers, the end of the day, trade, reputation |
 | `trade` | what a character can sell, a quarter of the value, haggling, Cap Collector |
 | `dice_pool` | skill tests (successes, criticals, complications, AP) and combat dice |
 | `dice`, `loot`, `inventory` | seedable dice, quantity expressions (`10+5CD`), the loot/oddity/outcast tables, and the starting inventory a background builds |

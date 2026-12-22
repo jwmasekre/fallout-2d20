@@ -567,3 +567,9 @@ what you see.
 - The finds are a `LootPage` of its own, used only for its list (`find_on`, `find_lying`, `finds_ui`) and kept with the place as json (`export_finds`).
 - The Toolkit leaves to the GM where the degree's points come off, and what a problem is: both are by chance here, and open to change. The number of inhabitants is the party's, within the range for the scale.
 - "Fresh again" lets rolled loot be found again; what a book lists one by one stays gone until that line is empty, and is rolled for after.
+
+## Settlements (4.3.0)
+- `settlement_page.rs`, a view on the manage-campaign page. Work stays assigned from day to day.
+- `Settlement::end_day` does the book's steps in order. An attack on its way is only on the GM's page; `settlement_view` (net) picks what players get, and `settlement_ui` on the join page shows it with nothing to click, on purpose: they say what they do, the GM runs it.
+- The book's New'k has 13 Water with 54 crops, which by its own rule would drink 18; the place gives 18 to make up for it.
+- Not worked out: supply lines between settlements (Local Leader 1) and Contractor ranks 2 and 3. The page warns when nobody has the perk or skill, and lets the GM go on.

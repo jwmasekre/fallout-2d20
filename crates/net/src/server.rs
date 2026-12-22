@@ -12,9 +12,10 @@ use tokio::sync::watch;
 
 use crate::protocol::*;
 use fallout_core::store::{Goods, Stock};
+use fallout_core::settlement::{object, ACTIONS, COMMUNITY_ORGANIZER, REPUTATION, TASKS};
 use fallout_core::trade::{sellables, settle, CAP_COLLECTOR};
 use fallout_core::{derive, effective_facts, Perk};
-use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, Deal, Store, NIL_ID};
+use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, Deal, SettlementRecord, Store, NIL_ID};
 
 /// A session drops after this long without a poll.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
@@ -133,6 +134,61 @@ pub fn shop_view(store: &Store, goods: &Goods) -> ShopView {
                 price: goods.price(s, store.price_percent),
             })
             .collect(),
+    }
+}
+
+/// A settlement for the players: nothing of the GM's notes, the log or an
+/// attack on its way.
+pub fn settlement_view(s: &SettlementRecord, stock: &[Stock], goods: &Goods, organizer: i32, name_of: impl Fn(&str) -> String) -> SettlementView {
+    let state = &s.state;
+    let t = state.today(organizer);
+    let number = |name: &str, have: i32| (name.to_string(), have.to_string(), have < t.people);
+    let who = |ids: &[String]| ids.iter().map(|id| name_of(id)).collect::<Vec<_>>();
+    let named = |key: &str| object(key).map(|o| o.name.to_lowercase()).unwrap_or_default();
+    let actions = ACTIONS
+        .iter()
+        .filter(|a| state.offers(a.key))
+        .map(|a| {
+            let (people, on) = match a.key {
+                "build" => (state.projects.iter().map(|p| p.people).sum(), state.projects.iter().flat_map(|p| who(&p.who)).collect()),
+                "caravan" => (state.trips.len() as i32, Vec::new()),
+                _ => state.job(a.key).map(|j| (j.people, who(&j.who))).unwrap_or_default(),
+            };
+            ActionView { name: a.name.into(), what: a.what.into(), who: on, people }
+        })
+        .collect();
+    let reputation = state.reputation.clamp(0, 5) as usize;
+    SettlementView {
+        id: s.id.clone(),
+        name: s.name.clone(),
+        about: state.about.clone(),
+        leader: state.leader.clone(),
+        day: state.day,
+        reputation: REPUTATION[reputation].into(),
+        numbers: vec![
+            ("People".into(), format!("{} of {}", state.people, t.max_people), false),
+            number("Food", t.food),
+            number("Water", t.water),
+            number("Defense", t.defense),
+            number("Beds", t.beds),
+            ("Power".into(), format!("{} of {} used", t.power_used, t.power), !t.dark.is_empty()),
+            ("Happiness".into(), state.happiness.to_string(), state.happiness < state.people),
+            ("Income".into(), state.income.to_string(), false),
+        ],
+        actions,
+        tasks: if reputation >= 3 { TASKS.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect() } else { Vec::new() },
+        building: state.projects.iter().map(|p| format!("{}: {} of {} days", named(&p.object), p.done, p.days)).collect(),
+        built: state
+            .built
+            .iter()
+            .map(|b| {
+                let label = if b.label.is_empty() { String::new() } else { format!(" ({})", b.label) };
+                let many = if b.count > 1 { format!(" x{}", b.count) } else { String::new() };
+                format!("{}{label}{many}", named(&b.object))
+            })
+            .collect(),
+        stockpile: stock.iter().filter(|s| s.quantity > 0).map(|s| format!("{} x{}", goods.stock_name(s), s.quantity)).collect(),
+        residents: state.residents.iter().map(|r| (r.name.clone(), r.about.clone())).collect(),
     }
 }
 
@@ -859,6 +915,18 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
             .map(|o| OfferStatus { character_id: o.character_id.clone(), state: o.state.as_str().into() })
             .collect()
     };
+    let mut settlements = Vec::new();
+    let mut everyone: Option<Vec<fallout_db::CharacterSummary>> = None;
+    for s in db.settlements(party).await?.iter().filter(|s| s.visible) {
+        let everyone = match &mut everyone {
+            Some(e) => e,
+            None => everyone.insert(db.list_characters().await?),
+        };
+        let stock = db.store(&s.id).await.map(|s| s.stock).unwrap_or_default();
+        let organizer = db.party_perk_rank(party, COMMUNITY_ORGANIZER).await?;
+        let name = |id: &str| everyone.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
+        settlements.push(settlement_view(s, &stock, goods, organizer, name));
+    }
     let shops = db.stores(party).await?.iter().filter(|s| s.visible).map(|s| shop_view(s, goods)).collect();
     let trades = {
         let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -866,5 +934,5 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
         s.trades.retain(|t| t.decided.is_none_or(|d| now.duration_since(d) < OFFER_KEEP));
         s.trades.iter().filter(|t| t.party_id == party && t.player_id == player).map(Trade::status).collect()
     };
-    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades }))
+    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements }))
 }

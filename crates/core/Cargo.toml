@@ -1,10 +1,15 @@
 [package]
 name = "fallout_core"
-version = "4.2.0"
+version = "4.3.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "Rules engine for the 2d20 Fallout character creator (no UI, no database)"
 
+[features]
+# lets the db layer keep some of these as json
+serde = ["dep:serde"]
+
 [dependencies]
-# intentionally empty: core is pure rules logic so every frontend (GUI, TUI)
-# and the db layer can share it. serde can be added later for import/export.
+# core is pure rules logic so every frontend (GUI, TUI) and the db layer can
+# share it: nothing but serde's derives, and only for who asks for them.
+serde = { version = "1", features = ["derive"], optional = true }

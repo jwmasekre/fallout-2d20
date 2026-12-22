@@ -716,3 +716,10 @@ $ git add -A
 $ git commit -m "4.2.0: places to scavenge, rolled up or from the books, kept per party"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 4.3.0 settlements (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.3.0: settlements run by the GM, with a view for joined players"
+$ git push origin main
+(brought to your folder with a bundle)
