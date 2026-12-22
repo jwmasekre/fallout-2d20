@@ -324,3 +324,6 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `travels`: journeys and camps as json, by `kind`. `Db::travels::<Journey>` and `::<Camp>`.
 - `parties.parched` (the optional thirst rules; joined players get it with the party's status) and `characters.dehydration` (a bit for each symptom).
 - Royal Flush's camping gear (p. 21), Critter Meat, and the desert camp visitors table (p. 22).
+
+## Line endings in migrations
+- sqlx stores a checksum of each migration's bytes and refuses a database whose applied migrations differ. Git on Windows may turn line endings into CRLF, so `.gitattributes` keeps `crates/db/migrations/*.sql` at LF everywhere, and a test checks it.

@@ -841,3 +841,11 @@ $ git add -A
 $ git commit -m "6.3.0: on the road"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: the same line endings for migrations everywhere (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "keep migrations at unix line endings"
+$ git push origin main
+(brought to your folder with a bundle; then, there, to write the two newest migrations again:)
+$ git checkout -- crates/db/migrations

@@ -69,3 +69,16 @@ pub fn backup(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     std::fs::copy(path, &target)?;
     Ok(target)
 }
+
+#[cfg(test)]
+mod tests {
+    /// Another computer's line endings change a migration's checksum, and
+    /// databases that already have it would be refused (.gitattributes keeps
+    /// them the same).
+    #[test]
+    fn migrations_have_unix_line_endings() {
+        for m in sqlx::migrate!("./migrations").iter() {
+            assert!(!m.sql.contains('\r'), "migration {} has Windows line endings", m.version);
+        }
+    }
+}
