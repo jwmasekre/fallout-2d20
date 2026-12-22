@@ -2,6 +2,8 @@
 //! test, and what is used up. Core rulebook p. 209-211.
 
 use crate::dice_pool::{combat_dice, combat_total};
+use crate::junk::{Known, Material};
+use crate::recipe_junk::{placeholder, repair};
 use crate::{CharacterRecord, Rng, Skill};
 
 /// Perks that change crafting (`perks.id`).
@@ -60,6 +62,8 @@ impl Station {
 pub enum Need {
     /// Common, uncommon or rare materials (0, 1, 2).
     Material(usize),
+    /// With specific junk (5.4.0).
+    Specific(Material),
     Consumable(i64),
     Ammo(i64),
     /// Something the app has no item for, kept in misc.
@@ -93,6 +97,8 @@ pub struct Recipe {
     pub perks: Vec<(i64, u32)>,
     /// Empty: the complexity decides.
     pub ingredients: Vec<Ingredient>,
+    /// The materials with specific junk; empty: the placeholders.
+    pub specific: Known,
     /// (sourcebook id, page)
     pub source: Option<(i64, i64)>,
     pub note: String,
@@ -122,6 +128,36 @@ pub fn repair_materials(rarity: u32) -> [u32; 3] {
         4 => [2, 2, 1],
         _ => [3, 3, 1],
     }
+}
+
+/// What a repair takes; with specific junk it goes by the workbench.
+pub fn repair_needs(station: Station, rarity: u32, specific: bool) -> Vec<Ingredient> {
+    if specific {
+        named(&repair(station, rarity))
+    } else {
+        of_rarity(&repair_materials(rarity))
+    }
+}
+
+fn of_rarity(m: &[u32; 3]) -> Vec<Ingredient> {
+    m.iter().enumerate().filter(|(_, n)| **n > 0).map(|(slot, n)| Ingredient { need: Need::Material(slot), quantity: *n }).collect()
+}
+
+fn named(k: &Known) -> Vec<Ingredient> {
+    k.iter().map(|(m, n)| Ingredient { need: Need::Specific(*m), quantity: *n }).collect()
+}
+
+/// How many of each rarity these are.
+pub fn rarities(needs: &[Ingredient]) -> [u32; 3] {
+    let mut out = [0; 3];
+    for i in needs {
+        match i.need {
+            Need::Material(slot) => out[slot] += i.quantity,
+            Need::Specific(m) => out[m.rarity()] += i.quantity,
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The complexity less the skill, not below 0.
@@ -188,6 +224,7 @@ pub fn have(r: &CharacterRecord, need: &Need) -> u32 {
     match need {
         // specific junk: not before it's said what it is
         Need::Material(slot) if r.specific_junk => crate::junk::known(&r.materials, *slot),
+        Need::Specific(m) => r.materials.get(m).copied().unwrap_or(0),
         Need::Material(slot) => r.junk.get(*slot).copied().unwrap_or(0).clamp(0, i64::from(u32::MAX)) as u32,
         Need::Consumable(id) => stack(&r.consumables, *id),
         Need::Ammo(id) => stack(&r.ammo, *id),
@@ -201,7 +238,32 @@ pub fn have(r: &CharacterRecord, need: &Need) -> u32 {
 impl Recipe {
     /// Everything it takes. `torso`: made for a power armor chest piece or a
     /// robot's body, which takes one more uncommon.
-    pub fn needs(&self, torso: bool) -> Vec<Ingredient> {
+    /// With `specific` junk it asks for materials by name.
+    pub fn needs(&self, torso: bool, specific: bool) -> Vec<Ingredient> {
+        let needs = self.by_rarity(torso);
+        if !specific {
+            return needs;
+        }
+        let amounts = rarities(&needs);
+        let mut k = if self.specific.is_empty() {
+            placeholder(self.station, &self.category, &self.name, &amounts)
+        } else {
+            self.specific.clone()
+        };
+        if !self.specific.is_empty() && torso {
+            // the surcharge goes on their first uncommon material
+            let more = amounts[1] - rarities(&self.by_rarity(false))[1];
+            let first = k.keys().find(|m| m.rarity() == 1).copied().or_else(|| Material::of(1).next());
+            if let (true, Some(m)) = (more > 0, first) {
+                *k.entry(m).or_insert(0) += more;
+            }
+        }
+        let mut out = named(&k);
+        out.extend(needs.into_iter().filter(|i| !matches!(i.need, Need::Material(_))));
+        out
+    }
+
+    fn by_rarity(&self, torso: bool) -> Vec<Ingredient> {
         if !self.ingredients.is_empty() {
             return self.ingredients.clone();
         }
@@ -210,7 +272,7 @@ impl Recipe {
         if torso && (self.station == Station::PowerArmor || robot_plate) {
             m[1] += 1;
         }
-        m.iter().enumerate().filter(|(_, n)| **n > 0).map(|(slot, n)| Ingredient { need: Need::Material(slot), quantity: *n }).collect()
+        of_rarity(&m)
     }
 
     pub fn knows(&self, r: &CharacterRecord) -> Knows {
@@ -252,6 +314,7 @@ pub fn ammosmith(ammo: i64, name: &str, rarity: u32) -> Option<Recipe> {
         fits: None,
         perks: vec![(AMMOSMITH, rank)],
         ingredients: Vec::new(),
+        specific: Known::new(),
         source: Some((3, 18)),
         note: String::new(),
     })
@@ -268,16 +331,32 @@ pub fn ammo_made(rng: &mut Rng, rank: u32, rarity: u32) -> u32 {
 }
 
 /// Materials Super Duper gives back: half of each rarity when any Effect
-/// shows on (rank) CD.
-pub fn super_duper(rng: &mut Rng, rank: u32, needs: &[Ingredient]) -> [u32; 3] {
-    let mut back = [0; 3];
-    if rank > 0 && combat_total(&combat_dice(rng, rank)).1 > 0 {
-        for i in needs {
-            if let Need::Material(slot) = i.need {
-                back[slot] += i.quantity / 2;
+/// shows on (rank) CD. Specific materials come back one of each in turn, from
+/// what was used.
+pub fn super_duper(rng: &mut Rng, rank: u32, needs: &[Ingredient]) -> Vec<Ingredient> {
+    if rank == 0 || combat_total(&combat_dice(rng, rank)).1 == 0 {
+        return Vec::new();
+    }
+    let mut left = rarities(needs).map(|n| n / 2);
+    let mut back: Vec<Ingredient> = Vec::new();
+    for i in needs {
+        if let Need::Material(slot) = i.need {
+            back.push(Ingredient { need: i.need.clone(), quantity: left[slot] });
+            left[slot] = 0;
+        }
+    }
+    let mut used: Vec<(Material, u32, u32)> =
+        needs.iter().filter_map(|i| if let Need::Specific(m) = i.need { Some((m, i.quantity, 0)) } else { None }).collect();
+    while used.iter().any(|(m, n, got)| left[m.rarity()] > 0 && got < n) {
+        for (m, n, got) in &mut used {
+            if left[m.rarity()] > 0 && *got < *n {
+                *got += 1;
+                left[m.rarity()] -= 1;
             }
         }
     }
+    back.extend(used.iter().map(|(m, _, got)| Ingredient { need: Need::Specific(*m), quantity: *got }));
+    back.retain(|i| i.quantity > 0);
     back
 }
 
@@ -304,6 +383,7 @@ mod tests {
             fits: None,
             perks: vec![(6, 2)],
             ingredients: Vec::new(),
+            specific: Known::new(),
             source: None,
             note: String::new(),
         }
@@ -313,12 +393,12 @@ mod tests {
     fn materials_come_from_the_complexity() {
         let r = recipe();
         let list = |v: Vec<Ingredient>| v.iter().map(|i| i.quantity).collect::<Vec<_>>();
-        assert_eq!(list(r.needs(false)), [4, 2]);
-        assert_eq!(list(r.needs(true)), [4, 3]);
+        assert_eq!(list(r.needs(false, false)), [4, 2]);
+        assert_eq!(list(r.needs(true, false)), [4, 3]);
         // ordinary armor has no surcharge
-        assert_eq!(list(Recipe { station: Station::Armor, ..recipe() }.needs(true)), [4, 2]);
+        assert_eq!(list(Recipe { station: Station::Armor, ..recipe() }.needs(true, false)), [4, 2]);
         let own = Recipe { ingredients: vec![Ingredient { need: Need::Named("Hubflower".into()), quantity: 2 }], ..recipe() };
-        assert_eq!(own.needs(true).len(), 1);
+        assert_eq!(own.needs(true, false).len(), 1);
         assert_eq!(materials(9), [8, 6, 4]);
     }
 
@@ -367,10 +447,40 @@ mod tests {
 
     #[test]
     fn super_duper_gives_half_back() {
-        let needs = recipe().needs(true);
+        let needs = recipe().needs(true, false);
         let mut rng = Rng::new(1);
-        assert_eq!(super_duper(&mut rng, 0, &needs), [0; 3]);
-        let all: Vec<_> = (0..60).map(|_| super_duper(&mut rng, 3, &needs)).collect();
+        assert!(super_duper(&mut rng, 0, &needs).is_empty());
+        let all: Vec<_> = (0..60).map(|_| rarities(&super_duper(&mut rng, 3, &needs))).collect();
         assert!(all.contains(&[2, 1, 0]) && all.contains(&[0; 3]));
+        // the same amounts by name, and never more than was used
+        let needs = recipe().needs(true, true);
+        let all: Vec<_> = (0..60).map(|_| super_duper(&mut rng, 3, &needs)).collect();
+        assert!(all.iter().any(|b| rarities(b) == [2, 1, 0]));
+        assert!(all.iter().flatten().all(|b| needs.iter().any(|n| n.need == b.need && n.quantity >= b.quantity)));
+    }
+
+    #[test]
+    fn specific_materials_by_name() {
+        let steel = Material::named("Steel").unwrap();
+        let lead = Material::named("Lead").unwrap();
+        // placeholders keep the amounts, the chest's extra one included
+        assert_eq!(rarities(&recipe().needs(true, true)), [4, 3, 0]);
+        // a recipe with its own takes those, and the extra one on top
+        let r = Recipe { specific: Known::from([(steel, 5), (lead, 1)]), ..recipe() };
+        let list = |v: Vec<Ingredient>| v.iter().map(|i| i.quantity).collect::<Vec<_>>();
+        assert_eq!(list(r.needs(false, true)), [5, 1]);
+        assert_eq!(list(r.needs(true, true)), [5, 2]);
+        assert_eq!(list(r.needs(true, false)), [4, 3]);
+        // other ingredients stay
+        let mixed = vec![Ingredient { need: Need::Consumable(3), quantity: 1 }, Ingredient { need: Need::Material(0), quantity: 2 }];
+        let r = Recipe { ingredients: mixed, ..recipe() }.needs(false, true);
+        assert!(r.iter().any(|i| i.need == Need::Consumable(3)) && rarities(&r) == [2, 0, 0]);
+        // counted by name
+        let mut p = person();
+        p.specific_junk = true;
+        p.junk = [9, 0, 0];
+        p.materials = Known::from([(steel, 2)]);
+        assert_eq!((have(&p, &Need::Specific(steel)), have(&p, &Need::Specific(lead))), (2, 0));
+        assert_eq!(repair_needs(Station::Armor, 2, false).len(), 2);
     }
 }

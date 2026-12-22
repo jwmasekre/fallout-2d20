@@ -1,0 +1,676 @@
+recipe_id,workbench,category,recipe,book common,book uncommon,book rare,common materials,uncommon materials,rare materials,placeholder
+1,armor workbench,"Ballistic weave","Ballistic Weave",4,2,0,"4 Cloth","2 Adhesive","",yes
+2,armor workbench,"Ballistic weave","Ballistic Weave Mk II",4,2,0,"4 Cloth","2 Adhesive","",yes
+3,armor workbench,"Ballistic weave","Ballistic Weave Mk III",4,2,0,"4 Cloth","2 Adhesive","",yes
+4,armor workbench,"Ballistic weave","Ballistic Weave Mk IV",4,2,0,"4 Cloth","2 Adhesive","",yes
+5,armor workbench,"Ballistic weave","Ballistic Weave Mk V",4,2,0,"4 Cloth","2 Adhesive","",yes
+6,armor workbench,"Vault suit lining","Insulated Jumpsuit Lining",3,0,0,"2 Cloth; 1 Rubber","","",yes
+7,armor workbench,"Vault suit lining","Treated Jumpsuit Lining",4,2,0,"2 Cloth; 2 Rubber","1 Adhesive; 1 Fiberglass","",yes
+8,armor workbench,"Vault suit lining","Resistant Jumpsuit Lining",5,3,0,"3 Cloth; 2 Rubber","2 Adhesive; 1 Fiberglass","",yes
+9,armor workbench,"Vault suit lining","Protective Jumpsuit Lining",6,4,2,"3 Cloth; 3 Rubber","2 Adhesive; 2 Fiberglass","1 Asbestos; 1 Ballistic Fiber",yes
+10,armor workbench,"Vault suit lining","Shielded Jumpsuit Lining",7,5,3,"4 Cloth; 3 Rubber","3 Adhesive; 2 Fiberglass","2 Asbestos; 1 Ballistic Fiber",yes
+11,armor workbench,"Raider armor","Welded",3,0,0,"1 Leather; 2 Steel","","",yes
+12,armor workbench,"Raider armor","Tempered",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Screw","",yes
+13,armor workbench,"Raider armor","Hardened",5,3,0,"2 Leather; 3 Steel","1 Adhesive; 2 Screw","",yes
+14,armor workbench,"Raider armor","Buttressed",6,4,2,"3 Leather; 3 Steel","2 Adhesive; 2 Screw","2 Ballistic Fiber",yes
+15,armor workbench,"Leather armor","Boiled",3,0,0,"1 Cloth; 2 Leather","","",yes
+16,armor workbench,"Leather armor","Girded",4,2,0,"2 Cloth; 2 Leather","1 Adhesive; 1 Oil","",yes
+17,armor workbench,"Leather armor","Treated",5,3,0,"2 Cloth; 3 Leather","2 Adhesive; 1 Oil","",yes
+18,armor workbench,"Leather armor","Shadowed Leather",6,4,2,"3 Cloth; 3 Leather","2 Adhesive; 2 Oil","2 Ballistic Fiber",yes
+19,armor workbench,"Leather armor","Studded",7,5,3,"3 Cloth; 4 Leather","3 Adhesive; 2 Oil","3 Ballistic Fiber",yes
+20,armor workbench,"Metal and robot armor","Painted",3,0,0,"1 Iron; 2 Steel","","",yes
+21,armor workbench,"Metal and robot armor","Enameled",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+22,armor workbench,"Metal and robot armor","Shadowed Metal",5,3,0,"2 Iron; 3 Steel","2 Aluminum; 1 Screw","",yes
+23,armor workbench,"Metal and robot armor","Alloyed",6,4,2,"3 Iron; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+24,armor workbench,"Metal and robot armor","Polished",7,5,3,"3 Iron; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+25,armor workbench,"Combat armor","Reinforced",4,2,0,"2 Plastic; 2 Rubber","1 Adhesive; 1 Fiberglass","",yes
+26,armor workbench,"Combat armor","Shadowed Combat",5,3,0,"3 Plastic; 2 Rubber","1 Adhesive; 2 Fiberglass","",yes
+27,armor workbench,"Combat armor","Fiberglass",6,4,2,"3 Plastic; 3 Rubber","2 Adhesive; 2 Fiberglass","2 Ballistic Fiber",yes
+28,armor workbench,"Combat armor","Polymer",7,5,3,"4 Plastic; 3 Rubber","2 Adhesive; 3 Fiberglass","3 Ballistic Fiber",yes
+29,armor workbench,"Synth armor","Laminated",5,3,0,"3 Plastic; 2 Rubber","1 Adhesive; 2 Fiberglass","",yes
+30,armor workbench,"Synth armor","Resin",6,4,2,"3 Plastic; 3 Rubber","2 Adhesive; 2 Fiberglass","1 Circuitry; 1 Fiber Optics",yes
+31,armor workbench,"Synth armor","Microcarbon",7,5,3,"4 Plastic; 3 Rubber","2 Adhesive; 3 Fiberglass","1 Circuitry; 2 Fiber Optics",yes
+32,armor workbench,"Synth armor","Nanofilament",8,6,4,"4 Plastic; 4 Rubber","3 Adhesive; 3 Fiberglass","2 Circuitry; 2 Fiber Optics",yes
+33,armor workbench,"Armor upgrades","Lighter Build",3,0,0,"1 Cloth; 2 Leather","","",yes
+34,armor workbench,"Armor upgrades","Pocketed",3,0,0,"1 Cloth; 2 Leather","","",yes
+35,armor workbench,"Armor upgrades","Deep Pocketed",5,3,0,"2 Cloth; 3 Leather","2 Adhesive; 1 Screw","",yes
+36,armor workbench,"Armor upgrades","Lead Lined",6,4,2,"3 Cloth; 3 Leather","2 Adhesive; 2 Lead","2 Asbestos",yes
+37,armor workbench,"Armor upgrades","Ultra-Light Build",6,4,2,"3 Cloth; 3 Leather","2 Adhesive; 2 Screw","2 Ballistic Fiber",yes
+38,armor workbench,"Armor upgrades","Padded",4,2,0,"2 Cloth; 2 Leather","1 Adhesive; 1 Screw","",yes
+39,armor workbench,"Armor upgrades","Asbestos",5,3,0,"3 Cloth; 2 Leather","2 Adhesive; 1 Fiberglass","",yes
+40,armor workbench,"Armor upgrades","Dense",7,5,3,"3 Cloth; 4 Leather","3 Adhesive; 2 Screw","3 Ballistic Fiber",yes
+41,armor workbench,"Armor upgrades","BioCommMesh",8,6,4,"4 Cloth; 4 Plastic","3 Adhesive; 3 Copper","2 Circuitry; 2 Fiber Optics",yes
+42,armor workbench,"Armor upgrades","Pneumatic",7,5,3,"3 Rubber; 4 Steel","2 Screw; 3 Spring","3 Circuitry",yes
+43,armor workbench,"Armor upgrades","Brawling",4,2,0,"2 Cloth; 2 Leather","1 Adhesive; 1 Screw","",yes
+44,armor workbench,"Armor upgrades","Braced",4,2,0,"2 Rubber; 2 Steel","1 Screw; 1 Spring","",yes
+45,armor workbench,"Armor upgrades","Stabilized",5,3,0,"2 Rubber; 3 Steel","1 Screw; 2 Spring","",yes
+46,armor workbench,"Armor upgrades","Aerodynamic",6,4,2,"3 Cloth; 3 Leather","2 Adhesive; 2 Screw","2 Ballistic Fiber",yes
+47,armor workbench,"Armor upgrades","Weighted",7,5,3,"3 Cloth; 4 Leather","3 Adhesive; 2 Screw","3 Ballistic Fiber",yes
+48,armor workbench,"Armor upgrades","Cushioned",4,2,0,"2 Cloth; 2 Leather","1 Adhesive; 1 Screw","",yes
+49,armor workbench,"Armor upgrades","Muffled",5,3,0,"2 Cloth; 3 Leather","2 Adhesive; 1 Screw","",yes
+50,armor workbench,"Underarmor suit","Treated Lining",3,0,0,"2 Cloth; 1 Rubber","","",yes
+51,armor workbench,"Underarmor suit","Resistant Lining",4,2,0,"2 Cloth; 2 Rubber","1 Adhesive; 1 Fiberglass","",yes
+52,armor workbench,"Underarmor suit","Protective Lining",4,2,0,"2 Cloth; 2 Rubber","1 Adhesive; 1 Fiberglass","",yes
+53,armor workbench,"Underarmor suit","Shielded Lining",5,3,0,"3 Cloth; 2 Rubber","2 Adhesive; 1 Fiberglass","",yes
+54,armor workbench,"Legion armor","Reinforced Legion",4,2,0,"2 Iron; 2 Leather","1 Adhesive; 1 Oil","",yes
+55,armor workbench,"Legion armor","Shadowed Legion",6,4,2,"3 Iron; 3 Leather","2 Adhesive; 2 Oil","2 Ballistic Fiber",yes
+56,armor workbench,"Legion armor","Treated Legion",5,3,0,"2 Iron; 3 Leather","2 Adhesive; 1 Oil","",yes
+57,armor workbench,"Legion armor","Studded Legion",7,5,3,"3 Iron; 4 Leather","3 Adhesive; 2 Oil","3 Ballistic Fiber",yes
+58,armor workbench,"Marine armor","Welded Marine",3,0,0,"1 Plastic; 2 Steel","","",yes
+59,armor workbench,"Marine armor","Tempered Marine",4,2,0,"2 Plastic; 2 Steel","1 Adhesive; 1 Aluminum","",yes
+60,armor workbench,"Marine armor","Hardened Marine",5,3,0,"2 Plastic; 3 Steel","1 Adhesive; 2 Aluminum","",yes
+61,armor workbench,"Marine armor","Buttressed Marine",6,4,2,"3 Plastic; 3 Steel","2 Adhesive; 2 Aluminum","2 Ballistic Fiber",yes
+62,armor workbench,"Scout armor","Reinforced Scout",4,2,0,"2 Plastic; 2 Rubber","1 Adhesive; 1 Fiberglass","",yes
+63,armor workbench,"Scout armor","Shadowed Scout",5,3,0,"3 Plastic; 2 Rubber","1 Adhesive; 2 Fiberglass","",yes
+64,armor workbench,"Scout armor","Fiberglass Scout",6,4,2,"3 Plastic; 3 Rubber","2 Adhesive; 2 Fiberglass","2 Ballistic Fiber",yes
+65,armor workbench,"Scout armor","Polymer Scout",7,5,3,"4 Plastic; 3 Rubber","2 Adhesive; 3 Fiberglass","3 Ballistic Fiber",yes
+66,armor workbench,"Wood armor","Shrouded",4,2,0,"2 Cloth; 2 Wood","1 Adhesive; 1 Screw","",yes
+67,power armor station,"Raider power armor","Raider II Helm",4,2,0,"2 Iron; 2 Steel","1 Gear; 1 Screw","",yes
+68,power armor station,"Raider power armor","Raider II Chest",4,2,0,"2 Iron; 2 Steel","1 Gear; 1 Screw","",yes
+69,power armor station,"Raider power armor","Raider II Arm",4,2,0,"2 Iron; 2 Steel","1 Gear; 1 Screw","",yes
+70,power armor station,"Raider power armor","Raider II Leg",4,2,0,"2 Iron; 2 Steel","1 Gear; 1 Screw","",yes
+71,power armor station,"T-45 upgrades","T-45b Helm",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+72,power armor station,"T-45 upgrades","T-45b Chest",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+73,power armor station,"T-45 upgrades","T-45b Arm",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+74,power armor station,"T-45 upgrades","T-45b Leg",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+75,power armor station,"T-45 upgrades","T-45c Helm",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+76,power armor station,"T-45 upgrades","T-45c Chest",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+77,power armor station,"T-45 upgrades","T-45c Arm",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+78,power armor station,"T-45 upgrades","T-45c Leg",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+79,power armor station,"T-45 upgrades","T-45d Helm",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+80,power armor station,"T-45 upgrades","T-45d Chest",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+81,power armor station,"T-45 upgrades","T-45d Arm",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+82,power armor station,"T-45 upgrades","T-45d Leg",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+83,power armor station,"T-45 upgrades","T-45e Helm",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+84,power armor station,"T-45 upgrades","T-45e Chest",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+85,power armor station,"T-45 upgrades","T-45e Arm",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+86,power armor station,"T-45 upgrades","T-45e Leg",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+87,power armor station,"T-45 upgrades","T-45f Helm",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+88,power armor station,"T-45 upgrades","T-45f Chest",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+89,power armor station,"T-45 upgrades","T-45f Arm",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+90,power armor station,"T-45 upgrades","T-45f Leg",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+91,power armor station,"T-51 upgrades","T-51b Helm",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+92,power armor station,"T-51 upgrades","T-51b Chest",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+93,power armor station,"T-51 upgrades","T-51b Arm",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+94,power armor station,"T-51 upgrades","T-51b Leg",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+95,power armor station,"T-51 upgrades","T-51c Helm",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+96,power armor station,"T-51 upgrades","T-51c Chest",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+97,power armor station,"T-51 upgrades","T-51c Arm",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+98,power armor station,"T-51 upgrades","T-51c Leg",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+99,power armor station,"T-51 upgrades","T-51d Helm",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+100,power armor station,"T-51 upgrades","T-51d Chest",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+101,power armor station,"T-51 upgrades","T-51d Arm",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+102,power armor station,"T-51 upgrades","T-51d Leg",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+103,power armor station,"T-51 upgrades","T-51e Helm",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+104,power armor station,"T-51 upgrades","T-51e Chest",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+105,power armor station,"T-51 upgrades","T-51e Arm",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+106,power armor station,"T-51 upgrades","T-51e Leg",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+107,power armor station,"T-51 upgrades","T-51f Helm",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+108,power armor station,"T-51 upgrades","T-51f Chest",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+109,power armor station,"T-51 upgrades","T-51f Arm",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+110,power armor station,"T-51 upgrades","T-51f Leg",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+111,power armor station,"T-60 upgrades","T-60b Helm",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+112,power armor station,"T-60 upgrades","T-60b Chest",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+113,power armor station,"T-60 upgrades","T-60b Arm",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+114,power armor station,"T-60 upgrades","T-60b Leg",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Screw","",yes
+115,power armor station,"T-60 upgrades","T-60c Helm",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+116,power armor station,"T-60 upgrades","T-60c Chest",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+117,power armor station,"T-60 upgrades","T-60c Arm",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+118,power armor station,"T-60 upgrades","T-60c Leg",5,3,0,"2 Rubber; 3 Steel","2 Aluminum; 1 Screw","",yes
+119,power armor station,"T-60 upgrades","T-60d Helm",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+120,power armor station,"T-60 upgrades","T-60d Chest",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+121,power armor station,"T-60 upgrades","T-60d Arm",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+122,power armor station,"T-60 upgrades","T-60d Leg",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+123,power armor station,"T-60 upgrades","T-60e Helm",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+124,power armor station,"T-60 upgrades","T-60e Chest",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+125,power armor station,"T-60 upgrades","T-60e Arm",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+126,power armor station,"T-60 upgrades","T-60e Leg",7,5,3,"3 Rubber; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+127,power armor station,"T-60 upgrades","T-60f Helm",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+128,power armor station,"T-60 upgrades","T-60f Chest",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+129,power armor station,"T-60 upgrades","T-60f Arm",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+130,power armor station,"T-60 upgrades","T-60f Leg",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Screw","4 Circuitry",yes
+131,power armor station,"X-01 upgrades","X-01 Mk II Helm",4,2,0,"2 Plastic; 2 Steel","1 Aluminum; 1 Copper","",yes
+132,power armor station,"X-01 upgrades","X-01 Mk II Chest",4,2,0,"2 Plastic; 2 Steel","1 Aluminum; 1 Copper","",yes
+133,power armor station,"X-01 upgrades","X-01 Mk II Arm",4,2,0,"2 Plastic; 2 Steel","1 Aluminum; 1 Copper","",yes
+134,power armor station,"X-01 upgrades","X-01 Mk II Leg",4,2,0,"2 Plastic; 2 Steel","1 Aluminum; 1 Copper","",yes
+135,power armor station,"X-01 upgrades","X-01 Mk III Helm",5,3,0,"2 Plastic; 3 Steel","2 Aluminum; 1 Copper","",yes
+136,power armor station,"X-01 upgrades","X-01 Mk III Chest",5,3,0,"2 Plastic; 3 Steel","2 Aluminum; 1 Copper","",yes
+137,power armor station,"X-01 upgrades","X-01 Mk III Arm",5,3,0,"2 Plastic; 3 Steel","2 Aluminum; 1 Copper","",yes
+138,power armor station,"X-01 upgrades","X-01 Mk III Leg",5,3,0,"2 Plastic; 3 Steel","2 Aluminum; 1 Copper","",yes
+139,power armor station,"X-01 upgrades","X-01 Mk IV Helm",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+140,power armor station,"X-01 upgrades","X-01 Mk IV Chest",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+141,power armor station,"X-01 upgrades","X-01 Mk IV Arm",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+142,power armor station,"X-01 upgrades","X-01 Mk IV Leg",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+143,power armor station,"X-01 upgrades","X-01 Mk V Helm",7,5,3,"3 Plastic; 4 Steel","3 Aluminum; 2 Copper","1 Circuitry; 2 Nuclear Material",yes
+144,power armor station,"X-01 upgrades","X-01 Mk V Chest",7,5,3,"3 Plastic; 4 Steel","3 Aluminum; 2 Copper","1 Circuitry; 2 Nuclear Material",yes
+145,power armor station,"X-01 upgrades","X-01 Mk V Arm",7,5,3,"3 Plastic; 4 Steel","3 Aluminum; 2 Copper","1 Circuitry; 2 Nuclear Material",yes
+146,power armor station,"X-01 upgrades","X-01 Mk V Leg",7,5,3,"3 Plastic; 4 Steel","3 Aluminum; 2 Copper","1 Circuitry; 2 Nuclear Material",yes
+147,power armor station,"X-01 upgrades","X-01 Mk VI Helm",8,6,4,"4 Plastic; 4 Steel","3 Aluminum; 3 Copper","2 Circuitry; 2 Nuclear Material",yes
+148,power armor station,"X-01 upgrades","X-01 Mk VI Chest",8,6,4,"4 Plastic; 4 Steel","3 Aluminum; 3 Copper","2 Circuitry; 2 Nuclear Material",yes
+149,power armor station,"X-01 upgrades","X-01 Mk VI Arm",8,6,4,"4 Plastic; 4 Steel","3 Aluminum; 3 Copper","2 Circuitry; 2 Nuclear Material",yes
+150,power armor station,"X-01 upgrades","X-01 Mk VI Leg",8,6,4,"4 Plastic; 4 Steel","3 Aluminum; 3 Copper","2 Circuitry; 2 Nuclear Material",yes
+151,power armor station,"Power armor systems","Rad Scrubber",5,3,0,"3 Plastic; 2 Rubber","1 Copper; 2 Glass","",yes
+152,power armor station,"Power armor systems","Sensor Array",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Screw","2 Circuitry",yes
+153,power armor station,"Power armor systems","Targeting HUD",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Circuitry; 1 Fiber Optics",yes
+154,power armor station,"Power armor systems","Internal Database",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Screw","",yes
+155,power armor station,"Power armor systems","Welded Rebar",3,0,0,"1 Iron; 2 Steel","","",yes
+156,power armor station,"Power armor systems","Core Assembly",6,4,2,"3 Rubber; 3 Steel","2 Copper; 2 Silver","1 Circuitry; 1 Nuclear Material",yes
+157,power armor station,"Power armor systems","Blood Cleanser",5,3,0,"3 Plastic; 2 Rubber","1 Copper; 2 Glass","",yes
+158,power armor station,"Power armor systems","Emergency Protocols",7,5,3,"4 Plastic; 3 Steel","3 Copper; 2 Screw","3 Circuitry",yes
+159,power armor station,"Power armor systems","Motion-Assist Servos",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+160,power armor station,"Power armor systems","Kinetic Dynamo",7,5,3,"3 Rubber; 4 Steel","3 Copper; 2 Silver","1 Circuitry; 2 Nuclear Material",yes
+161,power armor station,"Power armor systems","Medic Pump",7,5,3,"4 Plastic; 3 Rubber","2 Copper; 3 Glass","2 Antiseptic; 1 Circuitry",yes
+162,power armor station,"Power armor systems","Reactive Plates",6,4,2,"3 Iron; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+163,power armor station,"Power armor systems","Tesla Coils",6,4,2,"3 Rubber; 3 Steel","2 Copper; 2 Silver","1 Circuitry; 1 Nuclear Material",yes
+164,power armor station,"Power armor systems","Stealth Boy",7,5,3,"4 Plastic; 3 Steel","2 Copper; 3 Glass","1 Circuitry; 2 Fiber Optics",yes
+165,power armor station,"Power armor systems","Jetpack",8,6,4,"4 Rubber; 4 Steel","3 Aluminum; 3 Oil","2 Circuitry; 2 Nuclear Material",yes
+166,power armor station,"Power armor systems","Rusty Knuckles",3,0,0,"1 Iron; 2 Steel","","",yes
+167,power armor station,"Power armor systems","Hydraulic Bracers",5,3,0,"2 Rubber; 3 Steel","2 Gear; 1 Oil","",yes
+168,power armor station,"Power armor systems","Optimized Bracers",3,0,0,"1 Rubber; 2 Steel","","",yes
+169,power armor station,"Power armor systems","Tesla Bracers",7,5,3,"3 Rubber; 4 Steel","3 Copper; 2 Silver","1 Circuitry; 2 Nuclear Material",yes
+170,power armor station,"Power armor systems","Calibrated Shocks",5,3,0,"2 Rubber; 3 Steel","2 Gear; 1 Oil","",yes
+171,power armor station,"Power armor systems","Explosive Vent",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Oil","1 Circuitry; 1 Nuclear Material",yes
+172,power armor station,"Power armor systems","Overdrive Servos",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+173,power armor station,"Power armor plating","Titanium Torso",5,3,0,"2 Iron; 3 Steel","2 Aluminum; 1 Screw","",yes
+174,power armor station,"Power armor plating","Titanium",5,3,0,"2 Iron; 3 Steel","2 Aluminum; 1 Screw","",yes
+175,power armor station,"Power armor plating","Lead",4,2,0,"2 Iron; 2 Steel","1 Lead; 1 Screw","",yes
+176,power armor station,"Power armor plating","Photovoltaic",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Silver","2 Crystal",yes
+177,power armor station,"Power armor plating","Winterized",4,2,0,"2 Rubber; 2 Steel","1 Adhesive; 1 Fiberglass","",yes
+178,power armor station,"Power armor plating","Prism",5,3,0,"2 Plastic; 3 Steel","2 Glass; 1 Silver","",yes
+179,power armor station,"Power armor plating","Explosive",4,2,0,"2 Iron; 2 Steel","1 Fertilizer; 1 Oil","",yes
+180,power armor station,"Power armor plating","EMP Shielding",4,2,0,"2 Rubber; 2 Steel","1 Copper; 1 Lead","",yes
+181,weapons workbench,"Small gun receivers","Hardened",3,0,0,"1 Rubber; 2 Steel","","",yes
+182,weapons workbench,"Small gun receivers","Powerful",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Spring","",yes
+183,weapons workbench,"Small gun receivers","Advanced",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Screw; 1 Spring","2 Circuitry",yes
+184,weapons workbench,"Small gun receivers","Calibrated",3,0,0,"1 Rubber; 2 Steel","","",yes
+185,weapons workbench,"Small gun receivers","Automatic",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Spring","",yes
+186,weapons workbench,"Small gun receivers","Hair Trigger",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+187,weapons workbench,"Small gun receivers",".38 Receiver",7,5,3,"3 Rubber; 4 Steel","2 Gear; 1 Screw; 2 Spring","3 Circuitry",yes
+188,weapons workbench,"Small gun receivers",".308 Receiver",7,5,3,"3 Rubber; 4 Steel","2 Gear; 1 Screw; 2 Spring","3 Circuitry",yes
+189,weapons workbench,"Small gun receivers",".45 Receiver",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+190,weapons workbench,"Small gun receivers",".50 Receiver",7,5,3,"3 Rubber; 4 Steel","2 Gear; 1 Screw; 2 Spring","3 Circuitry",yes
+191,weapons workbench,"Small gun receivers","Automatic Piston",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+192,weapons workbench,"Small gun receivers","Armor Piercing",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Spring","",yes
+193,weapons workbench,"Small gun receivers","Armor Piercing Automatic",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+194,weapons workbench,"Small gun receivers","Hardened Automatic",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+195,weapons workbench,"Small gun receivers","Rapid Automatic",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+196,weapons workbench,"Small gun receivers","Calibrated Powerful",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+197,weapons workbench,"Small gun receivers","Powerful Automatic",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Screw; 1 Spring","",yes
+198,weapons workbench,"Small gun receivers","Hardened Piercing Auto",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Screw; 1 Spring","2 Circuitry",yes
+199,weapons workbench,"Small gun receivers","9mm Receiver",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Spring","",yes
+200,weapons workbench,"Small gun receivers",".357 Receiver",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Spring","",yes
+201,weapons workbench,"Small gun barrels","Snubnose",3,0,0,"1 Iron; 2 Steel","","",yes
+202,weapons workbench,"Small gun barrels","Bull",6,4,2,"3 Iron; 3 Steel","2 Aluminum; 2 Screw","2 Circuitry",yes
+203,weapons workbench,"Small gun barrels","Long (Small Guns)",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+204,weapons workbench,"Small gun barrels","Ported",7,5,3,"3 Iron; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+205,weapons workbench,"Small gun barrels","Vented",7,5,3,"3 Iron; 4 Steel","3 Aluminum; 2 Screw","3 Circuitry",yes
+206,weapons workbench,"Small gun barrels","Sawed-Off",3,0,0,"1 Iron; 2 Steel","","",yes
+207,weapons workbench,"Small gun barrels","Finned",5,3,0,"2 Iron; 3 Steel","2 Aluminum; 1 Screw","",yes
+208,weapons workbench,"Grips","Comfort (Small Guns)",3,0,0,"1 Rubber; 2 Wood","","",yes
+209,weapons workbench,"Grips","Sharpshooter’s",4,2,0,"2 Rubber; 2 Wood","1 Adhesive; 1 Screw","",yes
+210,weapons workbench,"Magazines","Large",5,3,0,"2 Plastic; 3 Steel","1 Aluminum; 2 Spring","",yes
+211,weapons workbench,"Magazines","Quick-Eject",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Spring","2 Circuitry",yes
+212,weapons workbench,"Magazines","Large Quick-Eject",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Spring","2 Circuitry",yes
+213,weapons workbench,"Stocks","Full (Small Guns)",3,0,0,"1 Plastic; 2 Wood","","",yes
+214,weapons workbench,"Stocks","Marksman’s",5,3,0,"2 Plastic; 3 Wood","1 Screw; 2 Spring","",yes
+215,weapons workbench,"Stocks","Recoil Compensating (Small Guns, Energy Weapons)",6,4,2,"3 Plastic; 3 Wood","2 Screw; 2 Spring","2 Ballistic Fiber",yes
+216,weapons workbench,"Stocks","Standard",3,0,0,"1 Plastic; 2 Wood","","",yes
+217,weapons workbench,"Stocks","Full (Energy Weapons)",3,0,0,"1 Plastic; 2 Wood","","",yes
+218,weapons workbench,"Sights","Reflex (Small Guns, Energy Weapons, Cryolator)",3,0,0,"1 Plastic; 2 Steel","","",yes
+219,weapons workbench,"Sights","Short Scope (Small Guns, Energy Weapons)",3,0,0,"1 Plastic; 2 Steel","","",yes
+220,weapons workbench,"Sights","Long Scope",5,3,0,"2 Plastic; 3 Steel","2 Glass; 1 Screw","",yes
+221,weapons workbench,"Sights","Short Night Vision",5,3,0,"3 Plastic; 2 Steel","2 Glass; 1 Screw","",yes
+222,weapons workbench,"Sights","Long Night Vision",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Screw","1 Circuitry; 1 Fiber Optics",yes
+223,weapons workbench,"Sights","Recon",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Screw","1 Circuitry; 1 Fiber Optics",yes
+224,weapons workbench,"Small gun muzzles","Bayonet",3,0,0,"1 Plastic; 2 Steel","","",yes
+225,weapons workbench,"Small gun muzzles","Compensator",4,2,0,"2 Plastic; 2 Steel","1 Aluminum; 1 Screw","",yes
+226,weapons workbench,"Small gun muzzles","Muzzle Break",4,2,0,"2 Plastic; 2 Steel","1 Aluminum; 1 Screw","",yes
+227,weapons workbench,"Small gun muzzles","Suppressor",5,3,0,"2 Plastic; 3 Steel","2 Aluminum; 1 Screw","",yes
+228,weapons workbench,"Energy weapon capacitors","Beta Wave Tuner (Energy Weapons)",3,0,0,"2 Plastic; 1 Rubber","","",yes
+229,weapons workbench,"Energy weapon capacitors","Boosted Capacitor (Energy Weapons)",3,0,0,"2 Plastic; 1 Rubber","","",yes
+230,weapons workbench,"Energy weapon capacitors","Photon Exciter (Energy Weapons)",4,2,0,"2 Plastic; 2 Rubber","1 Copper; 1 Silver","",yes
+231,weapons workbench,"Energy weapon capacitors","Photon Agitator (Energy Weapons)",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+232,weapons workbench,"Energy weapon capacitors","Three-Crank",3,0,0,"2 Plastic; 1 Rubber","","",yes
+233,weapons workbench,"Energy weapon capacitors","Four-Crank",4,2,0,"2 Plastic; 2 Rubber","1 Copper; 1 Silver","",yes
+234,weapons workbench,"Energy weapon capacitors","Five-Crank",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+235,weapons workbench,"Energy weapon capacitors","Six-Crank",6,4,2,"3 Plastic; 3 Rubber","2 Copper; 2 Silver","1 Circuitry; 1 Nuclear Material",yes
+236,weapons workbench,"Energy weapon capacitors","Gamma Wave Emitter (Energy Weapons)",4,2,0,"2 Plastic; 2 Rubber","1 Copper; 1 Silver","",yes
+237,weapons workbench,"Energy weapon capacitors","Maximized Capacitor (Energy Weapons)",4,2,0,"2 Plastic; 2 Rubber","1 Copper; 1 Silver","",yes
+238,weapons workbench,"Energy weapon capacitors","Boosted Photon Agitator (Energy Weapons)",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+239,weapons workbench,"Energy weapon capacitors","Boosted Gamma Wave Emitter (Energy Weapons)",6,4,2,"3 Plastic; 3 Rubber","2 Copper; 2 Silver","1 Circuitry; 1 Nuclear Material",yes
+240,weapons workbench,"Energy weapon capacitors","Overcharged Capacitor (Energy Weapons)",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+241,weapons workbench,"Energy weapon barrels","Bracketed Short",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+242,weapons workbench,"Energy weapon barrels","Long (Energy Weapons)",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+243,weapons workbench,"Energy weapon barrels","Splitter",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+244,weapons workbench,"Energy weapon barrels","Automatic",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+245,weapons workbench,"Energy weapon barrels","Bracketed Long",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+246,weapons workbench,"Energy weapon barrels","Improved",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+247,weapons workbench,"Energy weapon barrels","Sniper",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+248,weapons workbench,"Energy weapon barrels","Flamer",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Crystal; 1 Fiber Optics",yes
+249,weapons workbench,"Energy weapon barrels","Improved Long",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+250,weapons workbench,"Energy weapon barrels","Improved Automatic",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Crystal; 1 Fiber Optics",yes
+251,weapons workbench,"Energy weapon barrels","Improved Sniper",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Crystal; 1 Fiber Optics",yes
+252,weapons workbench,"Energy weapon barrels","Improved Splitter",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+253,weapons workbench,"Energy weapon muzzles","Beam Splitter (Energy Weapons)",5,3,0,"3 Plastic; 2 Steel","1 Copper; 2 Glass","",yes
+254,weapons workbench,"Energy weapon muzzles","Beam Focuser (Energy Weapons)",5,3,0,"3 Plastic; 2 Steel","1 Copper; 2 Glass","",yes
+255,weapons workbench,"Energy weapon muzzles","Gyro Compensating Lens",5,3,0,"3 Plastic; 2 Steel","1 Copper; 2 Glass","",yes
+256,weapons workbench,"Energy weapon muzzles","Amplified Beam Splitter",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Crystal; 1 Fiber Optics",yes
+257,weapons workbench,"Energy weapon muzzles","Fine-tuned Beam Focuser",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Crystal; 1 Fiber Optics",yes
+258,weapons workbench,"Energy weapon muzzles","Quantum Gyro-Compensating Lens",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Crystal; 1 Fiber Optics",yes
+259,weapons workbench,"Assaultron head laser","Capacitor Mk III",3,0,0,"2 Plastic; 1 Steel","","",yes
+260,weapons workbench,"Assaultron head laser","Capacitor Mk IV",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+261,weapons workbench,"Assaultron head laser","Capacitor Mk V",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+262,weapons workbench,"Assaultron head laser","Capacitor Mk VI",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Circuitry; 1 Crystal",yes
+263,weapons workbench,"Laser RCW recycler","Laser RCW Recycler",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+264,weapons workbench,"Flamer","Napalm",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Oil","",yes
+265,weapons workbench,"Flamer","Long (Flamer)",4,2,0,"2 Rubber; 2 Steel","1 Copper; 1 Oil","",yes
+266,weapons workbench,"Flamer","Large (Flamer)",4,2,0,"2 Rubber; 2 Steel","1 Copper; 1 Oil","",yes
+267,weapons workbench,"Flamer","Huge (Flamer)",5,3,0,"2 Rubber; 3 Steel","1 Copper; 2 Oil","",yes
+268,weapons workbench,"Flamer","Compression",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Oil","",yes
+269,weapons workbench,"Flamer","Vaporization",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Oil","",yes
+270,weapons workbench,"Gamma gun","Deep Dish",7,5,3,"3 Plastic; 4 Steel","2 Aluminum; 3 Copper","1 Circuitry; 2 Nuclear Material",yes
+271,weapons workbench,"Gamma gun","Electric Signal Carrer Antennae",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+272,weapons workbench,"Gamma gun","Signal Repeater",7,5,3,"3 Plastic; 4 Steel","2 Aluminum; 3 Copper","1 Circuitry; 2 Nuclear Material",yes
+273,weapons workbench,"Gatling laser","Photon Exciter (Gatling Laser)",7,5,3,"4 Plastic; 3 Rubber","3 Copper; 2 Silver","2 Circuitry; 1 Nuclear Material",yes
+274,weapons workbench,"Gatling laser","Beta Wave Tuner (Gatling Laser)",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+275,weapons workbench,"Gatling laser","Boosted Capacitor (Gatling Laser)",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+276,weapons workbench,"Gatling laser","Photon Agitator (Gatling Laser)",7,5,3,"4 Plastic; 3 Rubber","3 Copper; 2 Silver","2 Circuitry; 1 Nuclear Material",yes
+277,weapons workbench,"Gatling laser","Charging",8,6,4,"4 Plastic; 4 Rubber","3 Copper; 3 Silver","2 Circuitry; 2 Nuclear Material",yes
+278,weapons workbench,"Gatling laser","Reflex (Gatling Laser)",8,6,4,"4 Plastic; 4 Steel","3 Glass; 3 Screw","2 Circuitry; 2 Fiber Optics",yes
+279,weapons workbench,"Gatling laser","Beam Focuser (Gatling Laser)",5,3,0,"3 Plastic; 2 Steel","1 Copper; 2 Glass","",yes
+280,weapons workbench,"Gatling laser","Gamma Wave Emitter (Gatling Laser)",4,2,0,"2 Plastic; 2 Rubber","1 Copper; 1 Silver","",yes
+281,weapons workbench,"Gatling laser","Maximized Capacitor (Gatling Laser)",4,2,0,"2 Plastic; 2 Rubber","1 Copper; 1 Silver","",yes
+282,weapons workbench,"Gatling laser","Boosted Photon Agitator (Gatling Laser)",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+283,weapons workbench,"Gatling laser","Boosted Gamma Wave Emitter (Gatling Laser)",6,4,2,"3 Plastic; 3 Rubber","2 Copper; 2 Silver","1 Circuitry; 1 Nuclear Material",yes
+284,weapons workbench,"Gatling laser","Overcharged Capacitor (Gatling Laser)",5,3,0,"3 Plastic; 2 Rubber","2 Copper; 1 Silver","",yes
+285,weapons workbench,"Junk jet","Long (Junk Jet)",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+286,weapons workbench,"Junk jet","Recoil Compensating (Junk Jet, Cryolator)",3,0,0,"1 Rubber; 2 Steel","","",yes
+287,weapons workbench,"Junk jet","Gunner (Junk Jet)",3,0,0,"1 Rubber; 2 Steel","","",yes
+288,weapons workbench,"Junk jet","Electrification Module",7,5,3,"3 Rubber; 4 Steel","2 Aluminum; 3 Copper","3 Circuitry",yes
+289,weapons workbench,"Junk jet","Ignition Module",8,6,4,"4 Rubber; 4 Steel","3 Copper; 3 Oil","4 Asbestos",yes
+290,weapons workbench,"Minigun","Accelerated",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Screw","2 Circuitry",yes
+291,weapons workbench,"Minigun","Tri-Barrel (Minigun)",7,5,3,"3 Rubber; 4 Steel","2 Gear; 3 Screw","3 Circuitry",yes
+292,weapons workbench,"Minigun","Gunner (Minigun)",3,0,0,"1 Rubber; 2 Steel","","",yes
+293,weapons workbench,"Minigun","Shredder",5,3,0,"2 Rubber; 3 Steel","1 Gear; 2 Screw","",yes
+294,weapons workbench,"Missile launcher","Triple",5,3,0,"2 Rubber; 3 Steel","1 Gear; 2 Screw","",yes
+295,weapons workbench,"Missile launcher","Quad",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Screw","2 Circuitry",yes
+296,weapons workbench,"Missile launcher","Scope",5,3,0,"2 Plastic; 3 Steel","2 Glass; 1 Screw","",yes
+297,weapons workbench,"Missile launcher","Night Vision",7,5,3,"4 Plastic; 3 Steel","3 Glass; 2 Screw","2 Circuitry; 1 Fiber Optics",yes
+298,weapons workbench,"Missile launcher","Targeting Computer",7,5,3,"4 Plastic; 3 Steel","3 Glass; 2 Screw","2 Circuitry; 1 Fiber Optics",yes
+299,weapons workbench,"Missile launcher","Stabilizer",5,3,0,"2 Rubber; 3 Steel","1 Gear; 2 Screw","",yes
+300,weapons workbench,".50 cal and grenade launcher","Heavy",5,3,0,"2 Rubber; 3 Steel","1 Gear; 2 Screw","",yes
+301,weapons workbench,".50 cal and grenade launcher","Long (Auto Grenade Launcher)",5,3,0,"2 Rubber; 3 Steel","1 Gear; 2 Screw","",yes
+302,weapons workbench,".50 cal and grenade launcher","25mm Grenade",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Screw","2 Circuitry",yes
+303,weapons workbench,"Gatling gun","Speedy",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+304,weapons workbench,"Gatling gun","Long (Gatling Gun)",5,3,0,"2 Rubber; 3 Steel","1 Gear; 2 Screw","",yes
+305,weapons workbench,"Gatling gun","Comfort (Gatling (Plasma) Gun)",4,2,0,"2 Leather; 2 Rubber","1 Adhesive; 1 Screw","",yes
+306,weapons workbench,"Gatling gun","Extra-Large Magazine",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+307,weapons workbench,"Gatling gun","Front Sight Ring",3,0,0,"3 Steel","","",yes
+308,weapons workbench,"Gatling gun","Large Bayonet",3,0,0,"1 Rubber; 2 Steel","","",yes
+309,weapons workbench,"Gauss minigun","Tri-Barrel (Gauss Minigun)",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+310,weapons workbench,"Gauss minigun","Penta-Barrel",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Screw","2 Circuitry",yes
+311,weapons workbench,"Gauss minigun","Tesla Coil Capacitor",5,3,0,"2 Rubber; 3 Steel","2 Copper; 1 Silver","",yes
+312,weapons workbench,"Gauss minigun","Tesla Coil Dynamo",6,4,2,"3 Rubber; 3 Steel","2 Copper; 2 Silver","1 Circuitry; 1 Nuclear Material",yes
+313,weapons workbench,"Plasma caster","Calibrated",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+314,weapons workbench,"Plasma caster","Pulse",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+315,weapons workbench,"Plasma caster","High Speed Electrode",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Circuitry; 1 Nuclear Material",yes
+316,weapons workbench,"Plasma caster","Long (Plasma Caster)",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+317,weapons workbench,"K9000 cyberdog gun","Mentat Chow",3,0,0,"1 Bone; 2 Steel","","",yes
+318,weapons workbench,"K9000 cyberdog gun","Resla Roil",5,3,0,"2 Bone; 3 Steel","2 Copper; 1 Screw","",yes
+319,weapons workbench,"Bow and crossbow","Iron Sights (Bow)",3,0,0,"3 Steel","","",yes
+320,weapons workbench,"Bow and crossbow","Iron Sights (Crossbow)",3,0,0,"3 Steel","","",yes
+321,weapons workbench,"Bow and crossbow","Glow Sights (Bow)",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Screw","",yes
+322,weapons workbench,"Bow and crossbow","Glow Sights (Crossbow)",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Screw","",yes
+323,weapons workbench,"Bow and crossbow","Bow",4,2,0,"2 Leather; 2 Wood","1 Screw; 1 Spring","",yes
+324,weapons workbench,"Bow and crossbow","Crossbow",4,2,0,"2 Leather; 2 Wood","1 Screw; 1 Spring","",yes
+325,weapons workbench,"Bow and crossbow","Compound",4,2,0,"2 Leather; 2 Wood","1 Screw; 1 Spring","",yes
+326,weapons workbench,"Bow and crossbow","Heavy",3,0,0,"1 Leather; 2 Wood","","",yes
+327,weapons workbench,"Bow and crossbow","Repeating",4,2,0,"2 Leather; 2 Wood","1 Screw; 1 Spring","",yes
+328,weapons workbench,"Bow and crossbow","Multiple Launch",4,2,0,"2 Leather; 2 Wood","1 Screw; 1 Spring","",yes
+329,weapons workbench,"Blades","Serrated (Sword)",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Screw","",yes
+330,weapons workbench,"Blades","Electrified",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+331,weapons workbench,"Blades","Electrified Serrated",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Copper","2 Circuitry",yes
+332,weapons workbench,"Blades","Stun Pack",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Copper","2 Circuitry",yes
+333,weapons workbench,"Blades","Serrated (Knife)",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Screw","",yes
+334,weapons workbench,"Blades","Stealth",5,3,0,"2 Leather; 3 Steel","1 Adhesive; 2 Screw","",yes
+335,weapons workbench,"Blades","Serrated (Machete)",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Screw","",yes
+336,weapons workbench,"Blades","Curved",3,0,0,"1 Leather; 2 Steel","","",yes
+337,weapons workbench,"Blades","Extended",6,4,2,"3 Leather; 3 Steel","2 Adhesive; 2 Screw","2 Circuitry",yes
+338,weapons workbench,"Blades","Extra Flame Jets",6,4,2,"3 Rubber; 3 Steel","2 Copper; 2 Oil","2 Asbestos",yes
+339,weapons workbench,"Blades","Serrated (Switchblade)",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Screw","",yes
+340,weapons workbench,"Blunt weapons","Barbed (Bat)",2,0,0,"1 Steel; 1 Wood","","",yes
+341,weapons workbench,"Blunt weapons","Spiked (Bat)",3,0,0,"2 Steel; 1 Wood","","",yes
+342,weapons workbench,"Blunt weapons","Sharp (Bat)",3,0,0,"2 Steel; 1 Wood","","",yes
+343,weapons workbench,"Blunt weapons","Chain-Wrapped",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Screw","",yes
+344,weapons workbench,"Blunt weapons","Bladed (Bat)",5,3,0,"3 Steel; 2 Wood","1 Adhesive; 2 Screw","",yes
+345,weapons workbench,"Blunt weapons","Spiked (Board)",2,0,0,"1 Steel; 1 Wood","","",yes
+346,weapons workbench,"Blunt weapons","Puncturing (Board)",3,0,0,"2 Steel; 1 Wood","","",yes
+347,weapons workbench,"Blunt weapons","Bladed (Board)",3,0,0,"2 Steel; 1 Wood","","",yes
+348,weapons workbench,"Blunt weapons","Spiked (Lead Pipe)",2,0,0,"1 Steel; 1 Wood","","",yes
+349,weapons workbench,"Blunt weapons","Heavy (Lead Pipe)",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Lead","",yes
+350,weapons workbench,"Blunt weapons","Hooked",2,0,0,"1 Steel; 1 Wood","","",yes
+351,weapons workbench,"Blunt weapons","Heavy (Pipe Wrench)",3,0,0,"2 Steel; 1 Wood","","",yes
+352,weapons workbench,"Blunt weapons","Puncturing (Pipe Wrench)",3,0,0,"2 Steel; 1 Wood","","",yes
+353,weapons workbench,"Blunt weapons","Extra Heavy",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Screw","",yes
+354,weapons workbench,"Blunt weapons","Barbed (Pool Cue)",2,0,0,"1 Steel; 1 Wood","","",yes
+355,weapons workbench,"Blunt weapons","Sharp (Pool Cue, Rolling Pin)",2,0,0,"1 Steel; 1 Wood","","",yes
+356,weapons workbench,"Blunt weapons","Spiked (Rolling Pin, Cane)",2,0,0,"1 Steel; 1 Wood","","",yes
+357,weapons workbench,"Blunt weapons","Electrified",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+358,weapons workbench,"Blunt weapons","Stun Pack (Baton)",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+359,weapons workbench,"Blunt weapons","Puncturing (Sledgehammer)",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Screw","",yes
+360,weapons workbench,"Blunt weapons","Heavy (Sledgehammer)",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Screw","",yes
+361,weapons workbench,"Blunt weapons","Heating Coil (Super Sledge)",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Screw","",yes
+362,weapons workbench,"Blunt weapons","Stun Pack (Super Sledge)",6,4,2,"3 Rubber; 3 Steel","2 Aluminum; 2 Copper","2 Circuitry",yes
+363,weapons workbench,"Blunt weapons","Bladed (Tire Iron)",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Screw","",yes
+364,weapons workbench,"Blunt weapons","Barbed (Cane)",2,0,0,"1 Steel; 1 Wood","","",yes
+365,weapons workbench,"Unarmed weapons","Spiked (Boxing Glove, Knuckles)",2,0,0,"1 Leather; 1 Steel","","",yes
+366,weapons workbench,"Unarmed weapons","Puncturing (Boxing Glove, Knuckles)",3,0,0,"1 Leather; 2 Steel","","",yes
+367,weapons workbench,"Unarmed weapons","Lead Lining",3,0,0,"2 Leather; 1 Steel","","",yes
+368,weapons workbench,"Unarmed weapons","Extra Claw",2,0,0,"1 Leather; 1 Steel","","",yes
+369,weapons workbench,"Unarmed weapons","Sharp (Knuckles)",2,0,0,"1 Leather; 1 Steel","","",yes
+370,weapons workbench,"Unarmed weapons","Bladed (Knuckles)",3,0,0,"1 Leather; 2 Steel","","",yes
+371,weapons workbench,"Unarmed weapons","Puncturing (Power Fist)",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Screw","",yes
+372,weapons workbench,"Unarmed weapons","Heating Coil (Power Fist)",5,3,0,"2 Leather; 3 Steel","1 Adhesive; 2 Screw","",yes
+373,weapons workbench,"Assaultron blade and auto axe","Electrified (Assaultron Blade, Auto Axe)",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+374,weapons workbench,"Assaultron blade and auto axe","Burning",4,2,0,"2 Rubber; 2 Steel","1 Copper; 1 Oil","",yes
+375,weapons workbench,"Assaultron blade and auto axe","Poisoned",4,2,0,"2 Plastic; 2 Steel","1 Adhesive; 1 Glass","",yes
+376,weapons workbench,"Assaultron blade and auto axe","Turbo",5,3,0,"2 Rubber; 3 Steel","2 Gear; 1 Oil","",yes
+377,weapons workbench,"Chainsaw","Dual Bar",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Oil","",yes
+378,weapons workbench,"Chainsaw","Bow Bar",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Oil","",yes
+379,weapons workbench,"Chainsaw","Long Bow Bar",5,3,0,"2 Rubber; 3 Steel","2 Gear; 1 Oil","",yes
+380,weapons workbench,"Chainsaw","Flamer",5,3,0,"2 Rubber; 3 Steel","1 Copper; 2 Oil","",yes
+381,weapons workbench,"New Vegas melee weapons","Serrated (Bladed Gauntlet)",4,2,0,"2 Leather; 2 Steel","1 Adhesive; 1 Screw","",yes
+382,weapons workbench,"New Vegas melee weapons","Balanced Handle",2,0,0,"1 Leather; 1 Steel","","",yes
+383,weapons workbench,"New Vegas melee weapons","Overcharge",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Copper","",yes
+384,weapons workbench,"New Vegas melee weapons","Unstable Energy Cell",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+385,chemistry station,"Chems","Antibiotics",0,0,2,"","","1 Acid; 1 Antiseptic",yes
+386,chemistry station,"Chems","Berry Mentats",0,0,1,"","","1 Antiseptic",yes
+393,chemistry station,"Chems","Glowing Blood Pack",0,0,1,"","","1 Antiseptic",yes
+395,chemistry station,"Chems","Jet",1,2,0,"1 Plastic","1 Fertilizer; 1 Glass","",yes
+397,chemistry station,"Chems","Mentats",0,3,2,"","1 Fertilizer; 2 Glass","1 Acid; 1 Antiseptic",yes
+398,chemistry station,"Chems","Orange Mentats",0,1,0,"","1 Glass","",yes
+399,chemistry station,"Chems","Overdrive",0,0,2,"","","1 Acid; 1 Antiseptic",yes
+400,chemistry station,"Chems","Psycho",0,0,2,"","","1 Acid; 1 Antiseptic",yes
+403,chemistry station,"Chems","RadAway",1,0,2,"1 Plastic","","2 Antiseptic",yes
+404,chemistry station,"Chems","Refreshing Beverage",0,0,3,"","","3 Antiseptic",yes
+405,chemistry station,"Chems","Robot Repair Kit",1,2,2,"1 Steel","1 Gear; 1 Oil","2 Circuitry",yes
+406,chemistry station,"Chems","Skeeto Spit",1,1,0,"1 Plastic","1 Glass","",yes
+407,chemistry station,"Chems","Stimpak",1,0,0,"1 Steel","","",yes
+408,chemistry station,"Chems","Ultra Jet",2,1,0,"1 Plastic; 1 Rubber","1 Fertilizer","",yes
+412,chemistry station,"Explosives","Baseball Grenade",3,2,0,"2 Leather; 1 Steel","1 Fertilizer; 1 Spring","",yes
+413,chemistry station,"Explosives","Frag Grenade",2,3,0,"1 Plastic; 1 Steel","1 Fertilizer; 1 Oil; 1 Spring","",yes
+414,chemistry station,"Explosives","Molotov Cocktail",3,2,0,"2 Cloth; 1 Plastic","1 Glass; 1 Oil","",yes
+415,chemistry station,"Explosives","Plasma Grenade",0,3,2,"","1 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+416,chemistry station,"Explosives","Pulse Grenade",0,3,2,"","1 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+417,chemistry station,"Explosives","Bottlecap Mine",4,1,0,"2 Plastic; 2 Steel","1 Fertilizer","",yes
+418,chemistry station,"Explosives","Frag Mine",2,3,0,"1 Plastic; 1 Steel","1 Fertilizer; 1 Oil; 1 Spring","",yes
+419,chemistry station,"Explosives","Plasma Mine",0,3,2,"","1 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+420,chemistry station,"Explosives","Pulse Mine",0,3,2,"","1 Aluminum; 2 Copper","1 Circuitry; 1 Nuclear Material",yes
+421,chemistry station,"Explosives","Lightweight Mini-Nuke",0,0,2,"","","1 Circuitry; 1 Nuclear Material",yes
+422,chemistry station,"Syringer ammunition","Berserk",1,1,0,"1 Plastic","1 Glass","",yes
+423,chemistry station,"Syringer ammunition","Bleed-Out",1,2,0,"1 Plastic","1 Copper; 1 Glass","",yes
+424,chemistry station,"Syringer ammunition","Bloatfly Larva",0,1,0,"","1 Glass","",yes
+425,chemistry station,"Syringer ammunition","Endangerol",0,3,0,"","1 Copper; 2 Glass","",yes
+426,chemistry station,"Syringer ammunition","Lock Joint",1,2,0,"1 Plastic","1 Copper; 1 Glass","",yes
+427,chemistry station,"Syringer ammunition","Mind Cloud",0,2,3,"","1 Copper; 1 Glass","1 Acid; 2 Antiseptic",yes
+428,chemistry station,"Syringer ammunition","Pax",1,0,0,"1 Plastic","","",yes
+429,chemistry station,"Syringer ammunition","Radscorpion Venom",1,1,0,"1 Plastic","1 Glass","",yes
+430,chemistry station,"Syringer ammunition","Yellow Belly",0,5,0,"","2 Copper; 3 Glass","",yes
+431,chemistry station,"Syringer ammunition","Cazadores Sting",1,1,0,"1 Plastic","1 Glass","",yes
+447,cooking station,"Food","Iguana on a Stick",1,0,0,"1 Wood","","",yes
+449,cooking station,"Food","Mirelurk Cake",0,1,0,"","1 Oil","",yes
+461,cooking station,"Food","Squirrel on a Stick",1,0,0,"1 Wood","","",yes
+468,cooking station,"Food","Gecko Kebab",1,0,0,"1 Wood","","",yes
+486,robot workbench,"Factory armor","Factory Optics",3,0,0,"1 Rubber; 2 Steel","","",yes
+487,robot workbench,"Factory armor","Factory Body",3,0,0,"1 Rubber; 2 Steel","","",yes
+488,robot workbench,"Factory armor","Factory Thruster",3,0,0,"1 Rubber; 2 Steel","","",yes
+489,robot workbench,"Factory armor","Factory Wheel",3,0,0,"1 Rubber; 2 Steel","","",yes
+490,robot workbench,"Factory armor","Factory Left Leg",3,0,0,"1 Rubber; 2 Steel","","",yes
+491,robot workbench,"Factory armor","Factory Right Leg",3,0,0,"1 Rubber; 2 Steel","","",yes
+492,robot workbench,"Factory armor","Factory Arm 1",3,0,0,"1 Rubber; 2 Steel","","",yes
+493,robot workbench,"Factory armor","Factory Arm 2",3,0,0,"1 Rubber; 2 Steel","","",yes
+494,robot workbench,"Factory armor","Factory Arm 3",3,0,0,"1 Rubber; 2 Steel","","",yes
+495,robot workbench,"Factory armor","Factory Left Arm",3,0,0,"1 Rubber; 2 Steel","","",yes
+496,robot workbench,"Factory armor","Factory Right Arm",3,0,0,"1 Rubber; 2 Steel","","",yes
+497,robot workbench,"Factory armor","Factory Optics (Head)",3,0,0,"1 Rubber; 2 Steel","","",yes
+498,robot workbench,"Factory armor","Factory Storage Body",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+499,robot workbench,"Primal plate","Primal Optics",3,0,0,"2 Bone; 1 Leather","","",yes
+500,robot workbench,"Primal plate","Primal Body",3,0,0,"2 Bone; 1 Leather","","",yes
+501,robot workbench,"Primal plate","Primal Thruster",3,0,0,"2 Bone; 1 Leather","","",yes
+502,robot workbench,"Primal plate","Primal Wheel",3,0,0,"2 Bone; 1 Leather","","",yes
+503,robot workbench,"Primal plate","Primal Left Leg",3,0,0,"2 Bone; 1 Leather","","",yes
+504,robot workbench,"Primal plate","Primal Right Leg",3,0,0,"2 Bone; 1 Leather","","",yes
+505,robot workbench,"Primal plate","Primal Arm 1",3,0,0,"2 Bone; 1 Leather","","",yes
+506,robot workbench,"Primal plate","Primal Arm 2",3,0,0,"2 Bone; 1 Leather","","",yes
+507,robot workbench,"Primal plate","Primal Arm 3",3,0,0,"2 Bone; 1 Leather","","",yes
+508,robot workbench,"Primal plate","Primal Left Arm",3,0,0,"2 Bone; 1 Leather","","",yes
+509,robot workbench,"Primal plate","Primal Right Arm",3,0,0,"2 Bone; 1 Leather","","",yes
+510,robot workbench,"Primal plate","Primal Optics (Head)",3,0,0,"2 Bone; 1 Leather","","",yes
+511,robot workbench,"Serrated plate","Serrated Optics",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+512,robot workbench,"Serrated plate","Serrated Body",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+513,robot workbench,"Serrated plate","Serrated Thruster",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+514,robot workbench,"Serrated plate","Serrated Wheel",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+515,robot workbench,"Serrated plate","Serrated Left Leg",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+516,robot workbench,"Serrated plate","Serrated Right Leg",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+517,robot workbench,"Serrated plate","Serrated Arm 1",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+518,robot workbench,"Serrated plate","Serrated Arm 2",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+519,robot workbench,"Serrated plate","Serrated Arm 3",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+520,robot workbench,"Serrated plate","Serrated Left Arm",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+521,robot workbench,"Serrated plate","Serrated Right Arm",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+522,robot workbench,"Serrated plate","Serrated Optics (Head)",4,2,0,"2 Iron; 2 Steel","1 Aluminum; 1 Screw","",yes
+523,robot workbench,"Noxious plate","Noxious Optics",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+524,robot workbench,"Noxious plate","Noxious Body",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+525,robot workbench,"Noxious plate","Noxious Thruster",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+526,robot workbench,"Noxious plate","Noxious Wheel",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+527,robot workbench,"Noxious plate","Noxious Left Leg",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+528,robot workbench,"Noxious plate","Noxious Right Leg",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+529,robot workbench,"Noxious plate","Noxious Arm 1",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+530,robot workbench,"Noxious plate","Noxious Arm 2",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+531,robot workbench,"Noxious plate","Noxious Arm 3",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+532,robot workbench,"Noxious plate","Noxious Left Arm",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+533,robot workbench,"Noxious plate","Noxious Right Arm",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+534,robot workbench,"Noxious plate","Noxious Optics (Head)",4,2,0,"2 Plastic; 2 Steel","1 Glass; 1 Lead","",yes
+535,robot workbench,"Toxic plate","Toxic Optics",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+536,robot workbench,"Toxic plate","Toxic Body",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+537,robot workbench,"Toxic plate","Toxic Thruster",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+538,robot workbench,"Toxic plate","Toxic Wheel",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+539,robot workbench,"Toxic plate","Toxic Left Leg",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+540,robot workbench,"Toxic plate","Toxic Right Leg",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+541,robot workbench,"Toxic plate","Toxic Arm 1",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+542,robot workbench,"Toxic plate","Toxic Arm 2",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+543,robot workbench,"Toxic plate","Toxic Arm 3",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+544,robot workbench,"Toxic plate","Toxic Left Arm",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+545,robot workbench,"Toxic plate","Toxic Right Arm",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+546,robot workbench,"Toxic plate","Toxic Optics (Head)",6,4,2,"3 Plastic; 3 Steel","2 Glass; 2 Lead","1 Acid; 1 Nuclear Material",yes
+547,robot workbench,"Actuated frame","Actuated Optics",3,0,0,"1 Rubber; 2 Steel","","",yes
+548,robot workbench,"Actuated frame","Actuated Body",3,0,0,"1 Rubber; 2 Steel","","",yes
+549,robot workbench,"Actuated frame","Actuated Thruster",3,0,0,"1 Rubber; 2 Steel","","",yes
+550,robot workbench,"Actuated frame","Actuated Wheel",3,0,0,"1 Rubber; 2 Steel","","",yes
+551,robot workbench,"Actuated frame","Actuated Left Leg",3,0,0,"1 Rubber; 2 Steel","","",yes
+552,robot workbench,"Actuated frame","Actuated Right Leg",3,0,0,"1 Rubber; 2 Steel","","",yes
+553,robot workbench,"Actuated frame","Actuated Arm 1",3,0,0,"1 Rubber; 2 Steel","","",yes
+554,robot workbench,"Actuated frame","Actuated Arm 2",3,0,0,"1 Rubber; 2 Steel","","",yes
+555,robot workbench,"Actuated frame","Actuated Arm 3",3,0,0,"1 Rubber; 2 Steel","","",yes
+556,robot workbench,"Actuated frame","Actuated Left Arm",3,0,0,"1 Rubber; 2 Steel","","",yes
+557,robot workbench,"Actuated frame","Actuated Right Arm",3,0,0,"1 Rubber; 2 Steel","","",yes
+558,robot workbench,"Actuated frame","Actuated Optics (Head)",3,0,0,"1 Rubber; 2 Steel","","",yes
+559,robot workbench,"Voltaic frame","Voltaic Optics",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+560,robot workbench,"Voltaic frame","Voltaic Body",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+561,robot workbench,"Voltaic frame","Voltaic Thruster",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+562,robot workbench,"Voltaic frame","Voltaic Wheel",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+563,robot workbench,"Voltaic frame","Voltaic Left Leg",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+564,robot workbench,"Voltaic frame","Voltaic Right Leg",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+565,robot workbench,"Voltaic frame","Voltaic Arm 1",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+566,robot workbench,"Voltaic frame","Voltaic Arm 2",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+567,robot workbench,"Voltaic frame","Voltaic Arm 3",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+568,robot workbench,"Voltaic frame","Voltaic Left Arm",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+569,robot workbench,"Voltaic frame","Voltaic Right Arm",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+570,robot workbench,"Voltaic frame","Voltaic Optics (Head)",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+571,robot workbench,"Hydraulic frame","Hydraulic Optics",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+572,robot workbench,"Hydraulic frame","Hydraulic Body",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+573,robot workbench,"Hydraulic frame","Hydraulic Thruster",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+574,robot workbench,"Hydraulic frame","Hydraulic Wheel",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+575,robot workbench,"Hydraulic frame","Hydraulic Left Leg",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+576,robot workbench,"Hydraulic frame","Hydraulic Right Leg",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+577,robot workbench,"Hydraulic frame","Hydraulic Arm 1",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+578,robot workbench,"Hydraulic frame","Hydraulic Arm 2",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+579,robot workbench,"Hydraulic frame","Hydraulic Arm 3",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+580,robot workbench,"Hydraulic frame","Hydraulic Left Arm",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+581,robot workbench,"Hydraulic frame","Hydraulic Right Arm",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+582,robot workbench,"Hydraulic frame","Hydraulic Optics (Head)",6,4,2,"3 Rubber; 3 Steel","2 Gear; 2 Oil","2 Circuitry",yes
+583,robot workbench,"Robot mods","Hacking Module",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Screw","1 Circuitry; 1 Fiber Optics",yes
+584,robot workbench,"Robot mods","Lockpick Module",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Screw","1 Circuitry; 1 Fiber Optics",yes
+585,robot workbench,"Robot mods","Radiation Coils",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Lead","1 Circuitry; 1 Nuclear Material",yes
+586,robot workbench,"Robot mods","Recon Sensors",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Screw","1 Circuitry; 1 Fiber Optics",yes
+587,robot workbench,"Robot mods","Regeneration Field",5,3,0,"2 Plastic; 3 Steel","2 Copper; 1 Glass","",yes
+588,robot workbench,"Robot mods","Resistance Field",5,3,0,"2 Plastic; 3 Steel","2 Copper; 1 Glass","",yes
+589,robot workbench,"Robot mods","Sensor Array",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Screw","",yes
+590,robot workbench,"Robot mods","Stealth Field",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Circuitry; 1 Crystal",yes
+591,robot workbench,"Robot mods","Tesla Coils",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","1 Circuitry; 1 Crystal",yes
+592,robot workbench,"Robot body parts","Mister Handy Torso",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Oil; 1 Screw","",yes
+593,robot workbench,"Robot body parts","Protectron Torso",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Oil; 1 Screw","",yes
+594,robot workbench,"Robot body parts","Assaultron Torso",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Oil; 1 Screw","2 Circuitry",yes
+595,robot workbench,"Robot body parts","Robobrain Torso",7,5,3,"3 Rubber; 4 Steel","2 Gear; 2 Oil; 1 Screw","3 Circuitry",yes
+596,robot workbench,"Robot body parts","Sentry Bot Torso",8,6,4,"4 Rubber; 4 Steel","2 Gear; 2 Oil; 2 Screw","4 Circuitry",yes
+597,robot workbench,"Robot body parts","Mister Handy Thruster",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Oil; 1 Screw","",yes
+598,robot workbench,"Robot body parts","Protectron Legs",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Oil","",yes
+599,robot workbench,"Robot body parts","Assaultron Legs",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Oil; 1 Screw","2 Circuitry",yes
+600,robot workbench,"Robot body parts","Robobrain Treads",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Oil; 1 Screw","2 Circuitry",yes
+601,robot workbench,"Robot body parts","Sentry Legs",7,5,3,"3 Rubber; 4 Steel","2 Gear; 2 Oil; 1 Screw","3 Circuitry",yes
+602,robot workbench,"Robot body parts","Protectron Head",5,3,0,"2 Plastic; 3 Steel","2 Copper; 1 Glass","",yes
+603,robot workbench,"Robot body parts","Mister Handy Eye Stalk",5,3,0,"2 Plastic; 3 Steel","2 Copper; 1 Glass","",yes
+604,robot workbench,"Robot body parts","Assaultron Head",7,5,3,"3 Plastic; 4 Steel","3 Copper; 2 Glass","2 Circuitry; 1 Fiber Optics",yes
+605,robot workbench,"Robot body parts","Assaultron Head Laser",8,6,4,"4 Plastic; 4 Steel","3 Copper; 3 Glass","2 Circuitry; 2 Fiber Optics",yes
+606,robot workbench,"Robot body parts","Robobrain Head",7,5,3,"3 Plastic; 4 Steel","3 Copper; 2 Glass","2 Circuitry; 1 Fiber Optics",yes
+607,robot workbench,"Robot body parts","Sentry Bot Head",7,5,3,"3 Plastic; 4 Steel","3 Copper; 2 Glass","2 Circuitry; 1 Fiber Optics",yes
+608,robot workbench,"Robot body parts","Protectron Arm",5,3,0,"2 Rubber; 3 Steel","1 Gear; 1 Oil; 1 Screw","",yes
+609,robot workbench,"Robot body parts","Mister Handy Arm",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Oil; 1 Screw","2 Circuitry",yes
+610,robot workbench,"Robot body parts","Assaultron Arm",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Oil; 1 Screw","2 Circuitry",yes
+611,robot workbench,"Robot body parts","Robobrain Arm",6,4,2,"3 Rubber; 3 Steel","2 Gear; 1 Oil; 1 Screw","2 Circuitry",yes
+612,robot workbench,"Robot body parts","Sentry Bot Arm",7,5,3,"3 Rubber; 4 Steel","2 Gear; 2 Oil; 1 Screw","3 Circuitry",yes
+613,robot workbench,"Robot weapons","Buzz Saw",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+614,robot workbench,"Robot weapons","Construction Claw",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+615,robot workbench,"Robot weapons","Cryojet",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+616,robot workbench,"Robot weapons","Drill",4,2,0,"2 Rubber; 2 Steel","1 Gear; 1 Screw","",yes
+617,robot workbench,"Robot weapons","Vice Grip",5,3,0,"2 Rubber; 3 Steel","2 Gear; 1 Screw","",yes
+618,robot workbench,"Robot weapons","Shock Mod",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+619,robot workbench,"Robot weapons","Stun Mod",5,3,0,"2 Rubber; 3 Steel","1 Aluminum; 2 Copper","",yes
+-70,weapons workbench,"Ammunition (Ammosmith)",".308 Junk",2,0,0,"1 Coal; 1 Steel","","",yes
+-1,weapons workbench,"Ammunition (Ammosmith)",".38",2,0,0,"1 Coal; 1 Steel","","",yes
+-2,weapons workbench,"Ammunition (Ammosmith)","10mm",2,0,0,"1 Coal; 1 Steel","","",yes
+-64,weapons workbench,"Ammunition (Ammosmith)","10mm Junk",2,0,0,"1 Coal; 1 Steel","","",yes
+-66,weapons workbench,"Ammunition (Ammosmith)","10mm Surplus",2,0,0,"1 Coal; 1 Steel","","",yes
+-38,weapons workbench,"Ammunition (Ammosmith)","9mm",2,0,0,"1 Coal; 1 Steel","","",yes
+-115,weapons workbench,"Ammunition (Ammosmith)","9mm Junk",2,0,0,"1 Coal; 1 Steel","","",yes
+-117,weapons workbench,"Ammunition (Ammosmith)","9mm Surplus",2,0,0,"1 Coal; 1 Steel","","",yes
+-164,weapons workbench,"Ammunition (Ammosmith)","BB",2,0,0,"1 Coal; 1 Steel","","",yes
+-84,weapons workbench,"Ammunition (Ammosmith)","Homemade Fuel",2,0,0,"1 Plastic; 1 Steel","","",yes
+-3,weapons workbench,"Ammunition (Ammosmith)",".308",2,0,0,"1 Coal; 1 Steel","","",yes
+-71,weapons workbench,"Ammunition (Ammosmith)",".308 Surplus",2,0,0,"1 Coal; 1 Steel","","",yes
+-36,weapons workbench,"Ammunition (Ammosmith)",".357 Magnum",2,0,0,"1 Coal; 1 Steel","","",yes
+-60,weapons workbench,"Ammunition (Ammosmith)",".38 SWC",2,0,0,"1 Coal; 1 Steel","","",yes
+-81,weapons workbench,"Ammunition (Ammosmith)",".45 Junk",2,0,0,"1 Coal; 1 Steel","","",yes
+-126,weapons workbench,"Ammunition (Ammosmith)",".45-70 Gov’t",2,0,0,"1 Coal; 1 Steel","","",yes
+-63,weapons workbench,"Ammunition (Ammosmith)","10mm JSP",2,0,0,"1 Coal; 1 Steel","","",yes
+-110,weapons workbench,"Ammunition (Ammosmith)","12.7mm Junk",2,0,0,"1 Coal; 1 Steel","","",yes
+-97,weapons workbench,"Ammunition (Ammosmith)","5.56mm Junk",2,0,0,"1 Coal; 1 Steel","","",yes
+-103,weapons workbench,"Ammunition (Ammosmith)","5mm Junk",2,0,0,"1 Coal; 1 Steel","","",yes
+-114,weapons workbench,"Ammunition (Ammosmith)","9mm JSP",2,0,0,"1 Coal; 1 Steel","","",yes
+-44,weapons workbench,"Ammunition (Ammosmith)","Arrow",2,0,0,"1 Steel; 1 Wood","","",yes
+-4,weapons workbench,"Ammunition (Ammosmith)","Flare",2,0,0,"1 Coal; 1 Steel","","",yes
+-5,weapons workbench,"Ammunition (Ammosmith)","Shotgun Shell",2,0,0,"1 Plastic; 1 Steel","","",yes
+-99,weapons workbench,"Ammunition (Ammosmith)",".223",3,0,0,"1 Coal; 2 Steel","","",yes
+-160,weapons workbench,"Ammunition (Ammosmith)",".22LR",3,0,0,"1 Coal; 2 Steel","","",yes
+-69,weapons workbench,"Ammunition (Ammosmith)",".308 JSP",3,0,0,"1 Coal; 2 Steel","","",yes
+-106,weapons workbench,"Ammunition (Ammosmith)",".357 SWC",3,0,0,"1 Coal; 2 Steel","","",yes
+-6,weapons workbench,"Ammunition (Ammosmith)",".45",3,0,0,"1 Coal; 2 Steel","","",yes
+-83,weapons workbench,"Ammunition (Ammosmith)",".45 Surplus",3,0,0,"1 Coal; 2 Steel","","",yes
+-127,weapons workbench,"Ammunition (Ammosmith)",".45-70 SWC",3,0,0,"1 Coal; 2 Steel","","",yes
+-92,weapons workbench,"Ammunition (Ammosmith)",".50 Junk",3,0,0,"1 Coal; 2 Steel","","",yes
+-61,weapons workbench,"Ammunition (Ammosmith)","10mm AP",3,0,0,"1 Coal; 2 Steel","","",yes
+-62,weapons workbench,"Ammunition (Ammosmith)","10mm HP",3,0,0,"1 Coal; 2 Steel","","",yes
+-65,weapons workbench,"Ammunition (Ammosmith)","10mm P+",3,0,0,"1 Coal; 2 Steel","","",yes
+-37,weapons workbench,"Ammunition (Ammosmith)","12.7mm",3,0,0,"1 Coal; 2 Steel","","",yes
+-111,weapons workbench,"Ammunition (Ammosmith)","12.7mm Surplus",3,0,0,"1 Coal; 2 Steel","","",yes
+-112,weapons workbench,"Ammunition (Ammosmith)","9mm AP",3,0,0,"1 Coal; 2 Steel","","",yes
+-113,weapons workbench,"Ammunition (Ammosmith)","9mm HP",3,0,0,"1 Coal; 2 Steel","","",yes
+-116,weapons workbench,"Ammunition (Ammosmith)","9mm P+",3,0,0,"1 Coal; 2 Steel","","",yes
+-72,weapons workbench,"Ammunition (Ammosmith)","Bean Bag",3,0,0,"2 Cloth; 1 Plastic","","",yes
+-51,weapons workbench,"Ammunition (Ammosmith)","Crossbow Bolt",3,0,0,"1 Steel; 2 Wood","","",yes
+-74,weapons workbench,"Ammunition (Ammosmith)","Dragon’s Breath",3,0,0,"2 Plastic; 1 Steel","","",yes
+-7,weapons workbench,"Ammunition (Ammosmith)","Flamer Fuel",3,0,0,"1 Rubber; 2 Steel","","",yes
+-47,weapons workbench,"Ammunition (Ammosmith)","Flaming Arrow",3,0,0,"1 Steel; 2 Wood","","",yes
+-75,weapons workbench,"Ammunition (Ammosmith)","Flechette",3,0,0,"2 Plastic; 1 Steel","","",yes
+-8,weapons workbench,"Ammunition (Ammosmith)","Fusion Cell",3,0,0,"2 Plastic; 1 Steel","","",yes
+-9,weapons workbench,"Ammunition (Ammosmith)","Gamma Round",3,0,0,"1 Plastic; 2 Steel","","",yes
+-163,weapons workbench,"Ammunition (Ammosmith)","Juggling Pins",3,0,0,"1 Plastic; 2 Wood","","",yes
+-50,weapons workbench,"Ammunition (Ammosmith)","Poison Arrow",3,0,0,"1 Steel; 2 Wood","","",yes
+-76,weapons workbench,"Ammunition (Ammosmith)","Pulse Slug",3,0,0,"2 Plastic; 1 Steel","","",yes
+-10,weapons workbench,"Ammunition (Ammosmith)","Railway Spike",3,0,0,"2 Iron; 1 Steel","","",yes
+-48,weapons workbench,"Ammunition (Ammosmith)","Serrated Arrow",3,0,0,"1 Steel; 2 Wood","","",yes
+-77,weapons workbench,"Ammunition (Ammosmith)","Slug",3,0,0,"2 Plastic; 1 Steel","","",yes
+-11,weapons workbench,"Ammunition (Ammosmith)","Syringe",3,0,0,"2 Plastic; 1 Rubber","","",yes
+-162,weapons workbench,"Ammunition (Ammosmith)","Tranquilizer",3,0,0,"2 Plastic; 1 Rubber","","",yes
+-67,weapons workbench,"Ammunition (Ammosmith)",".308 AP",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-68,weapons workbench,"Ammunition (Ammosmith)",".308 HP",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-21,weapons workbench,"Ammunition (Ammosmith)",".44 Magnum",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-80,weapons workbench,"Ammunition (Ammosmith)",".45 JSP",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-161,weapons workbench,"Ammunition (Ammosmith)",".45-70",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-22,weapons workbench,"Ammunition (Ammosmith)",".50",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-39,weapons workbench,"Ammunition (Ammosmith)",".50 Ball",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-93,weapons workbench,"Ammunition (Ammosmith)",".50 Surplus",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-109,weapons workbench,"Ammunition (Ammosmith)","12.7mm JSP",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-132,weapons workbench,"Ammunition (Ammosmith)","14mm Junk",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-23,weapons workbench,"Ammunition (Ammosmith)","5.56mm",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-98,weapons workbench,"Ammunition (Ammosmith)","5.56mm Surplus",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-24,weapons workbench,"Ammunition (Ammosmith)","5mm",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-104,weapons workbench,"Ammunition (Ammosmith)","5mm Surplus",4,2,0,"2 Coal; 2 Steel","1 Copper; 1 Lead","",yes
+-30,weapons workbench,"Ammunition (Ammosmith)","Acid Concentrate",4,2,0,"2 Plastic; 2 Steel","1 Copper; 1 Glass","",yes
+-46,weapons workbench,"Ammunition (Ammosmith)","Explosive Arrow",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Aluminum","",yes
+-54,weapons workbench,"Ammunition (Ammosmith)","Flaming Bolt",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Aluminum","",yes
+-25,weapons workbench,"Ammunition (Ammosmith)","Fusion Core",4,2,0,"2 Plastic; 2 Steel","1 Aluminum; 1 Copper","",yes
+-26,weapons workbench,"Ammunition (Ammosmith)","Missile",4,2,0,"2 Plastic; 2 Steel","1 Fertilizer; 1 Oil","",yes
+-85,weapons workbench,"Ammunition (Ammosmith)","Overcharged Cell",4,2,0,"2 Rubber; 2 Steel","1 Aluminum; 1 Copper","",yes
+-57,weapons workbench,"Ammunition (Ammosmith)","Poison Bolt",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Aluminum","",yes
+-55,weapons workbench,"Ammunition (Ammosmith)","Serrated Bolt",4,2,0,"2 Steel; 2 Wood","1 Adhesive; 1 Aluminum","",yes
+-86,weapons workbench,"Ammunition (Ammosmith)",".44 SWC",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-78,weapons workbench,"Ammunition (Ammosmith)",".45 AP",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-79,weapons workbench,"Ammunition (Ammosmith)",".45 HP",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-82,weapons workbench,"Ammunition (Ammosmith)",".45 P+",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-91,weapons workbench,"Ammunition (Ammosmith)",".50 JSP",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-107,weapons workbench,"Ammunition (Ammosmith)","12.7mm AP",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-108,weapons workbench,"Ammunition (Ammosmith)","12.7mm HP",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-128,weapons workbench,"Ammunition (Ammosmith)","14mm",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-134,weapons workbench,"Ammunition (Ammosmith)","14mm Surplus",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-40,weapons workbench,"Ammunition (Ammosmith)","25mm Grenade",5,3,0,"2 Plastic; 3 Steel","2 Fertilizer; 1 Oil","",yes
+-41,weapons workbench,"Ammunition (Ammosmith)","40mm Grenade",5,3,0,"2 Plastic; 3 Steel","2 Fertilizer; 1 Oil","",yes
+-96,weapons workbench,"Ammunition (Ammosmith)","5.56mm JSP",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-102,weapons workbench,"Ammunition (Ammosmith)","5mm JSP",5,3,0,"2 Coal; 3 Steel","1 Copper; 1 Fertilizer; 1 Lead","",yes
+-45,weapons workbench,"Ammunition (Ammosmith)","Cryo Arrow",5,3,0,"2 Steel; 3 Wood","2 Adhesive; 1 Aluminum","",yes
+-53,weapons workbench,"Ammunition (Ammosmith)","Explosive Bolt",5,3,0,"2 Steel; 3 Wood","2 Adhesive; 1 Aluminum","",yes
+-34,weapons workbench,"Ammunition (Ammosmith)","Gas Grenade",5,3,0,"2 Plastic; 3 Steel","2 Fertilizer; 1 Oil","",yes
+-35,weapons workbench,"Ammunition (Ammosmith)","Harpoon",5,3,0,"2 Steel; 3 Wood","2 Adhesive; 1 Aluminum","",yes
+-27,weapons workbench,"Ammunition (Ammosmith)","Plasma Cartridge",5,3,0,"3 Plastic; 2 Steel","2 Copper; 1 Glass","",yes
+-87,weapons workbench,"Ammunition (Ammosmith)",".50 AP",6,4,2,"3 Coal; 3 Steel","1 Copper; 1 Fertilizer; 2 Lead","2 Acid",yes
+-89,weapons workbench,"Ammunition (Ammosmith)",".50 HP",6,4,2,"3 Coal; 3 Steel","1 Copper; 1 Fertilizer; 2 Lead","2 Acid",yes
+-90,weapons workbench,"Ammunition (Ammosmith)",".50 Incendiary",6,4,2,"3 Plastic; 3 Steel","2 Fertilizer; 2 Oil","2 Acid",yes
+-131,weapons workbench,"Ammunition (Ammosmith)","14mm JSP",6,4,2,"3 Coal; 3 Steel","1 Copper; 1 Fertilizer; 2 Lead","2 Acid",yes
+-119,weapons workbench,"Ammunition (Ammosmith)","25mm Incendiary Grenade",6,4,2,"3 Plastic; 3 Steel","2 Fertilizer; 2 Oil","2 Circuitry",yes
+-120,weapons workbench,"Ammunition (Ammosmith)","25mm Plasma Grenade",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","2 Nuclear Material",yes
+-121,weapons workbench,"Ammunition (Ammosmith)","25mm Pulse Grenade",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","2 Nuclear Material",yes
+-28,weapons workbench,"Ammunition (Ammosmith)","2mm EC",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Copper","2 Nuclear Material",yes
+-123,weapons workbench,"Ammunition (Ammosmith)","40mm Incendiary Grenade",6,4,2,"3 Plastic; 3 Steel","2 Fertilizer; 2 Oil","2 Circuitry",yes
+-124,weapons workbench,"Ammunition (Ammosmith)","40mm Plasma Grenade",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","2 Nuclear Material",yes
+-125,weapons workbench,"Ammunition (Ammosmith)","40mm Pulse Grenade",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","2 Nuclear Material",yes
+-94,weapons workbench,"Ammunition (Ammosmith)","5.56mm AP",6,4,2,"3 Coal; 3 Steel","1 Copper; 1 Fertilizer; 2 Lead","2 Acid",yes
+-95,weapons workbench,"Ammunition (Ammosmith)","5.56mm HP",6,4,2,"3 Coal; 3 Steel","1 Copper; 1 Fertilizer; 2 Lead","2 Acid",yes
+-100,weapons workbench,"Ammunition (Ammosmith)","5mm AP",6,4,2,"3 Coal; 3 Steel","1 Copper; 1 Fertilizer; 2 Lead","2 Acid",yes
+-101,weapons workbench,"Ammunition (Ammosmith)","5mm HP",6,4,2,"3 Coal; 3 Steel","1 Copper; 1 Fertilizer; 2 Lead","2 Acid",yes
+-42,weapons workbench,"Ammunition (Ammosmith)","Alien Power Cells",6,4,2,"3 Plastic; 3 Steel","2 Aluminum; 2 Copper","2 Nuclear Material",yes
+-32,weapons workbench,"Ammunition (Ammosmith)","Cannonball",6,4,2,"3 Iron; 3 Steel","2 Fertilizer; 2 Lead","2 Acid",yes
+-73,weapons workbench,"Ammunition (Ammosmith)","Coin shot",6,4,2,"3 Plastic; 3 Steel","2 Fertilizer; 2 Silver","2 Gold",yes
+-52,weapons workbench,"Ammunition (Ammosmith)","Cryo Bolt",6,4,2,"3 Steel; 3 Wood","2 Adhesive; 2 Aluminum","2 Ballistic Fiber",yes
+-33,weapons workbench,"Ammunition (Ammosmith)","Cryo Cell",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","2 Acid",yes
+-105,weapons workbench,"Ammunition (Ammosmith)","HE Missile",6,4,2,"3 Plastic; 3 Steel","2 Fertilizer; 2 Oil","2 Circuitry",yes
+-49,weapons workbench,"Ammunition (Ammosmith)","Plasma Arrow",6,4,2,"3 Steel; 3 Wood","2 Adhesive; 2 Aluminum","2 Ballistic Fiber",yes
+-58,weapons workbench,"Ammunition (Ammosmith)","Plasma Core",6,4,2,"3 Plastic; 3 Steel","2 Copper; 2 Glass","2 Nuclear Material",yes

@@ -65,7 +65,8 @@ what they know and what they're short of, then craft: the app rolls the test
 uncommon and rare, the sheet lists steel, screws, circuitry and so on, and
 junk items break down into them. Junk from before the switch stays generic,
 and can't be used, until its owner or the GM says what it is. Switching back
-keeps the names.
+keeps the names. Crafting then asks for materials by name; which ones is a
+placeholder for now, listed in `docs/junk-recipes.csv`.
 
 **Vehicles** (gm tools): the ones from the Wanderer's Guide and Royal Flush,
 and your own. In an encounter, add one, put people in it, and it moves on its

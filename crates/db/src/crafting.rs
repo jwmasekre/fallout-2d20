@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use fallout_core::crafting::{ammosmith, take_misc, Ingredient, Need, Recipe, Station};
+use fallout_core::junk::{Known, Material};
 use fallout_core::Skill;
 use sqlx::Row;
 
@@ -41,6 +42,13 @@ impl Db {
             };
             needs.entry(r.try_get("recipe_id")?).or_default().push(Ingredient { need, quantity: r.try_get("quantity")? });
         }
+        let mut named: HashMap<i64, Known> = HashMap::new();
+        for r in &sqlx::query("SELECT recipe_id, material, quantity FROM recipe_materials").fetch_all(&self.pool).await? {
+            // a typing mistake in the table shouldn't cost anyone their recipes
+            if let Some(m) = Material::named(&r.try_get::<String, _>("material")?) {
+                named.entry(r.try_get("recipe_id")?).or_default().insert(m, r.try_get("quantity")?);
+            }
+        }
         let mut out = Vec::new();
         for r in &sqlx::query("SELECT * FROM recipes ORDER BY id").fetch_all(&self.pool).await? {
             let id: i64 = r.try_get("id")?;
@@ -62,6 +70,7 @@ impl Db {
                 fits: r.try_get("fits")?,
                 perks: perks.remove(&id).unwrap_or_default(),
                 ingredients: needs.remove(&id).unwrap_or_default(),
+                specific: named.remove(&id).unwrap_or_default(),
                 source: book.zip(page),
                 note: r.try_get("note")?,
             });
@@ -77,7 +86,11 @@ impl Db {
         .await?
         {
             let name: String = r.try_get("name")?;
-            out.extend(ammosmith(r.try_get("id")?, name.trim(), r.try_get::<i64, _>("rarity")?.max(0) as u32));
+            let id: i64 = r.try_get("id")?;
+            if let Some(mut made) = ammosmith(id, name.trim(), r.try_get::<i64, _>("rarity")?.max(0) as u32) {
+                made.specific = named.remove(&made.id).unwrap_or_default();
+                out.push(made);
+            }
         }
         Ok(out)
     }
@@ -100,6 +113,10 @@ impl Db {
             let (table, column, item) = match &i.need {
                 Need::Material(slot) => {
                     Self::take_junk(&mut tx, id, *slot, i.quantity, First::Known).await?;
+                    continue;
+                }
+                Need::Specific(m) => {
+                    Self::change_material(&mut tx, id, *m, -i64::from(i.quantity)).await?;
                     continue;
                 }
                 Need::Named(name) => {

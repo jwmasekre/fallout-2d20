@@ -22,6 +22,7 @@ pub mod facts;
 pub mod ids;
 pub mod inventory;
 pub mod junk;
+pub mod recipe_junk;
 pub mod levelup;
 pub mod loot;
 pub mod mod_slots;

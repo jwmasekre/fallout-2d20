@@ -613,3 +613,7 @@ what you see.
 - The switch is in the header of manage campaign. Switching to specific names who still has generic junk; each card gets "sort out junk", and a sheet asks once by itself when it's opened.
 - With specific junk the sheet's junk line becomes a section: materials by rarity, add material, what's still generic, and break down for junk items among the misc entries.
 - Joined players follow the host's switch. The terminal version lists the materials and can only fill generic junk in at random.
+
+## Specific junk in crafting (5.4.0)
+- `CraftingPage::by_name` decides: the character's party, or "show specific junk" when nobody is chosen. Below the materials it says what the book asks for, and that they're a placeholder. Repairs ask which workbench.
+- Settlements still count by rarity.

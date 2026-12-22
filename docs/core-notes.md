@@ -140,3 +140,8 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - A character's three totals (`junk`) always count everything; `materials` says what part of them is known. Generic is the difference, so switching a campaign either way loses nothing, and stores, trunks and settlements keep working with the totals.
 - 33 materials: the Wanderer's Guide's (p. 126) plus coal, iron, crystal and gold, which its own item table uses. 123 junk items with what they break down into (`parts`; more than one way for some).
 - `crafting::have` only counts known materials while the party plays with specific junk (`CharacterRecord::specific_junk`, read with the character).
+
+## Specific junk in recipes (5.4.0): `recipe_junk.rs`
+- The books give only amounts by rarity. `ROWS` guesses which materials from the workbench, category and name (first match counts) and shares the book's amounts out over them. They are placeholders.
+- `Recipe::specific` (from `recipe_materials`) replaces the placeholder for one recipe. `needs(torso, specific)` and `repair_needs(station, rarity, specific)` give `Need::Specific` instead of `Need::Material`.
+- Super Duper gives back half of each rarity, from the materials used.

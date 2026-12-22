@@ -306,3 +306,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Specific junk (5.3.0): migration 0067
 - `character_materials` (character, material name, quantity) and `parties.specific_junk`. Names, not ids: a version that knows more materials doesn't break an older one.
 - Taking junk by rarity uses the generic part first, except in crafting with specific junk (`First::Known`). Lowering a total below what's known trims the largest pile.
+
+## Specific junk in recipes (5.4.0): migration 0068
+- `recipe_materials` (recipe id, material name, quantity) is empty: recipes without rows use the placeholders. Ammosmith recipes have the ammunition's id below zero, so there is no foreign key.
+- `docs/junk-recipes.csv` lists every recipe with its materials. Write it again with `JUNK_CSV=<path>` and the ignored test `recipes_ask_for_specific_junk`. To put corrections in: a new migration that fills `recipe_materials` from the corrected file.

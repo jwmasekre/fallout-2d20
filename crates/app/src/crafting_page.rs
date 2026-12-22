@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use eframe::egui;
 use fallout_core::crafting::{
-    ammo_made, difficulty, have, repair_materials, super_duper, Ingredient, Knows, Need, Recipe, Station, SUPER_DUPER,
+    ammo_made, difficulty, have, rarities, repair_needs, super_duper, Ingredient, Knows, Need, Recipe, Station, SUPER_DUPER,
 };
 use fallout_core::dice_pool::{d20s, Test};
 use fallout_core::{Attribute, CharacterRecord, Perk, Rng, Skill};
@@ -22,6 +22,7 @@ use crate::widgets::header;
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 120);
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 190, 80);
 const MATERIALS: [&str; 3] = ["common materials", "uncommon materials", "rare materials"];
+const PLACEHOLDER: &str = "which materials is a placeholder, the books don't say";
 const RARITY: [&str; 3] = ["common", "uncommon", "rare"];
 
 /// The character crafting, with the numbers their tests use.
@@ -94,6 +95,10 @@ pub struct CraftingPage {
     shown: Shown,
     filter: Filter,
     search: String,
+    /// The guide shows specific junk (a character's party decides otherwise).
+    specific: bool,
+    /// The workbench repairs are at: with specific junk it says which materials.
+    repair_at: Station,
     /// Make things without the perk or the recipe.
     anyway: bool,
     chosen: Option<i64>,
@@ -126,6 +131,8 @@ impl Default for CraftingPage {
             shown: Shown::Station(Station::Armor),
             filter: Filter::All,
             search: String::new(),
+            specific: false,
+            repair_at: Station::Weapons,
             anyway: false,
             chosen: None,
             target: None,
@@ -292,10 +299,16 @@ impl CraftingPage {
     fn need_name(&self, need: &Need) -> String {
         match need {
             Need::Material(slot) => MATERIALS[*slot].to_string(),
+            Need::Specific(m) => m.name().to_string(),
             Need::Consumable(id) => self.names.consumables.get(id).cloned().unwrap_or_default(),
             Need::Ammo(id) => self.names.ammo.get(id).cloned().unwrap_or_default(),
             Need::Named(name) => name.clone(),
         }
+    }
+
+    /// Materials by name rather than by rarity.
+    fn by_name(&self) -> bool {
+        self.who.as_ref().map(|w| w.record.specific_junk).unwrap_or(self.specific)
     }
 
     fn perk_name(&self, (id, rank): (i64, u32)) -> String {
@@ -322,7 +335,7 @@ impl CraftingPage {
         let Some(w) = &self.who else { return State::Guide };
         if r.knows(&w.record) != Knows::Yes && !self.anyway {
             State::Unknown
-        } else if self.short(w, &r.needs(self.chosen == Some(r.id) && self.torso(r))).is_empty() {
+        } else if self.short(w, &r.needs(self.chosen == Some(r.id) && self.torso(r), self.by_name())).is_empty() {
             State::Ready
         } else {
             State::Short
@@ -334,6 +347,7 @@ impl CraftingPage {
         has(&r.name)
             || has(&r.category)
             || r.ingredients.iter().any(|i| !matches!(i.need, Need::Material(_)) && has(&self.need_name(&i.need)))
+            || (self.by_name() && r.needs(false, true).iter().any(|i| matches!(i.need, Need::Specific(_)) && has(&self.need_name(&i.need))))
             || r.perks.iter().any(|p| has(&self.perk_name(*p)))
     }
 
@@ -401,11 +415,17 @@ impl CraftingPage {
                 ui.checkbox(&mut self.anyway, "ignore perks and unfound recipes");
                 ui.separator();
                 let j = w.record.junk;
-                ui.label(format!("materials: {} common, {} uncommon, {} rare", j[0], j[1], j[2]));
+                let totals = ui.label(format!("materials: {} common, {} uncommon, {} rare", j[0], j[1], j[2]));
+                if w.record.specific_junk && !w.record.materials.is_empty() {
+                    totals.on_hover_text(fallout_core::junk::text(&w.record.materials));
+                }
                 if let Some(text) = crate::junk_ui::generic_text(&w.record).filter(|_| w.record.specific_junk) {
                     ui.colored_label(WARN, format!("({text} generic)")).on_hover_text("can't be used until it's said what it is, on their sheet or the campaign page");
                 }
             });
+        }
+        if self.who.is_none() {
+            ui.checkbox(&mut self.specific, "show specific junk").on_hover_text("materials by name, as a party with specific junk needs them");
         }
         ui.separator();
         let search = self.search.trim().to_lowercase();
@@ -543,7 +563,7 @@ impl CraftingPage {
                     _ => {
                         about.push(format!("difficulty {}", difficulty(r.complexity, w.rank(r.skill))));
                         if state == State::Short {
-                            let short = self.short(w, &r.needs(false));
+                            let short = self.short(w, &r.needs(false, self.by_name()));
                             about.push(format!("short {}", self.list_needs(&short)));
                         }
                     }
@@ -573,7 +593,7 @@ impl CraftingPage {
             return;
         };
         let torso = self.torso(&r);
-        let needs = r.needs(torso);
+        let needs = r.needs(torso, self.by_name());
         ui.horizontal_wrapped(|ui| {
             ui.heading(&r.name);
             if let Some((book, page)) = r.source {
@@ -662,6 +682,14 @@ impl CraftingPage {
                     }
                 }
             });
+        }
+        if self.by_name() {
+            // what the book asks for, to compare
+            let book: Vec<String> = rarities(&r.needs(torso, false)).iter().zip(RARITY).filter(|(n, _)| **n > 0).map(|(n, r)| format!("{n} {r}")).collect();
+            if !book.is_empty() {
+                let note = if r.specific.is_empty() { format!(": {PLACEHOLDER}") } else { String::new() };
+                ui.weak(format!("in the book {}{note}", book.join(", ")));
+            }
         }
         if torso && r.ingredients.is_empty() && matches!(r.station, Station::PowerArmor | Station::Robot) {
             ui.weak("one more uncommon for the chest or main body");
@@ -782,7 +810,7 @@ impl CraftingPage {
         let Some(r) = self.recipe().cloned() else { return };
         let Some(w) = &self.who else { return };
         let (id, who) = (w.record.id.clone(), w.record.name.clone());
-        let needs = r.needs(self.torso(&r));
+        let needs = r.needs(self.torso(&r), self.by_name());
         let result = w.test(r.skill, difficulty(r.complexity, w.rank(r.skill))).result(&self.dice);
         let (smith, duper) = (w.perk(fallout_core::crafting::AMMOSMITH), w.perk(SUPER_DUPER));
         // what they only said they have isn't taken
@@ -799,10 +827,13 @@ impl CraftingPage {
             gifts = made;
             text = format!("{who} made {name}");
             let back = super_duper(&mut self.rng, duper, &needs);
-            if back.iter().any(|n| *n > 0) {
-                gifts.extend(back.iter().enumerate().filter(|(_, n)| **n > 0).map(|(slot, n)| Gift::Junk(slot, *n)));
-                let list: Vec<String> = back.iter().zip(RARITY).filter(|(n, _)| **n > 0).map(|(n, r)| format!("{n} {r}")).collect();
-                text.push_str(&format!("; Super Duper gives back {}", list.join(", ")));
+            if !back.is_empty() {
+                gifts.extend(back.iter().filter_map(|i| match i.need {
+                    Need::Material(slot) => Some(Gift::Junk(slot, i.quantity)),
+                    Need::Specific(m) => Some(Gift::Material(m, i.quantity)),
+                    _ => None,
+                }));
+                text.push_str(&format!("; Super Duper gives back {}", self.list_needs(&back)));
             }
         } else if r.station.wastes_on_failure() {
             text = format!("{who} failed to make {}: the ingredients are gone", r.name);
@@ -860,14 +891,14 @@ impl CraftingPage {
             Ask::Finish(passed) => self.finish(passed, runtime, db),
             Ask::Repair(rarity) => {
                 let Some(id) = self.who.as_ref().map(|w| w.record.id.clone()) else { return };
-                if self.spend(&id, &repair_needs(rarity), &[], runtime, db) {
+                if self.spend(&id, &repair_needs(self.repair_at, rarity, self.by_name()), &[], runtime, db) {
                     self.message = Some((true, format!("materials used for a rarity {rarity} repair")));
                 }
             }
         }
     }
 
-    fn repairs_ui(&self, ui: &mut egui::Ui, ask: &mut Option<Ask>) {
+    fn repairs_ui(&mut self, ui: &mut egui::Ui, ask: &mut Option<Ask>) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("repairs");
             crate::books::page_link(ui, 1, 210);
@@ -878,13 +909,22 @@ impl CraftingPage {
             let t = w.test(Skill::Repair, 0);
             ui.label(format!("{}: TN {}, critical up to {}", w.record.name, t.target, t.critical));
         }
+        if self.by_name() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("at the");
+                for s in [Station::Weapons, Station::Armor, Station::PowerArmor, Station::Robot] {
+                    ui.selectable_value(&mut self.repair_at, s, s.name());
+                }
+            });
+            ui.weak(PLACEHOLDER);
+        }
         ui.add_space(px(ui, 6.0));
         egui::Grid::new("craft_repair_table").striped(true).spacing([px(ui, 16.0), px(ui, 4.0)]).show(ui, |ui| {
             ui.label(header(ui, "rarity"));
             ui.label(header(ui, "materials"));
             ui.end_row();
             for rarity in 0..=5 {
-                let needs = repair_needs(rarity);
+                let needs = repair_needs(self.repair_at, rarity, self.by_name());
                 ui.label(if rarity == 5 { "5+".to_string() } else { rarity.to_string() });
                 ui.label(self.list_needs(&needs));
                 if let Some(w) = &self.who {
@@ -900,15 +940,6 @@ impl CraftingPage {
             ui.colored_label(if *ok { OK } else { WARN }, text);
         }
     }
-}
-
-fn repair_needs(rarity: u32) -> Vec<Ingredient> {
-    repair_materials(rarity)
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| **n > 0)
-        .map(|(slot, n)| Ingredient { need: Need::Material(slot), quantity: *n })
-        .collect()
 }
 
 #[cfg(test)]
@@ -931,6 +962,7 @@ mod tests {
             fits: None,
             perks: Vec::new(),
             ingredients: Vec::new(),
+            specific: Default::default(),
             source: None,
             note: String::new(),
         }

@@ -1458,16 +1458,17 @@ async fn crafting_uses_ingredients_and_adds_the_result() {
         assert!(there, "{} makes nothing", r.name);
         assert!(r.source.is_some(), "{}", r.name);
         // uncommon recipes are the ones perks teach
-        assert!(!r.needs(false).is_empty());
+        assert!(!r.needs(false, false).is_empty());
     }
     let id = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap().id;
     let find = |name: &str| recipes.iter().find(|r| r.name == name).unwrap();
     let stimpak = find("Stimpak");
     let gain: Vec<Gift> = stimpak
-        .needs(false)
+        .needs(false, false)
         .iter()
         .map(|i| match &i.need {
             Need::Material(s) => Gift::Junk(*s, i.quantity + 1),
+            Need::Specific(m) => Gift::Material(*m, i.quantity + 1),
             Need::Consumable(c) => Gift::Stack(fallout_db::StackKind::Consumable, *c, i.quantity),
             Need::Ammo(a) => Gift::Stack(fallout_db::StackKind::Ammo, *a, i.quantity),
             Need::Named(n) => Gift::Misc(format!("{n} x{}", i.quantity)),
@@ -1476,13 +1477,13 @@ async fn crafting_uses_ingredients_and_adds_the_result() {
     let made = [Gift::Stack(fallout_db::StackKind::Consumable, stimpak.item, 1)];
     let start = db.load_character(&id).await.unwrap();
     // nothing is taken when something is missing
-    assert!(db.craft(&id, &stimpak.needs(false), &made).await.is_err());
+    assert!(db.craft(&id, &stimpak.needs(false, false), &made).await.is_err());
     assert_eq!(db.load_character(&id).await.unwrap(), start);
     db.give(&id, &gain).await.unwrap();
     let before = db.load_character(&id).await.unwrap();
-    db.craft(&id, &stimpak.needs(false), &made).await.unwrap();
+    db.craft(&id, &stimpak.needs(false, false), &made).await.unwrap();
     let after = db.load_character(&id).await.unwrap();
-    for i in stimpak.needs(false) {
+    for i in stimpak.needs(false, false) {
         assert_eq!(have(&after, &i.need) + i.quantity, have(&before, &i.need), "{i:?}");
     }
     let count = |r: &fallout_core::CharacterRecord| have(r, &Need::Consumable(stimpak.item));
@@ -2142,4 +2143,85 @@ async fn specific_junk_goes_back_and_forth() {
     back.materials.insert(m("Cork"), 0);
     db.replace_character(&back).await.unwrap();
     assert_eq!(db.load_character(id).await.unwrap().materials, r.materials);
+}
+
+/// 5.4.0: with specific junk every recipe asks for the book's amounts by name.
+/// With JUNK_CSV set to a path it also writes the whole table there
+/// (docs/junk-recipes.csv).
+#[tokio::test]
+#[ignore]
+async fn recipes_ask_for_specific_junk() {
+    use fallout_core::crafting::{rarities, Ingredient, Need, Station};
+    use fallout_core::junk::Material;
+    use fallout_db::Gift;
+    let path = temp_copy("recipe_junk");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let recipes = db.load_recipes().await.unwrap();
+    let mut csv = String::from("recipe_id,workbench,category,recipe,book common,book uncommon,book rare,common materials,uncommon materials,rare materials,placeholder\n");
+    for r in &recipes {
+        for torso in [false, true] {
+            assert_eq!(rarities(&r.needs(torso, true)), rarities(&r.needs(torso, false)), "{} ({})", r.name, r.category);
+        }
+        let needs = r.needs(false, true);
+        assert!(!needs.iter().any(|i| matches!(i.need, Need::Material(_))));
+        let book = rarities(&needs);
+        if book == [0; 3] {
+            continue;
+        }
+        let of = |rarity: usize| {
+            let list: Vec<String> = needs
+                .iter()
+                .filter_map(|i| match i.need {
+                    Need::Specific(m) if m.rarity() == rarity => Some(format!("{} {}", i.quantity, m.name())),
+                    _ => None,
+                })
+                .collect();
+            list.join("; ")
+        };
+        let q = |t: &str| format!("\"{}\"", t.replace('"', "\"\""));
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{},{},{}\n",
+            r.id,
+            r.station.name(),
+            q(&r.category),
+            q(&r.name),
+            book[0],
+            book[1],
+            book[2],
+            q(&of(0)),
+            q(&of(1)),
+            q(&of(2)),
+            if r.specific.is_empty() { "yes" } else { "no" }
+        ));
+    }
+    if let Ok(to) = std::env::var("JUNK_CSV") {
+        std::fs::write(to, csv).unwrap();
+    }
+    // rows in the table replace the placeholder, for Ammosmith too
+    for recipe in [1, -1] {
+        sqlx::query("INSERT INTO recipe_materials VALUES (?1, 'Gold', 7), (?1, 'Not a material', 1)").bind(recipe).execute(db.pool()).await.unwrap();
+    }
+    let gold = vec![Ingredient { need: Need::Specific(Material::named("Gold").unwrap()), quantity: 7 }];
+    let changed = db.load_recipes().await.unwrap();
+    for recipe in [1, -1] {
+        assert_eq!(changed.iter().find(|r| r.id == recipe).unwrap().needs(false, true), gold);
+    }
+    // crafting takes them by name
+    let id = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted && !c.party.is_empty()).unwrap().id;
+    let party = db.load_character(&id).await.unwrap().party_id;
+    db.set_specific_junk(&party, true).await.unwrap();
+    let r = recipes.iter().find(|r| r.station == Station::Weapons && r.id > 0 && r.ingredients.is_empty() && r.complexity >= 5).unwrap();
+    let needs = r.needs(false, true);
+    let gain: Vec<Gift> = needs.iter().map(|i| if let Need::Specific(m) = i.need { Gift::Material(m, i.quantity) } else { unreachable!() }).collect();
+    // the right amounts of something else won't do
+    let steel = Material::named("Steel").unwrap();
+    let wrong: Vec<Ingredient> = vec![Ingredient { need: Need::Specific(steel), quantity: 99 }];
+    assert!(db.craft(&id, &wrong, &[]).await.is_err());
+    let before = db.load_character(&id).await.unwrap();
+    db.give(&id, &gain).await.unwrap();
+    assert_ne!(db.load_character(&id).await.unwrap().materials, before.materials);
+    db.craft(&id, &needs, &[]).await.unwrap();
+    let after = db.load_character(&id).await.unwrap();
+    assert_eq!((after.materials, after.junk), (before.materials, before.junk));
 }
