@@ -107,7 +107,10 @@ we are not locked into the current db schema. if there are improvments to be mad
         * consider dependency upgrade (see above)
 * 6.0 - expanded rules update 2
     * 6.0.0 - ui cleanup: every button that goes back a page or closes a window has inverted colors
-    * 6.1.0 and on - what a pass through all the books finds missing
+    * 6.1.0 - companions: the settler's guide's twelve, dogmeat's dog and its armor (docs/book-audit.md has the whole list)
+    * 6.2.0 - gm helpers: quest xp, what dead npcs leave behind, grouped npcs, traps and hazards
+    * 6.3.0 - on the road: journeys, camps, exposure, weather and terrain, the optional thirst rules
+    * 6.4.0 - gambling, mining, clinic services, ratings for places the party visits
 
 ## app flow
 

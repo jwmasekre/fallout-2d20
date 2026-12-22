@@ -458,7 +458,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         allies_clicked |= ui.button("companion / allies").on_hover_text("this character's companion and allies").clicked();
     };
     // three columns only when the buttons in them fit side by side
-    if crate::layout::columns_that_fit(ui, 380.0, 3) == 3 {
+    // (the middle one is wider with de-level)
+    let each = if r.level > 1 && r.xp < xp_for_level(r.level) { 480.0 } else { 380.0 };
+    if crate::layout::columns_that_fit(ui, each, 3) == 3 {
         ui.columns(3, |cols| {
             cols[0].label(v.party);
             centered_row(&mut cols[1], "xp_next", |ui| xp_ui(ui));

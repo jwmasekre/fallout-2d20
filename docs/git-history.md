@@ -814,3 +814,10 @@ $ git add -A
 $ git commit -m "docs: what the books have that the app doesn't"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 6.1.0 companions (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "6.1.0: companions"
+$ git push origin main
+(brought to your folder with a bundle)

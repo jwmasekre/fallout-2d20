@@ -310,3 +310,9 @@ Some need none. Check before crafting.
 - Gatling Plasma: the Wanderer's Guide p. 70 prints the Gatling Gun's recipes there by mistake
 - Legionary armor materials (New Vegas), T-60j, Biomechanical Bladed Tendrils, 12.7mm, .45-70 and Shotgun Receivers, Overcharged (Cattle Prod)
 - Wanderer's Guide p. 71 prints the wrong names for the Gauss Minigun's recipes; matched by order and perks
+
+## Companions (6.1.0): printed numbers that don't add up
+Entered with the number the rules give; the printed one is in brackets.
+- **Super Mutant Muscle** Long Pipe Rifle TN 7 (8). **Minuteman Ally** Laser Musket TN 8 (5).
+- **Brotherhood Squire and Field Scribe** Laser Pistol, and the **Eyebot Sentry's** Laser: the skill that fits the printed TN is Energy Weapons and Guns (Small Guns and Melee).
+- **Mutant Hound:** its Immune to Radiation describes poison and both resistances are 0; it's immune to both, like the core one. HP 6 is as printed (Body 6 + 1 would be 7).

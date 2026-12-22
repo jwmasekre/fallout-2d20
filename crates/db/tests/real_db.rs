@@ -2225,3 +2225,69 @@ async fn recipes_ask_for_specific_junk() {
     let after = db.load_character(&id).await.unwrap();
     assert_eq!((after.materials, after.junk), (before.materials, before.junk));
 }
+
+/// 6.1.0: every companion in the rules is in the codex, and a dog levels,
+/// learns and wears armor from its owner's inventory.
+#[tokio::test]
+#[ignore]
+async fn companions_and_their_armor() {
+    use fallout_core::companion;
+    use fallout_db::{NpcRole, PartyNpc};
+    let path = temp_copy("companions");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let codex = db.list_npcs().await.unwrap();
+    for k in &companion::KINDS {
+        let s = codex.iter().find(|s| s.name == k.name && s.keywords.iter().any(|w| w == "Companion")).unwrap_or_else(|| panic!("{}", k.name));
+        let d = db.npc_draft(s.kind, &s.id).await.unwrap();
+        assert_eq!((d.level, d.xp), (1, Some(10)), "{}", k.name);
+        assert!(!d.attacks.is_empty() && d.has_ability("Companion"), "{}", k.name);
+        // the printed target numbers follow from the attributes and skills
+        for a in &d.attacks {
+            assert_eq!(a.tn, d.attack_tn(a), "{} {}", k.name, a.name);
+        }
+    }
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted && !c.party.is_empty()).unwrap().id;
+    let r = db.load_character(&who).await.unwrap();
+    sqlx::query("DELETE FROM party_npcs WHERE owner_id = ?1").bind(&who).execute(db.pool()).await.unwrap();
+    sqlx::query("INSERT INTO character_perks (character_id, perk_id, rank) VALUES (?1, ?2, 1)").bind(&who).bind(companion::DOGMEAT).execute(db.pool()).await.unwrap();
+    sqlx::query("UPDATE characters SET level = 10 WHERE id = ?1").bind(&who).execute(db.pool()).await.unwrap();
+    let member = db.party_members(&r.party_id).await.unwrap().into_iter().find(|m| m.id == who).unwrap();
+    assert_eq!(member.companion_perks, [companion::DOGMEAT]);
+    let s = codex.iter().find(|s| s.name == "Dog, Hunting").unwrap();
+    let draft = db.npc_draft(s.kind, &s.id).await.unwrap();
+    let dog = PartyNpc::new(&r.party_id, draft, Some(s.name.clone()), NpcRole::Companion, Some(who.clone()));
+    let (dog, _) = db.add_party_npc(dog).await.unwrap();
+    assert!(dog.is_dog());
+    // level 10: 9 more HP, and two more dice on the bite
+    assert_eq!((dog.max_health(), dog.draft.attacks[0].damage, dog.perks_left()), (15, 4, 2));
+    // armor comes from the owner and goes back
+    let has = |r: &fallout_core::CharacterRecord, id: i64| r.apparel.iter().filter(|a| a.apparel_id == id).count();
+    assert!(db.dress_dog(&dog.id, 189).await.is_err());
+    for id in [186, 187, 189] {
+        db.add_apparel(&who, id).await.unwrap();
+    }
+    assert_eq!(db.dog_armor_of(&who).await.unwrap()[0].1, "Dog Helmet");
+    db.dress_dog(&dog.id, 186).await.unwrap();
+    db.dress_dog(&dog.id, 187).await.unwrap();
+    let dog = db.dress_dog(&dog.id, 189).await.unwrap();
+    assert_eq!((dog.armor_at("Head"), dog.armor_at("Left Hind Leg"), dog.armor.len()), ((2, 1), (3, 3), 2));
+    let r = db.load_character(&who).await.unwrap();
+    assert_eq!((has(&r, 186), has(&r, 187), has(&r, 189)), (0, 1, 0));
+    // saving anything else keeps what it wears; removing it gives it back
+    db.save_party_npc(&dog).await.unwrap();
+    assert_eq!(db.party_npc(&dog.id).await.unwrap().armor, dog.armor);
+    db.remove_party_npc(&dog.id).await.unwrap();
+    let r = db.load_character(&who).await.unwrap();
+    assert_eq!((has(&r, 186), has(&r, 187), has(&r, 189)), (1, 1, 1));
+    // the Grappling Gun has a long barrel of its own
+    let details = db.load_item_details().await.unwrap();
+    let long: Vec<(String, String)> = sqlx::query_as(
+        "SELECT m.name, m.effects FROM weapon_mod_available a JOIN weapon_mods m ON m.id = a.mod_id JOIN weapons w ON w.id = a.weapon_id WHERE w.name = 'Grappling Gun' AND m.name LIKE 'Long%'",
+    )
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(long, [("Long (Grappling Gun)".to_string(), "[\"Lose Inaccurate\"]".to_string())]);
+    assert!(!details.weapon_mod_slots.is_empty());
+}

@@ -621,3 +621,7 @@ what you see.
 ## Back and close buttons (6.0.0)
 - `widgets::inverted` for everything that goes back a page or closes a window: back, close, cancel, later, leave, the x's, main menu and exit. "keep" and "no" beside a delete question stay plain, and so do the small x's that take something off a list.
 - egui's own window x has no style, so `widgets::invert_close(ctx, shown.as_ref())` paints over it. Call it after `show` on any window with `.open(..)`, and look at it again after an egui upgrade.
+
+## Companions (6.1.0)
+- The roster offers "choose a dog / robot / someone" to characters with the perk and no companion. The armor counts by hit location in the encounter tracker (`PartyNpc::armor_at`) and shows in the stat block (`dressed`).
+- The sheet's three-column line needs more room when "de-level" is there: it was running off the right edge.

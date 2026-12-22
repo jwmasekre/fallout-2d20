@@ -145,3 +145,6 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - The books give only amounts by rarity. `ROWS` guesses which materials from the workbench, category and name (first match counts) and shares the book's amounts out over them. They are placeholders.
 - `Recipe::specific` (from `recipe_materials`) replaces the placeholder for one recipe. `needs(torso, specific)` and `repair_needs(station, rarity, specific)` give `Need::Specific` instead of `Need::Material`.
 - Super Duper gives back half of each rarity, from the materials used.
+
+## Companions (6.1.0): `companion.rs`
+- `KINDS`: which companions each perk gives and the origins they're for. "Wastelander" is taken as survivors, Minutemen, NCR, tribals, couriers, the Three Families, Followers and Vipers. The others can still be picked.

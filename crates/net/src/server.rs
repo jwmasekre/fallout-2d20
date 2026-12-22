@@ -915,7 +915,7 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
             luck: n.luck_points,
             injuries: n.injuries.clone(),
             notes: n.notes.clone(),
-            draft: n.draft.clone(),
+            draft: n.dressed(),
         });
     }
     let offers = {

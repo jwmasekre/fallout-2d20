@@ -61,6 +61,11 @@ it fills in that character's target numbers and weapons.
 what they know and what they're short of, then craft: the app rolls the test
 (or takes the table's result), uses up the materials and adds the item.
 
+**Companions** (companion / allies on a sheet, or manage campaign, party NPCs):
+a character with Dogmeat, Hired Help or Robot Wrangler picks a companion, which
+levels with them and takes perks of its own. A dog can wear the dog armor its
+owner carries.
+
 **Specific junk** (manage campaign, the junk switch): instead of common,
 uncommon and rare, the sheet lists steel, screws, circuitry and so on, and
 junk items break down into them. Junk from before the switch stays generic,

@@ -310,3 +310,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Specific junk in recipes (5.4.0): migration 0068
 - `recipe_materials` (recipe id, material name, quantity) is empty: recipes without rows use the placeholders. Ammosmith recipes have the ammunition's id below zero, so there is no foreign key.
 - `docs/junk-recipes.csv` lists every recipe with its materials. Write it again with `JUNK_CSV=<path>` and the ignored test `recipes_ask_for_specific_junk`. To put corrections in: a new migration that fills `recipe_materials` from the corrected file.
+
+## Companions (6.1.0): migration 0069
+- Thirteen codex NPCs at level 1 with the Companion keyword. A party's copy grows with `level_companion_to`: a trained dog's bite too, and a super mutant's Barbarian with Strength.
+- `party_npcs.armor` is JSON with the numbers each piece had when it was put on. `dress_dog` and `undress_dog` move pieces between the owner's inventory and the dog; removing the dog gives them back.
+- The dog armor has its whole names now (it was Helmet, Light, Medium, Heavy).

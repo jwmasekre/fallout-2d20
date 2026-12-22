@@ -49,7 +49,7 @@ pub use catalog::{
 };
 pub use conditions::{addictions_by_type, AddictionType, Conditions, Disease};
 pub use robots::{parse_perks, RobotPart, RobotPlating};
-pub use party_npcs::{NpcRole, PartyMember, PartyNpc, Reputation, DEFAULT_REPUTATION, REPUTATION_RANKS};
+pub use party_npcs::{DogArmor, NpcRole, PartyMember, PartyNpc, Reputation, DEFAULT_REPUTATION, REPUTATION_RANKS};
 pub use npc_templates::{ability_text, legendary_text, LegendaryAbility, Promotion, Template};
 pub use npc_edit::{export_npcs, parse_npc_file, skill_attribute, Budgets, Derived, NpcDraft, CUSTOM_BOOK, SPECIAL_NAMES};
 pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAttack, NpcBlock, NpcKind, NpcStats, NpcSummary, IMMUNE, SKILL_COLUMNS};

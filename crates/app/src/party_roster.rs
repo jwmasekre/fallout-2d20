@@ -15,6 +15,7 @@ use crate::npc_builder::{Builder, BuilderAction};
 use crate::npc_page::block_ui;
 use crate::scale::px;
 use crate::widgets::header;
+use fallout_core::companion;
 use fallout_db::{
     Db, NamedText, NpcRole, NpcSummary, PartyMember, PartyNpc, Reputation, DEFAULT_REPUTATION,
     REPUTATION_RANKS, SKILL_COLUMNS, SPECIAL_NAMES,
@@ -56,6 +57,9 @@ enum Op {
     Edit(usize),
     Character(usize),
     SyncLevel(usize),
+    /// Dog armor on or off: (NPC id, apparel id).
+    Dress(String, i64),
+    Undress(String, i64),
 }
 
 pub struct Roster {
@@ -67,6 +71,8 @@ pub struct Roster {
     members: Vec<PartyMember>,
     reputation: HashMap<String, Vec<Reputation>>,
     companion_perks: Vec<NamedText>,
+    /// The dog armor each dog's owner carries, by NPC id.
+    dog_armor: HashMap<String, Vec<(i64, String)>>,
     codex: Vec<NpcSummary>,
     open: HashMap<String, HashSet<Panel>>,
     // the add form
@@ -98,6 +104,7 @@ impl Roster {
             members: Vec::new(),
             reputation: HashMap::new(),
             companion_perks: Vec::new(),
+            dog_armor: HashMap::new(),
             codex: Vec::new(),
             open: HashMap::new(),
             search: String::new(),
@@ -138,10 +145,17 @@ impl Roster {
             for n in &npcs {
                 reputation.insert(n.id.clone(), db.npc_reputation(&n.id).await?);
             }
-            Ok::<_, fallout_db::DbError>((npcs, members, reputation))
+            let mut armor = HashMap::new();
+            for n in npcs.iter().filter(|n| n.is_dog()) {
+                if let Some(owner) = &n.owner_id {
+                    armor.insert(n.id.clone(), db.dog_armor_of(owner).await?);
+                }
+            }
+            Ok::<_, fallout_db::DbError>((npcs, members, reputation, armor))
         });
         match result {
-            Ok((npcs, members, reputation)) => {
+            Ok((npcs, members, reputation, armor)) => {
+                self.dog_armor = armor;
                 self.npcs = npcs;
                 self.members = members;
                 self.reputation = reputation;
@@ -181,6 +195,7 @@ impl Roster {
         if let Some((ok, text)) = &self.message {
             ui.colored_label(if *ok { OK } else { WARN }, text.as_str());
         }
+        self.recruit_ui(ui, runtime, db);
         self.add_form(ui, runtime, db);
         ui.separator();
         let mut ops: Vec<Op> = Vec::new();
@@ -200,6 +215,52 @@ impl Roster {
         }
         self.apply(ops, runtime, db);
         false
+    }
+
+    /// A companion for whoever has a perk that gives one and none yet.
+    fn recruit_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        let mut chosen: Option<(String, &'static str)> = None;
+        for m in &self.members {
+            if self.owner.as_ref().is_some_and(|o| *o != m.id) || m.companion_perks.is_empty() {
+                continue;
+            }
+            if self.npcs.iter().any(|n| n.role == NpcRole::Companion && n.owner_id.as_deref() == Some(m.id.as_str())) {
+                continue;
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(format!("{} can have a companion:", m.name)).strong());
+                for perk in &m.companion_perks {
+                    let label = match *perk {
+                        companion::DOGMEAT => "choose a dog (Dogmeat)",
+                        companion::ROBOT_WRANGLER => "choose a robot (Robot Wrangler)",
+                        _ => "choose someone (Hired Help)",
+                    };
+                    ui.menu_button(label, |ui| {
+                        let mut pick = |ui: &mut egui::Ui, suits: bool| {
+                            for k in companion::of_perk(*perk).filter(|k| k.suits(m.origin) == suits) {
+                                if ui.button(k.name).clicked() {
+                                    chosen = Some((m.id.clone(), k.name));
+                                    ui.close_menu();
+                                }
+                            }
+                        };
+                        pick(ui, true);
+                        if companion::of_perk(*perk).any(|k| !k.suits(m.origin)) {
+                            ui.separator();
+                            ui.weak("in the book for other origins");
+                            pick(ui, false);
+                        }
+                    });
+                }
+            });
+        }
+        if let Some((owner, name)) = chosen {
+            let found = self.codex.iter().find(|s| s.name == name && s.keywords.iter().any(|k| k == "Companion")).cloned();
+            match found {
+                Some(s) => self.add_npc(runtime, db, &s, NpcRole::Companion, Some(owner)),
+                None => self.say(false, format!("{name} isn't in the codex")),
+            }
+        }
     }
 
     fn add_form(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
@@ -263,12 +324,16 @@ impl Roster {
 
     fn add(&mut self, runtime: &Runtime, db: &Db) {
         let Some(s) = self.pick.and_then(|i| self.codex.get(i)).cloned() else { return };
+        let owner = if self.role == NpcRole::Npc { None } else { self.add_owner.clone() };
+        self.add_npc(runtime, db, &s, self.role, owner);
+    }
+
+    fn add_npc(&mut self, runtime: &Runtime, db: &Db, s: &NpcSummary, role: NpcRole, owner: Option<String>) {
         let draft = match runtime.block_on(db.npc_draft(s.kind, &s.id)) {
             Ok(d) => d,
             Err(e) => return self.say(false, format!("couldn't load {}: {e}", s.name)),
         };
-        let owner = if self.role == NpcRole::Npc { None } else { self.add_owner.clone() };
-        let npc = PartyNpc::new(&self.party_id, draft, Some(s.name.clone()), self.role, owner);
+        let npc = PartyNpc::new(&self.party_id, draft, Some(s.name.clone()), role, owner);
         match runtime.block_on(db.add_party_npc(npc)) {
             Ok((npc, notes)) => {
                 let mut text = format!("added {} as a {}", npc.name(), npc.role.label());
@@ -406,6 +471,9 @@ impl Roster {
                 ops.push(Op::Save(Box::new(changed)));
             }
         });
+        if npc.is_dog() && npc.owner_id.is_some() {
+            self.armor_ui(ui, &npc, ops);
+        }
         // line three: panels and buttons
         ui.horizontal_wrapped(|ui| {
             let mut panels = vec![Panel::Block, Panel::Reputation, Panel::Notes];
@@ -471,8 +539,42 @@ impl Roster {
         if open.contains(&Panel::Block) {
             ui.separator();
             let book = npc.source.clone().map(|s| format!("party copy of {s}")).unwrap_or_else(|| "party copy".into());
-            block_ui(ui, &npc.draft.to_block(&book));
+            block_ui(ui, &npc.dressed().to_block(&book));
         }
+    }
+
+    /// What a dog wears, from its owner's inventory.
+    fn armor_ui(&self, ui: &mut egui::Ui, npc: &PartyNpc, ops: &mut Vec<Op>) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("wears");
+            if npc.armor.is_empty() {
+                ui.weak("nothing");
+            }
+            for a in &npc.armor {
+                let tip = format!(
+                    "+{} physical and +{} energy resistance, {}; click to take it off",
+                    a.physical,
+                    a.energy,
+                    if a.head { "head" } else { "torso and legs" }
+                );
+                if ui.small_button(format!("{} x", a.name)).on_hover_text(tip).clicked() {
+                    ops.push(Op::Undress(npc.id.clone(), a.id));
+                }
+            }
+            let carried = self.dog_armor.get(&npc.id).map(Vec::as_slice).unwrap_or_default();
+            if carried.is_empty() {
+                ui.weak("(its owner carries no other dog armor)");
+            } else {
+                ui.menu_button("put on", |ui| {
+                    for (id, name) in carried {
+                        if ui.button(name).clicked() {
+                            ops.push(Op::Dress(npc.id.clone(), *id));
+                            ui.close_menu();
+                        }
+                    }
+                });
+            }
+        });
     }
 
     fn reputation_panel(&mut self, ui: &mut egui::Ui, npc: &PartyNpc, ops: &mut Vec<Op>) {
@@ -534,7 +636,16 @@ impl Roster {
         let npc = self.npcs[i].clone();
         let id = npc.id.clone();
         let owner_level = npc.owner_id.as_deref().and_then(|o| self.member_level(o));
-        ui.label(header(ui, "COMPANION"));
+        ui.horizontal(|ui| {
+            ui.label(header(ui, "COMPANION"));
+            ui.label("name");
+            let mut name = npc.draft.name.clone();
+            if ui.add(egui::TextEdit::singleline(&mut name).id_salt(("companion_name", &id)).desired_width(px(ui, 200.0))).changed() {
+                let mut changed = npc.clone();
+                changed.draft.name = name;
+                ops.push(Op::Save(Box::new(changed)));
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("level {}", npc.draft.level));
             match owner_level {
@@ -602,7 +713,7 @@ impl Roster {
                 let available: Vec<&NamedText> = self
                     .companion_perks
                     .iter()
-                    .filter(|p| !npc.companion_perks.iter().any(|t| Some(t) == p.name.as_ref()))
+                    .filter(|p| !p.name.as_deref().is_some_and(|name| npc.companion_perks.iter().any(|t| t == name) || npc.draft.has_ability(name)))
                     .collect();
                 let pick = self.perk_pick.entry(id.clone()).or_insert(0);
                 if *pick >= available.len() {
@@ -657,8 +768,25 @@ impl Roster {
                     }
                     r
                 }
+                Op::Dress(..) | Op::Undress(..) => {
+                    reload = true;
+                    let r = match &op {
+                        Op::Dress(id, piece) => runtime.block_on(db.dress_dog(id, *piece)),
+                        Op::Undress(id, piece) => runtime.block_on(db.undress_dog(id, *piece)),
+                        _ => unreachable!(),
+                    };
+                    r.map(|npc| {
+                        // the owner's inventory changed
+                        if let Some(owner) = &npc.owner_id {
+                            fallout_net::mark_changed(owner);
+                        }
+                    })
+                }
                 Op::Remove(id) => {
                     reload = true;
+                    if let Some(owner) = self.npcs.iter().find(|n| n.id == id && !n.armor.is_empty()).and_then(|n| n.owner_id.as_ref()) {
+                        fallout_net::mark_changed(owner);
+                    }
                     runtime.block_on(db.remove_party_npc(&id))
                 }
                 Op::Swap(a, b) => {

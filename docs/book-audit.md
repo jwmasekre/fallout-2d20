@@ -6,7 +6,7 @@ Books: Core, GM's Toolkit, Settler's Guide, Wanderer's Guide, Winter of Atom, Ne
 
 ## Complete
 
-Origins, backgrounds, perks and companion perks; NPCs and creatures other than the companions below; weapons, ammunition, armor, mods, chems, food, magazines and recipes, New Vegas' unique loot included (one book is missing, below); vehicles; settlements; faction and settlement reputation; scavenging places and loot tables; encounter tables other than the ones below; extended tests and variable initiative.
+Origins, backgrounds, perks and companion perks; NPCs and creatures; weapons, ammunition, armor, mods, chems, food, magazines and recipes, New Vegas' unique loot included (one book is missing, below); vehicles; settlements; faction and settlement reputation; scavenging places and loot tables; encounter tables other than the ones below; extended tests and variable initiative.
 
 The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adventure p. 59-60) are shorter versions of the core ones.
 
@@ -31,15 +31,13 @@ The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adve
 
 ## Missing data
 
-- **Companions**, Settler's 64-75: twelve level 1 stat blocks (mongrel, junkyard and hunting dogs, mutant hound, eyebot sentry, Mister Handy valet, protectron bodyguard, super mutant muscle, Brotherhood squire and field scribe, hired gun, Minuteman ally). Hired Help and Robot Wrangler give one of these.
-- **Dogmeat's dog**, Core 63: the perk is there, its stat block isn't. The four pieces of dog armor (Core 123) are in the database, named only Helmet, Light, Medium and Heavy, and nothing can wear them.
 - **Camping items**, Royal Flush 21: tent, bedroll, portable stove, camouflage kit, drip purifier, critter traps, camping kit, critter meat.
 - **Camping visitors**, Royal Flush 22: its own d20 table. The app has Winter of Atom's.
 - **Legion Slave Ledger**, New Vegas 35.
 
-## Wrong
+## Done since
 
-- **Grappling Gun**, Winter of Atom 98: its Long barrel removes Inaccurate. The app links it to the small guns' Long, which adds range.
+- 6.1.0: the twelve companions (Settler's 64-75), Dogmeat's dog (Core 63), dog armor that a dog can wear, and the Grappling Gun's Long barrel (Winter of Atom 98), which now removes Inaccurate.
 
 ## Left out on purpose
 

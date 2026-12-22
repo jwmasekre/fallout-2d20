@@ -541,6 +541,17 @@ impl Tracker {
             _ => by_loc(&d.phys_loc).or(d.phys_dr),
         }
         .unwrap_or(0);
+        // a dog's armor
+        let (physical, energy) = self.party_npc(c).map(|n| n.armor_at(location)).unwrap_or_default();
+        let v = if v >= IMMUNE {
+            v
+        } else {
+            v + match dtype {
+                "En" => energy,
+                "Rad" | "Poi" => 0,
+                _ => physical,
+            }
+        };
         (v, v >= IMMUNE)
     }
 
@@ -1157,7 +1168,10 @@ impl Tracker {
                 Source::PartyNpc(_) => "party NPC",
                 _ => "in this fight",
             };
-            block_ui(ui, &d.to_block(book));
+            match self.party_npc(c) {
+                Some(n) => block_ui(ui, &n.dressed().to_block(book)),
+                None => block_ui(ui, &d.to_block(book)),
+            }
         }
     }
 
