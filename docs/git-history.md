@@ -821,3 +821,10 @@ $ git add -A
 $ git commit -m "6.1.0: companions"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 6.2.0 GM helpers (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "6.2.0: gm helpers"
+$ git push origin main
+(brought to your folder with a bundle)

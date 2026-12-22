@@ -119,6 +119,8 @@ enum Ask {
     Inhabitants(usize),
     Obstacle(usize),
     Hazard(usize),
+    /// One of the books' traps and hazards.
+    Listed(usize),
     Hurt(usize),
     AddNpc(usize, usize),
     Fight(usize),
@@ -498,6 +500,9 @@ impl PlacesTab {
             }
             if let Some(i) = add(ui, "add_hazard", "+ hazard", HAZARDS.iter().map(|r| r.0).collect()) {
                 *ask = Some(Ask::Hazard(i));
+            }
+            if let Some(i) = add(ui, "add_listed", "+ from the books", fallout_core::hazards::HAZARDS.iter().map(|h| h.name).collect()) {
+                *ask = Some(Ask::Listed(i));
             }
         });
         let party = party_size(members);
@@ -1022,6 +1027,11 @@ impl PlacesTab {
                 let l = self.open.as_mut()?;
                 let p = Self::hazard(which, l.level);
                 l.problems.push(p);
+            }
+            Ask::Listed(which) => {
+                let h = &fallout_core::hazards::HAZARDS[which];
+                let p = Problem { kind: "hazard".into(), title: h.name.into(), text: h.summary(), dice: h.dice as u32, ..Default::default() };
+                self.open.as_mut()?.problems.push(p);
             }
             Ask::Hurt(i) => {
                 let l = self.open.as_ref()?;

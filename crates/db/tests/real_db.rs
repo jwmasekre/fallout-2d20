@@ -1148,6 +1148,31 @@ async fn encounters_combatants_and_ranges() {
     assert_eq!(db.encounter(&enc.id).await.unwrap(), enc);
     db.remove_combatant(&enc, &list[1].id).await.unwrap();
     assert!(db.ranges(&enc.id).await.unwrap().pairs.is_empty());
+    // a group carries on when its leader is gone (6.2.0)
+    let of = |list: &[Combatant], id: &str| fallout_db::group_of(list, id);
+    let mut made = Vec::new();
+    for k in 0..3 {
+        let mut n = Combatant::for_npc(&enc.id, r1.draft.clone().unwrap(), &format!("Gang {k}"));
+        if let Some(first) = made.first() {
+            (n.follows, n.grouped) = (Some(String::clone(first)), true);
+        }
+        n.searched = k == 1;
+        n.rewarded = k == 2;
+        db.save_combatant(&n).await.unwrap();
+        made.push(n.id);
+    }
+    let list = db.combatants(&enc.id).await.unwrap();
+    assert_eq!(of(&list, &made[2]), made);
+    assert_eq!(of(&list, &list[0].id).len(), 1);
+    assert_eq!(list.iter().filter(|c| c.searched || c.rewarded).count(), 2);
+    enc.current = Some(made[0].clone());
+    enc.haul = serde_json::json!([{"table": "Gang 0", "steps": [], "items": []}]);
+    db.save_encounter(&enc).await.unwrap();
+    db.remove_combatant(&enc, &made[0]).await.unwrap();
+    let list = db.combatants(&enc.id).await.unwrap();
+    assert_eq!(of(&list, &made[2]), made[1..]);
+    let after = db.encounter(&enc.id).await.unwrap();
+    assert_eq!((after.current.as_ref(), after.haul), (Some(&made[1]), enc.haul.clone()));
     // character injuries
     let mut inj = [0i64; fallout_core::INJURY_SLOTS];
     inj[3] = 2;

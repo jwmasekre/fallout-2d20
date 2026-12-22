@@ -625,3 +625,8 @@ what you see.
 ## Companions (6.1.0)
 - The roster offers "choose a dog / robot / someone" to characters with the perk and no companion. The armor counts by hit location in the encounter tracker (`PartyNpc::armor_at`) and shows in the stat block (`dressed`).
 - The sheet's three-column line needs more room when "de-level" is there: it was running off the right edge.
+
+## GM helpers (6.2.0)
+- `aftermath.rs` (part of the encounter tracker): "after the fight" takes the place of damage and turn on the right. It holds the XP, the bodies and the finds. `leavings.rs` (part of the loot page) fills the finds and uses the loot page's own list to hand them out. The ignored test `every_body_can_be_searched` prints which inventory lines stay plain text (`SHOW=1` prints everything).
+- A group's turn goes on as long as one of its members stands, even when the one it's listed under is down (`first_in`, `standing`).
+- `hazards_page::HazardList` is shown in GM tools and under DAMAGE, where a roll fills in the damage, type and piercing.

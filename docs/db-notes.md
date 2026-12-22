@@ -315,3 +315,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - Thirteen codex NPCs at level 1 with the Companion keyword. A party's copy grows with `level_companion_to`: a trained dog's bite too, and a super mutant's Barbarian with Strength.
 - `party_npcs.armor` is JSON with the numbers each piece had when it was put on. `dress_dog` and `undress_dog` move pieces between the owner's inventory and the dog; removing the dog gives them back.
 - The dog armor has its whole names now (it was Helmet, Light, Medium, Heavy).
+
+## After the fight (6.2.0): migration 0070
+- `combat_combatants.grouped`: acts as one with the combatant it `follows`. Without it, following still means a companion or a vehicle on its leader's turn. `group_of` lists a group, its leader first. `remove_combatant` puts the next member in charge when the leader is taken out of the fight.
+- `searched` and `rewarded`: the body has been searched, the XP given out. `combat_encounters.haul` keeps the finds as json, the same shape as a scavenging place's.

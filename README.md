@@ -82,6 +82,13 @@ A party can keep its own (manage campaign, vehicles), owned together or by one
 character: fuel and trips, repairs, mods and a trunk. What happens to it in a
 fight stays with it, and players in a hosted game can look it over.
 
+**After a fight** (an encounter, "after the fight"): XP for the NPCs that were
+beaten, and what's on the bodies: caps, gear, ammunition, junk, and what
+butchering or salvaging brings, to give to a character. Two to five of the same
+NPC can act as a group. "for..." beside the xp box gives the XP of a quest or a
+challenge at the party's level, and "traps and hazards" (gm tools, or an
+encounter's damage) lists the books' traps with their damage to roll.
+
 **Random encounters** (manage campaign): the books' encounter tables, and
 Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
 pick a result, settle who turns up and how many with the difficulty in view,

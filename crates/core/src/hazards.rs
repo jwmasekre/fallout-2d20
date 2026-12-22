@@ -1,0 +1,179 @@
+//! Traps and hazards (6.2.0), in the app's own words with the page to read
+//! more on: what sets them off, the test to spot or avoid them, and the
+//! damage they do.
+
+use crate::combat::roll_combat_dice_detail;
+use crate::Rng;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Sort {
+    Trap,
+    /// Something lying around that goes off.
+    Object,
+    Hazard,
+    Winter,
+}
+
+impl Sort {
+    pub const ALL: [Sort; 4] = [Sort::Trap, Sort::Object, Sort::Hazard, Sort::Winter];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Sort::Trap => "traps",
+            Sort::Object => "dangerous objects",
+            Sort::Hazard => "hazards",
+            Sort::Winter => "winter hazards",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hazard {
+    pub sort: Sort,
+    pub name: &'static str,
+    /// What sets it off; empty when it's simply there.
+    pub trigger: &'static str,
+    /// The test to spot or get past it.
+    pub test: &'static str,
+    /// Combat dice; 0 when it does none by itself.
+    pub dice: i64,
+    /// "Stun", "Piercing"...
+    pub effects: &'static str,
+    /// Ph, En, Rad or Poi
+    pub dtype: &'static str,
+    /// It hits everyone in the zone.
+    pub zone: bool,
+    pub note: &'static str,
+    /// `sourcebooks.id`
+    pub book: i64,
+    pub page: i64,
+}
+
+const SETTLERS: i64 = 3;
+const CORE: i64 = 1;
+const ATOM: i64 = 5;
+
+const fn h(sort: Sort, name: &'static str, trigger: &'static str, test: &'static str, damage: (i64, &'static str, &'static str), zone: bool, note: &'static str) -> Hazard {
+    let (book, page) = match sort {
+        Sort::Trap => (SETTLERS, 189),
+        Sort::Winter => (ATOM, 28),
+        _ => (CORE, 39),
+    };
+    Hazard { sort, name, trigger, test, dice: damage.0, effects: damage.1, dtype: damage.2, zone, note, book, page }
+}
+
+const SPOT: &str = "spot: difficulty 2";
+const DODGE: &str = "AGI + Athletics, difficulty 2";
+const SPOT_PER: &str = "PER + Survival, difficulty 2";
+
+pub const HAZARDS: &[Hazard] = &[
+    h(Sort::Trap, "Tesla arc", "tripwire or pressure plate", SPOT, (5, "Stun", "En"), true, ""),
+    h(Sort::Trap, "Flamethrower", "tripwire or pressure plate", SPOT, (4, "Persistent", "En"), true, ""),
+    h(Sort::Trap, "Spike trap", "pressure plate", SPOT, (4, "", "Ph"), true, ""),
+    h(Sort::Trap, "Trapdoor", "varies", "spot: varies", (0, "", "Ph"), false, "harmless by itself: it leads to a fall or another trap"),
+    h(Sort::Trap, "Spring trap", "pressure plate", SPOT, (2, "", "Ph"), false, ""),
+    h(Sort::Trap, "Grenade bouquet", "tripwire", SPOT, (6, "Blast", "Ph"), false, "for each grenade, three at most"),
+    h(Sort::Trap, "Radiation emitter", "proximity", SPOT, (3, "", "Rad"), true, ""),
+    h(Sort::Trap, "Jury-rigged guns", "tripwire or tension", SPOT, (0, "", "Ph"), false, "one successful attack with the gun that was used"),
+    h(Sort::Trap, "Clapping cymbal monkey", "proximity", SPOT, (0, "", "Ph"), true, "stay near it for more than a round and it makes a noise heard as far as Medium range"),
+    h(Sort::Object, "Frag mine", "coming within Reach", DODGE, (6, "", "Ph"), true, ""),
+    h(Sort::Object, "Flammable gas", "a spark, or a complication", DODGE, (4, "Persistent", "En"), false, ""),
+    h(Sort::Object, "Rigged grenades", "tripwire", SPOT_PER, (6, "", "Ph"), true, ""),
+    h(Sort::Object, "Rigged shotgun", "pressure plate", DODGE, (6, "Vicious", "Ph"), false, ""),
+    h(Sort::Object, "Sentry turret", "its sensors", "PER + Survival, difficulty 3", (0, "", "Ph"), false, "attacks whoever is nearest each turn: add a turret to the fight"),
+    h(Sort::Hazard, "Falling debris", "", "", (3, "", "Ph"), false, ""),
+    h(Sort::Hazard, "Falling", "", "", (3, "Stun", "Ph"), false, "for each zone fallen"),
+    h(Sort::Hazard, "Open flame", "", "", (2, "", "En"), false, ""),
+    h(Sort::Hazard, "Raging fire", "", "", (3, "Persistent", "En"), false, ""),
+    h(Sort::Hazard, "Electrical discharge", "", "", (3, "Stun", "En"), false, ""),
+    h(Sort::Hazard, "Toxic spill", "", "", (2, "", "Poi"), false, ""),
+    h(Sort::Hazard, "Immersed in toxins", "", "", (3, "Persistent", "Poi"), false, ""),
+    h(Sort::Hazard, "Irradiated water", "", "", (2, "Persistent", "Rad"), false, ""),
+    h(Sort::Hazard, "Irradiated air", "", "", (2, "Piercing", "Rad"), false, ""),
+    h(Sort::Hazard, "Radioactive waste", "", "", (5, "", "Rad"), false, "for being near it"),
+    h(Sort::Winter, "Icicles", "", "", (3, "Piercing", "Ph"), false, ""),
+    h(Sort::Winter, "Irradiated snow", "", "", (2, "Vicious", "Rad"), false, ""),
+    h(Sort::Winter, "Snowslide", "", "", (2, "Stun", "Ph"), false, ""),
+    h(Sort::Winter, "Poisonous plants", "", "", (2, "Persistent", "Poi"), false, ""),
+    h(Sort::Winter, "Rad beacon", "", SPOT_PER, (4, "Persistent", "Rad"), false, ""),
+    h(Sort::Winter, "Anti-rad dissembler", "", SPOT_PER, (4, "Vicious", "En"), false, "6 CD to anyone suffering from radiation"),
+    h(Sort::Winter, "Chemical dispersal unit", "pressure plate", SPOT_PER, (4, "Persistent", "Poi"), false, ""),
+    h(Sort::Winter, "Spike pit", "a false covering", DODGE, (4, "Vicious", "Ph"), false, ""),
+];
+
+/// What makes a trap harder to spot (Settler's Guide p. 189).
+pub const HARDER_TO_SPOT: &str = "Harder to spot: +1 or +2 in poor light, +1 camouflaged, +1 or +2 hidden. In pitch darkness it can't be seen at all without a light or night vision.";
+
+impl Hazard {
+    pub fn type_name(&self) -> &'static str {
+        match self.dtype {
+            "En" => "Energy",
+            "Rad" => "Radiation",
+            "Poi" => "Poison",
+            _ => "Physical",
+        }
+    }
+
+    /// "4 CD Persistent Energy", or "" when it does no damage itself.
+    pub fn damage(&self) -> String {
+        if self.dice == 0 {
+            return String::new();
+        }
+        let effects = if self.effects.is_empty() { String::new() } else { format!("{} ", self.effects) };
+        format!("{} CD {effects}{}", self.dice, self.type_name())
+    }
+
+    /// One line for a place's notes.
+    pub fn summary(&self) -> String {
+        let trigger = if self.trigger.is_empty() { String::new() } else { format!("Set off by: {}", self.trigger) };
+        let zone = if self.zone && self.dice > 0 { "everyone in the zone" } else { "" };
+        let parts = [trigger.as_str(), self.test, &self.damage(), zone, self.note].iter().filter(|p| !p.is_empty()).map(|p| p.to_string()).collect::<Vec<_>>();
+        parts.join("; ")
+    }
+
+    /// The damage of going off once. Vicious adds one for each Effect.
+    pub fn roll(&self, rng: &mut Rng, dice: i64) -> Strike {
+        let (total, effects) = roll_combat_dice_detail(rng, dice);
+        let vicious = if self.effects == "Vicious" { effects } else { 0 };
+        // Piercing on its own ignores one point of DR per Effect
+        let piercing = if self.effects == "Piercing" { effects } else { 0 };
+        Strike { damage: total + vicious, effects, piercing }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Strike {
+    pub damage: i64,
+    pub effects: i64,
+    pub piercing: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_well() {
+        let find = |n: &str| HAZARDS.iter().find(|h| h.name == n).unwrap();
+        assert_eq!(find("Flamethrower").damage(), "4 CD Persistent Energy");
+        assert_eq!(find("Trapdoor").damage(), "");
+        assert_eq!(find("Spike trap").summary(), "Set off by: pressure plate; spot: difficulty 2; 4 CD Physical; everyone in the zone");
+        let mut names: Vec<_> = HAZARDS.iter().map(|h| h.name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), HAZARDS.len());
+    }
+
+    #[test]
+    fn vicious_and_piercing() {
+        let mut rng = Rng::new(3);
+        let pit = HAZARDS.iter().find(|h| h.name == "Spike pit").unwrap();
+        let ice = HAZARDS.iter().find(|h| h.name == "Icicles").unwrap();
+        for _ in 0..200 {
+            let s = pit.roll(&mut rng, 4);
+            assert!(s.damage >= 2 * s.effects && s.piercing == 0);
+            let s = ice.roll(&mut rng, 3);
+            assert_eq!(s.piercing, s.effects);
+        }
+    }
+}

@@ -148,3 +148,8 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 
 ## Companions (6.1.0): `companion.rs`
 - `KINDS`: which companions each perk gives and the origins they're for. "Wastelander" is taken as survivors, Minutemen, NCR, tribals, couriers, the Three Families, Followers and Vipers. The others can still be picked.
+
+## GM helpers (6.2.0): `rewards.rs`, `leavings.rs`, `hazards.rs`
+- `rewards`: XP for quests and challenges by level. The book prints 1640 for a major quest at level 11; every other row is double the minor one, so it's 2640 here.
+- `leavings` reads stat blocks: `line` for an inventory line ("10+5CD .38 Ammo", "Leather Leg x2", "Wealth 2"), `yields` for a sentence ("This yields 2CD portions of angler meat with..."), and `exact`, `within`, `ammo` and `armor` to find the app's own item. `plain` holds the other names the books use for the same thing; add to it when something isn't recognized.
+- `hazards`: every trap, dangerous object, hazard and winter hazard in our own words with the page. `roll` counts Vicious into the damage and Piercing as DR ignored. Meant for the journeys of 6.3.0 too.

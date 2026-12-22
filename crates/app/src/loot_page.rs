@@ -2,6 +2,9 @@
 //! chance, searchable for where something turns up. A roll (3.4.0) lands in
 //! the list of what was found, to give to a character.
 
+#[path = "leavings.rs"]
+pub(crate) mod leavings;
+
 use std::collections::HashMap;
 
 use eframe::egui;

@@ -20,11 +20,6 @@ The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adve
 | **Optional thirst**: three states and the dehydration table | Royal Flush 42-43 | the core rules only |
 | **Weather and terrain**: winter conditions and terrain, travel speed by terrain, forests to ruins, fires, quicksand, avalanches, sandstorms | Toolkit 9-14; Winter of Atom 27-28 | the desert conditions table only |
 | **Gambling**: stakes, risk, the test, winnings; blackjack, caravan, craps, roulette, poker | New Vegas 14-15; Royal Flush 44-47 | nothing |
-| **Traps**: ten kinds with spotting, trigger and damage; Home Defense crafts them | Settler's 189 | one line in the rules sidebar |
-| **Dangerous objects and hazards**: the example tables | Core 39; Winter of Atom 28-29 | the fall only |
-| **Grouped NPCs**: 2-5 identical ones taking one turn | Core 335; Winter of Atom 46 | nothing (minions exist as an NPC type) |
-| **What NPCs leave behind**: caps by Wealth, ammunition, junk | Core 335 | read by hand from the stat block |
-| **Quest and challenge XP** by level | Core 329 | xp is typed in |
 | **Mining**: the ore table and smelting | Wanderer's 94 | the materials exist; the ore doesn't |
 | **Settlement values** 0-5 for outlook, defenses and water, for places the party visits | Royal Flush 48 | reputation only |
 | **Clinic services**: healing, rads and addiction, with prices | Settler's 50 | the building only |
@@ -38,6 +33,7 @@ The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adve
 ## Done since
 
 - 6.1.0: the twelve companions (Settler's 64-75), Dogmeat's dog (Core 63), dog armor that a dog can wear, and the Grappling Gun's Long barrel (Winter of Atom 98), which now removes Inaccurate.
+- 6.2.0: quest and challenge XP (Core 329), what beaten NPCs leave behind (Core 335), grouped NPCs (Core 335, Winter of Atom 46), and traps and hazards (Core 39, Settler's 189, Winter of Atom 28). Traps built with Home Defense are described, not a recipe in crafting.
 
 ## Left out on purpose
 

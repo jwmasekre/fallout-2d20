@@ -485,6 +485,27 @@ impl CampaignPage {
                     Err(_) => self.message = Some((false, "xp must be a whole number (negative takes away)".into())),
                 }
             }
+            // quests and challenges fill in the box (core rulebook p. 329)
+            let levels: Vec<i64> = self.members.iter().map(|m| i64::from(m.record.level as i32)).collect();
+            let level = fallout_core::encounter_tables::party_level(&levels);
+            ui.menu_button("for...", |ui| {
+                ui.weak(format!("at the party's level, {level}"));
+                let quest = |major| fallout_core::rewards::quest_xp(level, major);
+                let test = |d| fallout_core::rewards::challenge_xp(level, d);
+                for (label, xp, tip) in [
+                    ("a minor quest", quest(false), "one or two sessions"),
+                    ("a major quest", quest(true), "three to five sessions"),
+                    ("a challenge, difficulty 3", test(3), "overcome without a fight; easier ones aren't worth XP"),
+                    ("a challenge, difficulty 4", test(4), "overcome without a fight"),
+                    ("a challenge, difficulty 5", test(5), "overcome without a fight"),
+                ] {
+                    if ui.button(format!("{label}: {xp}")).on_hover_text(tip).clicked() {
+                        self.xp_text = xp.to_string();
+                        ui.close_menu();
+                    }
+                }
+                ui.weak("for NPCs beaten in a fight: \"after the fight\" in the encounter");
+            });
             ui.add(egui::TextEdit::singleline(&mut self.caps_text).desired_width(px(ui, 70.0)).hint_text("caps"));
             if ui.button("caps").clicked() {
                 match self.caps_text.trim().parse::<i64>() {

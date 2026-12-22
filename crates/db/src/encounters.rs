@@ -44,6 +44,8 @@ pub struct Encounter {
     /// The side with a significant advantage ("party" / "enemies"): +1 per
     /// Effect on its initiative rolls.
     pub advantage: Option<String>,
+    /// What was found on the fallen (6.2.0), as the loot page keeps it.
+    pub haul: serde_json::Value,
 }
 
 impl Encounter {
@@ -86,6 +88,13 @@ pub struct Combatant {
     pub sort: i64,
     /// Variable initiative: the total rolled (the turn order uses it).
     pub roll: Option<i64>,
+    /// Acts as one with the NPC it follows (grouped NPCs, core rulebook
+    /// p. 335), rather than on its own beside it.
+    pub grouped: bool,
+    /// The body has been searched.
+    pub searched: bool,
+    /// Its XP has been given out.
+    pub rewarded: bool,
 }
 
 impl Combatant {
@@ -111,6 +120,9 @@ impl Combatant {
             notes: String::new(),
             sort: 0,
             roll: None,
+            grouped: false,
+            searched: false,
+            rewarded: false,
         }
     }
 
@@ -235,6 +247,16 @@ pub fn ties(combatants: &[Combatant]) -> Vec<Vec<String>> {
     groups
 }
 
+/// Everyone in this one's group, itself included, whoever leads it first;
+/// just itself when it isn't in one.
+pub fn group_of(combatants: &[Combatant], id: &str) -> Vec<String> {
+    let Some(c) = combatants.iter().find(|c| c.id == id) else { return Vec::new() };
+    let leader = c.follows.as_deref().filter(|f| c.grouped && combatants.iter().any(|x| x.id == *f)).unwrap_or(id);
+    let mut rest: Vec<&Combatant> = combatants.iter().filter(|x| x.grouped && x.follows.as_deref() == Some(leader)).collect();
+    rest.sort_by_key(|x| x.sort);
+    std::iter::once(leader.to_string()).chain(rest.into_iter().map(|x| x.id.clone())).collect()
+}
+
 /// The pair key, lowest id first.
 fn pair(a: &str, b: &str) -> (String, String) {
     if a <= b {
@@ -305,6 +327,7 @@ fn row_to_encounter(r: &sqlx::sqlite::SqliteRow) -> Result<Encounter, DbError> {
         created: r.try_get::<Option<String>, _>("created")?.unwrap_or_default(),
         variable_initiative: r.try_get::<i64, _>("variable_initiative")? != 0,
         advantage: r.try_get("advantage")?,
+        haul: r.try_get::<Option<String>, _>("haul")?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
     })
 }
 
@@ -347,6 +370,9 @@ fn row_to_combatant(r: &sqlx::sqlite::SqliteRow) -> Result<Combatant, DbError> {
         notes: r.try_get::<Option<String>, _>("notes")?.unwrap_or_default(),
         sort: r.try_get("sort")?,
         roll: r.try_get("roll")?,
+        grouped: r.try_get::<i64, _>("grouped")? != 0,
+        searched: r.try_get::<i64, _>("searched")? != 0,
+        rewarded: r.try_get::<i64, _>("rewarded")? != 0,
     })
 }
 
@@ -382,7 +408,7 @@ impl Db {
     pub async fn save_encounter(&self, e: &Encounter) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE combat_encounters SET name = ?2, round = ?3, current = ?4, initiator = ?5, range_mode = ?6, ended = ?7, \
-             notes = ?8, variable_initiative = ?9, advantage = ?10 WHERE id = ?1",
+             notes = ?8, variable_initiative = ?9, advantage = ?10, haul = ?11 WHERE id = ?1",
         )
         .bind(&e.id)
         .bind(e.name.trim())
@@ -394,6 +420,7 @@ impl Db {
         .bind(if e.notes.trim().is_empty() { None } else { Some(e.notes.as_str()) })
         .bind(e.variable_initiative as i64)
         .bind(&e.advantage)
+        .bind(e.haul.as_array().filter(|a| !a.is_empty()).map(|_| e.haul.to_string()))
         .execute(self.pool())
         .await?;
         Ok(())
@@ -449,11 +476,12 @@ impl Db {
         sqlx::query(
             "INSERT INTO combat_combatants (id, encounter_id, kind, character_id, party_npc_id, draft, name, \
              initiative, tiebreak, follows, zone_id, hit_table, current_health, max_health, luck_points, injuries, \
-             dying, dead, notes, sort, roll, vehicle) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
+             dying, dead, notes, sort, roll, vehicle, grouped, searched, rewarded) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25) \
              ON CONFLICT (id) DO UPDATE SET draft = ?6, name = ?7, initiative = ?8, tiebreak = ?9, follows = ?10, \
              zone_id = ?11, hit_table = ?12, current_health = ?13, max_health = ?14, luck_points = ?15, \
-             injuries = ?16, dying = ?17, dead = ?18, notes = ?19, roll = ?21, vehicle = ?22",
+             injuries = ?16, dying = ?17, dead = ?18, notes = ?19, roll = ?21, vehicle = ?22, grouped = ?23, searched = ?24, \
+             rewarded = ?25",
         )
         .bind(&c.id)
         .bind(&c.encounter_id)
@@ -477,6 +505,9 @@ impl Db {
         .bind(sort)
         .bind(c.roll)
         .bind(driven)
+        .bind(c.grouped as i64)
+        .bind(c.searched as i64)
+        .bind(c.rewarded as i64)
         .execute(self.pool())
         .await?;
         self.store_owned(c).await
@@ -485,6 +516,16 @@ impl Db {
     pub async fn remove_combatant(&self, encounter: &Encounter, id: &str) -> Result<(), DbError> {
         let mut tx = self.pool().begin().await?;
         sqlx::query("DELETE FROM combat_ranges WHERE a = ?1 OR b = ?1").bind(id).execute(&mut *tx).await?;
+        // a group carries on under its next member
+        let heir: Option<String> = sqlx::query_scalar("SELECT id FROM combat_combatants WHERE follows = ?1 AND grouped = 1 ORDER BY sort LIMIT 1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some(heir) = heir {
+            sqlx::query("UPDATE combat_combatants SET follows = NULL, grouped = 0 WHERE id = ?1").bind(&heir).execute(&mut *tx).await?;
+            sqlx::query("UPDATE combat_combatants SET follows = ?2 WHERE follows = ?1").bind(id).bind(&heir).execute(&mut *tx).await?;
+            sqlx::query("UPDATE combat_encounters SET current = ?3 WHERE id = ?1 AND current = ?2").bind(&encounter.id).bind(id).bind(&heir).execute(&mut *tx).await?;
+        }
         sqlx::query("UPDATE combat_combatants SET follows = NULL WHERE follows = ?1").bind(id).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM combat_combatants WHERE id = ?1").bind(id).execute(&mut *tx).await?;
         sqlx::query("UPDATE combat_encounters SET initiator = NULL WHERE id = ?1 AND initiator = ?2")

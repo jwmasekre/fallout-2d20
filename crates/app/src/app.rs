@@ -27,6 +27,7 @@ pub enum Screen {
     Npcs,
     Vehicles,
     Loot,
+    Hazards,
     Crafting,
     /// The GM's menu.
     GmTools,
@@ -97,6 +98,7 @@ pub struct App {
     npcs: crate::npc_page::NpcPage,
     loot: crate::loot_page::LootPage,
     vehicles: crate::vehicles_page::VehiclesPage,
+    hazards: crate::hazards_page::HazardList,
     crafting: crate::crafting_page::CraftingPage,
     /// Crafting was opened from a character sheet, still open behind it.
     crafting_from_sheet: bool,
@@ -139,6 +141,7 @@ impl App {
             npcs: crate::npc_page::NpcPage::new(),
             loot: Default::default(),
             vehicles: Default::default(),
+            hazards: Default::default(),
             crafting: Default::default(),
             crafting_from_sheet: false,
             dice: Default::default(),
@@ -242,6 +245,7 @@ impl App {
             Screen::Npcs => self.npcs_ui(ui),
             Screen::Loot => self.loot_ui(ui),
             Screen::Vehicles => self.vehicles_ui(ui),
+            Screen::Hazards => self.hazards_ui(ui),
             Screen::Crafting => self.crafting_ui(ui),
             Screen::Host | Screen::Join => self.lan_ui(ui),
             Screen::Campaign => self.campaign_ui(ui),
@@ -401,6 +405,17 @@ impl App {
             }
         };
         if !stay {
+            self.screen = Screen::GmTools;
+            self.focus_menu = true;
+        }
+    }
+
+    fn hazards_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading("traps and hazards");
+        let room = ui.available_height() - crate::scale::px(ui, 90.0);
+        self.hazards.show(ui, room.max(crate::scale::px(ui, 160.0)));
+        ui.separator();
+        if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
             self.screen = Screen::GmTools;
             self.focus_menu = true;
         }

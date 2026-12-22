@@ -16,6 +16,8 @@
 //! Luck and injuries, are written to the character / party NPC straight
 //! away. NPCs added for the fight keep theirs in the encounter.
 
+#[path = "aftermath.rs"]
+mod aftermath;
 #[path = "vehicle_fight.rs"]
 mod vehicle_fight;
 
@@ -284,6 +286,9 @@ enum Op {
     AddZone,
     RemoveZone(String),
     Vehicle(String, VehicleOp),
+    /// This one with others like it.
+    Group(Vec<String>),
+    Ungroup(String),
 }
 
 pub struct Tracker {
@@ -299,6 +304,10 @@ pub struct Tracker {
     codex_search: String,
     codex_pick: Option<usize>,
     codex_count: i64,
+    /// Two to five of them act as one.
+    codex_group: bool,
+    after: aftermath::After,
+    hazards: Option<crate::hazards_page::HazardList>,
     builder: Option<Builder>,
     expanded: HashSet<String>,
     initiator_pick: Option<String>,
@@ -341,6 +350,9 @@ impl Tracker {
             codex_search: String::new(),
             codex_pick: None,
             codex_count: 1,
+            codex_group: false,
+            after: Default::default(),
+            hazards: None,
             builder: None,
             expanded: HashSet::new(),
             initiator_pick: None,
@@ -568,8 +580,9 @@ impl Tracker {
     }
 
     fn first_in(&self, ctx: &Ctx, ids: &[String]) -> Option<String> {
+        // a group goes on as long as one of them stands
         ids.iter()
-            .find(|id| self.combatant(id).is_some_and(|c| !c.is_vehicle() && !is_out(c, &self.live(c, ctx))))
+            .find(|id| self.combatant(id).is_some_and(|c| !c.is_vehicle() && (!is_out(c, &self.live(c, ctx)) || !self.standing(c, ctx).is_empty())))
             .cloned()
     }
 
@@ -633,6 +646,13 @@ impl Tracker {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     let w = ui.available_width();
+                    if self.after.open {
+                        egui::ScrollArea::vertical().id_salt("enc_after").auto_shrink([false, false]).show(ui, |ui| {
+                            ui.set_max_width((w - px(ui, 14.0)).max(px(ui, 100.0)));
+                            self.after_ui(ui, height, runtime, db, ctx);
+                        });
+                        return;
+                    }
                     egui::ScrollArea::vertical().id_salt("enc_right").auto_shrink([false, false]).show(ui, |ui| {
                         ui.set_max_width((w - px(ui, 14.0)).max(px(ui, 100.0)));
                         self.damage_ui(ui, ctx, &mut ops);
@@ -709,6 +729,9 @@ impl Tracker {
                 if ui.button("end encounter").clicked() {
                     ops.push(Op::End);
                 }
+            }
+            if ui.selectable_label(self.after.open, "after the fight").on_hover_text("XP for the NPCs, and what's on the bodies").clicked() {
+                self.after.open = !self.after.open;
             }
         });
     }
@@ -814,10 +837,24 @@ impl Tracker {
                 });
             ui.label("x");
             ui.add(egui::DragValue::new(&mut self.codex_count).range(1..=20));
+            if self.codex_count > 1 {
+                ui.checkbox(&mut self.codex_group, "grouped").on_hover_text("they act as one, five at most in a group (core rulebook p. 335)");
+            }
             if ui.add_enabled(self.codex_pick.is_some(), egui::Button::new("add")).clicked() {
                 if let Some(s) = self.codex_pick.and_then(|i| self.codex.get(i)).cloned() {
                     match runtime.block_on(db.npc_draft(s.kind, &s.id)) {
-                        Ok(d) => self.add_npcs(runtime, db, d, &s.name, self.codex_count),
+                        Ok(d) => {
+                            let before: HashSet<String> = self.combatants.iter().map(|c| c.id.clone()).collect();
+                            self.add_npcs(runtime, db, d, &s.name, self.codex_count);
+                            if self.codex_group && self.codex_count > 1 {
+                                let new: Vec<String> = self.combatants.iter().map(|c| c.id.clone()).filter(|id| !before.contains(id)).collect();
+                                for ids in new.chunks(aftermath::GROUP) {
+                                    if let Err(e) = self.group(runtime, db, ids) {
+                                        self.say(false, e.to_string());
+                                    }
+                                }
+                            }
+                        }
                         Err(e) => self.say(false, e.to_string()),
                     }
                 }
@@ -961,7 +998,7 @@ impl Tracker {
                 ui.horizontal_wrapped(|ui| {
                     if follower {
                         ui.add_space(px(ui, 18.0));
-                        ui.label(egui::RichText::new("with").weak());
+                        ui.label(egui::RichText::new(if c.grouped { "group" } else { "with" }).weak());
                     } else {
                         ui.label(if current { ">" } else { " " });
                         match c.roll {
@@ -1123,6 +1160,17 @@ impl Tracker {
                         } else if ui.small_button("dead").clicked() {
                             ops.push(Op::Dead(c.id.clone(), true));
                         }
+                        if self.in_group(&c.id) {
+                            if ui.small_button("split the group").on_hover_text("everyone in it acts alone again").clicked() {
+                                ops.push(Op::Ungroup(c.id.clone()));
+                            }
+                        } else if !follower && !c.dead {
+                            let others = self.alike(&c, ctx);
+                            let n = others.len().min(aftermath::GROUP - 1);
+                            if n > 0 && ui.small_button(format!("group with {n} like it")).on_hover_text("they act as one (core rulebook p. 335)").clicked() {
+                                ops.push(Op::Group(std::iter::once(c.id.clone()).chain(others.into_iter().take(n)).collect()));
+                            }
+                        }
                         if ui.small_button("remove from the fight").clicked() {
                             ops.push(Op::Remove(c.id.clone()));
                         }
@@ -1245,6 +1293,7 @@ impl Tracker {
                 }
             });
         }
+        self.group_ui(ui, &self.standing(&c, ctx));
         self.aboard_ui(ui, &c, ctx, ops);
         // the character's options (3.1.2)
         if let Some(m) = Self::member(ctx, &c) {
@@ -1349,7 +1398,7 @@ impl Tracker {
         // followers act on this turn too
         let followers: Vec<Combatant> =
             self.combatants.iter().filter(|f| f.follows.as_deref() == Some(c.id.as_str())).cloned().collect();
-        for f in followers.into_iter().filter(|f| !f.is_vehicle()) {
+        for f in followers.into_iter().filter(|f| !f.is_vehicle() && !f.grouped) {
             ui.separator();
             ui.label(header(ui, &format!("WITH {}", f.name.to_uppercase())));
             ui.label(
@@ -1369,6 +1418,16 @@ impl Tracker {
             return;
         }
         self.pending_ui(ui, ctx);
+        let open = self.hazards.is_some();
+        if ui.small_button(if open { "hide traps and hazards" } else { "a trap or hazard" }).clicked() {
+            self.hazards = if open { None } else { Some(Default::default()) };
+        }
+        if let Some((h, s)) = self.hazards.as_mut().and_then(|list| list.show(ui, px(ui, 260.0))) {
+            self.dmg.amount = s.damage;
+            self.dmg.dtype = DAMAGE_TYPES.iter().position(|(k, _)| *k == h.dtype).unwrap_or(0);
+            self.dmg.piercing = s.piercing;
+            self.dmg.last = Some(format!("{}: {}", h.name, crate::hazards_page::strike_text(h, &s)));
+        }
         let target = self.dmg.target.clone().and_then(|id| self.combatant(&id).cloned());
         ui.horizontal_wrapped(|ui| {
             ui.label("target");
@@ -1751,9 +1810,13 @@ impl Tracker {
                         c.dying = false;
                     }
                 }),
+                Op::Group(ids) => self.group(runtime, db, &ids),
+                Op::Ungroup(id) => self.ungroup(runtime, db, &id),
                 Op::Remove(id) => {
+                    // the rest of a group goes on under its next member
+                    let group = self.in_group(&id);
                     let r = self.clear_seats(runtime, db, &id).and_then(|()| runtime.block_on(db.remove_combatant(&self.enc, &id)));
-                    if self.enc.current.as_deref() == Some(id.as_str()) {
+                    if !group && self.enc.current.as_deref() == Some(id.as_str()) {
                         self.next(ctx);
                         let _ = runtime.block_on(db.save_encounter(&self.enc));
                     }
