@@ -827,4 +827,10 @@ $ git push origin main
 $ git add -A
 $ git commit -m "6.2.0: gm helpers"
 $ git push origin main
-(brought to your folder with a bundle)
+(your computer couldn't be reached, so this one is for you to run in your folder)
+
+$ git pull --ff-only origin main
+
+$ git add -A
+$ git commit -m "docs: git history for 6.2.0"
+$ git push origin main
