@@ -1846,3 +1846,48 @@ async fn weapons_take_other_ammunition() {
     db.set_ammo_effects(ammo("10mm AP"), &["Gain Piercing 1".into()]).await.unwrap();
     assert_eq!(db.load_item_details().await.unwrap().ammo[&ammo("10mm AP")].effects, ["Gain Piercing 1"]);
 }
+
+#[tokio::test]
+#[ignore]
+async fn the_gms_own_tables() {
+    use fallout_core::{custom_tables, encounter_tables, loot};
+    let path = temp_copy("own_tables");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let all = db.encounter_tables().await.unwrap();
+    let book = all.iter().find(|t| t.id == "core_commonwealth").unwrap();
+    // the books' stay as they are
+    assert!(db.save_encounter_table(book).await.is_err());
+    let mut mine = encounter_tables::EncounterTable { id: "mine".into(), name: "Mine".into(), category: "custom".into(), sourcebook_id: 2, page: None, d20s: 2, ..book.clone() };
+    for (r, (low, high)) in mine.rows.iter_mut().zip(custom_tables::spread(2, book.rows.len()).unwrap()) {
+        (r.low, r.high) = (low, high);
+    }
+    db.save_encounter_table(&mine).await.unwrap();
+    let read = |all: Vec<encounter_tables::EncounterTable>| all.into_iter().find(|t| t.id == "mine");
+    assert_eq!(read(db.encounter_tables().await.unwrap()), Some(mine.clone()));
+    mine.rows.truncate(2);
+    mine.rows[0].target = Some("mine2".into());
+    db.save_encounter_table(&mine).await.unwrap();
+    assert_eq!(read(db.encounter_tables().await.unwrap()), Some(mine.clone()));
+    db.save_encounter_table(&encounter_tables::EncounterTable { id: "mine2".into(), rows: vec![], ..mine.clone() }).await.unwrap();
+    assert!(db.delete_encounter_table("mine2").await.unwrap_err().to_string().contains("Mine leads to it"));
+    db.delete_encounter_table("mine").await.unwrap();
+    db.delete_encounter_table("mine2").await.unwrap();
+    db.delete_encounter_table("core_weird").await.unwrap_err();
+    db.delete_encounter_table("core_commonwealth").await.unwrap();
+    assert_eq!(db.encounter_tables().await.unwrap(), all);
+
+    let tables = db.loot_tables().await.unwrap();
+    let book = tables.iter().find(|t| t.id == "core_nuka_cola").unwrap();
+    assert!(db.save_loot_table(book).await.is_err());
+    let mut mine = loot::LootTable { id: "mine".into(), name: "Mine".into(), category: "custom".into(), sourcebook_id: 2, page: None, ..book.clone() };
+    db.save_loot_table(&mine).await.unwrap();
+    mine.rows.push(loot::LootRow { low: 20, high: 20, kind: "table".into(), target: Some("core_ammo".into()), ..Default::default() });
+    db.save_loot_table(&mine).await.unwrap();
+    let after = db.load_loot_tables().await.unwrap();
+    assert_eq!(after.tables["mine"], mine);
+    let out = after.outcome_at("mine", 20, &mut fallout_core::Rng::new(1));
+    assert!(out.drops.iter().any(|d| d.row.kind == "ammo"));
+    db.delete_loot_table("mine").await.unwrap();
+    assert_eq!(db.loot_tables().await.unwrap(), tables);
+}

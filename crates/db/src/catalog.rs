@@ -1005,6 +1005,69 @@ impl Db {
         Ok(tables)
     }
 
+    /// Saves one of the GM's own loot tables, new or changed (4.5.2); never a
+    /// book's.
+    pub async fn save_loot_table(&self, t: &LootTable) -> Result<(), DbError> {
+        use fallout_core::custom_tables::{CATEGORY, CUSTOM, SORT};
+        let mut tx = self.pool.begin().await?;
+        let done = sqlx::query(
+            "INSERT INTO loot_tables (id, name, category, sourcebook_id, dice, note, sort) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             ON CONFLICT (id) DO UPDATE SET name = ?2, dice = ?5, note = ?6 WHERE sourcebook_id = ?4",
+        )
+        .bind(&t.id)
+        .bind(t.name.trim())
+        .bind(CATEGORY)
+        .bind(CUSTOM)
+        .bind(format!("{}d20", t.d20s.max(1)))
+        .bind(t.note.trim())
+        .bind(SORT)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::Invalid("a book's table can't be changed: copy it first".into()));
+        }
+        sqlx::query("DELETE FROM loot_rows WHERE table_id = ?1").bind(&t.id).execute(&mut *tx).await?;
+        for r in &t.rows {
+            sqlx::query(
+                "INSERT INTO loot_rows (table_id, low, high, kind, item_id, quantity, label, note, mods, one_of, target) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )
+            .bind(&t.id)
+            .bind(r.low)
+            .bind(r.high)
+            .bind(&r.kind)
+            .bind(r.item)
+            .bind(r.quantity.trim())
+            .bind(r.label.trim())
+            .bind(r.note.trim())
+            .bind(serde_json::to_string(&r.mods).unwrap_or_else(|_| "[]".into()))
+            .bind(r.one_of)
+            .bind(&r.target)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Deletes one of the GM's own, unless another table or a scavenging
+    /// place still uses it.
+    pub async fn delete_loot_table(&self, id: &str) -> Result<(), DbError> {
+        let used: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT t.name FROM loot_rows r JOIN loot_tables t ON t.id = r.table_id WHERE r.target = ?1 AND r.table_id <> ?1 \
+             UNION SELECT name FROM locations WHERE instr(lines, ?1) > 0",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        if !used.is_empty() {
+            return Err(DbError::Invalid(format!("not deleted: {} uses it", used.join(", "))));
+        }
+        sqlx::query("DELETE FROM loot_rows WHERE table_id = (SELECT id FROM loot_tables WHERE id = ?1 AND sourcebook_id = 2)").bind(id).execute(&self.pool).await?;
+        sqlx::query("DELETE FROM loot_tables WHERE id = ?1 AND sourcebook_id = 2").bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+
     /// The same by id, for rolling.
     pub async fn load_loot_tables(&self) -> Result<LootTables, DbError> {
         Ok(LootTables { tables: self.loot_tables().await?.into_iter().map(|t| (t.id.clone(), t)).collect() })

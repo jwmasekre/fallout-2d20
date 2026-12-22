@@ -46,6 +46,7 @@ mod skills_page;
 mod special_page;
 mod store_page;
 mod stats_page;
+mod table_editor;
 mod theme;
 mod topbar;
 mod trade_ui;

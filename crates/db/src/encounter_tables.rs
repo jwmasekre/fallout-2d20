@@ -1,12 +1,13 @@
 //! Random encounter tables (4.1.0) and each party's encounter deck.
 
 use fallout_core::encounter_tables::{EncounterRow, EncounterTable, Group};
-use serde::Deserialize;
+use fallout_core::custom_tables::{CATEGORY, CUSTOM, SORT};
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use crate::{Db, DbError};
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct GroupJson {
     npcs: Vec<(String, String)>,
     count: String,
@@ -25,6 +26,7 @@ impl Db {
                 sourcebook_id: r.try_get("sourcebook_id")?,
                 page: r.try_get("page")?,
                 deck: r.try_get::<String, _>("dice")? == "deck",
+                d20s: r.try_get::<String, _>("dice")?.trim_end_matches("d20").parse().unwrap_or(1),
                 note: r.try_get("note")?,
                 rows: Vec::new(),
             });
@@ -46,6 +48,61 @@ impl Db {
             });
         }
         Ok(tables)
+    }
+
+    /// Saves one of the GM's own tables, new or changed; never a book's.
+    pub async fn save_encounter_table(&self, t: &EncounterTable) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        let done = sqlx::query(
+            "INSERT INTO encounter_tables (id, name, category, sourcebook_id, dice, note, sort) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             ON CONFLICT (id) DO UPDATE SET name = ?2, dice = ?5, note = ?6 WHERE sourcebook_id = ?4",
+        )
+        .bind(&t.id)
+        .bind(t.name.trim())
+        .bind(CATEGORY)
+        .bind(CUSTOM)
+        .bind(format!("{}d20", t.d20s.max(1)))
+        .bind(t.note.trim())
+        .bind(SORT)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::Invalid("a book's table can't be changed: copy it first".into()));
+        }
+        sqlx::query("DELETE FROM encounter_rows WHERE table_id = ?1").bind(&t.id).execute(&mut *tx).await?;
+        for r in &t.rows {
+            let who: Vec<GroupJson> = r.who.iter().map(|g| GroupJson { npcs: g.npcs.clone(), count: g.count.clone(), friendly: g.friendly }).collect();
+            sqlx::query("INSERT INTO encounter_rows (table_id, low, high, title, text, who, target, times, repeats) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
+                .bind(&t.id)
+                .bind(r.low)
+                .bind(r.high)
+                .bind(r.title.trim())
+                .bind(r.text.trim())
+                .bind(serde_json::to_string(&who).map_err(|e| DbError::Invalid(e.to_string()))?)
+                .bind(&r.target)
+                .bind(r.times.max(1))
+                .bind(r.repeats)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Deletes one of the GM's own, unless another table still leads to it.
+    pub async fn delete_encounter_table(&self, id: &str) -> Result<(), DbError> {
+        let used: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT t.name FROM encounter_rows r JOIN encounter_tables t ON t.id = r.table_id WHERE r.target = ?1 AND r.table_id <> ?1",
+        )
+        .bind(id)
+        .fetch_all(self.pool())
+        .await?;
+        if !used.is_empty() {
+            return Err(DbError::Invalid(format!("not deleted: {} leads to it", used.join(", "))));
+        }
+        sqlx::query("DELETE FROM encounter_rows WHERE table_id = (SELECT id FROM encounter_tables WHERE id = ?1 AND sourcebook_id = ?2)").bind(id).bind(CUSTOM).execute(self.pool()).await?;
+        sqlx::query("DELETE FROM encounter_tables WHERE id = ?1 AND sourcebook_id = ?2").bind(id).bind(CUSTOM).execute(self.pool()).await?;
+        Ok(())
     }
 
     /// The cards out of a party's encounter deck, in the order they went.

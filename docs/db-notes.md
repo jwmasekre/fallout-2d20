@@ -281,3 +281,6 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Store keepers (4.5.1): migration 0061
 - `stores.keeper_npc`: "party:<uuid>", "creature:<id>" or "character:<uuid>"; `Db::store_keeper` gives the npc as they are now, or None once they're deleted. `keeper` keeps the name, so the GM can call them something else.
 - Picking one copies their haggling (`NpcDraft::haggling`): CHA + Barter, or a creature's Mind + Other. Later changes to the npc don't change the store's.
+
+## The GM's own tables (4.5.2)
+- In `encounter_tables` / `loot_tables` with the books', as sourcebook 2, category "custom", sort 1000. `save_encounter_table` and `save_loot_table` refuse a book's table. One that another table (or a scavenging place) uses isn't deleted.

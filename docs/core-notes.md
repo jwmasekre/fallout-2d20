@@ -119,3 +119,6 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - 1.8.1: `can_wear_power_armor` (robots, super mutants and nightkin can't; the general `usable` still keeps power armor out of normal apparel). `ConditionMods` on `CharacterFacts.conditions` (`condition_mods`: well rested +2 max HP; "+/-N Carry Weight", "+N max HP", "Gain N Fatigue" from diseases and active effects) feeds `max_health` and `max_carry_weight`. `addiction_rules` (Party Boy/Girl immune to alcohol; Chem Resistant 1 one die fewer, 2 immune to chems; Blood Cleanser re-roll), `addiction_cure` (all / one), `is_alcoholic`.
 - 1.8.2: `legendary_mod_effects` turns the unconditional parts of a weapon legendary effect into mod effect strings for `apply_mod` (Incendiary, Irradiated, Mighty, Penetrating, Plasma Infused, Poisoner's, Powerful, Rapid, Staggering, Two-Shot, Violent's +2CD, Wounding). Conditional parts stay as text.
 - 1.8.4: `max_health` adds 1 for each level after the first.
+
+## The GM's own tables (4.5.2)
+- `custom_tables`: totals of any number of d20s, spreading results over them by chance, and what's off with the ranges. `EncounterTable::d20s` is how many it rolls (the books' roll 1).

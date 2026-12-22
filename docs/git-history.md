@@ -744,3 +744,10 @@ $ git add -A
 $ git commit -m "4.5.1: npcs run storefronts, the codex groups by tag"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 4.5.2 custom tables (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.5.2: custom encounter and loot tables"
+$ git push origin main
+(brought to your folder with a bundle)

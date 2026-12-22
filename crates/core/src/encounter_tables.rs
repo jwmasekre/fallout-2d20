@@ -36,8 +36,10 @@ pub struct EncounterTable {
     pub category: String,
     pub sourcebook_id: i64,
     pub page: Option<i64>,
-    /// Drawn from (52 cards) instead of a d20.
+    /// Drawn from (52 cards) instead of rolled on.
     pub deck: bool,
+    /// How many d20s, added up.
+    pub d20s: u32,
     pub note: String,
     pub rows: Vec<EncounterRow>,
 }
@@ -45,6 +47,10 @@ pub struct EncounterTable {
 impl EncounterTable {
     pub fn at(&self, value: u32) -> Option<&EncounterRow> {
         self.rows.iter().find(|r| r.low <= value && value <= r.high)
+    }
+
+    pub fn throw(&self, rng: &mut Rng) -> u32 {
+        (0..self.d20s.max(1)).map(|_| rng.below(20) + 1).sum()
     }
 
     /// The roll as the table shows it.
@@ -98,7 +104,7 @@ impl Hit {
 pub fn roll(tables: &[EncounterTable], id: &str, out: &mut Vec<u32>, rng: &mut Rng) -> Vec<Hit> {
     let value = |t: &EncounterTable, out: &mut Vec<u32>, rng: &mut Rng| {
         if !t.deck {
-            return Some(rng.below(20) + 1);
+            return Some(t.throw(rng));
         }
         let card = draw(out, rng)?;
         out.push(card);
@@ -127,7 +133,7 @@ pub fn follow(tables: &[EncounterTable], path: Vec<(String, u32)>, out: &mut Vec
                 out.push(card);
                 card
             } else {
-                rng.below(20) + 1
+                next.throw(rng)
             };
             let Some(r) = next.at(v) else { continue };
             if (seen.contains(&r.low) && !r.repeats) || (target == id && r.target.is_some()) {
@@ -267,6 +273,15 @@ mod tests {
         assert_ne!(hits[0].value() == 20, hits[1].value() == 20);
         let hits = follow(&tables, vec![("rooms".into(), 20)], &mut Vec::new(), &mut rng);
         assert!(hits.len() == 2 && hits.iter().all(|h| h.value() < 20));
+    }
+
+    #[test]
+    fn a_table_with_more_dice() {
+        let mut t = table("mine", false, vec![row(2, 40, None, 1)]);
+        t.d20s = 2;
+        let mut rng = Rng::new(4);
+        let rolls: Vec<u32> = (0..300).map(|_| roll(&[t.clone()], "mine", &mut Vec::new(), &mut rng)[0].value()).collect();
+        assert!(rolls.iter().all(|v| (2..=40).contains(v)) && rolls.iter().any(|v| *v > 30));
     }
 
     #[test]

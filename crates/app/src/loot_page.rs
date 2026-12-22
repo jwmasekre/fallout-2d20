@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use eframe::egui;
 use fallout_core::loot::{chance, Drop, LootRow, LootTable, LootTables, Outcome};
+use fallout_core::custom_tables::CUSTOM;
 use fallout_core::rules::matches;
 use fallout_core::{Perk, Rng};
 use fallout_db::{CharacterSummary, Db, Gift, ItemDetails, ItemNames, Lying, StackKind};
@@ -14,6 +15,7 @@ use tokio::runtime::Runtime;
 
 use crate::books;
 use crate::scale::px;
+use crate::table_editor::{percent, Edit, LootEditor};
 use crate::widgets::header;
 
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 120);
@@ -24,7 +26,8 @@ const WARN: egui::Color32 = egui::Color32::from_rgb(255, 190, 80);
 const LOOT_PERKS: [i64; 5] = [16, 33, 67, 81, 98];
 
 /// The categories in the order they're listed: (key, heading).
-const CATEGORIES: [(&str, &str); 5] = [
+const CATEGORIES: [(&str, &str); 6] = [
+    ("custom", "YOUR OWN"),
     ("loot", "LOOT"),
     ("publications", "BOOKS AND MAGAZINES"),
     ("legendary", "LEGENDARY PROPERTIES"),
@@ -76,6 +79,10 @@ pub struct LootPage {
     path: Vec<String>,
     search: String,
     error: Option<String>,
+    /// One of the GM's own, being made or changed.
+    editor: Option<LootEditor>,
+    /// About saving a table.
+    said: Option<(bool, String)>,
 }
 
 /// Rows with the same roll, as one result.
@@ -94,17 +101,6 @@ fn groups(table: &LootTable) -> Vec<Group<'_>> {
         }
     }
     out
-}
-
-fn percent(p: f64) -> String {
-    let p = p * 100.0;
-    if p < 1.0 {
-        format!("{p:.2}%")
-    } else if p < 10.0 {
-        format!("{p:.1}%")
-    } else {
-        format!("{p:.0}%")
-    }
 }
 
 impl Default for LootPage {
@@ -128,6 +124,8 @@ impl Default for LootPage {
             path: Vec::new(),
             search: String::new(),
             error: None,
+            editor: None,
+            said: None,
         }
     }
 }
@@ -272,7 +270,13 @@ impl LootPage {
             }
             self.characters = Some(list);
         }
+        if self.editor.is_some() {
+            self.editor_ui(ui, runtime, db);
+            return true;
+        }
         let mut stay = true;
+        // make a table: from scratch, or from one; `true` for a copy
+        let mut edit: Option<Option<(String, bool)>> = None;
         ui.horizontal_wrapped(|ui| {
             if ui.button("< gm tools").clicked() {
                 stay = false;
@@ -290,6 +294,12 @@ impl LootPage {
             );
             if ui.add_enabled(!self.search.is_empty(), egui::Button::new("clear")).clicked() {
                 self.search.clear();
+            }
+            if ui.button("new table").on_hover_text("one of your own, from scratch; or open a table to copy it").clicked() {
+                edit = Some(None);
+            }
+            if let Some((ok, text)) = &self.said {
+                ui.colored_label(if *ok { OK } else { WARN }, text);
             }
         });
         if let Some(e) = &self.error {
@@ -347,7 +357,7 @@ impl LootPage {
                 }
                 let mut rolls = self.rolls;
                 if let Some(t) = self.path.last().and_then(|id| self.tables.iter().find(|t| t.id == *id)) {
-                    self.table_ui(ui, t, &search, &mut open, &mut back, &mut roll, &mut rolls);
+                    self.table_ui(ui, t, &search, &mut open, &mut back, &mut roll, &mut rolls, &mut edit);
                 }
                 self.rolls = rolls;
             });
@@ -360,6 +370,11 @@ impl LootPage {
                 });
             }
         });
+        if let Some(from) = edit {
+            let table = from.as_ref().and_then(|(id, _)| self.tables.iter().find(|t| t.id == *id));
+            self.editor = Some(LootEditor::new(table, from.is_some_and(|(_, copy)| copy), &self.names));
+            self.said = None;
+        }
         if let Some(id) = roll {
             for _ in 0..self.rolls {
                 let mut rng = self.rng.clone();
@@ -390,6 +405,47 @@ impl LootPage {
         stay
     }
 
+    /// The GM's own tables, for a page that rolls on some of these.
+    pub(crate) fn own_tables(&self) -> Vec<String> {
+        self.tables.iter().filter(|t| t.sourcebook_id == CUSTOM).map(|t| t.id.clone()).collect()
+    }
+
+    fn editor_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        match &self.said {
+            Some((ok, text)) => ui.colored_label(if *ok { OK } else { WARN }, text),
+            None => ui.label(" "),
+        };
+        let Some(mut editor) = self.editor.take() else { return };
+        let edit = editor.show(ui, &self.tables, &|r| self.describe_as(r, "").0);
+        let (id, name) = (editor.table.id.clone(), editor.table.name.clone());
+        let done = match edit {
+            Some(Edit::Cancel) => {
+                self.said = None;
+                return;
+            }
+            Some(Edit::Save) => runtime.block_on(db.save_loot_table(&editor.table)),
+            Some(Edit::Delete) => runtime.block_on(db.delete_loot_table(&id)),
+            None => {
+                self.editor = Some(editor);
+                return;
+            }
+        };
+        match done {
+            Ok(()) => {
+                self.loaded = false;
+                self.load(runtime, db);
+                self.search.clear();
+                let saved = self.tables.iter().any(|t| t.id == id);
+                self.path = if saved { vec![id] } else { self.tables.first().map(|t| t.id.clone()).into_iter().collect() };
+                self.said = Some((true, format!("{} {name}", if saved { "saved" } else { "deleted" })));
+            }
+            Err(e) => {
+                self.said = Some((false, e.to_string()));
+                self.editor = Some(editor);
+            }
+        }
+    }
+
     /// `open` gets a table's id, with ">" in front when a result leads to it.
     #[allow(clippy::too_many_arguments)]
     fn table_ui(
@@ -401,6 +457,7 @@ impl LootPage {
         back: &mut bool,
         roll: &mut Option<String>,
         rolls: &mut u32,
+        edit: &mut Option<Option<(String, bool)>>,
     ) {
         ui.horizontal_wrapped(|ui| {
             if self.path.len() > 1 {
@@ -417,6 +474,12 @@ impl LootPage {
             }
             let times = if *rolls == 1 { " time" } else { " times" };
             ui.add(egui::DragValue::new(rolls).range(1..=20).suffix(times));
+            if t.sourcebook_id == CUSTOM && ui.button("edit").clicked() {
+                *edit = Some(Some((t.id.clone(), false)));
+            }
+            if ui.button("copy and edit").on_hover_text("make a table of your own from this one").clicked() {
+                *edit = Some(Some((t.id.clone(), true)));
+            }
             if let Some(page) = t.page {
                 books::page_link(ui, t.sourcebook_id, page);
             }

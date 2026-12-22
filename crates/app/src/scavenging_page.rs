@@ -662,8 +662,9 @@ impl PlacesTab {
             l.lines.remove(i);
         }
         let tables: Vec<&str> = [WEAPONS].into_iter().chain(WEAPON_TABLES).chain(["core_ammo", "core_armor", "core_clothing", "core_food", "core_beverages", "core_chems", "core_oddities", "core_junk", "core_nuka_cola", "atom_winter_wasteland", "atom_boston_sewers", "atom_glowing_sea", "atom_whately"]).collect();
+        let own = self.loot.own_tables();
         egui::ComboBox::from_id_salt("add_line").selected_text("+ loot").width(px(ui, 170.0)).height(px(ui, 400.0)).show_ui(ui, |ui| {
-            for t in tables {
+            for t in own.iter().map(String::as_str).chain(tables) {
                 if ui.selectable_label(false, self.table_name(t)).clicked() {
                     l.lines.push(new_line(t, 0, 1));
                 }

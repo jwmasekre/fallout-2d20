@@ -588,3 +588,8 @@ what you see.
 
 ## Codex groups (4.5.1)
 - An npc is listed under each of its tags. "Robot" and "Robotic" are both printed in the books and stay apart.
+
+## Table editors (4.5.2)
+- `table_editor.rs`, for both kinds. A copy of the encounter deck becomes a 3d20 table, since 52 cards don't fit d20s evenly.
+- Rows of a loot table with the same range are one result there.
+- Messages have one fixed line: when it came and went, the page jumped under the pointer.

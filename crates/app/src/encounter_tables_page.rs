@@ -9,6 +9,8 @@ use fallout_core::dice_pool::{combat_dice, combat_total};
 use fallout_core::encounter_tables::{
     count_text, difficulty, fit, follow, party_level, roll, xp_budget, EncounterRow, EncounterTable, Group, Hit, HowMany,
 };
+use fallout_core::custom_tables::CUSTOM;
+use fallout_core::loot::chance;
 use fallout_core::rules::matches;
 use fallout_core::Rng;
 use fallout_db::{Db, DbError, Encounter, NpcKind, NpcSummary};
@@ -17,13 +19,14 @@ use tokio::runtime::Runtime;
 use crate::books;
 use crate::campaign_page::Member;
 use crate::scale::px;
+use crate::table_editor::{percent, Edit, EncounterEditor};
 use crate::widgets::header;
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 
-const CATEGORIES: [(&str, &str); 4] =
-    [("travel", "ON THE ROAD"), ("camp", "CAMPS AND STRANGERS"), ("places", "PLACES"), ("complications", "JOURNEYS")];
+const CATEGORIES: [(&str, &str); 5] =
+    [("custom", "YOUR OWN"), ("travel", "ON THE ROAD"), ("camp", "CAMPS AND STRANGERS"), ("places", "PLACES"), ("complications", "JOURNEYS")];
 
 /// The table that starts with a combat die to see if anything happens.
 const CHECKED: &str = "tk_type";
@@ -72,6 +75,8 @@ pub struct TablesTab {
     rng: Rng,
     search: String,
     message: Option<(bool, String)>,
+    /// One of the GM's own, being made or changed.
+    editor: Option<EncounterEditor>,
 }
 
 enum Ask {
@@ -89,6 +94,8 @@ enum Ask {
     Shuffle,
     Clear,
     Send,
+    /// Make a table: from scratch, or from this one; `true` for a copy.
+    Edit(Option<(String, bool)>),
 }
 
 /// The party, as far as a fight's difficulty goes: (how many, level).
@@ -139,6 +146,7 @@ impl TablesTab {
             rng: Rng::from_time(),
             search: String::new(),
             message: None,
+            editor: None,
         }
     }
 
@@ -239,6 +247,10 @@ impl TablesTab {
         if !self.loaded {
             self.load(runtime, db);
         }
+        if self.editor.is_some() {
+            self.editor_ui(ui, runtime, db);
+            return None;
+        }
         let party = party_size(members);
         let mut ask: Option<Ask> = None;
         let search = self.search.trim().to_string();
@@ -265,6 +277,9 @@ impl TablesTab {
                 });
             }
             ui.add(egui::TextEdit::singleline(&mut self.search).id_salt("enc_tables_find").hint_text("find").desired_width(px(ui, 150.0)));
+            if ui.button("new table").on_hover_text("one of your own, from scratch; or open a table to copy it").clicked() {
+                ask = Some(Ask::Edit(None));
+            }
             match &self.message {
                 Some((ok, text)) => {
                     ui.add(egui::Label::new(egui::RichText::new(text).color(if *ok { OK } else { WARN })).truncate());
@@ -321,6 +336,38 @@ impl TablesTab {
         self.answer(ask?, runtime, db, party)
     }
 
+    fn editor_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        match &self.message {
+            Some((ok, text)) => ui.colored_label(if *ok { OK } else { WARN }, text),
+            None => ui.label(" "),
+        };
+        let Some(editor) = &mut self.editor else { return };
+        let Some(edit) = editor.show(ui, &self.tables) else { return };
+        let (id, name) = (editor.table.id.clone(), editor.table.name.clone());
+        let done = match edit {
+            Edit::Cancel => {
+                self.editor = None;
+                self.message = None;
+                return;
+            }
+            Edit::Save => runtime.block_on(db.save_encounter_table(&editor.table)),
+            Edit::Delete => runtime.block_on(db.delete_encounter_table(&id)),
+        };
+        match done {
+            Ok(()) => {
+                self.editor = None;
+                // what was rolled may not be there any more
+                self.found.clear();
+                self.search.clear();
+                self.load(runtime, db);
+                let saved = self.table(&id).is_some();
+                self.open = if saved { id } else { self.tables.first().map(|t| t.id.clone()).unwrap_or_default() };
+                self.message = Some((true, format!("{} {name}", if saved { "saved" } else { "deleted" })));
+            }
+            Err(e) => self.message = Some((false, e.to_string())),
+        }
+    }
+
     fn table_ui(&mut self, ui: &mut egui::Ui, search: &str, ask: &mut Option<Ask>) {
         let Some(t) = self.tables.iter().find(|t| t.id == self.open).cloned() else { return };
         ui.horizontal_wrapped(|ui| {
@@ -340,12 +387,18 @@ impl TablesTab {
                 if t.id == CHECKED && ui.button(egui::RichText::new("does anything happen? (1 CD)").strong()).clicked() {
                     *ask = Some(Ask::Check);
                 }
-                if ui.button(egui::RichText::new("roll 1d20").strong()).clicked() {
+                if ui.button(egui::RichText::new(format!("roll {}d20", t.d20s.max(1))).strong()).clicked() {
                     *ask = Some(Ask::Roll(false));
                 }
                 if !self.found.is_empty() && ui.button("roll one more").on_hover_text("and keep what's there").clicked() {
                     *ask = Some(Ask::Roll(true));
                 }
+            }
+            if t.sourcebook_id == CUSTOM && ui.button("edit").clicked() {
+                *ask = Some(Ask::Edit(Some((t.id.clone(), false))));
+            }
+            if ui.button("copy and edit").on_hover_text("make a table of your own from this one").clicked() {
+                *ask = Some(Ask::Edit(Some((t.id.clone(), true))));
             }
             if let Some(page) = t.page {
                 books::page_link(ui, t.sourcebook_id, page);
@@ -358,7 +411,7 @@ impl TablesTab {
         // a search for the table itself doesn't pick out rows
         let picking = !search.is_empty() && !matches(search, &[t.name.as_str()]);
         egui::ScrollArea::vertical().id_salt(("enc_table", &t.id)).auto_shrink([false, false]).show(ui, |ui| {
-            let first_w = if t.deck { px(ui, 245.0) } else { px(ui, 60.0) };
+            let first_w = if t.deck { px(ui, 245.0) } else if t.d20s > 1 { px(ui, 130.0) } else { px(ui, 60.0) };
             let result_w = (ui.available_width() - first_w - px(ui, 20.0)).max(px(ui, 180.0));
             egui::Grid::new(("enc_grid", &t.id)).num_columns(2).striped(true).min_col_width(first_w).spacing([px(ui, 10.0), px(ui, 5.0)]).show(ui, |ui| {
                 for r in &t.rows {
@@ -372,6 +425,9 @@ impl TablesTab {
                         };
                         if ui.button(label).on_hover_text("use this result").clicked() {
                             *ask = Some(Ask::Use(r.low));
+                        }
+                        if !t.deck && t.d20s > 1 {
+                            ui.weak(percent(chance(t.d20s, r.low, r.high)));
                         }
                         if gone {
                             if ui.small_button("put back").clicked() {
@@ -503,7 +559,7 @@ impl TablesTab {
                         HowMany::Book(_) => {}
                         _ if c.touched => {}
                         HowMany::Fit => {
-                            ui.weak("(number is ours: an average fight)");
+                            ui.weak("(enough for an average fight)");
                         }
                         HowMany::Ours(_) => {
                             ui.weak("(number is ours)");
@@ -569,6 +625,10 @@ impl TablesTab {
             Ask::Shuffle => self.out.clear(),
             Ask::Clear => self.found.clear(),
             Ask::Send => fight = Some(self.fight()),
+            Ask::Edit(from) => {
+                let table = from.as_ref().and_then(|(id, _)| self.table(id)).cloned();
+                self.editor = Some(EncounterEditor::new(table.as_ref(), from.is_some_and(|(_, copy)| copy), &mut self.npcs.values()));
+            }
         }
         if self.out != before {
             if let Err(e) = runtime.block_on(db.set_deck_out(&self.party_id, &self.out)) {
@@ -580,7 +640,8 @@ impl TablesTab {
 
     fn add(&mut self, hits: Vec<Hit>, party: (i64, i64)) {
         if hits.is_empty() {
-            self.message = Some((false, "the deck is empty: put some cards back".into()));
+            let deck = self.table(&self.open).is_some_and(|t| t.deck);
+            self.message = Some((false, if deck { "the deck is empty: put some cards back" } else { "nothing on the table for that roll" }.into()));
         }
         for hit in hits {
             let found = self.found_of(hit, party);

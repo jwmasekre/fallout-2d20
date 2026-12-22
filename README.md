@@ -65,6 +65,8 @@ what they know and what they're short of, then craft: the app rolls the test
 Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
 pick a result, settle who turns up and how many with the difficulty in view,
 and send them to the encounter tracker.
+Make tables of your own with "new table" or "copy and edit"; the loot tables
+page has the same.
 
 **Scavenging** (manage campaign): places for the party to search. Roll one up
 by the Toolkit's rules or add one of the books' own, change anything, then
