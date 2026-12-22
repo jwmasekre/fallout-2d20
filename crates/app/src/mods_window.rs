@@ -324,7 +324,7 @@ pub fn show(ctx: &egui::Context, view: &ModsView, state: &mut ModsState, action:
                     });
                 });
             ui.add_space(px(ui, 6.0));
-            if ui.button("close").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                 open = false;
             }
         });

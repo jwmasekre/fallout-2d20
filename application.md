@@ -103,10 +103,11 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 5.2.0 - add vehicle management: a party's vehicles (manage campaign, vehicles), the party's by default or a character's. fuel and travel, repairs, mods and a trunk of real items; a fight with one changes the same condition. royal flush's five mods, or your own (gm tools, vehicles). players in a hosted game see them
     * 5.3.0 - add specific junk: manage campaign has a switch, junk generic or specific. specific gives the inventory a junk section with the named materials (Wanderer's Guide), and generic junk has to be given a name (by the player or the gm) before it can be used. going back to generic keeps the names; anything added after is generic. junk items like a desk fan break down into materials
     * 5.4.0 - enable specific junk requirements for crafting: with specific junk, recipes and repairs ask for materials by name, in the book's amounts. which materials are placeholders for now (docs/junk-recipes.csv lists them all); rows in recipe_materials replace them
-    * 5.5.0 - ui cleanup - ready for testing
+    * 5.5.0 - ui cleanup, released as 6.0.0
         * consider dependency upgrade (see above)
 * 6.0 - expanded rules update 2
-    * 6.0.0 - further support for expanded rules
+    * 6.0.0 - ui cleanup: every button that goes back a page or closes a window has inverted colors
+    * 6.1.0 and on - what a pass through all the books finds missing
 
 ## app flow
 

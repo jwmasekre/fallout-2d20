@@ -417,11 +417,11 @@ impl PlacesTab {
 
     fn head_ui(&mut self, ui: &mut egui::Ui, l: &mut Location, members: &[Member], ask: &mut Option<Ask>) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< places").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< places")).clicked() {
                 *ask = Some(Ask::Close);
             }
             if let Some(p) = l.parent.as_ref().and_then(|id| self.places.iter().find(|p| p.id == *id)) {
-                if ui.button(format!("< {}", p.name)).clicked() {
+                if ui.add(crate::widgets::inverted(ui, format!("< {}", p.name))).clicked() {
                     *ask = Some(Ask::Open(p.id.clone()));
                 }
             }

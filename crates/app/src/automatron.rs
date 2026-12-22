@@ -456,7 +456,7 @@ impl AutomatronPage {
             if r.clicked() {
                 action = AutomatronAction::Build(draft.clone());
             }
-            if ui.button("back").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                 action = AutomatronAction::Back;
             }
         });

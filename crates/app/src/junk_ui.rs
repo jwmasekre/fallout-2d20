@@ -194,7 +194,7 @@ impl SortJunk {
                     if ui.add_enabled(!self.amounts.is_empty(), egui::Button::new("that's what it is")).clicked() {
                         out = Sorted::Is(self.amounts.clone());
                     }
-                    if ui.button("later").clicked() {
+                    if ui.add(crate::widgets::inverted(ui, "later")).clicked() {
                         out = Sorted::Later;
                     }
                 });

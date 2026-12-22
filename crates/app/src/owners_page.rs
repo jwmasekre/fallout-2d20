@@ -175,7 +175,7 @@ impl OwnersPage {
         let kind = self.kind;
 
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< main menu").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< main menu")).clicked() {
                 action = OwnersAction::Back;
             }
             ui.heading(kind.title());

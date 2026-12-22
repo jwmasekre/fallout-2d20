@@ -845,7 +845,7 @@ impl Creation {
             ui.horizontal_wrapped(|ui| {
                 // keep each tab on one line; the row wraps between tabs instead
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                if ui.button("main menu").clicked() {
+                if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
                     *exit = Exit::MainMenu;
                 }
                 ui.separator();
@@ -1381,7 +1381,7 @@ impl Creation {
                     if ui.add_enabled(valid, egui::Button::new("confirm")).clicked() {
                         outcome = Outcome::Confirm;
                     }
-                    if ui.button("cancel").clicked() {
+                    if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
                         outcome = Outcome::Cancel;
                     }
                 });
@@ -1895,7 +1895,7 @@ impl Creation {
         let Some(record) = self.sheet.as_ref() else {
             ui.heading("character sheet");
             self.show_error(ui);
-            if ui.button("main menu").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
                 *exit = Exit::MainMenu;
             }
             return;
@@ -1906,7 +1906,7 @@ impl Creation {
         );
         let Some(special) = record.special else {
             ui.label("this character has no SPECIAL saved");
-            if ui.button("main menu").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
                 *exit = Exit::MainMenu;
             }
             return;
@@ -2037,7 +2037,7 @@ impl Creation {
                                 });
                             }
                         }
-                        if ui.button("close").clicked() {
+                        if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                             close = true;
                         }
                     });
@@ -2820,7 +2820,7 @@ impl Creation {
         };
         let mut open = true;
         let screen = ctx.screen_rect();
-        egui::Window::new("companion and allies")
+        let shown = egui::Window::new("companion and allies")
             .open(&mut open)
             .collapsible(false)
             .default_size([screen.width() * 0.7, screen.height() * 0.7])
@@ -2832,6 +2832,7 @@ impl Creation {
                     roster.show(ui, runtime, db);
                 });
             });
+        crate::widgets::invert_close(ctx, shown.as_ref());
         if !open {
             self.allies_window = None;
         }
@@ -2931,7 +2932,7 @@ impl Creation {
                                 Err(e) => failure = Some(e.to_string()),
                             }
                         }
-                        if ui.button("cancel").clicked() {
+                        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -2970,7 +2971,7 @@ impl Creation {
                                 }
                             }
                         }
-                        if ui.button("close").clicked() {
+                        if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                             close = true;
                         }
                     });
@@ -3006,7 +3007,7 @@ impl Creation {
 
     fn npc_window(&mut self, ctx: &egui::Context) {
         let Some(d) = &self.npc else { return };
-        egui::Window::new(&d.name)
+        let shown = egui::Window::new(&d.name)
             .id(egui::Id::new("creation_npc"))
             .default_pos([ctx.screen_rect().right() - crate::scale::px_ctx(ctx, 560.0), crate::scale::px_ctx(ctx, 130.0)])
             .open(&mut self.show_npc)
@@ -3015,6 +3016,7 @@ impl Creation {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::npc_page::block_ui(ui, &d.to_block("npc")));
             });
+        crate::widgets::invert_close(ctx, shown.as_ref());
     }
 
     pub fn from_record(runtime: &Runtime, db: &Db, record: CharacterRecord) -> Result<Creation, DbError> {
@@ -3172,7 +3174,7 @@ fn health_box(
                 }
             }
         }
-        if ui.button("close").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
             *close = true;
         }
     });

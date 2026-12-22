@@ -373,7 +373,7 @@ impl CraftingPage {
         let mut stay = true;
         let mut ask: Option<Ask> = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button(format!("< {back}")).clicked() {
+            if ui.add(crate::widgets::inverted(ui, format!("< {back}"))).clicked() {
                 stay = false;
                 self.characters = None;
             }

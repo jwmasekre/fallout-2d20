@@ -238,7 +238,7 @@ impl TestPage {
     fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member], ap: &mut (i64, i64), ap_max: i64) -> bool {
         let mut back = false;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< extended tests").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< extended tests")).clicked() {
                 back = true;
             }
             ui.label(egui::RichText::new(self.test.name.as_str()).heading());

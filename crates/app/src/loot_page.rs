@@ -278,7 +278,7 @@ impl LootPage {
         // make a table: from scratch, or from one; `true` for a copy
         let mut edit: Option<Option<(String, bool)>> = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< gm tools").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< gm tools")).clicked() {
                 stay = false;
                 // who there is, and what they have, may be different next time
                 self.characters = None;
@@ -463,7 +463,7 @@ impl LootPage {
             if self.path.len() > 1 {
                 let from = &self.path[self.path.len() - 2];
                 let name = self.tables.iter().find(|x| x.id == *from).map(|x| x.name.to_lowercase()).unwrap_or_default();
-                if ui.button(format!("< {name}")).clicked() {
+                if ui.add(crate::widgets::inverted(ui, format!("< {name}"))).clicked() {
                     *back = true;
                 }
             }

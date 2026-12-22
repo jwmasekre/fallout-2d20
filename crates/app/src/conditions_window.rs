@@ -64,7 +64,7 @@ pub fn show(ctx: &egui::Context, view: &ConditionsView, window: &mut ConditionsW
                     ConditionsWindow::Diseases { rolled, pick } => diseases_ui(ui, view, rolled, pick, action),
                 });
             ui.add_space(px(ui, 6.0));
-            if ui.button("close").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                 open = false;
             }
         });
@@ -391,7 +391,7 @@ pub fn prompt(ctx: &egui::Context, p: &mut AddictionPrompt) -> PromptOutcome {
             if let Some(why) = p.rules.immune {
                 ui.label(format!("{} is addictive, but no roll is needed.", p.name));
                 ui.label(why);
-                if ui.button("ok").clicked() {
+                if ui.add(crate::widgets::inverted(ui, "ok")).clicked() {
                     outcome = PromptOutcome::NotAddicted;
                 }
                 return;
@@ -456,7 +456,7 @@ pub fn prompt(ctx: &egui::Context, p: &mut AddictionPrompt) -> PromptOutcome {
                         ui.label("not addicted");
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("ok").clicked() {
+                        if ui.add(crate::widgets::inverted(ui, "ok")).clicked() {
                             outcome = if roll.addicted { PromptOutcome::Addicted } else { PromptOutcome::NotAddicted };
                         }
                         if p.rules.reroll && !p.rerolled && !roll.faces.is_empty() && ui.button("re-roll (Blood Cleanser)").clicked() {

@@ -259,7 +259,7 @@ impl App {
             ui.heading("host or join a game");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
-            if ui.button("back").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                 self.screen = home;
                 self.focus_menu = true;
             }
@@ -295,7 +295,7 @@ impl App {
             ui.heading("manage campaign");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
-            if ui.button("back").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                 self.screen = Screen::GmTools;
                 self.focus_menu = true;
             }
@@ -338,7 +338,7 @@ impl App {
             ui.heading("players and parties");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
-            if ui.button("back").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                 self.screen = Screen::MainMenu;
                 self.focus_menu = true;
             }
@@ -431,7 +431,7 @@ impl App {
             ui.heading("npc codex");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
-            if ui.button("back").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                 self.screen = Screen::GmTools;
                 self.focus_menu = true;
             }
@@ -459,7 +459,7 @@ impl App {
             ui.heading("manage characters");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
-            if ui.button("back").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                 self.screen = Screen::MainMenu;
                 self.focus_menu = true;
             }
@@ -496,7 +496,7 @@ impl App {
             ui.heading("new character");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
-            if ui.button("back").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                 self.screen = Screen::MainMenu;
                 self.focus_menu = true;
             }
@@ -508,7 +508,7 @@ impl App {
                 Err(e) => {
                     ui.heading("new character");
                     ui.label(format!("could not load the creation data: {e}"));
-                    if ui.button("back").clicked() {
+                    if ui.add(crate::widgets::inverted(ui, "back")).clicked() {
                         self.screen = Screen::MainMenu;
                         self.focus_menu = true;
                     }
@@ -605,7 +605,7 @@ impl App {
                     if ui.button("update").clicked() {
                         choice = Some(true);
                     }
-                    if ui.button("not now").clicked() {
+                    if ui.add(crate::widgets::inverted(ui, "not now")).clicked() {
                         choice = Some(false);
                     }
                 });

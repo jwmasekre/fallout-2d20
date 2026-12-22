@@ -201,7 +201,7 @@ pub fn frame_window(
                     }
                 });
             ui.add_space(px(ui, 6.0));
-            if ui.button("close").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                 open = false;
             }
         });
@@ -327,7 +327,7 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
                     }
                 });
             ui.add_space(px(ui, 6.0));
-            if ui.button("close").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                 open = false;
             }
         });

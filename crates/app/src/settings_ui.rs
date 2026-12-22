@@ -17,7 +17,7 @@ pub fn show(
     crt_status: &str,
 ) -> bool {
     let mut reconnect = false;
-    egui::Window::new("settings")
+    let shown = egui::Window::new("settings")
         .open(open)
         .default_width(crate::scale::px_ctx(ctx, 460.0))
         .vscroll(true)
@@ -90,12 +90,13 @@ pub fn show(
                     ui.label(format!("shader: {crt_status}"));
                 });
         });
+    crate::widgets::invert_close(ctx, shown.as_ref());
     reconnect
 }
 
 /// Color pickers for the custom theme, plus named palettes to save and load.
 pub fn palette_window(ctx: &egui::Context, open: &mut bool, settings: &mut Settings, name: &mut String) {
-    egui::Window::new("custom palette")
+    let shown = egui::Window::new("custom palette")
         .open(open)
         .default_width(crate::scale::px_ctx(ctx, 340.0))
         .show(ctx, |ui| {
@@ -158,4 +159,5 @@ pub fn palette_window(ctx: &egui::Context, open: &mut bool, settings: &mut Setti
                 settings.saved_palettes.remove(i);
             }
         });
+    crate::widgets::invert_close(ctx, shown.as_ref());
 }

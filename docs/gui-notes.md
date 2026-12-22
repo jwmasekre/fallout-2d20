@@ -617,3 +617,7 @@ what you see.
 ## Specific junk in crafting (5.4.0)
 - `CraftingPage::by_name` decides: the character's party, or "show specific junk" when nobody is chosen. Below the materials it says what the book asks for, and that they're a placeholder. Repairs ask which workbench.
 - Settlements still count by rarity.
+
+## Back and close buttons (6.0.0)
+- `widgets::inverted` for everything that goes back a page or closes a window: back, close, cancel, later, leave, the x's, main menu and exit. "keep" and "no" beside a delete question stay plain, and so do the small x's that take something off a list.
+- egui's own window x has no style, so `widgets::invert_close(ctx, shown.as_ref())` paints over it. Call it after `show` on any window with `.open(..)`, and look at it again after an egui upgrade.

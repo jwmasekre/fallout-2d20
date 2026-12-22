@@ -50,7 +50,7 @@ impl Head {
             if ui.add_enabled(!name.trim().is_empty() && missing.is_none(), egui::Button::new(egui::RichText::new("save").strong())).clicked() {
                 edit = Some(Edit::Save);
             }
-            if ui.button("cancel").on_hover_text("without saving").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "cancel")).on_hover_text("without saving").clicked() {
                 edit = Some(Edit::Cancel);
             }
             if !self.new {

@@ -800,3 +800,10 @@ $ git add -A
 $ git commit -m "5.4.0: recipes ask for specific junk"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 6.0.0 inverted back and close buttons (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "6.0.0: inverted back and close buttons"
+$ git push origin main
+(brought to your folder with a bundle)

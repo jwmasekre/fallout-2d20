@@ -309,7 +309,7 @@ fn skill_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_need
     ui.add_space(px(ui, 4.0));
     let Some(plan) = plan_for(record, flow.new_level) else {
         ui.label("this character has no skills or SPECIAL saved, so it cannot change level");
-        if ui.button("close").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
             *result = FlowResult::Cancel;
         }
         return;
@@ -337,7 +337,7 @@ fn skill_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_need
     });
     ui.add_space(px(ui, 8.0));
     ui.horizontal(|ui| {
-        if ui.button("cancel").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
             *result = FlowResult::Cancel;
         }
         if ui.add_enabled(flow.skill.is_some(), egui::Button::new("next >")).clicked() {
@@ -579,14 +579,14 @@ fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usiz
     }
     ui.add_space(px(ui, 8.0));
     ui.horizontal(|ui| {
-        if ui.button("< back").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "< back")).clicked() {
             flow.step = Step::Skill;
         }
         if ui.add_enabled(!flow.perks.is_empty(), egui::Button::new("undo last pick")).clicked() {
             flow.perks.pop();
             flow.clear_choice();
         }
-        if ui.button("cancel").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
             *result = FlowResult::Cancel;
         }
         if ui.add_enabled(flow.done_picking(record), egui::Button::new("next >")).clicked() {
@@ -640,10 +640,10 @@ fn review_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_nee
     }
     ui.add_space(px(ui, 8.0));
     ui.horizontal(|ui| {
-        if ui.button("< back").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "< back")).clicked() {
             flow.step = if perks_needed { Step::Perks } else { Step::Skill };
         }
-        if ui.button("cancel").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
             *result = FlowResult::Cancel;
         }
         let label = if up { "accept level up" } else { "accept de-level" };

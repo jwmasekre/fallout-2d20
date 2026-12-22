@@ -112,7 +112,7 @@ impl ManagePage {
             .and_then(|id| self.list.iter().find(|c| c.id == id).cloned());
         let mut reload = false;
         ui.horizontal(|ui| {
-            if ui.button("back").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if ui.add(crate::widgets::inverted(ui, "back")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 action = ManageAction::Back;
             }
             let has = selected.is_some();
@@ -198,7 +198,7 @@ impl ManagePage {
                         if ui.button("delete").clicked() {
                             choice = Some(true);
                         }
-                        if ui.button("cancel").clicked() {
+                        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
                             choice = Some(false);
                         }
                     });
@@ -257,7 +257,7 @@ impl ManagePage {
                         if ui.button("save").clicked() {
                             save = true;
                         }
-                        if ui.button("cancel").clicked() {
+                        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -310,7 +310,7 @@ impl ManagePage {
                                 Err(message) => dialog.message = Some(message),
                             }
                         }
-                        if ui.button("cancel").clicked() {
+                        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
                             close = true;
                         }
                     });

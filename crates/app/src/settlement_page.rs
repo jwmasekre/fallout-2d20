@@ -362,7 +362,7 @@ impl SettlementTab {
         let organizer = perk_rank(members, COMMUNITY_ORGANIZER);
         let today = s.state.today(organizer);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< settlements").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< settlements")).clicked() {
                 *ask = Some(Ask::Close);
             }
             ui.add(egui::TextEdit::singleline(&mut s.name).id_salt("settle_title").font(egui::TextStyle::Heading).desired_width(px(ui, 260.0)));

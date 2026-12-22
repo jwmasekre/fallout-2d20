@@ -34,7 +34,7 @@ fn titlebar(ctx: &egui::Context) {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("FALLOUT 2d20").strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("x").on_hover_text("close").clicked() {
+                if ui.add(crate::widgets::inverted(ui, "x")).on_hover_text("close").clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 let (label, hint) = if maximized { ("[-]", "restore") } else { ("[]", "maximize") };

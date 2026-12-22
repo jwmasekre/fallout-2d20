@@ -637,7 +637,7 @@ impl Tracker {
 
     fn header_ui(&mut self, ui: &mut egui::Ui, _ctx: &mut Ctx, ops: &mut Vec<Op>, back: &mut bool) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< encounters").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< encounters")).clicked() {
                 *back = true;
             }
             ui.label(egui::RichText::new(self.enc.name.as_str()).heading());

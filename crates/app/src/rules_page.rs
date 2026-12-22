@@ -192,7 +192,7 @@ impl RulesPage {
         ui.horizontal(|ui| {
             ui.heading("rules");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("x").on_hover_text("close (F1)").clicked() {
+                if ui.add(crate::widgets::inverted(ui, "x")).on_hover_text("close (F1)").clicked() {
                     settings.rules_open = false;
                 }
                 let label = if settings.rules_detached { "dock" } else { "pop-out" };
@@ -363,7 +363,7 @@ impl RulesPage {
             if ui.add_enabled(ok, egui::Button::new("save")).clicked() {
                 *ask = Some(Ask::Save);
             }
-            if ui.button("cancel").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
                 *ask = Some(Ask::CancelEdit);
             }
         });

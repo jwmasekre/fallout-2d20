@@ -158,13 +158,14 @@ impl DiceWindow {
         }
         let screen = ctx.available_rect();
         let width = px_ctx(ctx, 420.0);
-        egui::Window::new("dice")
+        let shown = egui::Window::new("dice")
             .open(open)
             .default_width(width)
             .default_height(px_ctx(ctx, 540.0).min(screen.height() - 60.0))
             .default_pos(egui::pos2((screen.right() - width - 40.0).max(screen.left()), screen.top() + 40.0))
             .vscroll(true)
             .show(ctx, |ui| self.contents(ui));
+        crate::widgets::invert_close(ctx, shown.as_ref());
     }
 
     fn note(&mut self, text: String) {

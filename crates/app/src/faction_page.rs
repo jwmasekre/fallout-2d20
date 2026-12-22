@@ -275,7 +275,7 @@ impl FactionTab {
     fn one_ui(&mut self, ui: &mut egui::Ui, f: &mut FactionRecord, members: &[Member]) -> bool {
         let mut close = false;
         ui.horizontal_wrapped(|ui| {
-            close = ui.button("< factions").clicked();
+            close = ui.add(crate::widgets::inverted(ui, "< factions")).clicked();
             ui.add(egui::TextEdit::singleline(&mut f.name).id_salt("faction_title").font(egui::TextStyle::Heading).desired_width(px(ui, 320.0)));
             ui.checkbox(&mut f.visible, "players see it").on_hover_text("in a hosted game: the party's rank, their own characters' ranks and what you write for them; not your notes, the deeds or the log");
             let (book, page) = f.state.source();

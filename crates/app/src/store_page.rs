@@ -387,7 +387,7 @@ impl StoreTab {
 
     fn head_ui(&mut self, ui: &mut egui::Ui, store: &mut Store, members: &[Member], ask: &mut Option<Ask>) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< storefronts").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< storefronts")).clicked() {
                 *ask = Some(Ask::Close);
             }
             ui.add(egui::TextEdit::singleline(&mut store.name).id_salt("store_name").desired_width(px(ui, 240.0)));
@@ -526,7 +526,7 @@ impl StoreTab {
             return;
         }
         let from = if k.starts_with("party:") { "party NPC" } else { "codex" };
-        egui::Window::new(&d.name)
+        let shown = egui::Window::new(&d.name)
             .id(egui::Id::new("store_keeper_block"))
             .default_pos([ctx.screen_rect().right() - crate::scale::px_ctx(ctx, 600.0), crate::scale::px_ctx(ctx, 60.0)])
             .open(&mut self.show_keeper)
@@ -535,6 +535,7 @@ impl StoreTab {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::npc_page::block_ui(ui, &d.to_block(from)));
             });
+        crate::widgets::invert_close(ctx, shown.as_ref());
     }
 
     fn stock_ui(&mut self, ui: &mut egui::Ui, store: &mut Store, ask: &mut Option<Ask>) {

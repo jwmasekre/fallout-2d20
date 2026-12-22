@@ -590,7 +590,7 @@ impl VehiclesPage {
             self.message = None;
         }
         ui.add_space(px(ui, 6.0));
-        !(ui.button("back").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)))
+        !(ui.add(crate::widgets::inverted(ui, "back")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)))
     }
 
     /// The mods, and making your own. False to go back.
@@ -611,7 +611,7 @@ impl VehiclesPage {
                             Err(err) => self.message = Some((false, err.to_string())),
                         }
                     }
-                    close |= ui.button("cancel").clicked();
+                    close |= ui.add(crate::widgets::inverted(ui, "cancel")).clicked();
                 });
             });
             if saved {
@@ -670,7 +670,7 @@ impl VehiclesPage {
             self.load(runtime, db);
         }
         ui.add_space(px(ui, 6.0));
-        !(ui.button("back").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)))
+        !(ui.add(crate::widgets::inverted(ui, "back")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)))
     }
 
     fn edit(&mut self, record: VehicleRecord, title: String) {
@@ -726,11 +726,11 @@ impl VehiclesPage {
             }
             if e.sure {
                 ui.colored_label(WARN, "close without saving?");
-                close |= ui.button("yes, close").clicked();
+                close |= ui.add(crate::widgets::inverted(ui, "yes, close")).clicked();
                 if ui.button("keep editing").clicked() {
                     e.sure = false;
                 }
-            } else if ui.button("close").clicked() {
+            } else if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                 if e.saved == e.record.vehicle {
                     close = true;
                 } else {

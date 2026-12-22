@@ -140,7 +140,7 @@ pub fn show(ctx: &egui::Context, view: &ItemsView, state: &mut ItemsState, actio
         .show(ctx, |ui| {
             // the close button keeps its place at the bottom
             egui::TopBottomPanel::bottom("items_close").show_separator_line(false).frame(egui::Frame::NONE.inner_margin(4.0)).show_inside(ui, |ui| {
-                if ui.button("close").clicked() {
+                if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
                     open = false;
                 }
             });
@@ -416,7 +416,7 @@ fn ammo_effects_ui(ui: &mut egui::Ui, id: i64, details: &ItemDetails, edit: &mut
             *action = Some(ItemAction::AmmoEffects(id, text.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect()));
             *edit = None;
         }
-        if edit.is_some() && ui.small_button("cancel").clicked() {
+        if edit.is_some() && ui.add(crate::widgets::inverted(ui, "cancel").small()).clicked() {
             *edit = None;
         }
         return;
@@ -675,7 +675,7 @@ fn mod_slots_page(
         ),
     };
     ui.horizontal(|ui| {
-        if ui.button("< back").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "< back")).clicked() {
             state.mod_target = None;
         }
         ui.label(egui::RichText::new(format!("mods for {item_name}")).strong());

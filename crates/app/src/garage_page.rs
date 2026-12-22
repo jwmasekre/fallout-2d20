@@ -275,7 +275,7 @@ impl GarageTab {
     fn one_ui(&mut self, ui: &mut egui::Ui, v: &mut PartyVehicle, members: &[Member], ask: &mut Option<Ask>) -> bool {
         let mut close = false;
         ui.horizontal_wrapped(|ui| {
-            close = ui.button("< vehicles").clicked();
+            close = ui.add(crate::widgets::inverted(ui, "< vehicles")).clicked();
             ui.add(egui::TextEdit::singleline(&mut v.name).id_salt("garage_name").font(egui::TextStyle::Heading).desired_width(px(ui, 320.0)));
             ui.label("belongs to");
             if ui.available_size_before_wrap().x < px(ui, 200.0) {

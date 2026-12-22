@@ -46,10 +46,13 @@ pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str, gm: bool
         ui.label(if gm { "gm tools" } else { "character creator" });
         ui.add_space(px(ui, 28.0));
         for (i, (label, target)) in items.iter().enumerate() {
-            let button = ui.add_sized(
-                [px(ui, 320.0), px(ui, 46.0)],
-                egui::Button::new(egui::RichText::new(*label).size(px(ui, 20.0))),
-            );
+            let text = egui::RichText::new(*label).size(px(ui, 20.0));
+            // the way out is inverted, like every back and close button
+            let look = match target {
+                None | Some(Screen::MainMenu) => crate::widgets::inverted(ui, text),
+                _ => egui::Button::new(text),
+            };
+            let button = ui.add_sized([px(ui, 320.0), px(ui, 46.0)], look);
             if i == 0 && *focus_first {
                 button.request_focus();
                 *focus_first = false;

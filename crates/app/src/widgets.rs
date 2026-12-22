@@ -191,12 +191,32 @@ pub fn centered_row(ui: &mut egui::Ui, id: &str, add_contents: impl FnOnce(&mut 
     }
 }
 
-/// A button with the text and background colors swapped, for the main
-/// navigation buttons so they stand out from the page.
-pub fn inverted(ui: &egui::Ui, text: impl Into<String>) -> egui::Button<'static> {
+/// A button with the text and background colors swapped: everything that goes
+/// back a page or closes a window (6.0.0), and character creation's steps.
+pub fn inverted(ui: &egui::Ui, text: impl Into<egui::RichText>) -> egui::Button<'static> {
     let visuals = ui.visuals();
-    egui::Button::new(egui::RichText::new(text.into()).color(visuals.panel_fill).strong())
+    egui::Button::new(text.into().color(visuals.panel_fill).strong())
         .fill(visuals.strong_text_color())
+}
+
+/// Swaps the colors of a window's own close button (the x `Window::open`
+/// adds), to match `inverted`. egui has no style for it, so this paints over
+/// it, where egui's title bar puts it.
+pub fn invert_close<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
+    let Some(shown) = shown else { return };
+    let style = ctx.style();
+    let frame = egui::Frame::window(&style);
+    let font = egui::TextStyle::Heading.resolve(&style);
+    let height = ctx.fonts(|f| f.row_height(&font)).max(style.spacing.interact_size.y) + frame.inner_margin.sum().y;
+    let title = shown.response.rect.shrink(frame.stroke.width);
+    let center = egui::pos2(title.right() - height / 2.0, title.top() + height / 2.0);
+    let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(style.spacing.icon_width));
+    let v = &style.visuals;
+    let painter = ctx.layer_painter(shown.response.layer_id);
+    painter.rect_filled(rect.expand(2.0), v.widgets.inactive.corner_radius, v.strong_text_color());
+    let (x, stroke) = (rect.shrink(rect.width() * 0.2), egui::Stroke::new(2.0, v.panel_fill));
+    painter.line_segment([x.left_top(), x.right_bottom()], stroke);
+    painter.line_segment([x.right_top(), x.left_bottom()], stroke);
 }
 
 /// Header text for tables: the text and background colors swapped, so the

@@ -425,10 +425,10 @@ impl Review {
                 if ui.button("decline").clicked() {
                     answer = Some(Answer::Decline);
                 }
-                if ui.button("later").on_hover_text("the request keeps waiting").clicked() {
+                if ui.add(crate::widgets::inverted(ui, "later")).on_hover_text("the request keeps waiting").clicked() {
                     answer = Some(Answer::Close);
                 }
-            } else if ui.button("done trading").clicked() {
+            } else if ui.add(crate::widgets::inverted(ui, "done trading")).clicked() {
                 answer = Some(Answer::Close);
             }
         });

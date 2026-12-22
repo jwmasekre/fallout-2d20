@@ -439,7 +439,7 @@ impl NpcPage {
         }
 
         ui.add_space(px(ui, 6.0));
-        if ui.button("back").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ui.add(crate::widgets::inverted(ui, "back")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             action = NpcAction::Back;
         }
         action

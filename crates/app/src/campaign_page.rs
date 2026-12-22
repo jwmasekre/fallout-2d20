@@ -389,7 +389,7 @@ impl CampaignPage {
         }
 
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< gm tools").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< gm tools")).clicked() {
                 action = CampaignAction::Back;
             }
             ui.heading("manage campaign");

@@ -397,7 +397,7 @@ impl Builder {
                 }
             }
             let close_label = if self.dirty && !self.detached { "close without saving" } else if self.detached { "cancel" } else { "close" };
-            if ui.button(close_label).clicked() {
+            if ui.add(crate::widgets::inverted(ui, close_label)).clicked() {
                 action = BuilderAction::Close(self.saved.clone());
             }
         });

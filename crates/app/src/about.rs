@@ -4,7 +4,7 @@ use crate::scale::px;
 
 /// A small pop-up. The text is a placeholder until you fill it in.
 pub fn show(ctx: &egui::Context, open: &mut bool) {
-    egui::Window::new("about")
+    let shown = egui::Window::new("about")
         .open(open)
         .collapsible(false)
         .resizable(false)
@@ -16,4 +16,5 @@ pub fn show(ctx: &egui::Context, open: &mut bool) {
             ui.label("A character creator and manager for the 2d20 Fallout tabletop RPG.");
             ui.label("overall design by josh, work by claude");
         });
+    crate::widgets::invert_close(ctx, shown.as_ref());
 }

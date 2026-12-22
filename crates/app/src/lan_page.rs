@@ -88,7 +88,7 @@ impl HostPage {
                 .unwrap_or_default();
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< gm tools").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< gm tools")).clicked() {
                 action = LanAction::Back;
                 // parties made meanwhile show next time
                 self.loaded = false;
@@ -306,7 +306,7 @@ impl JoinPage {
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> LanAction {
         let mut action = LanAction::None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< main menu").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "< main menu")).clicked() {
                 action = LanAction::Back;
             }
             ui.heading("join a game");
@@ -446,7 +446,7 @@ impl JoinPage {
                 Err(e) => self.message = Some((false, e)),
             }
         }
-        if ui.button("leave").clicked() {
+        if ui.add(crate::widgets::inverted(ui, "leave")).clicked() {
             s.leave(runtime);
             self.session = None;
         }
@@ -476,7 +476,7 @@ impl JoinPage {
             } else {
                 ui.colored_label(WARN, format!("can't reach the host: {}", st.error.clone().unwrap_or_default()));
             }
-            if ui.button("leave").clicked() {
+            if ui.add(crate::widgets::inverted(ui, "leave")).clicked() {
                 leave = true;
             }
         });
@@ -724,7 +724,7 @@ impl JoinPage {
         let mut switch: Option<String> = None;
         let mut send = false;
         ui.horizontal_wrapped(|ui| {
-            back = ui.button("< the game").clicked();
+            back = ui.add(crate::widgets::inverted(ui, "< the game")).clicked();
             ui.label("as");
             let current = status.characters.iter().find(|c| c.id == visit.character_id).map(|c| c.name.as_str()).unwrap_or("");
             egui::ComboBox::from_id_salt("shop_as").selected_text(current).width(px(ui, 200.0)).show_ui(ui, |ui| {
