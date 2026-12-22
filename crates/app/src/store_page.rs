@@ -72,6 +72,9 @@ pub struct StoreTab {
     show_keeper: bool,
     /// Just picked: take over their haggling.
     set_haggling: bool,
+    /// Treating someone at the open store.
+    clinic: Option<crate::clinic_window::ClinicWindow>,
+    conditions: fallout_db::Conditions,
     /// Trading for a character at the open store.
     review: Option<Review>,
     /// `fallout_net::generation()` when the stores were read.
@@ -148,6 +151,8 @@ impl StoreTab {
             show_keeper: false,
             set_haggling: false,
             review: None,
+            clinic: None,
+            conditions: Default::default(),
             generation: 0,
         }
     }
@@ -173,6 +178,7 @@ impl StoreTab {
             }
             Err(e) => self.message = Some((false, format!("could not read the stores: {e}"))),
         }
+        self.conditions = runtime.block_on(db.load_conditions()).unwrap_or_default();
     }
 
     /// Writes the open store if it changed.
@@ -233,6 +239,7 @@ impl StoreTab {
                 }
                 self.store_ui(ui, i, members, &mut ask);
                 self.keeper_window(ui.ctx(), i);
+                self.clinic_ui(ui.ctx(), i, members, runtime, db);
             }
             _ => {
                 egui::ScrollArea::vertical().id_salt("stores").auto_shrink([false, false]).show(ui, |ui| self.list_ui(ui, &mut ask));
@@ -244,6 +251,35 @@ impl StoreTab {
         // not at every step of dragging a number
         if self.dirty && !ui.input(|i| i.pointer.any_down()) {
             self.save(runtime, db);
+        }
+    }
+
+    fn clinic_ui(&mut self, ctx: &egui::Context, i: usize, members: &[Member], runtime: &Runtime, db: &Db) {
+        use crate::clinic_window::Outcome;
+        let store = &self.stores[i];
+        let Some(c) = fallout_core::clinic::clinic(store.size).filter(|_| store.kind == StoreKind::Medical) else {
+            self.clinic = None;
+            return;
+        };
+        let Some(w) = &mut self.clinic else { return };
+        match w.show(ctx, &store.name, &c, members, &self.conditions, &mut self.rng) {
+            Outcome::Open => {}
+            Outcome::Close => self.clinic = None,
+            Outcome::Treat(id, t, text) => {
+                let store = store.id.clone();
+                // what was changed here first, since the till changes too
+                self.save(runtime, db);
+                let done = runtime.block_on(db.treat(&id, &store, &t));
+                // the campaign page, an open sheet and joined players read them again
+                fallout_net::mark_changed(&id);
+                self.reread(runtime, db);
+                if let Some(w) = &mut self.clinic {
+                    w.said = Some(match done {
+                        Ok(()) => (true, format!("{text} (-{} caps)", t.caps)),
+                        Err(e) => (false, e.to_string()),
+                    });
+                }
+            }
         }
     }
 
@@ -436,6 +472,9 @@ impl StoreTab {
                     }
                 }
             });
+            if store.kind == StoreKind::Medical && fallout_core::clinic::clinic(store.size).is_some() && ui.button("treat someone").on_hover_text("healing, rads and addictions, for caps").clicked() {
+                self.clinic = Some(Default::default());
+            }
             ui.checkbox(&mut store.visible, "open to players").on_hover_text("players in a hosted game see it and can ask to trade");
             ui.add_enabled(store.visible, egui::Checkbox::new(&mut store.free, "they can buy without asking"))
                 .on_hover_text("purchases go through at the listed prices, without haggling; selling still comes to you");
@@ -788,6 +827,7 @@ impl StoreTab {
             Ask::Close => {
                 self.save(runtime, db);
                 self.open = None;
+                self.clinic = None;
                 self.stores.sort_by_key(|s| s.name.to_lowercase());
             }
             Ask::Copy(i) => {

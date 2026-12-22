@@ -11,6 +11,7 @@
 #![recursion_limit = "256"]
 
 mod catalog;
+mod clinic;
 mod conditions;
 mod effects;
 mod encounter_tables;
@@ -62,6 +63,7 @@ pub use stores::{keeper_ref, quote, Deal, Store};
 pub use house_rules::{ExtraRule, HouseRule};
 pub use owners::name_problem;
 pub use extended_tests::{Attempt, ExtendedTest, TestSkill};
+pub use clinic::Treatment;
 pub use encounters::{ties, group_of, turn_order, Combatant, Encounter, RangeMode, Ranges, Source, Zone};
 pub use records::{INJURY_COLUMNS, CharacterSummary, ModKind, StackKind, ModChange};
 pub use transfer::{export_character, import_character, FORMAT_NAME};

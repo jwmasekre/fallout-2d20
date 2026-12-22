@@ -635,3 +635,8 @@ what you see.
 - A campaign tab with four views. It never changes the campaign page itself: `show` returns a `Wish` (roll on an encounter table, go to scavenging, read the characters again, switch the thirst rules) and `CampaignPage::grant` does it.
 - Time and exposure shows what will happen before it does. Dehydration needs dice, so `Hours::seed` makes the preview and the real thing roll the same.
 - `TablesTab::roll_on` opens a table and rolls on it for another page.
+
+## Gambling, smelting, treatment, ratings (6.4.0)
+- `gambling_page.rs`: a campaign tab. Nothing changes until "settle" or "pay up"; characters can't go below 0 caps, so a debt is only a warning.
+- Smelting is a tab of its own in crafting. It shares the dice with the recipes, so switching to or from it clears them.
+- `clinic_window.rs` opens from a medical storefront ("treat someone") that's at least a first aid station. Rads lower the most HP it can heal to; the sheet and the campaign cards don't do that yet.

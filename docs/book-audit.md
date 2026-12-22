@@ -12,12 +12,7 @@ The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adve
 
 ## Missing systems
 
-| What | Where | Now |
-| --- | --- | --- |
-| **Gambling**: stakes, risk, the test, winnings; blackjack, caravan, craps, roulette, poker | New Vegas 14-15; Royal Flush 44-47 | nothing |
-| **Mining**: the ore table and smelting | Wanderer's 94 | the materials exist; the ore doesn't |
-| **Settlement values** 0-5 for outlook, defenses and water, for places the party visits | Royal Flush 48 | reputation only |
-| **Clinic services**: healing, rads and addiction, with prices | Settler's 50 | the building only |
+None left that the audit found.
 
 ## Missing data
 
@@ -28,6 +23,7 @@ The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adve
 - 6.1.0: the twelve companions (Settler's 64-75), Dogmeat's dog (Core 63), dog armor that a dog can wear, and the Grappling Gun's Long barrel (Winter of Atom 98), which now removes Inaccurate.
 - 6.2.0: quest and challenge XP (Core 329), what beaten NPCs leave behind (Core 335), grouped NPCs (Core 335, Winter of Atom 46), and traps and hazards (Core 39, Settler's 189, Winter of Atom 28). Traps built with Home Defense are described, not a recipe in crafting.
 - 6.3.0: journeys (Toolkit 15, Winter of Atom 29, Royal Flush 25), camps (Winter of Atom 35, Royal Flush 17) with their gear and desert visitors, exposure (Core 192, Winter of Atom 28, Royal Flush 43), the optional thirst rules (Royal Flush 42), and weather and terrain (Core 38, Toolkit 9, Winter of Atom 27, Royal Flush 24).
+- 6.4.0: gambling (Royal Flush 44, New Vegas 14), mining and smelting (Wanderer's 94), clinic services (Settler's 50), and outlook, defenses and water for places (Royal Flush 48).
 
 ## Left out on purpose
 

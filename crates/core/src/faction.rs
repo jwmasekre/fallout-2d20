@@ -62,15 +62,30 @@ pub struct Known {
     pub book: i64,
     pub page: i64,
     pub note: &'static str,
+    /// How the book rates a place: outlook, defenses, water.
+    pub ratings: Option<[i32; 3]>,
 }
 
 const fn faction(key: &'static str, name: &'static str, start: i32, book: i64, page: i64, note: &'static str) -> Known {
-    Known { key, name, place: false, start, complication: 20, good: GOOD, bad: BAD, ranks: None, book, page, note }
+    Known { key, name, place: false, start, complication: 20, good: GOOD, bad: BAD, ranks: None, book, page, note, ratings: None }
 }
 
 const fn place(key: &'static str, name: &'static str, start: i32, book: i64, page: i64) -> Known {
-    Known { key, name, place: true, start, complication: 20, good: PLACE_GOOD, bad: PLACE_BAD, ranks: None, book, page, note: "" }
+    Known { key, name, place: true, start, complication: 20, good: PLACE_GOOD, bad: PLACE_BAD, ranks: None, book, page, note: "", ratings: None }
 }
+
+const fn rated(outlook: i32, defenses: i32, water: i32, mut k: Known) -> Known {
+    k.ratings = Some([outlook, defenses, water]);
+    k
+}
+
+/// What a place is like, from 0 to 5 (Royal Flush p. 48): (what, a word for
+/// each, what 0 means).
+pub const RATINGS: [(&str, [&str; 6], &str); 3] = [
+    ("outlook", ["falling apart", "very grim", "somewhat grim", "satisfied", "somewhat happy", "very happy"], "hostile to outsiders and to each other: the place may not last"),
+    ("defenses", ["none", "very weak", "somewhat weak", "moderate", "somewhat strong", "very strong"], "helpless against any threat"),
+    ("water", ["none", "scarce", "limited", "just enough", "stocked", "plentiful"], "people leave, or die"),
+];
 
 pub static KNOWN: [Known; 57] = [
     Known {
@@ -253,7 +268,7 @@ pub static KNOWN: [Known; 57] = [
     place("fortification_hill", "Fortification Hill", 0, VEGAS, 33),
     place("goodsprings", "Goodsprings", 3, VEGAS, 35),
     place("jacobstown", "Jacobstown", 2, VEGAS, 38),
-    place("novac", "Novac", 2, VEGAS, 40),
+    rated(3, 4, 3, place("novac", "Novac", 2, VEGAS, 40)),
     place("primm", "Primm", 0, VEGAS, 43),
     place("vault_3", "Vault 3", 0, VEGAS, 45),
     place("vault_19", "Vault 19", 2, VEGAS, 49),
@@ -266,19 +281,19 @@ pub static KNOWN: [Known; 57] = [
     place("the_tops", "The Tops", 2, VEGAS, 71),
     place("ultra_luxe", "The Ultra-Luxe", 1, VEGAS, 73),
     place("lucky_38", "Lucky 38", 1, VEGAS, 75),
-    place("tahoe", "Tahoe", 2, FLUSH, 88),
-    place("carson", "Carson", 2, FLUSH, 114),
-    place("virginia_city", "Virginia City", 1, FLUSH, 118),
-    place("hawthorne", "Hawthorne", 1, FLUSH, 144),
-    Known { note: "the book prints \"Neutral (3)\"; this takes the word", ..place("gridlock", "Gridlock", 2, FLUSH, 152) },
-    Known { note: "0 if they take you for Vipers", ..place("markleeville", "Markleeville", 1, FLUSH, 155) },
-    place("marco", "MarCo", 2, FLUSH, 164),
-    place("gateway", "Gateway", 2, FLUSH, 171),
-    place("paoha", "Paoha Island", 2, FLUSH, 173),
-    place("arsenal", "Arsenal", 1, FLUSH, 178),
-    place("beatty", "Beatty", 2, FLUSH, 196),
-    place("new_vegas", "New Vegas", 2, FLUSH, 201),
-    Known { note: "Royal Flush keeps a rank with each family instead: the Bishops, Van Graffs and Wrights", ..place("new_reno", "New Reno", 2, FLUSH, 98) },
+    rated(1, 1, 5, place("tahoe", "Tahoe", 2, FLUSH, 88)),
+    rated(3, 3, 4, place("carson", "Carson", 2, FLUSH, 114)),
+    rated(4, 2, 2, place("virginia_city", "Virginia City", 1, FLUSH, 118)),
+    rated(1, 5, 1, place("hawthorne", "Hawthorne", 1, FLUSH, 144)),
+    rated(4, 3, 2, Known { note: "the book prints \"Neutral (3)\"; this takes the word", ..place("gridlock", "Gridlock", 2, FLUSH, 152) }),
+    rated(2, 3, 4, Known { note: "0 if they take you for Vipers", ..place("markleeville", "Markleeville", 1, FLUSH, 155) }),
+    rated(3, 4, 3, place("marco", "MarCo", 2, FLUSH, 164)),
+    rated(4, 2, 5, place("gateway", "Gateway", 2, FLUSH, 171)),
+    rated(4, 4, 5, place("paoha", "Paoha Island", 2, FLUSH, 173)),
+    rated(3, 4, 4, Known { note: "the book prints \"Stocked (5)\" and \"Satisfied (4)\"; this takes the words", ..place("arsenal", "Arsenal", 1, FLUSH, 178) }),
+    rated(2, 3, 1, place("beatty", "Beatty", 2, FLUSH, 196)),
+    rated(3, 5, 5, place("new_vegas", "New Vegas", 2, FLUSH, 201)),
+    rated(2, 5, 3, Known { note: "Royal Flush keeps a rank with each family instead: the Bishops, Van Graffs and Wrights", ..place("new_reno", "New Reno", 2, FLUSH, 98) }),
 ];
 
 pub fn known(key: &str) -> Option<&'static Known> {
@@ -319,6 +334,9 @@ pub struct Faction {
     pub about: String,
     /// The GM's.
     pub notes: String,
+    /// Outlook, defenses and water, when the GM keeps track of them: see
+    /// `RATINGS`.
+    pub ratings: Option<[i32; 3]>,
     /// Rank changes, newest first.
     pub log: Vec<String>,
 }
@@ -334,6 +352,7 @@ impl Default for Faction {
             deeds: Vec::new(),
             about: String::new(),
             notes: String::new(),
+            ratings: None,
             log: Vec::new(),
         }
     }
@@ -342,7 +361,7 @@ impl Default for Faction {
 impl Faction {
     /// One from the books, at its starting rank.
     pub fn of(k: &Known) -> Faction {
-        Faction { key: k.key.into(), place: k.place, complication: k.complication, party: Standing { rank: k.start, owes: false }, ..Faction::default() }
+        Faction { key: k.key.into(), place: k.place, complication: k.complication, party: Standing { rank: k.start, owes: false }, ratings: k.ratings, ..Faction::default() }
     }
 
     /// One of the GM's own: 1 with a faction (Toolkit p. 7), 2 in a place.
@@ -352,6 +371,17 @@ impl Faction {
 
     pub fn known(&self) -> Option<&'static Known> {
         known(&self.key)
+    }
+
+    /// Changes one of the ratings, and notes it.
+    pub fn rate(&mut self, which: usize, to: i32) {
+        let Some(now) = self.ratings.as_mut().and_then(|r| r.get_mut(which)) else { return };
+        let (from, to) = (*now, to.clamp(0, 5));
+        if from != to {
+            *now = to;
+            let (what, words, _) = &RATINGS[which];
+            self.log.insert(0, format!("{what}: {} to {}", words[from.clamp(0, 5) as usize], words[to as usize]));
+        }
     }
 
     /// The questions worth asking: (good, bad).
@@ -567,5 +597,20 @@ mod tests {
         f.set_own("b", false);
         assert_eq!(f.standing(Some("b")).rank, 5);
         assert_eq!([f.asking(5, true, true), f.asking(5, false, true), f.asking(1, true, false)], [0, 2, 4]);
+    }
+
+    #[test]
+    fn places_have_ratings() {
+        let k = known("hawthorne").unwrap();
+        let mut f = Faction::of(k);
+        assert_eq!(f.ratings, Some([1, 5, 1]));
+        f.rate(0, 2);
+        f.rate(0, 2);
+        assert_eq!((f.ratings, f.log.len(), f.log[0].as_str()), (Some([2, 5, 1]), 1, "outlook: very grim to somewhat grim"));
+        f.ratings = None;
+        f.rate(1, 0);
+        assert_eq!(f.ratings, None);
+        assert!(KNOWN.iter().filter_map(|k| k.ratings).flatten().all(|n| (0..=5).contains(&n)));
+        assert!(KNOWN.iter().all(|k| k.place || k.ratings.is_none()));
     }
 }

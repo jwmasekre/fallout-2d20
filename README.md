@@ -95,6 +95,12 @@ their traits and visitors; what the hours do to everyone's hunger, thirst, sleep
 and Fatigue, in any weather; and weather and terrain to look up. The optional
 thirst rules are switched on there.
 
+**Gambling** (manage campaign): blackjack, caravan, craps, roulette, poker or any
+other game, against the house or each other, with the caps changing hands when
+it's settled. A medical storefront can treat characters for caps, ore from the
+loot tables is smelted under crafting, and places under factions can keep track
+of their outlook, defenses and water.
+
 **Random encounters** (manage campaign): the books' encounter tables, and
 Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
 pick a result, settle who turns up and how many with the difficulty in view,

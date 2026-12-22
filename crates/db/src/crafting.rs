@@ -133,6 +133,7 @@ impl Db {
                 }
                 Need::Consumable(item) => stack(StackKind::Consumable, *item),
                 Need::Ammo(item) => stack(StackKind::Ammo, *item),
+                Need::Gear(item) => stack(StackKind::Gear, *item),
             };
             Self::take_stack(&mut tx, id, table, column, item, i.quantity, "ingredients").await?;
         }

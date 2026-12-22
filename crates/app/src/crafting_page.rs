@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use eframe::egui;
+use fallout_core::mining::{most, ORES};
 use fallout_core::crafting::{
     ammo_made, difficulty, have, rarities, repair_needs, super_duper, Ingredient, Knows, Need, Recipe, Station, SUPER_DUPER,
 };
@@ -68,6 +69,8 @@ enum State {
 enum Shown {
     Station(Station),
     Repairs,
+    /// Ore into materials (6.4.0).
+    Smelting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +107,8 @@ pub struct CraftingPage {
     chosen: Option<i64>,
     /// The item a mod is made for.
     target: Option<i64>,
+    /// How much of each ore to smelt.
+    ore: HashMap<i64, u32>,
     /// Ingredients the app doesn't track that they say they have.
     waived: HashSet<String>,
     dice_count: u32,
@@ -133,6 +138,7 @@ impl Default for CraftingPage {
             search: String::new(),
             specific: false,
             repair_at: Station::Weapons,
+            ore: HashMap::new(),
             anyway: false,
             chosen: None,
             target: None,
@@ -153,6 +159,8 @@ enum Ask {
     Found(i64, bool),
     Finish(bool),
     Repair(u32),
+    /// The test passed with this many AP, or failed.
+    Smelt(bool),
 }
 
 /// "1 h 30 min"
@@ -302,6 +310,7 @@ impl CraftingPage {
             Need::Specific(m) => m.name().to_string(),
             Need::Consumable(id) => self.names.consumables.get(id).cloned().unwrap_or_default(),
             Need::Ammo(id) => self.names.ammo.get(id).cloned().unwrap_or_default(),
+            Need::Gear(id) => self.names.gear.get(id).cloned().unwrap_or_default(),
             Need::Named(name) => name.clone(),
         }
     }
@@ -397,6 +406,10 @@ impl CraftingPage {
         ui.horizontal_wrapped(|ui| {
             for s in Station::ALL {
                 if ui.selectable_label(self.shown == Shown::Station(s), s.name()).clicked() {
+                    // the dice of a smelting test aren't a recipe's
+                    if self.shown == Shown::Smelting {
+                        self.dice.clear();
+                    }
                     self.shown = Shown::Station(s);
                     self.search.clear();
                 }
@@ -404,6 +417,11 @@ impl CraftingPage {
             if ui.selectable_label(self.shown == Shown::Repairs, "repairs").clicked() {
                 self.shown = Shown::Repairs;
                 self.search.clear();
+            }
+            if ui.selectable_label(self.shown == Shown::Smelting, "smelting").on_hover_text("ore into materials, at a chemistry station").clicked() {
+                self.shown = Shown::Smelting;
+                self.search.clear();
+                self.dice.clear();
             }
         });
         if let Some(w) = &self.who {
@@ -434,6 +452,8 @@ impl CraftingPage {
         let side = px(ui, 460.0);
         if self.shown == Shown::Repairs && search.is_empty() {
             egui::ScrollArea::vertical().id_salt("craft_repairs").auto_shrink([false, false]).show(ui, |ui| self.repairs_ui(ui, &mut ask));
+        } else if self.shown == Shown::Smelting && search.is_empty() {
+            egui::ScrollArea::vertical().id_salt("craft_smelting").auto_shrink([false, false]).show(ui, |ui| self.smelting_ui(ui, &mut ask));
         } else if full - side >= px(ui, 420.0) {
             ui.horizontal_top(|ui| {
                 let w = full - side - px(ui, 20.0);
@@ -889,12 +909,123 @@ impl CraftingPage {
                 }
             }
             Ask::Finish(passed) => self.finish(passed, runtime, db),
+            Ask::Smelt(passed) => self.smelt(passed, runtime, db),
             Ask::Repair(rarity) => {
                 let Some(id) = self.who.as_ref().map(|w| w.record.id.clone()) else { return };
                 if self.spend(&id, &repair_needs(self.repair_at, rarity, self.by_name()), &[], runtime, db) {
                     self.message = Some((true, format!("materials used for a rarity {rarity} repair")));
                 }
             }
+        }
+    }
+
+    /// The acid it takes: known to be acid with specific junk; otherwise an
+    /// uncommon material, as the book has it here.
+    fn acid(&self, units: u32) -> Ingredient {
+        let need = match fallout_core::junk::Material::named("Acid").filter(|_| self.by_name()) {
+            Some(acid) => Need::Specific(acid),
+            None => Need::Material(1),
+        };
+        Ingredient { need, quantity: units }
+    }
+
+    fn smelting_ui(&mut self, ui: &mut egui::Ui, ask: &mut Option<Ask>) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("smelting");
+            crate::books::page_link(ui, 4, 94);
+        });
+        ui.label("At a chemistry station: INT + Science, difficulty 1. One test smelts as much ore as their Science rank, and 1 more for each AP. Each unit takes 1 acid.");
+        ui.weak("Aluminum, copper, crystal, gold and silver ore give 1 of the material, iron ore 2 CD iron, uranium ore 1 nuclear material. The ore loot table says what a mine has.");
+        let Some(w) = &self.who else {
+            ui.label("choose a character to see their ore");
+            return;
+        };
+        let test = w.test(Skill::Science, 1);
+        let science = i64::from(w.rank(Skill::Science));
+        let have: Vec<(i64, String, u32)> = w
+            .record
+            .gear
+            .iter()
+            .filter_map(|(id, n)| Some((*id, self.names.gear.get(id)?.clone(), *n)))
+            .filter(|(_, name, n)| *n > 0 && ORES.iter().any(|(o, ..)| o == name))
+            .collect();
+        if have.is_empty() {
+            ui.label(format!("{} has no ore", w.record.name));
+            return;
+        }
+        let acid = self.acid(1);
+        let acids = fallout_core::crafting::have(&w.record, &acid.need);
+        ui.add_space(px(ui, 6.0));
+        self.ore.retain(|id, _| have.iter().any(|(x, ..)| x == id));
+        egui::Grid::new("craft_ore").striped(true).spacing([px(ui, 16.0), px(ui, 4.0)]).show(ui, |ui| {
+            for (id, name, n) in &have {
+                ui.label(name);
+                ui.add(egui::DragValue::new(self.ore.entry(*id).or_insert(0)).range(0..=*n).suffix(format!(" of {n}")));
+                ui.end_row();
+            }
+        });
+        let units: u32 = self.ore.values().sum();
+        let passed = (!self.dice.is_empty()).then(|| test.result(&self.dice));
+        let most = most(science, passed.map(|r| r.ap).unwrap_or(0));
+        ui.label(format!("TN {}. {units} of {most} units, {acids} {} at hand", test.target, self.need_name(&acid.need).to_lowercase()));
+        let ready = units > 0 && units <= acids;
+        if units > acids {
+            ui.colored_label(WARN, "not enough acid");
+        }
+        ui.horizontal_wrapped(|ui| {
+            for n in 1..=5 {
+                ui.selectable_value(&mut self.dice_count, n, format!("{n}d20"));
+            }
+            if ui.button("roll").clicked() {
+                self.dice = d20s(&mut self.rng, self.dice_count);
+                self.message = None;
+            }
+        });
+        if !self.dice.is_empty() {
+            if let Some(i) = test_dice(ui, &test, &self.dice) {
+                self.dice[i] = d20s(&mut self.rng, 1)[0];
+            }
+            ui.strong(verdict(&test, &self.dice));
+            let ok = passed.is_some_and(|r| r.passed);
+            if units > most && ok {
+                ui.colored_label(WARN, format!("that's more than the {most} this test can do"));
+            }
+            if ui.add_enabled(!ok || (ready && units <= most), egui::Button::new(if ok { "smelt it" } else { "failed: nothing used" })).clicked() {
+                *ask = Some(Ask::Smelt(ok));
+            }
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("or rolled at the table:");
+                if ui.add_enabled(ready, egui::Button::new("passed")).on_hover_text("as much as is picked above").clicked() {
+                    *ask = Some(Ask::Smelt(true));
+                }
+            });
+        }
+        if let Some((ok, text)) = &self.message {
+            ui.colored_label(if *ok { OK } else { WARN }, text);
+        }
+    }
+
+    fn smelt(&mut self, passed: bool, runtime: &Runtime, db: &Db) {
+        let Some((id, who)) = self.who.as_ref().map(|w| (w.record.id.clone(), w.record.name.clone())) else { return };
+        if !passed {
+            self.dice.clear();
+            self.message = Some((false, format!("{who} smelts nothing this time")));
+            return;
+        }
+        let ore: Vec<(i64, u32)> = self.ore.iter().filter(|(_, n)| **n > 0).map(|(id, n)| (*id, *n)).collect();
+        let mut spend: Vec<Ingredient> = ore.iter().map(|(id, n)| Ingredient { need: Need::Gear(*id), quantity: *n }).collect();
+        spend.push(self.acid(ore.iter().map(|(_, n)| n).sum()));
+        let made: Vec<_> = ore.iter().filter_map(|(id, n)| fallout_core::mining::smelt(self.names.gear.get(id)?, *n, &mut self.rng)).collect();
+        let gifts: Vec<Gift> = made.iter().filter(|(_, n)| *n > 0).map(|(m, n)| Gift::Material(*m, *n)).collect();
+        if self.spend(&id, &spend, &gifts, runtime, db) {
+            let text = made.iter().map(|(m, n)| format!("{n} {}", m.name().to_lowercase())).collect::<Vec<_>>().join(", ");
+            let text = format!("{who} smelted {text}");
+            self.message = Some((true, text.clone()));
+            self.log.insert(0, text);
+            self.log.truncate(30);
+            self.dice.clear();
+            self.ore.clear();
         }
     }
 

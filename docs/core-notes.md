@@ -159,3 +159,9 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - `camp`: the levels cost the same in both books. The tests, failing, visitors and what's recovered depend on `Style`. A failed Royal Flush camp only gives back a level 1 camp's materials.
 - `Needs::pass` lets hours go by on every track, from the beginning of the state each is in. Meals and drinks are spread over the hours, one step each. `Climate::fatigue` reads the core rule as 1 Fatigue each time that many hours pass, not just once; no ranks in Survival count as one.
 - The optional thirst rules are `Needs::parched` (read from the party) and `symptoms` (kept with the character). Use `go` rather than `step`, so dehydration rolls its symptom. Weakness takes 50 off carry weight; the other symptoms are shown as text.
+
+## The rest of the audit (6.4.0): `gambling.rs`, `mining.rs`, `clinic.rs`, `faction.rs`
+- `gambling`: `Settled` says how each game ends. The books give doubling down no price, so it's 1 AP each time. Caps round down when the stake is halved.
+- `mining`: ore is gear, and coal is found as the material. The sidebar (p. 94) calls acid uncommon and the material list (p. 126) rare: with generic junk smelting takes an uncommon material, with specific junk it takes acid.
+- `clinic`: the vendor's numbers and prices by store size. The stimpak heals even when First Aid fails.
+- `Faction::ratings`: outlook, defenses and water of a place, `None` until the GM keeps track. `RATINGS` has the words. Where Royal Flush prints a number that doesn't match its word (Arsenal), the word counts.

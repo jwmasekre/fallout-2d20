@@ -66,6 +66,8 @@ pub enum Need {
     Specific(Material),
     Consumable(i64),
     Ammo(i64),
+    /// Ore (6.4.0).
+    Gear(i64),
     /// Something the app has no item for, kept in misc.
     Named(String),
 }
@@ -228,6 +230,7 @@ pub fn have(r: &CharacterRecord, need: &Need) -> u32 {
         Need::Material(slot) => r.junk.get(*slot).copied().unwrap_or(0).clamp(0, i64::from(u32::MAX)) as u32,
         Need::Consumable(id) => stack(&r.consumables, *id),
         Need::Ammo(id) => stack(&r.ammo, *id),
+        Need::Gear(id) => stack(&r.gear, *id),
         Need::Named(name) => {
             let name = name.to_lowercase();
             r.misc.iter().map(|m| split_misc(m)).filter(|(n, _)| *n == name).map(|(_, q)| q).sum()

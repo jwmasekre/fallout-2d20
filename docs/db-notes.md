@@ -327,3 +327,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 
 ## Line endings in migrations
 - sqlx stores a checksum of each migration's bytes and refuses a database whose applied migrations differ. Git on Windows may turn line endings into CRLF, so `.gitattributes` keeps `crates/db/migrations/*.sql` at LF everywhere, and a test checks it.
+
+## Ore and treatment (6.4.0): migration 0072
+- Seven ores in `gear` with no price or rarity, so no store stocks them, and the `wanderers_ore` loot table. `Need::Gear` lets `craft` spend them.
+- `Db::treat` is all or nothing: the patient pays, the store's till gets the caps and its `rev` goes up, so an open store page can't write over it.

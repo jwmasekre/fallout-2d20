@@ -684,6 +684,8 @@ impl LootPage {
             ("robot_modules", Some(id)) => (0..n).map(|_| Gift::Module(id)).collect(),
             ("caps", _) => vec![Gift::Caps(n)],
             ("prewar", _) => vec![Gift::Misc(format!("Pre-war money: {n}"))],
+            // coal, from the ore table
+            ("materials", _) if fallout_core::junk::Material::named(&r.label).is_some() => vec![Gift::Material(fallout_core::junk::Material::named(&r.label)?, n)],
             ("materials", _) => {
                 let slot = ["Common", "Uncommon", "Rare"].iter().position(|w| r.label.starts_with(w))?;
                 vec![Gift::Junk(slot, n)]

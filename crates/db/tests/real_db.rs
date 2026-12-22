@@ -1362,7 +1362,7 @@ async fn loot_tables_are_whole() {
     let db = Db::open(&path).await.unwrap();
     let tables = db.loot_tables().await.unwrap();
     let names = db.load_item_names().await.unwrap();
-    assert_eq!(tables.len(), 58);
+    assert_eq!(tables.len(), 59);
     for t in &tables {
         assert!(!t.rows.is_empty(), "{}", t.id);
         // every result once
@@ -1496,6 +1496,7 @@ async fn crafting_uses_ingredients_and_adds_the_result() {
             Need::Specific(m) => Gift::Material(*m, i.quantity + 1),
             Need::Consumable(c) => Gift::Stack(fallout_db::StackKind::Consumable, *c, i.quantity),
             Need::Ammo(a) => Gift::Stack(fallout_db::StackKind::Ammo, *a, i.quantity),
+            Need::Gear(g) => Gift::Stack(fallout_db::StackKind::Gear, *g, i.quantity),
             Need::Named(n) => Gift::Misc(format!("{n} x{}", i.quantity)),
         })
         .collect();
@@ -2327,4 +2328,56 @@ async fn companions_and_their_armor() {
     .unwrap();
     assert_eq!(long, [("Long (Grappling Gun)".to_string(), "[\"Lose Inaccurate\"]".to_string())]);
     assert!(!details.weapon_mod_slots.is_empty());
+}
+
+#[tokio::test]
+#[ignore]
+async fn ore_and_a_doctor() {
+    use fallout_core::crafting::{Ingredient, Need};
+    use fallout_core::junk::Material;
+    use fallout_core::store::{StoreKind, StoreSize};
+    use fallout_db::{Gift, StackKind, Store, Treatment};
+    let path = temp_copy("clinic");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    // every ore is there, and on the table
+    let names = db.load_item_names().await.unwrap();
+    let ore = |name: &str| *names.gear.iter().find(|(_, n)| *n == name).unwrap_or_else(|| panic!("{name}")).0;
+    let tables = db.load_loot_tables().await.unwrap();
+    let table = &tables.tables["wanderers_ore"];
+    for (name, ..) in fallout_core::mining::ORES {
+        let id = ore(name);
+        assert!(table.rows.iter().any(|r| r.kind == "gear" && r.item == Some(id)), "{name}");
+    }
+    assert!((1..=20).all(|v| table.rows.iter().filter(|r| r.low <= v && v <= r.high).count() == 1));
+    let id = db.list_characters().await.unwrap()[0].id.clone();
+    let iron = ore("Iron Ore");
+    db.give(&id, &[Gift::Stack(StackKind::Gear, iron, 4), Gift::Junk(1, 3)]).await.unwrap();
+    let before = db.load_character(&id).await.unwrap();
+    let spend = [Ingredient { need: Need::Gear(iron), quantity: 3 }, Ingredient { need: Need::Material(1), quantity: 3 }];
+    db.craft(&id, &spend, &[Gift::Material(Material::named("Iron").unwrap(), 5)]).await.unwrap();
+    let after = db.load_character(&id).await.unwrap();
+    assert_eq!(after.gear.iter().find(|(g, _)| *g == iron).map(|(_, n)| *n), Some(1));
+    assert_eq!((after.junk[0] - before.junk[0], before.junk[1] - after.junk[1]), (5, 3));
+    assert!(db.craft(&id, &spend, &[]).await.is_err(), "only one left");
+
+    // a clinic: the caps go to its till
+    let store = Store { caps: 10, ..Store::new(&after.party_id, "Doc", StoreKind::Medical, StoreSize::Shop) };
+    db.save_store(&store).await.unwrap();
+    db.award(std::slice::from_ref(&id), 0, 150 - after.caps).await.unwrap();
+    let mut injuries = [0i64; fallout_core::INJURY_SLOTS];
+    injuries[1] = 2;
+    db.set_injuries(&id, &injuries).await.unwrap();
+    let chem = *db.load_conditions().await.unwrap().addiction_of.keys().min().unwrap();
+    db.add_addiction(&id, chem).await.unwrap();
+    let t = Treatment { health: Some(3), rads: Some(1), injury: Some(1), thirst: Some(1), cured: vec![chem], caps: 100 };
+    db.treat(&id, &store.id, &t).await.unwrap();
+    let r = db.load_character(&id).await.unwrap();
+    assert_eq!((r.caps, r.current_health, r.rad_points, r.injuries[1], r.needs.states[1]), (50, 3, 1, 1, 1));
+    assert!(!r.addictions.contains(&chem));
+    let till = db.stores(&after.party_id).await.unwrap().into_iter().find(|s| s.id == store.id).unwrap();
+    assert_eq!(till.caps, 110);
+    // too dear: nothing changes
+    assert!(db.treat(&id, &store.id, &Treatment { health: Some(9), caps: 100, ..Default::default() }).await.is_err());
+    assert_eq!(db.load_character(&id).await.unwrap().current_health, 3);
 }

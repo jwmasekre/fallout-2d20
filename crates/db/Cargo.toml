@@ -1,6 +1,6 @@
 [package]
 name = "fallout_db"
-version = "6.3.0"
+version = "6.4.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "SQLite access for the 2d20 Fallout character creator: migrations and loaders"

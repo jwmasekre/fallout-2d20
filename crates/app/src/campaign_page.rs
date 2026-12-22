@@ -78,6 +78,7 @@ enum View {
     Factions,
     Vehicles,
     Travel,
+    Gambling,
 }
 
 /// One character in the party, with what its cards need.
@@ -125,6 +126,7 @@ pub struct CampaignPage {
     factions: Option<crate::faction_page::FactionTab>,
     garage: Option<crate::garage_page::GarageTab>,
     travel: Option<crate::travel_page::TravelTab>,
+    gambling: Option<crate::gambling_page::GamblingTab>,
     /// The party plays with the optional thirst rules (6.3.0).
     parched: bool,
     /// The party plays with specific junk (5.3.0).
@@ -164,6 +166,7 @@ impl CampaignPage {
             garage: None,
             specific_junk: false,
             travel: None,
+            gambling: None,
             parched: false,
             sorting: None,
             encounters: None,
@@ -568,6 +571,7 @@ impl CampaignPage {
                 (View::Travel, "travel", "journeys, camps, hunger and thirst on the way, weather and terrain"),
                 (View::ExtendedTests, "extended tests", "long tasks worn down by skill tests (GM's toolkit)"),
                 (View::Stores, "storefronts", "stores with stock and prices"),
+                (View::Gambling, "gambling", "blackjack, caravan, craps, roulette, poker, or any other game"),
                 (View::Settlements, "settlements", "run a settlement day by day"),
                 (View::Factions, "factions", "reputation with factions and places"),
                 (View::Vehicles, "vehicles", "the party's vehicles: fuel, repairs, mods and trunk"),
@@ -634,6 +638,13 @@ impl CampaignPage {
                     let tab = self.travel.as_mut().expect("just set");
                     let wish = tab.show(ui, runtime, db, &self.members, &self.names, self.parched);
                     self.grant(runtime, db, &party, wish);
+                } else if self.view == View::Gambling {
+                    if self.gambling.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        self.gambling = Some(crate::gambling_page::GamblingTab::new(&party));
+                    }
+                    if self.gambling.as_mut().expect("just set").show(ui, runtime, db, &self.members) {
+                        self.reread(runtime, db);
+                    }
                 } else if self.view == View::Stores {
                     if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
                         let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();

@@ -153,7 +153,7 @@ pub struct TravelTab {
 }
 
 /// (target number, critical) for a test.
-fn target(m: &Member, a: Attribute, s: Skill) -> Option<(u32, u32)> {
+pub(crate) fn target(m: &Member, a: Attribute, s: Skill) -> Option<(u32, u32)> {
     let special = effective_facts(m.facts.as_ref()?).special[a];
     let rank = m.record.skill_ranks.as_ref().map(|x| x[s]).unwrap_or(0);
     let tagged = m.record.tags.iter().any(|(x, _)| *x == s);
@@ -164,7 +164,7 @@ fn robot(m: &Member) -> bool {
     m.facts.as_ref().is_some_and(|f| f.kind().is_robot())
 }
 
-fn plural(n: i64, one: &str) -> String {
+pub(crate) fn plural(n: i64, one: &str) -> String {
     if n == 1 {
         format!("1 {one}")
     } else {

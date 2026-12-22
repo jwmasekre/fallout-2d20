@@ -849,3 +849,10 @@ $ git commit -m "keep migrations at unix line endings"
 $ git push origin main
 (brought to your folder with a bundle; then, there, to write the two newest migrations again:)
 $ git checkout -- crates/db/migrations
+
+## 2026-12-22: 6.4.0 gambling, mining, clinics and places (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "6.4.0: gambling, mining, clinics, ratings for places"
+$ git push origin main
+(brought to your folder with a bundle)

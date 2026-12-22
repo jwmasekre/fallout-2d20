@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use eframe::egui;
 use fallout_core::dice_pool::{d20s, Test};
-use fallout_core::faction::{Deed, Faction, RepTest, KNOWN};
+use fallout_core::faction::{Deed, Faction, RepTest, KNOWN, RATINGS};
 use fallout_core::settlement::REPUTATION;
 use fallout_core::{effective_facts, Attribute, Rng, Skill};
 use fallout_db::{Db, DbError, FactionRecord};
@@ -297,6 +297,7 @@ impl FactionTab {
                             ui.set_max_width(w - px(ui, 14.0));
                             if side == 0 {
                                 self.standing_ui(ui, &mut f.state, members);
+                                Self::ratings_ui(ui, &mut f.state);
                                 self.ask_ui(ui, &mut f.state, members);
                                 Self::notes_ui(ui, &mut f.state);
                             } else {
@@ -314,6 +315,7 @@ impl FactionTab {
             egui::ScrollArea::vertical().id_salt("faction_narrow").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(full - px(ui, 14.0));
                 self.standing_ui(ui, &mut f.state, members);
+                Self::ratings_ui(ui, &mut f.state);
                 self.deeds_ui(ui, &mut f.state, members);
                 self.test_ui(ui, &mut f.state, members);
                 self.ask_ui(ui, &mut f.state, members);
@@ -321,6 +323,49 @@ impl FactionTab {
             });
         }
         close
+    }
+
+    /// Outlook, defenses and water, for a place.
+    fn ratings_ui(ui: &mut egui::Ui, f: &mut Faction) {
+        if !f.place {
+            return;
+        }
+        ui.add_space(px(ui, 4.0));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(header(ui, "WHAT IT'S LIKE"));
+            books::page_link(ui, 7, 48);
+            let mut on = f.ratings.is_some();
+            if ui.checkbox(&mut on, "keep track").on_hover_text("outlook, defenses and water, from 0 to 5").changed() {
+                f.ratings = on.then(|| f.known().and_then(|k| k.ratings).unwrap_or([3; 3]));
+            }
+        });
+        let Some(now) = f.ratings else { return };
+        let mut change = None;
+        egui::Grid::new("ratings").num_columns(3).spacing([px(ui, 12.0), px(ui, 4.0)]).show(ui, |ui| {
+            for (k, (what, words, zero)) in RATINGS.iter().enumerate() {
+                let n = now[k].clamp(0, 5);
+                ui.label(*what);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(n > 0, egui::Button::new("-").small()).clicked() {
+                        change = Some((k, n - 1));
+                    }
+                    ui.strong(n.to_string());
+                    if ui.add_enabled(n < 5, egui::Button::new("+").small()).clicked() {
+                        change = Some((k, n + 1));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.colored_label(rank_color(ui, n), words[n as usize]);
+                    if n == 0 {
+                        ui.weak(*zero);
+                    }
+                });
+                ui.end_row();
+            }
+        });
+        if let Some((k, n)) = change {
+            f.rate(k, n);
+        }
     }
 
     fn standing_ui(&mut self, ui: &mut egui::Ui, f: &mut Faction, members: &[Member]) {
