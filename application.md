@@ -83,10 +83,9 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 3.5.0 - add crafting guide: every recipe from the books by workbench, what each needs and whether a character can make it (perks, found recipes, materials). crafting rolls the test, uses the ingredients and adds the result to the character; also ammosmith, super duper and repair materials
     * 3.6.0 - gm tools - storefront creation: each party's stores (type, size, keeper, caps, prices), with stock rolled from the loot tables or all books and changed by hand; availability rolls for something rare; copy the price list as text. the app takes an icon from crates/app/assets/icon.png
     * 3.7.0 - storefront user view: players in a hosted game visit the stores open to them and ask to buy and sell; the GM haggles it out and approves. per store (off by default), players can buy without asking. the GM can also trade for a character without the network
-    * 3.8.0 - ui cleanup - ready for testing
-        * consider dependency upgrade (see above)
+    * 3.8.0 - skipped: released as 4.0.0 instead, ui cleanup moves to 4.5.0
 * 4.0 - gameplay integration update
-    * 4.0.0 - better utility for gameplay
+    * 4.0.0 - better utility for gameplay: everything from 3.x (rules, sourcebook links, loot, dice, crafting, storefronts), and the app has its own icon
     * 4.1.0 - add encounter tables
     * 4.2.0 - add scavenging locations and management
     * 4.3.0 - add settlement management
