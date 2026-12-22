@@ -807,3 +807,10 @@ $ git add -A
 $ git commit -m "6.0.0: inverted back and close buttons"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: the book audit (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "docs: what the books have that the app doesn't"
+$ git push origin main
+(brought to your folder with a bundle)
