@@ -63,7 +63,11 @@ what they know and what they're short of, then craft: the app rolls the test
 
 **Storefronts** (manage campaign): stores for the party by type and size, with
 rolled caps and stock at the rarities the books give them. Change anything by
-hand, look for something rare, and copy the price list to share.
+hand, look for something rare, and copy the price list to share. "Open to
+players" lets everyone in a hosted game visit: they pick what to buy and sell,
+and the request pops up for you to haggle over, change, approve or decline.
+Tick "they can buy without asking" to let purchases straight through. "Trade
+for" does the same at the table, without a hosted game.
 
 **Your own books**: choose your sourcebook PDFs in settings (or let the app
 find them in a folder), and page references open them at that page. Hover an

@@ -549,3 +549,10 @@ what you see.
 - How many goods a size starts with, and rarity 2 for a traveling merchant, are ours; the rest is from the books.
 - `build.rs`: `crates/app/assets/icon.png` becomes the window icon (`cfg(app_icon)`) and, on Windows, an .ico in nine sizes put in the exe with `winresource`. Without the file nothing changes.
 - A combo box doesn't wrap in `horizontal_wrapped`: start a row with it.
+
+## Trading (3.7.0)
+- `trade_ui.rs`: `basket_ui` (both sides' goods), `Review` (haggling, the GM's own price, the last word) and `TradeDesk` (requests over any page while hosting, drawn from `App::windows`). The storefront page uses `Review` without a request.
+- Players shop on the join page (`visit_ui`). A free store takes purchases at once; anything sold still waits for the GM.
+- A character whose offline changes wait for the GM can't trade: accepting those replaces the GM's copy, and would undo the trade.
+- The open storefront page reads its stores again when a trade changes them.
+- Not listed for sale: what's worn or installed, legendary or damaged things, frames with pieces on them, and anything without a price.

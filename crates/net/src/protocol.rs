@@ -89,6 +89,48 @@ pub struct OfferStatus {
     pub state: String,
 }
 
+/// A store the GM has opened to the players (3.7.0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShopView {
+    pub id: String,
+    pub name: String,
+    pub keeper: String,
+    /// "weapons and ammo, shop"
+    pub about: String,
+    pub caps: i64,
+    /// Purchases go through without the GM.
+    pub free: bool,
+    pub lines: Vec<ShopLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShopLine {
+    /// `Stock::key`
+    pub key: String,
+    pub kind: String,
+    pub item: Option<i64>,
+    pub name: String,
+    pub rarity: Option<i64>,
+    pub quantity: u32,
+    pub price: i64,
+}
+
+/// A trade a player asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeStatus {
+    pub id: u64,
+    pub store: String,
+    pub character: String,
+    /// "2 Stimpak for Pipe Gun"
+    pub summary: String,
+    /// "pending", "approved" or "declined"
+    pub state: String,
+    /// What was paid; below 0, what they got.
+    pub caps: i64,
+    /// From the GM.
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub party: String,
@@ -98,6 +140,8 @@ pub struct Status {
     pub offers: Vec<OfferStatus>,
     pub cards: Vec<PartyCard>,
     pub companions: Vec<CompanionView>,
+    pub shops: Vec<ShopView>,
+    pub trades: Vec<TradeStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,6 +163,9 @@ pub enum Request {
     /// Changes made offline, for the GM to accept or reject.
     Offer { token: String, character_id: String, text: String },
     Companion { token: String, npc_id: String, hp: i64, luck: i64, injuries: Vec<String>, notes: String },
+    /// Buy from and sell to a store: (`Stock::key`, how many).
+    Trade { token: String, store_id: String, character_id: String, buy: Vec<(String, u32)>, sell: Vec<(String, u32)>, note: String },
+    CancelTrade { token: String, trade_id: u64 },
     Leave { token: String },
 }
 
@@ -134,6 +181,7 @@ pub enum Response {
     Pushed { rev: String },
     Conflict { rev: String },
     Uploaded { character_id: String, rev: String },
+    Traded(TradeStatus),
     Done,
     Error { message: String },
 }

@@ -688,3 +688,10 @@ $ git add -A
 $ git commit -m "3.6.0: storefronts with rolled stock; app icon from assets/icon.png; price fixes"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.7.0 players shopping at storefronts (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.7.0: players shop at storefronts over the network, with the GM's approval and haggling"
+$ git push origin main
+(brought to your folder with a bundle)

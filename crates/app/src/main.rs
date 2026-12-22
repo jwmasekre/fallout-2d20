@@ -44,6 +44,7 @@ mod store_page;
 mod stats_page;
 mod theme;
 mod topbar;
+mod trade_ui;
 mod tui;
 mod widgets;
 

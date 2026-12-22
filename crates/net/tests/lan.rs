@@ -5,7 +5,8 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use fallout_db::{fingerprint, migrate, Db, NpcRole, PartyNpc, NIL_ID};
+use fallout_core::store::{Stock, StoreKind, StoreSize};
+use fallout_db::{fingerprint, migrate, Db, Deal, Gift, NpcRole, PartyNpc, Store, NIL_ID};
 use fallout_net::{changed_after, discover, generation, Host, Session};
 use tokio::runtime::Runtime;
 
@@ -125,6 +126,9 @@ fn host_and_player_stay_in_step() {
     assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().xp as i64, xp);
     let offer = host.state.lock().unwrap().offers.iter().find(|o| o.character_id == id).unwrap().clone();
     assert!(offer.summary.contains("xp"), "{}", offer.summary);
+    // no trading until that's settled: accepting would undo it
+    let e = s.trade(&rt, "any", &id, vec![("x".into(), 1)], vec![], "").unwrap_err();
+    assert!(e.contains("offline"), "{e}");
     host.decide(&rt, offer.id, true).unwrap();
     assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().xp as i64, xp + 500);
     s.sync_now(&rt);
@@ -155,6 +159,65 @@ fn host_and_player_stay_in_step() {
     s.companion(&rt, &view).unwrap();
     let back = rt.block_on(gm.party_npc(&npc.id)).unwrap();
     assert_eq!((back.current_health, back.injuries.clone()), (1, vec!["Head".to_string()]));
+
+    // shopping: only stores the GM opened show, and trades wait for the GM
+    let goods = rt.block_on(gm.load_goods()).unwrap();
+    let stimpak = goods.list.iter().find(|g| g.name == "Stimpak").unwrap();
+    let mut store = Store::new(&party.id, "Moe's Wares", StoreKind::Medical, StoreSize::Shop);
+    store.caps = 100;
+    store.stock = vec![Stock::of(stimpak, 5)];
+    store.rev = rt.block_on(gm.save_store(&store)).unwrap();
+    rt.block_on(gm.give(&id, &[Gift::Caps(1000)])).unwrap();
+    s.sync_now(&rt);
+    assert!(s.lock().status.as_ref().unwrap().shops.is_empty());
+    let key = store.stock[0].key();
+    let want = |n: u32| vec![(key.clone(), n)];
+    assert!(s.trade(&rt, &store.id, &id, want(1), vec![], "").is_err());
+    store.visible = true;
+    store.rev = rt.block_on(gm.save_store(&store)).unwrap();
+    s.sync_now(&rt);
+    let shop = s.lock().status.as_ref().unwrap().shops[0].clone();
+    assert_eq!((shop.lines[0].name.as_str(), shop.lines[0].price, shop.free), ("Stimpak", stimpak.cost, false));
+    let stims = |db: &Db| {
+        let r = rt.block_on(db.load_character(&id)).unwrap();
+        (r.caps, r.consumables.iter().filter(|(c, _)| *c == stimpak.id).map(|(_, n)| *n).sum::<u32>())
+    };
+    let start = stims(&gm);
+    assert!(s.trade(&rt, &store.id, &id, want(6), vec![], "").is_err());
+    assert_eq!(s.trade(&rt, &store.id, &id, want(1), vec![], "").unwrap().state, "pending");
+    // asking again replaces it
+    s.trade(&rt, &store.id, &id, want(2), vec![], "for the road").unwrap();
+    let asked = host.pending_trades();
+    assert_eq!((asked.len(), asked[0].note.as_str(), asked[0].summary.as_str()), (1, "for the road", "buy Stimpak x2"));
+    assert_eq!(stims(&gm), start);
+    // the GM settles on another price
+    let deal = Deal { store_id: store.id.clone(), character_id: id.clone(), buy: asked[0].buy.clone(), sell: vec![], caps: 80 };
+    host.approve_trade(&rt, asked[0].id, &deal, &goods, "a friend's price").unwrap();
+    assert!(host.approve_trade(&rt, asked[0].id, &deal, &goods, "").is_err());
+    s.sync_now(&rt);
+    assert_eq!(stims(&gm), (start.0 - 80, start.1 + 2));
+    assert_eq!(stims(&pc), stims(&gm));
+    assert!(s.lock().messages.iter().any(|m| m.contains("80 caps paid") && m.contains("a friend's price")));
+    // declined, and taken back
+    let t = s.trade(&rt, &store.id, &id, want(1), vec![], "").unwrap();
+    host.decline_trade(t.id, "closed");
+    s.sync_now(&rt);
+    assert!(s.lock().messages.iter().any(|m| m.contains("declined") && m.contains("closed")));
+    let t = s.trade(&rt, &store.id, &id, want(1), vec![], "").unwrap();
+    s.cancel_trade(&rt, t.id).unwrap();
+    assert!(host.pending_trades().is_empty());
+    // a store with free buying: through at once, but selling still waits
+    let mut store = rt.block_on(gm.store(&store.id)).unwrap();
+    assert_eq!((store.caps, store.stock[0].quantity), (180, 3));
+    store.free = true;
+    rt.block_on(gm.save_store(&store)).unwrap();
+    let before = stims(&gm);
+    let t = s.trade(&rt, &store.id, &id, want(1), vec![], "").unwrap();
+    assert_eq!(t.state, "approved");
+    assert_eq!(stims(&pc), (before.0 - t.caps, before.1 + 1));
+    let mine = fallout_core::trade::sellables(&rt.block_on(pc.load_character(&id)).unwrap(), &goods);
+    let stim = mine.iter().find(|x| x.kind == "consumables" && x.item == Some(stimpak.id)).unwrap().key();
+    assert_eq!(s.trade(&rt, &store.id, &id, vec![], vec![(stim, 1)], "").unwrap().state, "pending");
 
     // the GM stops hosting: the player's session ends, copies stay
     host.set_hosted(&party.id, &party.name, false);

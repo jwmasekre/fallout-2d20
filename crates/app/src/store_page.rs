@@ -8,20 +8,21 @@ use eframe::egui;
 use fallout_core::loot::LootTables;
 use fallout_core::store::{add_stock, availability, roll_stock, services, special_item, Goods, Good, Source, Stock, StoreKind, StoreSize};
 use fallout_core::{Attribute, Rng};
-use fallout_db::{Db, ItemDetails, ItemNames, Store};
+use fallout_db::{Db, DbError, ItemDetails, ItemNames, Store};
 use tokio::runtime::Runtime;
 
 use crate::books;
 use crate::campaign_page::Member;
 use crate::crafting_page::fits;
 use crate::scale::px;
+use crate::trade_ui::{Answer, Review};
 use crate::widgets::header;
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 
 /// The kinds of goods, in the order a store lists them.
-const KINDS: [(&str, &str); 10] = [
+pub(crate) const KINDS: [(&str, &str); 10] = [
     ("weapons", "weapons"),
     ("ammo", "ammo"),
     ("apparel", "apparel"),
@@ -62,6 +63,10 @@ pub struct StoreTab {
     usual: bool,
     text: String,
     confirm_clear: bool,
+    /// Trading for a character at the open store.
+    review: Option<Review>,
+    /// `fallout_net::generation()` when the stores were read.
+    generation: u64,
 }
 
 /// What a click asks for, done once the page is drawn.
@@ -76,28 +81,7 @@ enum Ask {
     Add(Stock),
     Remove(usize),
     Clear,
-}
-
-fn same_name(goods: &Goods, s: &Stock) -> String {
-    match goods.of(s) {
-        Some(g) => g.name.clone(),
-        None if !s.label.is_empty() => s.label.clone(),
-        None => format!("{} {}", s.kind, s.item.unwrap_or(0)),
-    }
-}
-
-/// "Laser Gun with Long Barrel", "Hardened (for Pipe Gun)"
-pub(crate) fn stock_name(goods: &Goods, s: &Stock) -> String {
-    let mut name = same_name(goods, s);
-    let mods: Vec<&str> = s.mods.iter().filter_map(|m| goods.get("weapon_mods", *m)).map(|m| m.name.as_str()).collect();
-    if !mods.is_empty() {
-        name.push_str(&format!(" with {}", mods.join(", ")));
-    }
-    let on = if s.kind == "weapon_mods" { "weapons" } else { "apparel" };
-    if let Some(g) = s.for_item.and_then(|i| goods.get(on, i)) {
-        name.push_str(&format!(" (for {})", g.name));
-    }
-    name
+    TradeFor(String),
 }
 
 /// The price list as text, to read out or paste.
@@ -115,7 +99,7 @@ fn price_list(goods: &Goods, store: &Store) -> String {
         for s in rows {
             let each = if s.quantity > 1 { " each" } else { "" };
             let many = if s.quantity > 1 { format!(" x{}", s.quantity) } else { String::new() };
-            out.push_str(&format!("\n{}{many}: {} caps{each}", stock_name(goods, s), goods.price(s, store.price_percent)));
+            out.push_str(&format!("\n{}{many}: {} caps{each}", goods.stock_name(s), goods.price(s, store.price_percent)));
         }
     }
     out
@@ -148,6 +132,8 @@ impl StoreTab {
             usual: true,
             text: String::new(),
             confirm_clear: false,
+            review: None,
+            generation: 0,
         }
     }
 
@@ -157,6 +143,7 @@ impl StoreTab {
 
     fn load(&mut self, runtime: &Runtime, db: &Db, details: &ItemDetails, names: &ItemNames) {
         self.loaded = true;
+        self.generation = fallout_net::generation();
         self.weapon_fits = fits(&details.weapon_mod_slots, &names.weapons);
         self.apparel_fits = fits(&details.apparel_mod_slots, &names.apparel);
         let read = runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.load_goods().await?, db.load_loot_tables().await?, db.stores(&self.party_id).await?)) });
@@ -176,15 +163,41 @@ impl StoreTab {
             return;
         }
         if let Some(s) = self.open.and_then(|i| self.stores.get(i)) {
-            if let Err(e) = runtime.block_on(db.save_store(s)) {
-                self.message = Some((false, format!("not saved: {e}")));
+            match runtime.block_on(db.save_store(s)) {
+                Ok(rev) => {
+                    if let Some(s) = self.open.and_then(|i| self.stores.get_mut(i)) {
+                        s.rev = rev;
+                    }
+                }
+                Err(DbError::Conflict) => {
+                    self.reread(runtime, db);
+                    self.message = Some((false, "a trade came in at the same time: your last change wasn't kept, make it again".into()));
+                }
+                Err(e) => self.message = Some((false, format!("not saved: {e}"))),
             }
+        }
+    }
+
+    /// The stores as they are now, with the same one open.
+    fn reread(&mut self, runtime: &Runtime, db: &Db) {
+        self.generation = fallout_net::generation();
+        let open = self.open.and_then(|i| self.stores.get(i)).map(|s| s.id.clone());
+        match runtime.block_on(db.stores(&self.party_id)) {
+            Ok(stores) => {
+                self.stores = stores;
+                self.open = open.and_then(|id| self.stores.iter().position(|s| s.id == id));
+            }
+            Err(e) => self.message = Some((false, e.to_string())),
         }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member], details: &ItemDetails, names: &ItemNames) {
         if !self.loaded {
             self.load(runtime, db, details, names);
+        }
+        // players may have bought something
+        if !self.dirty && self.stores.iter().any(|s| fallout_net::changed_after(&s.id, self.generation)) {
+            self.reread(runtime, db);
         }
         let mut ask = None;
         // always a line, so the page doesn't jump
@@ -193,6 +206,7 @@ impl StoreTab {
             None => ui.label(" "),
         };
         match self.open {
+            Some(i) if i < self.stores.len() && self.review.is_some() => self.trade_ui(ui, runtime, db),
             Some(i) if i < self.stores.len() => self.store_ui(ui, i, members, &mut ask),
             _ => {
                 egui::ScrollArea::vertical().id_salt("stores").auto_shrink([false, false]).show(ui, |ui| self.list_ui(ui, &mut ask));
@@ -204,6 +218,59 @@ impl StoreTab {
         // not at every step of dragging a number
         if self.dirty && !ui.input(|i| i.pointer.any_down()) {
             self.save(runtime, db);
+        }
+    }
+
+    /// Trading for one of the party's characters.
+    fn trade_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        let Some(review) = &mut self.review else { return };
+        let mut answer = None;
+        let (full, height) = (ui.available_width(), ui.available_height());
+        let side = px(ui, 430.0);
+        if full - side >= px(ui, 400.0) {
+            ui.horizontal_top(|ui| {
+                let w = full - side - px(ui, 20.0);
+                ui.allocate_ui_with_layout(egui::vec2(w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.set_min_size(egui::vec2(w, height));
+                    ui.set_max_width(w);
+                    egui::ScrollArea::vertical().id_salt("trade_goods").auto_shrink([false, false]).show(ui, |ui| review.basket_ui(ui));
+                });
+                ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
+                let w = ui.available_width();
+                ui.allocate_ui_with_layout(egui::vec2(w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.set_max_width(w);
+                    egui::ScrollArea::vertical().id_salt("trade_review").auto_shrink([false, false]).show(ui, |ui| answer = review.ui(ui, &mut self.rng));
+                });
+            });
+        } else {
+            egui::ScrollArea::vertical().id_salt("trade_narrow").auto_shrink([false, false]).show(ui, |ui| {
+                answer = review.ui(ui, &mut self.rng);
+                ui.separator();
+                review.basket_ui(ui);
+            });
+        }
+        match answer {
+            Some(Answer::Approve(deal)) => match runtime.block_on(db.trade(&deal, &self.goods)) {
+                Ok(()) => {
+                    // the campaign page, an open sheet and joined players read them again
+                    fallout_net::mark_changed(&deal.character_id);
+                    let id = deal.character_id.clone();
+                    self.reread(runtime, db);
+                    self.message = Some((true, format!("traded: {}", crate::trade_ui::caps_text(deal.caps))));
+                    self.trade_for(&id, runtime, db);
+                }
+                Err(e) => review.error = Some(e.to_string()),
+            },
+            Some(_) => self.review = None,
+            None => {}
+        }
+    }
+
+    fn trade_for(&mut self, character: &str, runtime: &Runtime, db: &Db) {
+        let Some(store) = self.open.and_then(|i| self.stores.get(i)) else { return };
+        match runtime.block_on(db.load_character(character)) {
+            Ok(r) => self.review = Some(Review::new(None, store, &r, &self.goods)),
+            Err(e) => self.message = Some((false, e.to_string())),
         }
     }
 
@@ -250,6 +317,9 @@ impl StoreTab {
                     about.push_str(&format!(", run by {}", s.keeper));
                 }
                 ui.weak(format!("{about}; {} caps, {} goods", s.caps, s.stock.len()));
+                if s.visible {
+                    ui.colored_label(OK, if s.free { "open to players, buying freely" } else { "open to players" });
+                }
             });
         }
     }
@@ -257,7 +327,7 @@ impl StoreTab {
     fn store_ui(&mut self, ui: &mut egui::Ui, i: usize, members: &[Member], ask: &mut Option<Ask>) {
         let mut store = self.stores[i].clone();
         let full = ui.available_width();
-        self.head_ui(ui, &mut store, ask);
+        self.head_ui(ui, &mut store, members, ask);
         ui.separator();
         let height = ui.available_height();
         let side = px(ui, 430.0);
@@ -289,7 +359,7 @@ impl StoreTab {
         }
     }
 
-    fn head_ui(&mut self, ui: &mut egui::Ui, store: &mut Store, ask: &mut Option<Ask>) {
+    fn head_ui(&mut self, ui: &mut egui::Ui, store: &mut Store, members: &[Member], ask: &mut Option<Ask>) {
         ui.horizontal_wrapped(|ui| {
             if ui.button("< storefronts").clicked() {
                 *ask = Some(Ask::Close);
@@ -330,8 +400,28 @@ impl StoreTab {
                 self.message = Some((true, "price list copied".into()));
             }
         });
+        // the picker doesn't wrap, so it starts the row
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("store_trade_for").selected_text("trade for...").width(px(ui, 150.0)).show_ui(ui, |ui| {
+                for m in members {
+                    if ui.selectable_label(false, format!("{} ({} caps)", m.record.name, m.record.caps)).clicked() {
+                        *ask = Some(Ask::TradeFor(m.record.id.clone()));
+                    }
+                }
+            });
+            ui.checkbox(&mut store.visible, "open to players").on_hover_text("players in a hosted game see it and can ask to trade");
+            ui.add_enabled(store.visible, egui::Checkbox::new(&mut store.free, "they can buy without asking"))
+                .on_hover_text("purchases go through at the listed prices, without haggling; selling still comes to you");
+        });
         egui::CollapsingHeader::new("notes and services").id_salt("store_notes").show(ui, |ui| {
             ui.add(egui::TextEdit::multiline(&mut store.notes).id_salt("store_notes_text").desired_rows(2).desired_width(f32::INFINITY));
+            ui.horizontal_wrapped(|ui| {
+                ui.label("haggling: the keeper's CHA + Barter");
+                ui.add(egui::DragValue::new(&mut store.haggle_target).range(0..=20));
+                ui.label("critical up to");
+                ui.add(egui::DragValue::new(&mut store.haggle_critical).range(1..=20));
+                ui.checkbox(&mut store.master_trader, "Master Trader").on_hover_text("one automatic success on opposed Barter tests (core p. 396)");
+            });
             for s in services(store.kind, store.size) {
                 ui.weak(s);
             }
@@ -369,7 +459,7 @@ impl StoreTab {
             ui.label(header(ui, &label.to_uppercase()));
             // by name; the rows keep their place in the stock
             let mut rows: Vec<usize> = (0..store.stock.len()).filter(|i| store.stock[*i].kind == kind).collect();
-            rows.sort_by_key(|i| same_name(&self.goods, &store.stock[*i]).to_lowercase());
+            rows.sort_by_key(|i| self.goods.plain_name(&store.stock[*i]).to_lowercase());
             for i in rows {
                 self.stock_row(ui, i, &mut store.stock[i], percent, ask);
             }
@@ -392,7 +482,7 @@ impl StoreTab {
                 if field.on_hover_text("each").changed() {
                     s.price = Some(price);
                 }
-                let mut name = egui::RichText::new(stock_name(&self.goods, s));
+                let mut name = egui::RichText::new(self.goods.stock_name(s));
                 if s.quantity == 0 {
                     name = name.weak();
                 }
@@ -576,15 +666,22 @@ impl StoreTab {
                 self.confirm_clear = false;
                 self.confirm_delete = None;
             }
+            Ask::TradeFor(id) => {
+                self.save(runtime, db);
+                self.trade_for(&id, runtime, db);
+            }
             Ask::Close => {
                 self.save(runtime, db);
                 self.open = None;
                 self.stores.sort_by_key(|s| s.name.to_lowercase());
             }
             Ask::Copy(i) => {
-                let copy = self.stores[i].copy();
+                let mut copy = self.stores[i].copy();
                 match runtime.block_on(db.save_store(&copy)) {
-                    Ok(()) => self.stores.insert(i + 1, copy),
+                    Ok(rev) => {
+                        copy.rev = rev;
+                        self.stores.insert(i + 1, copy);
+                    }
                     Err(e) => self.message = Some((false, e.to_string())),
                 }
             }
@@ -608,7 +705,7 @@ impl StoreTab {
                 let rolled = format!("LCK {}: up to rarity {found}", self.luck);
                 match special_item(s.kind, s.max_rarity, found, &self.goods, &self.books, &mut self.rng) {
                     Some(new) => {
-                        self.message = Some((true, format!("{rolled}, found {}", stock_name(&self.goods, &new))));
+                        self.message = Some((true, format!("{rolled}, found {}", self.goods.stock_name(&new))));
                         add_stock(&mut s.stock, new);
                         self.dirty = true;
                     }

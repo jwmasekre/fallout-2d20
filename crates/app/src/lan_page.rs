@@ -16,6 +16,7 @@ use tokio::runtime::Runtime;
 use crate::npc_page::block_ui;
 use crate::party_roster::INJURY_LOCATIONS;
 use crate::scale::px;
+use crate::trade_ui::{basket_ui, caps_text, owned, sum_text, Basket};
 use crate::widgets::header;
 use fallout_db::{CharacterSummary, Db, PartyRow, NIL_ID};
 use fallout_net::{ask_address, discover, local_address, Found, Host, Session, TCP_PORT, UDP_PORT};
@@ -67,6 +68,10 @@ impl HostPage {
         let players = s.sessions.iter().filter(|x| x.player_id.is_some()).count();
         let pending = s.offers.iter().filter(|o| o.state == fallout_net::OfferState::Pending).count();
         let mut text = format!("hosting {} part{}, {players} player{}", s.hosted.len(), if s.hosted.len() == 1 { "y" } else { "ies" }, if players == 1 { "" } else { "s" });
+        let trades = s.trades.iter().filter(|t| t.state == fallout_net::TradeState::Pending).count();
+        if trades > 0 {
+            text.push_str(&format!(", {trades} trade{} waiting", if trades == 1 { "" } else { "s" }));
+        }
         if pending > 0 {
             text.push_str(&format!(", {pending} change{} to review", if pending == 1 { "" } else { "s" }));
         }
@@ -251,6 +256,20 @@ pub struct JoinPage {
     local: Vec<CharacterSummary>,
     injury_pick: String,
     message: Option<(bool, String)>,
+    /// The store being visited.
+    visit: Option<Visit>,
+    goods: Option<std::sync::Arc<fallout_core::store::Goods>>,
+}
+
+/// A player at a store, with one of their characters.
+struct Visit {
+    store_id: String,
+    character_id: String,
+    basket: Basket,
+    note: String,
+    /// The character as of the last sync.
+    record: Option<fallout_core::CharacterRecord>,
+    read: Option<std::time::Instant>,
 }
 
 impl Default for JoinPage {
@@ -267,6 +286,8 @@ impl Default for JoinPage {
             local: Vec::new(),
             injury_pick: "Head".into(),
             message: None,
+            visit: None,
+            goods: None,
         }
     }
 }
@@ -460,6 +481,13 @@ impl JoinPage {
             }
         });
         let status = st.status.clone();
+        if let (Some(status), true) = (&status, self.visit.is_some()) {
+            self.visit_ui(ui, runtime, db, status, st.last_sync);
+            if leave {
+                self.leave(runtime);
+            }
+            return None;
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.label(header(ui, "YOUR CHARACTERS"));
             if let Some(status) = &status {
@@ -489,6 +517,29 @@ impl JoinPage {
                 .weak(),
             );
 
+            if let Some(status) = &status {
+                if !status.shops.is_empty() {
+                    ui.add_space(px(ui, 6.0));
+                    ui.label(header(ui, "STORES"));
+                }
+                for shop in &status.shops {
+                    ui.horizontal_wrapped(|ui| {
+                        let can = !status.characters.is_empty();
+                        if ui.add_enabled(can, egui::Button::new(format!("visit {}", shop.name))).clicked() {
+                            self.visit = Some(Visit {
+                                store_id: shop.id.clone(),
+                                character_id: String::new(),
+                                basket: Basket::default(),
+                                note: String::new(),
+                                record: None,
+                                read: None,
+                            });
+                        }
+                        ui.weak(&shop.about);
+                    });
+                }
+                trades_ui(ui, runtime, s, status, None, &mut self.message);
+            }
             // bring in a character from this computer
             ui.add_space(px(ui, 6.0));
             ui.label(header(ui, "BRING IN A CHARACTER"));
@@ -625,12 +676,157 @@ impl JoinPage {
             }
         });
         if leave {
-            if let Some(mut s) = self.session.take() {
-                s.leave(runtime);
-            }
-            self.message = Some((true, "left the game; your copies are kept".into()));
-            self.searched = false;
+            self.leave(runtime);
         }
         open
+    }
+
+    fn leave(&mut self, runtime: &Runtime) {
+        if let Some(mut s) = self.session.take() {
+            s.leave(runtime);
+        }
+        self.visit = None;
+        self.message = Some((true, "left the game; your copies are kept".into()));
+        self.searched = false;
+    }
+
+    /// Shopping: pick goods and things to sell, then buy or ask the GM.
+    fn visit_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, status: &fallout_net::Status, synced: Option<std::time::Instant>) {
+        let goods = match &self.goods {
+            Some(g) => g.clone(),
+            None => {
+                let g = std::sync::Arc::new(runtime.block_on(db.load_goods()).unwrap_or_default());
+                self.goods = Some(g.clone());
+                g
+            }
+        };
+        let (Some(visit), Some(session)) = (&mut self.visit, &self.session) else { return };
+        let Some(shop) = status.shops.iter().find(|s| s.id == visit.store_id) else {
+            self.visit = None;
+            self.message = Some((false, "the store has closed".into()));
+            return;
+        };
+        if !status.characters.iter().any(|c| c.id == visit.character_id) {
+            visit.character_id = status.characters.first().map(|c| c.id.clone()).unwrap_or_default();
+            visit.record = None;
+        }
+        // what they have, again after each sync
+        if visit.record.is_none() || visit.read != synced {
+            visit.record = runtime.block_on(db.load_character(&visit.character_id)).ok();
+            visit.read = synced;
+        }
+        let mut back = false;
+        let mut switch: Option<String> = None;
+        let mut send = false;
+        ui.horizontal_wrapped(|ui| {
+            back = ui.button("< the game").clicked();
+            ui.label("as");
+            let current = status.characters.iter().find(|c| c.id == visit.character_id).map(|c| c.name.as_str()).unwrap_or("");
+            egui::ComboBox::from_id_salt("shop_as").selected_text(current).width(px(ui, 200.0)).show_ui(ui, |ui| {
+                for c in &status.characters {
+                    if ui.selectable_label(c.id == visit.character_id, c.name.as_str()).clicked() {
+                        switch = Some(c.id.clone());
+                    }
+                }
+            });
+            ui.heading(&shop.name);
+            ui.weak(&shop.about);
+            if !shop.keeper.is_empty() {
+                ui.weak(format!("run by {}", shop.keeper));
+            }
+        });
+        if let Some(record) = &visit.record {
+            let mine = owned(record, &goods);
+            visit.basket.fit(shop, &mine);
+            let totals = visit.basket.totals(shop, &mine);
+            let collector = record.perks.iter().any(|(p, _)| *p == fallout_core::trade::CAP_COLLECTOR);
+            let total = fallout_core::trade::settle(totals.0 - fallout_core::trade::sell_value(totals.1), 0, collector);
+            let free = shop.free && visit.basket.only_buys();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(format!("you have {} caps", record.caps)).strong());
+                ui.weak(format!("the store has {}", shop.caps));
+            });
+            // always a line, so the goods don't move under the mouse
+            ui.horizontal_wrapped(|ui| {
+                if visit.basket.is_empty() {
+                    ui.weak("nothing picked yet");
+                } else {
+                    ui.label(sum_text(totals));
+                    let what = format!("{} {}{}", record.name, caps_text(total), if free { "" } else { " before haggling" });
+                    ui.label(egui::RichText::new(what).strong());
+                    if collector {
+                        ui.weak("(Cap Collector)");
+                    }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if !free {
+                    ui.add(egui::TextEdit::singleline(&mut visit.note).id_salt("shop_note").hint_text("a word to the GM").desired_width(px(ui, 280.0)));
+                }
+                let label = if free { "buy" } else { "ask to trade" };
+                let enough = !free || total <= record.caps;
+                let waits = status.offers.iter().any(|o| o.character_id == visit.character_id && o.state == "pending");
+                send = ui.add_enabled(!visit.basket.is_empty() && enough && !waits, egui::Button::new(label)).clicked();
+                if !enough {
+                    ui.colored_label(WARN, "not enough caps");
+                }
+                if waits {
+                    ui.colored_label(WARN, "offline changes wait for the GM: no trading until those are settled");
+                }
+                ui.weak(if shop.free { "buying goes through at once; selling waits for the GM" } else { "the GM plays it out and has the last word on the price" });
+            });
+            trades_ui(ui, runtime, session, status, Some(&shop.name), &mut self.message);
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt("shop").auto_shrink([false, false]).show(ui, |ui| {
+                basket_ui(ui, shop, &mine, "you", &mut visit.basket);
+            });
+        }
+        if send {
+            let (buy, sell) = visit.basket.parts();
+            match session.trade(runtime, &visit.store_id, &visit.character_id, buy, sell, &visit.note) {
+                Ok(t) => {
+                    // one that waits has its own line below
+                    self.message = (t.state == "approved").then(|| (true, format!("bought {}", t.summary.trim_start_matches("buy "))));
+                    visit.basket = Basket::default();
+                    visit.note.clear();
+                    visit.record = None;
+                }
+                Err(e) => self.message = Some((false, e)),
+            }
+        }
+        if let Some(id) = switch {
+            visit.character_id = id;
+            visit.basket = Basket::default();
+            visit.record = None;
+        }
+        if back {
+            self.visit = None;
+        }
+    }
+}
+
+/// The player's trades that wait, and how the last ones went.
+fn trades_ui(
+    ui: &mut egui::Ui,
+    runtime: &Runtime,
+    session: &Session,
+    status: &fallout_net::Status,
+    store: Option<&str>,
+    message: &mut Option<(bool, String)>,
+) {
+    let here = |t: &&fallout_net::TradeStatus| store.is_none_or(|s| s == t.store);
+    for t in status.trades.iter().filter(here).filter(|t| t.state == "pending") {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(WARN, "waiting for the GM");
+            ui.label(format!("{} at {}: {}", t.character, t.store, t.summary));
+            if ui.small_button("take it back").clicked() {
+                if let Err(e) = session.cancel_trade(runtime, t.id) {
+                    *message = Some((false, e));
+                }
+            }
+        });
+    }
+    for t in status.trades.iter().filter(here).filter(|t| t.state != "pending").rev().take(3) {
+        ui.colored_label(if t.state == "approved" { OK } else { WARN }, fallout_net::trade_line(t));
     }
 }

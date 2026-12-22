@@ -965,6 +965,15 @@ pub const RULES: &[Rule] = &[
         page: 210,
     },
     Rule {
+        key: "haggling",
+        section: Section::Junk,
+        group: "",
+        title: "Trading and haggling",
+        short: "Stores pay a quarter of an item's value; CHA + Barter against the trader for 10% better",
+        text: "Haggling is an opposed test and the trader rolls first. If you win, the price is 10% better, or 20% for 2 AP. If the trader wins, they can spend 2 AP to make it 10% worse for you.",
+        page: 85,
+    },
+    Rule {
         key: "recipes",
         section: Section::Junk,
         group: "",

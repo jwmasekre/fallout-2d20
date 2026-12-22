@@ -98,17 +98,7 @@ impl Db {
         for i in spend {
             let (table, column, item) = match &i.need {
                 Need::Material(slot) => {
-                    let column = ["junk_c", "junk_u", "junk_r"]
-                        .get(*slot)
-                        .ok_or_else(|| DbError::Invalid(format!("no junk slot {slot}")))?;
-                    let done = sqlx::query(&format!("UPDATE characters SET {column} = {column} - ?1 WHERE id = ?2 AND {column} >= ?1"))
-                        .bind(i.quantity)
-                        .bind(id)
-                        .execute(&mut *tx)
-                        .await?;
-                    if done.rows_affected() == 0 {
-                        return Err(DbError::Invalid("not enough materials".into()));
-                    }
+                    Self::take_junk(&mut tx, id, *slot, i.quantity).await?;
                     continue;
                 }
                 Need::Named(name) => {
@@ -126,38 +116,63 @@ impl Db {
                 Need::Consumable(item) => stack(StackKind::Consumable, *item),
                 Need::Ammo(item) => stack(StackKind::Ammo, *item),
             };
-            let have: Option<i64> =
-                sqlx::query_scalar(&format!("SELECT SUM(quantity) FROM {table} WHERE character_id = ?1 AND {column} = ?2"))
-                    .bind(id)
-                    .bind(item)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let left = have.unwrap_or(0) - i64::from(i.quantity);
-            if left < 0 {
-                return Err(DbError::Invalid("not enough ingredients".into()));
-            }
-            // several rows for one item become one
-            let keep: Option<i64> =
-                sqlx::query_scalar(&format!("SELECT MIN(id) FROM {table} WHERE character_id = ?1 AND {column} = ?2"))
-                    .bind(id)
-                    .bind(item)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            sqlx::query(&format!("DELETE FROM {table} WHERE character_id = ?1 AND {column} = ?2 AND (id <> ?3 OR ?4 = 0)"))
-                .bind(id)
-                .bind(item)
-                .bind(keep)
-                .bind(left)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query(&format!("UPDATE {table} SET quantity = ?1 WHERE id = ?2"))
-                .bind(left)
-                .bind(keep)
-                .execute(&mut *tx)
-                .await?;
+            Self::take_stack(&mut tx, id, table, column, item, i.quantity, "ingredients").await?;
         }
         Self::give_in(&mut tx, id, gifts).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn take_junk(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: &str, slot: usize, n: u32) -> Result<(), DbError> {
+        let column =
+            ["junk_c", "junk_u", "junk_r"].get(slot).ok_or_else(|| DbError::Invalid(format!("no junk slot {slot}")))?;
+        let done = sqlx::query(&format!("UPDATE characters SET {column} = {column} - ?1 WHERE id = ?2 AND {column} >= ?1"))
+            .bind(n)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::Invalid("not enough materials".into()));
+        }
+        Ok(())
+    }
+
+    /// Takes this many of a stacked item. `what` names it when there isn't
+    /// enough.
+    pub(crate) async fn take_stack(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+        table: &str,
+        column: &str,
+        item: i64,
+        n: u32,
+        what: &str,
+    ) -> Result<(), DbError> {
+        let have: Option<i64> =
+            sqlx::query_scalar(&format!("SELECT SUM(quantity) FROM {table} WHERE character_id = ?1 AND {column} = ?2"))
+                .bind(id)
+                .bind(item)
+                .fetch_one(&mut **tx)
+                .await?;
+        let left = have.unwrap_or(0) - i64::from(n);
+        if left < 0 {
+            return Err(DbError::Invalid(format!("not enough {what}")));
+        }
+        // several rows for one item become one
+        let keep: Option<i64> =
+            sqlx::query_scalar(&format!("SELECT MIN(id) FROM {table} WHERE character_id = ?1 AND {column} = ?2"))
+                .bind(id)
+                .bind(item)
+                .fetch_one(&mut **tx)
+                .await?;
+        sqlx::query(&format!("DELETE FROM {table} WHERE character_id = ?1 AND {column} = ?2 AND (id <> ?3 OR ?4 = 0)"))
+            .bind(id)
+            .bind(item)
+            .bind(keep)
+            .bind(left)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query(&format!("UPDATE {table} SET quantity = ?1 WHERE id = ?2")).bind(left).bind(keep).execute(&mut **tx).await?;
         Ok(())
     }
 }

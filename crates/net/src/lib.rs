@@ -21,9 +21,9 @@ pub mod server;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-pub use client::{ask_address, discover, Found, Session};
+pub use client::{ask_address, discover, trade_line, Found, Session};
 pub use protocol::*;
-pub use server::{Host, HostState, OfferState};
+pub use server::{shop_view, Host, HostState, OfferState, Trade, TradeState};
 
 /// This computer's address on the local network, as players would type it
 /// (the one used to reach other networks; nothing is sent).

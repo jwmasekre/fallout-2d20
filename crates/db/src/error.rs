@@ -9,6 +9,8 @@ pub enum DbError {
     NotFound(String),
     /// A file or value that is not a usable character.
     Invalid(String),
+    /// It was changed by someone else since it was read.
+    Conflict,
 }
 
 impl fmt::Display for DbError {
@@ -21,6 +23,7 @@ impl fmt::Display for DbError {
             }
             DbError::NotFound(what) => write!(f, "not found: {what}"),
             DbError::Invalid(what) => write!(f, "{what}"),
+            DbError::Conflict => write!(f, "it changed in the meantime"),
         }
     }
 }

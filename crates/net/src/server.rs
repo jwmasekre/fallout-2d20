@@ -11,8 +11,10 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::protocol::*;
+use fallout_core::store::{Goods, Stock};
+use fallout_core::trade::{sellables, settle, CAP_COLLECTOR};
 use fallout_core::{derive, effective_facts, Perk};
-use fallout_db::{fingerprint, record_from_sync, sync_text, Db, DbError, NIL_ID};
+use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, Deal, Store, NIL_ID};
 
 /// A session drops after this long without a poll.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
@@ -54,6 +56,106 @@ impl OfferState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TradeState {
+    Pending,
+    Approved,
+    Declined,
+}
+
+impl TradeState {
+    fn as_str(self) -> &'static str {
+        match self {
+            TradeState::Pending => "pending",
+            TradeState::Approved => "approved",
+            TradeState::Declined => "declined",
+        }
+    }
+}
+
+/// A trade a player asked for (3.7.0). Goods by `Stock::key`.
+#[derive(Debug, Clone)]
+pub struct Trade {
+    pub id: u64,
+    pub party_id: String,
+    pub store_id: String,
+    pub store: String,
+    pub character_id: String,
+    pub character: String,
+    pub player_id: String,
+    pub player: String,
+    pub buy: Vec<(String, u32)>,
+    pub sell: Vec<(String, u32)>,
+    /// From the player.
+    pub note: String,
+    pub summary: String,
+    pub state: TradeState,
+    pub caps: i64,
+    /// From the GM.
+    pub message: String,
+    pub decided: Option<Instant>,
+}
+
+impl Trade {
+    fn status(&self) -> TradeStatus {
+        TradeStatus {
+            id: self.id,
+            store: self.store.clone(),
+            character: self.character.clone(),
+            summary: self.summary.clone(),
+            state: self.state.as_str().into(),
+            caps: self.caps,
+            message: self.message.clone(),
+        }
+    }
+}
+
+/// How a store looks to the players: no sold out goods.
+pub fn shop_view(store: &Store, goods: &Goods) -> ShopView {
+    ShopView {
+        id: store.id.clone(),
+        name: store.name.clone(),
+        keeper: store.keeper.clone(),
+        about: format!("{}, {}", store.kind.name(), store.size.name(store.kind)),
+        caps: store.caps,
+        free: store.free,
+        lines: store
+            .stock
+            .iter()
+            .filter(|s| s.quantity > 0)
+            .map(|s| ShopLine {
+                key: s.key(),
+                kind: s.kind.clone(),
+                item: s.item,
+                name: goods.stock_name(s),
+                rarity: goods.of(s).and_then(|g| g.rarity),
+                quantity: s.quantity,
+                price: goods.price(s, store.price_percent),
+            })
+            .collect(),
+    }
+}
+
+/// "2 Stimpak, .38 x10 for Pipe Gun"
+fn trade_summary(stock: &[Stock], owned: &[Stock], goods: &Goods, buy: &[(String, u32)], sell: &[(String, u32)]) -> String {
+    let list = |from: &[Stock], want: &[(String, u32)]| {
+        want.iter()
+            .filter_map(|(key, n)| from.iter().find(|s| s.key() == *key).map(|s| (goods.stock_name(s), *n)))
+            .map(|(name, n)| if n > 1 { format!("{name} x{n}") } else { name })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match (list(stock, buy), list(owned, sell)) {
+        (b, s) if s.is_empty() => format!("buy {b}"),
+        (b, s) if b.is_empty() => format!("sell {s}"),
+        (b, s) => format!("buy {b}; sell {s}"),
+    }
+}
+
+/// Accepting offline changes replaces the GM's copy, and with it anything
+/// traded in between.
+const OFFER_WAITS: &str = "their offline changes wait for the GM: accept or reject those first (host a game page)";
+
 /// Changes a player made offline, waiting for the GM.
 #[derive(Debug, Clone)]
 pub struct Offer {
@@ -77,8 +179,10 @@ pub struct HostState {
     pub hosted: Vec<Hosted>,
     pub sessions: Vec<SessionInfo>,
     pub offers: Vec<Offer>,
+    pub trades: Vec<Trade>,
     pub log: Vec<String>,
     next_offer: u64,
+    next_trade: u64,
 }
 
 impl HostState {
@@ -133,6 +237,7 @@ impl Host {
             runtime.spawn(async move {
                 let perks = db.load_perks().await.unwrap_or_default();
                 let perks = Arc::new(perks);
+                let goods = Arc::new(db.load_goods().await.unwrap_or_default());
                 loop {
                     tokio::select! {
                         _ = stopped.changed() => break,
@@ -141,6 +246,7 @@ impl Host {
                             let state = state.clone();
                             let db = db.clone();
                             let perks = perks.clone();
+                            let goods = goods.clone();
                             tokio::spawn(async move {
                                 let (read, mut write) = stream.into_split();
                                 let mut reader = BufReader::new(read).take(MAX_LINE as u64);
@@ -148,7 +254,7 @@ impl Host {
                                 let got = tokio::time::timeout(TIMEOUT, reader.read_line(&mut line)).await;
                                 let response = match got {
                                     Ok(Ok(_)) => match serde_json::from_str::<Request>(line.trim()) {
-                                        Ok(req) => handle(&db, &state, &perks, req, addr).await,
+                                        Ok(req) => handle(&db, &state, &perks, &goods, req, addr).await,
                                         Err(e) => Response::Error { message: format!("a request the host doesn't understand: {e}") },
                                     },
                                     _ => return,
@@ -253,6 +359,59 @@ impl Host {
     }
 }
 
+impl Host {
+    /// Trades waiting for the GM, oldest first.
+    pub fn pending_trades(&self) -> Vec<Trade> {
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.trades.iter().filter(|t| t.state == TradeState::Pending).cloned().collect()
+    }
+
+    /// The GM agrees: goods and caps change hands as in `deal`, which may
+    /// differ from what was asked for.
+    pub fn approve_trade(&self, runtime: &Runtime, id: u64, deal: &Deal, goods: &Goods, message: &str) -> Result<(), String> {
+        if !self.pending_trades().iter().any(|t| t.id == id) {
+            return Err("the player took that back".into());
+        }
+        if self.state.lock().unwrap_or_else(|e| e.into_inner()).offer_waits(&deal.character_id) {
+            return Err(OFFER_WAITS.into());
+        }
+        let summary = runtime
+            .block_on(async {
+                let store = self.db.store(&deal.store_id).await?;
+                let owned = sellables(&self.db.load_character(&deal.character_id).await?, goods);
+                self.db.trade(deal, goods).await?;
+                Ok::<_, DbError>(trade_summary(&store.stock, &owned, goods, &deal.buy, &deal.sell))
+            })
+            .map_err(|e| e.to_string())?;
+        crate::mark_changed(&deal.character_id);
+        crate::mark_changed(&deal.store_id);
+        self.settle_trade(id, TradeState::Approved, deal.caps, message, Some(summary));
+        Ok(())
+    }
+
+    pub fn decline_trade(&self, id: u64, message: &str) {
+        self.settle_trade(id, TradeState::Declined, 0, message, None);
+    }
+
+    fn settle_trade(&self, id: u64, state: TradeState, caps: i64, message: &str, summary: Option<String>) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(t) = s.trades.iter_mut().find(|t| t.id == id) else { return };
+        t.state = state;
+        t.caps = caps;
+        t.message = message.trim().to_string();
+        t.summary = summary.unwrap_or_else(|| t.summary.clone());
+        t.decided = Some(Instant::now());
+        let line = format!("{} {} at {}: {}", state.as_str(), t.character, t.store, t.summary);
+        s.note(line);
+    }
+}
+
+impl HostState {
+    fn offer_waits(&self, character_id: &str) -> bool {
+        self.offers.iter().any(|o| o.character_id == character_id && o.state == OfferState::Pending)
+    }
+}
+
 /// What this host hosts (party names, not codes).
 fn announce(state: &Arc<Mutex<HostState>>) -> Announce {
     let s = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -335,7 +494,7 @@ fn summary(old: &fallout_core::CharacterRecord, new: &fallout_core::CharacterRec
     }
 }
 
-async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], req: Request, addr: SocketAddr) -> Response {
+async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &Goods, req: Request, addr: SocketAddr) -> Response {
     match req {
         Request::Hello => Response::Hello(announce(state)),
         Request::Join { version, party_id, code } => {
@@ -413,7 +572,7 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], req: Req
                 Ok(x) => x,
                 Err(r) => return r,
             };
-            status(db, state, perks, &party, &player).await.unwrap_or_else(db_err)
+            status(db, state, perks, goods, &party, &player).await.unwrap_or_else(db_err)
         }
         Request::Pull { token, character_id } => {
             let (party, player, _) = match who(state, &token, addr) {
@@ -533,6 +692,92 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], req: Req
                 Err(e) => db_err(e),
             }
         }
+        Request::Trade { token, store_id, character_id, buy, sell, note } => {
+            let (party, player, pname) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            let character = match owned(db, &character_id, &party, &player).await {
+                Ok(r) => r,
+                Err(resp) => return resp,
+            };
+            if state.lock().unwrap_or_else(|e| e.into_inner()).offer_waits(&character_id) {
+                return error(OFFER_WAITS);
+            }
+            let store = match db.store(&store_id).await {
+                Ok(s) if s.party_id == party && s.visible => s,
+                _ => return error("that store isn't open"),
+            };
+            let tidy = |list: Vec<(String, u32)>| list.into_iter().filter(|(_, n)| *n > 0).collect::<Vec<_>>();
+            let (buy, sell) = (tidy(buy), tidy(sell));
+            if buy.is_empty() && sell.is_empty() {
+                return error("there's nothing in the trade");
+            }
+            let theirs = sellables(&character, goods);
+            let Some((price, _)) = quote(&store, &theirs, goods, &buy, &sell) else {
+                return error("the store or your things changed in the meantime: look again");
+            };
+            let mut trade = Trade {
+                id: 0,
+                party_id: party,
+                store_id: store.id.clone(),
+                store: store.name.clone(),
+                character_id: character.id.clone(),
+                character: character.name.clone(),
+                player_id: player,
+                player: pname.clone(),
+                summary: trade_summary(&store.stock, &theirs, goods, &buy, &sell),
+                buy,
+                sell,
+                note: note.trim().chars().take(300).collect(),
+                state: TradeState::Pending,
+                caps: 0,
+                message: String::new(),
+                decided: None,
+            };
+            // only buying is ever free of the GM: selling is always looked at
+            if store.free && trade.sell.is_empty() {
+                let collector = character.perks.iter().any(|(p, _)| *p == CAP_COLLECTOR);
+                trade.caps = settle(price, 0, collector);
+                let deal = Deal {
+                    store_id: trade.store_id.clone(),
+                    character_id: trade.character_id.clone(),
+                    buy: trade.buy.clone(),
+                    sell: Vec::new(),
+                    caps: trade.caps,
+                };
+                if let Err(e) = db.trade(&deal, goods).await {
+                    return db_err(e);
+                }
+                crate::mark_changed(&trade.character_id);
+                crate::mark_changed(&trade.store_id);
+                trade.state = TradeState::Approved;
+                trade.decided = Some(Instant::now());
+            }
+            let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+            // asking again replaces what they asked before
+            if trade.state == TradeState::Pending {
+                s.trades.retain(|t| {
+                    t.state != TradeState::Pending || t.character_id != trade.character_id || t.store_id != trade.store_id
+                });
+            }
+            s.next_trade += 1;
+            trade.id = s.next_trade;
+            let verb = if trade.state == TradeState::Approved { "bought on their own" } else { "asks to trade" };
+            s.note(format!("{} ({pname}) {verb} at {}: {}", trade.character, trade.store, trade.summary));
+            let status = trade.status();
+            s.trades.push(trade);
+            Response::Traded(status)
+        }
+        Request::CancelTrade { token, trade_id } => {
+            let (_, player, _) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+            s.trades.retain(|t| t.id != trade_id || t.player_id != player || t.state != TradeState::Pending);
+            Response::Done
+        }
         Request::Leave { token } => {
             let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(x) = s.sessions.iter().find(|x| x.token == token).cloned() {
@@ -544,7 +789,7 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], req: Req
     }
 }
 
-async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], party: &str, player: &str) -> Result<Response, DbError> {
+async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &Goods, party: &str, player: &str) -> Result<Response, DbError> {
     let party_name = {
         let s = state.lock().unwrap_or_else(|e| e.into_inner());
         s.hosted.iter().find(|h| h.party_id == party).map(|h| h.name.clone()).unwrap_or_default()
@@ -614,5 +859,12 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], party: &
             .map(|o| OfferStatus { character_id: o.character_id.clone(), state: o.state.as_str().into() })
             .collect()
     };
-    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions }))
+    let shops = db.stores(party).await?.iter().filter(|s| s.visible).map(|s| shop_view(s, goods)).collect();
+    let trades = {
+        let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        s.trades.retain(|t| t.decided.is_none_or(|d| now.duration_since(d) < OFFER_KEEP));
+        s.trades.iter().filter(|t| t.party_id == party && t.player_id == player).map(Trade::status).collect()
+    };
+    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades }))
 }

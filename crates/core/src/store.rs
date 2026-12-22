@@ -181,7 +181,7 @@ pub struct Stock {
     pub kind: String,
     pub item: Option<i64>,
     pub label: String,
-    /// Weapon mods on it.
+    /// Weapon (or apparel) mods on it.
     pub mods: Vec<i64>,
     /// What a loose mod is made for.
     pub for_item: Option<i64>,
@@ -197,14 +197,22 @@ impl Stock {
         Stock { kind: g.kind.clone(), item: Some(g.id), quantity, ..Default::default() }
     }
 
+    /// Everything but the number: lines with the same key are one line.
+    pub fn key(&self) -> String {
+        format!(
+            "{}/{:?}/{}/{:?}/{:?}/{:?}/{}",
+            self.kind,
+            self.item,
+            self.label.to_lowercase(),
+            self.mods,
+            self.for_item,
+            self.price,
+            self.special
+        )
+    }
+
     fn same(&self, other: &Stock) -> bool {
-        self.kind == other.kind
-            && self.item == other.item
-            && self.label.eq_ignore_ascii_case(&other.label)
-            && self.mods == other.mods
-            && self.for_item == other.for_item
-            && self.price == other.price
-            && self.special == other.special
+        self.key() == other.key()
     }
 }
 
@@ -237,9 +245,36 @@ impl Goods {
         self.get(&s.kind, s.item?)
     }
 
+    /// "Laser Gun"
+    pub fn plain_name(&self, s: &Stock) -> String {
+        match self.of(s) {
+            Some(g) => g.name.clone(),
+            None if !s.label.is_empty() => s.label.clone(),
+            None => format!("{} {}", s.kind, s.item.unwrap_or(0)),
+        }
+    }
+
+    /// "Laser Gun with Long Barrel", "Hardened (for Pipe Gun)"
+    pub fn stock_name(&self, s: &Stock) -> String {
+        let mut name = self.plain_name(s);
+        let (table, on) = match s.kind.as_str() {
+            "apparel" | "apparel_mods" => ("apparel_mods", "apparel"),
+            _ => ("weapon_mods", "weapons"),
+        };
+        let mods: Vec<&str> = s.mods.iter().filter_map(|m| self.get(table, *m)).map(|m| m.name.as_str()).collect();
+        if !mods.is_empty() {
+            name.push_str(&format!(" with {}", mods.join(", ")));
+        }
+        if let Some(g) = s.for_item.and_then(|i| self.get(on, i)) {
+            name.push_str(&format!(" (for {})", g.name));
+        }
+        name
+    }
+
     /// The book's price for one, with the mods on it.
     pub fn book_price(&self, s: &Stock) -> i64 {
-        let mods: i64 = s.mods.iter().filter_map(|m| self.get("weapon_mods", *m)).map(|m| m.cost).sum();
+        let table = if s.kind == "apparel" { "apparel_mods" } else { "weapon_mods" };
+        let mods: i64 = s.mods.iter().filter_map(|m| self.get(table, *m)).map(|m| m.cost).sum();
         self.of(s).map(|g| g.cost).unwrap_or(0) + mods
     }
 

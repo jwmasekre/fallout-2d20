@@ -1542,14 +1542,97 @@ async fn stores_are_rolled_and_saved() {
     store.stock = roll_stock(store.kind, 2, 10, Source::LootTables, &goods, &tables, &books, &mut rng);
     store.stock.push(Stock { kind: "text".into(), label: "a map".into(), quantity: 1, price: Some(25), ..Default::default() });
     store.stock.push(Stock { kind: "weapon_mods".into(), item: Some(1), for_item: Some(12), quantity: 2, ..Default::default() });
-    db.save_store(&store).await.unwrap();
+    store.rev = db.save_store(&store).await.unwrap();
     assert_eq!(db.stores(&party).await.unwrap(), [store.clone()]);
     store.stock.remove(0);
     store.keeper = "Percy".into();
-    db.save_store(&store).await.unwrap();
+    let old = store.clone();
+    store.rev = db.save_store(&store).await.unwrap();
     assert_eq!(db.stores(&party).await.unwrap(), [store.clone()]);
-    let copy = store.copy();
-    db.save_store(&copy).await.unwrap();
+    // one that was read before the last change isn't saved over it
+    assert!(matches!(db.save_store(&old).await, Err(fallout_db::DbError::Conflict)));
+    assert_eq!(db.stores(&party).await.unwrap(), [store.clone()]);
+    let mut copy = store.copy();
+    copy.rev = db.save_store(&copy).await.unwrap();
     db.delete_store(&store.id).await.unwrap();
     assert_eq!(db.stores(&party).await.unwrap(), [copy]);
+}
+
+#[tokio::test]
+#[ignore]
+async fn trades_move_goods_and_caps() {
+    use fallout_core::store::{Stock, StoreKind, StoreSize};
+    use fallout_core::trade::sellables;
+    use fallout_db::{Deal, Gift, ModKind, StackKind, Store};
+    let path = temp_copy("trade");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let goods = db.load_goods().await.unwrap();
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap();
+    let id = who.id.as_str();
+    let item = |kind: &str, name: &str| goods.list.iter().find(|g| g.kind == kind && g.name == name && g.book != Some(2)).unwrap().id;
+    let (gun, grenade, stimpak) = (item("weapons", "Pipe Gun"), item("weapons", "Frag Grenade"), item("consumables", "Stimpak"));
+    let armor = item("apparel", "Leather Torso");
+    let armor_mod = db.load_item_details().await.unwrap().apparel_mod_slots[&armor][0].mods[0];
+    let line = |kind: &str, item: i64, quantity: u32| Stock { kind: kind.into(), item: Some(item), quantity, ..Default::default() };
+    let mut store = Store::new(&who.party_id, "Trade Test", StoreKind::General, StoreSize::Shop);
+    store.caps = 100;
+    store.stock = vec![
+        Stock { mods: vec![5], ..line("weapons", gun, 2) },
+        line("weapons", grenade, 3),
+        line("consumables", stimpak, 4),
+        Stock { for_item: Some(gun), ..line("weapon_mods", 1, 1) },
+        line("materials", 0, 9),
+        Stock { kind: "text".into(), label: "a map".into(), price: Some(5), quantity: 1, ..Default::default() },
+    ];
+    db.save_store(&store).await.unwrap();
+    db.give(
+        id,
+        &[Gift::Caps(500), Gift::Weapon { id: gun, mods: vec![] }, Gift::ModdedApparel { id: armor, mods: vec![armor_mod] }, Gift::Stack(StackKind::Ammo, 1, 10)],
+    )
+    .await
+    .unwrap();
+    let before = db.load_character(id).await.unwrap();
+    let had = sellables(&before, &goods);
+    let key = |s: &Stock| s.key();
+    let find = |kind: &str, item: i64, mods: usize| had.iter().find(|s| s.kind == kind && s.item == Some(item) && s.mods.len() == mods).unwrap();
+    let deal = Deal {
+        store_id: store.id.clone(),
+        character_id: id.into(),
+        buy: store.stock.iter().map(|s| (key(s), if s.kind == "materials" { 4 } else { 1 })).collect(),
+        sell: vec![(key(find("weapons", gun, 0)), 1), (key(find("apparel", armor, 1)), 1), (key(find("ammo", 1, 0)), 6)],
+        caps: 120,
+    };
+    // refused trades change nothing
+    for bad in [
+        Deal { caps: before.caps + 1, ..deal.clone() },
+        Deal { caps: -101, ..deal.clone() },
+        Deal { buy: vec![(key(&store.stock[0]), 3)], ..deal.clone() },
+        Deal { sell: vec![(key(find("ammo", 1, 0)), 9999)], ..deal.clone() },
+        Deal { sell: vec![("nothing".into(), 1)], ..deal.clone() },
+    ] {
+        assert!(db.trade(&bad, &goods).await.is_err(), "{bad:?}");
+        assert_eq!(db.load_character(id).await.unwrap(), before);
+    }
+    db.trade(&deal, &goods).await.unwrap();
+    let after = db.load_character(id).await.unwrap();
+    assert_eq!(after.caps, before.caps - 120);
+    let guns = |r: &fallout_core::CharacterRecord, mods: &[i64]| r.weapons.iter().filter(|w| w.weapon_id == gun && w.mod_ids == mods).count();
+    assert_eq!((guns(&after, &[5]), guns(&after, &[])), (guns(&before, &[5]) + 1, guns(&before, &[]) - 1));
+    assert_eq!(after.apparel.len(), before.apparel.len() - 1);
+    assert_eq!(after.junk[0], before.junk[0] + 4);
+    assert!(after.misc.contains(&"a map".to_string()));
+    assert!(after.weapons.iter().any(|w| w.weapon_id == grenade));
+    assert!(after.weapon_mods.iter().any(|m| m.mod_id == 1 && m.for_id == Some(gun)));
+    let now = db.store(&store.id).await.unwrap();
+    assert_eq!(now.caps, 220);
+    assert_eq!(now.stock[0].quantity, 1);
+    // it keeps what it bought, the armor with its mod
+    assert!(now.stock.iter().any(|s| s.item == Some(armor) && s.mods == [armor_mod] && s.quantity == 1));
+    assert!(now.stock.iter().any(|s| s.kind == "ammo" && s.item == Some(1) && s.quantity == 6));
+    // and sells it again with it on
+    let armor_line = now.stock.iter().find(|s| s.item == Some(armor)).unwrap().key();
+    db.trade(&Deal { buy: vec![(armor_line, 1)], sell: vec![], caps: 10, ..deal }, &goods).await.unwrap();
+    assert!(db.load_character(id).await.unwrap().apparel.iter().any(|a| a.apparel_id == armor && a.mod_ids == [armor_mod]));
+    let _ = ModKind::Weapon;
 }

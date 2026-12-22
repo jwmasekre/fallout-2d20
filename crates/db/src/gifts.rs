@@ -13,6 +13,8 @@ pub enum Gift {
     /// Only when they have none (thrown weapons: the number is their ammo).
     WeaponOnce(i64),
     Apparel(i64),
+    /// A piece with mods on it.
+    ModdedApparel { id: i64, mods: Vec<i64> },
     Module(i64),
     /// A loose mod made for this weapon or piece of apparel.
     Mod { kind: ModKind, id: i64, for_item: i64 },
@@ -94,6 +96,20 @@ impl Db {
                         .bind(id)
                         .execute(&mut **tx)
                         .await?;
+                }
+                Gift::ModdedApparel { id: item, mods } => {
+                    let done = sqlx::query("INSERT INTO character_apparel (apparel_id, character_id, equipped, legendary) VALUES (?1, ?2, 0, 0)")
+                        .bind(item)
+                        .bind(id)
+                        .execute(&mut **tx)
+                        .await?;
+                    for m in mods {
+                        sqlx::query("INSERT INTO character_apparel_mods (character_apparel_id, mod_id) VALUES (?1, ?2)")
+                            .bind(done.last_insert_rowid())
+                            .bind(m)
+                            .execute(&mut **tx)
+                            .await?;
+                    }
                 }
                 Gift::Module(item) => {
                     sqlx::query("INSERT INTO character_robot_modules (module_id, character_id, equipped) VALUES (?1, ?2, 0)")

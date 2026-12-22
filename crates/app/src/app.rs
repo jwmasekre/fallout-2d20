@@ -104,6 +104,7 @@ pub struct App {
     manage: ManagePage,
     host_page: crate::lan_page::HostPage,
     join_page: crate::lan_page::JoinPage,
+    trades: crate::trade_ui::TradeDesk,
     /// What happened when the terminal version was last opened.
     tui_note: Option<String>,
     rules: crate::rules_page::RulesPage,
@@ -142,6 +143,7 @@ impl App {
             manage: ManagePage::new(),
             host_page: Default::default(),
             join_page: Default::default(),
+            trades: Default::default(),
             tui_note: None,
             rules: Default::default(),
         }
@@ -487,6 +489,9 @@ impl App {
     fn windows(&mut self, ctx: &egui::Context) {
         crate::books::notice_ui(ctx);
         self.dice.show(ctx, &mut self.topbar.dice_open);
+        if let (DbState::Ready(db), Some(host)) = (&self.db, &self.host_page.host) {
+            self.trades.show(ctx, &self.runtime, db, host);
+        }
         if self.topbar.about_open {
             about::show(ctx, &mut self.topbar.about_open);
         }
@@ -504,6 +509,7 @@ impl App {
                 self.rules.forget();
                 self.loot.forget();
                 self.crafting.forget();
+                self.trades.forget();
                 self.dice.forget(ctx);
                 self.db = connect_db(&self.runtime, self.settings.db_file());
             }
@@ -549,6 +555,7 @@ impl App {
                 self.rules.forget();
                 self.loot.forget();
                 self.crafting.forget();
+                self.trades.forget();
                 self.dice.forget(ctx);
             }
             Some(false) => {

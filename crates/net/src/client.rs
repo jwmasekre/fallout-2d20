@@ -281,6 +281,41 @@ impl Session {
         Ok(())
     }
 
+    /// Buy and sell at a store. The answer says whether it went through or
+    /// waits for the GM.
+    pub fn trade(
+        &self,
+        runtime: &Runtime,
+        store_id: &str,
+        character_id: &str,
+        buy: Vec<(String, u32)>,
+        sell: Vec<(String, u32)>,
+        note: &str,
+    ) -> Result<TradeStatus, String> {
+        // the host has to know what they have now
+        self.sync_now(runtime);
+        let req = Request::Trade {
+            token: self.token.clone(),
+            store_id: store_id.into(),
+            character_id: character_id.into(),
+            buy,
+            sell,
+            note: note.into(),
+        };
+        let r = match self.ask(runtime, req)? {
+            Response::Traded(t) => t,
+            _ => return Err("the host answered something unexpected".into()),
+        };
+        self.sync_now(runtime);
+        Ok(r)
+    }
+
+    pub fn cancel_trade(&self, runtime: &Runtime, trade_id: u64) -> Result<(), String> {
+        self.ask(runtime, Request::CancelTrade { token: self.token.clone(), trade_id })?;
+        self.sync_now(runtime);
+        Ok(())
+    }
+
     /// Leave the game: the local copies stay.
     pub fn leave(&mut self, runtime: &Runtime) {
         if let Some(stop) = self.stop.take() {
@@ -324,6 +359,18 @@ async fn ask(addr: SocketAddr, req: Request) -> Result<Response, String> {
         Response::Error { message } => Err(message),
         r => Ok(r),
     }
+}
+
+/// "Moe's Wares: the GM approved buy Stimpak, 45 caps paid: \"enjoy\""
+pub fn trade_line(t: &TradeStatus) -> String {
+    let caps = match t.caps {
+        _ if t.state != "approved" => String::new(),
+        0 => ", no caps changed hands".into(),
+        n if n > 0 => format!(", {n} caps paid"),
+        n => format!(", {} caps received", -n),
+    };
+    let word = if t.message.is_empty() { String::new() } else { format!(": \"{}\"", t.message) };
+    format!("{}, {}: {} ({}{caps}){word}", t.store, t.character, t.summary, t.state)
 }
 
 /// Copy the host's version of a character here.
@@ -457,6 +504,13 @@ pub async fn sync_once(db: &Db, state: &Arc<Mutex<ClientState>>, addr: SocketAdd
         }
     }
     let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+    // the GM's word on trades that were waiting
+    for t in status.trades.iter().filter(|t| t.state != "pending") {
+        let waited = s.status.as_ref().is_some_and(|old| old.trades.iter().any(|o| o.id == t.id && o.state == "pending"));
+        if waited {
+            notes.push(trade_line(t));
+        }
+    }
     s.status = Some(status);
     for n in notes {
         s.note(n);

@@ -246,3 +246,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `stores` (one party's, with type, size, rarity limit, caps, price percentage) and `store_stock` (kind + item_id, mods on it, `for_item` for a loose mod, own price or none for the book's). They replace the original `storefronts` / `store_inventory`, which were never used.
 - `load_goods` lists everything with its cost, rarity, type and book; `save_store` writes a store and all its stock.
 - Prices and rarities were checked against the books' tables; fixed: Assault Rifle, Baton, Walking Cane, Plasma Grenade, Mutfruit Juice, Stimpak Diffuser, heavy combat arms, and core books and magazines (100 caps, rarity 3). Mega Sloth Meat has no rarity in the book and is 3 here. The book prints Synth Arm at rarity 4 and the rest of the set at 3; left at 3.
+
+## Trading (3.7.0): migration 0055, `Db::trade`
+- `stores` gains `visible` and `free` (both off), the keeper's haggling numbers (`haggle_target`, `haggle_critical`, `master_trader`) and `rev`, which goes up with each change. `save_store` answers with the new `rev`, or `DbError::Conflict` when someone traded there since the store was read.
+- `trade` moves goods and caps both ways in one transaction, and refuses when either side is short. The store keeps what it buys and sells it at the book's price.
