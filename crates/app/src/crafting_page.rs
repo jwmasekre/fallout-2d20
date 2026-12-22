@@ -158,7 +158,7 @@ fn time(minutes: u32) -> String {
 }
 
 /// Which items each mod fits, sorted by name.
-fn fits(slots: &HashMap<i64, Vec<fallout_core::SlotOptions>>, names: &HashMap<i64, String>) -> HashMap<i64, Vec<i64>> {
+pub(crate) fn fits(slots: &HashMap<i64, Vec<fallout_core::SlotOptions>>, names: &HashMap<i64, String>) -> HashMap<i64, Vec<i64>> {
     let mut out: HashMap<i64, BTreeMap<(String, i64), i64>> = HashMap::new();
     for (item, slots) in slots {
         for m in slots.iter().flat_map(|s| &s.mods) {

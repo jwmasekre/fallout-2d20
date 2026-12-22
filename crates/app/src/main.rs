@@ -40,6 +40,7 @@ mod sheet_page;
 mod settings_ui;
 mod skills_page;
 mod special_page;
+mod store_page;
 mod stats_page;
 mod theme;
 mod topbar;
@@ -67,6 +68,12 @@ fn main() -> eframe::Result {
             .with_inner_size([1366.0, 1024.0])
             .with_min_inner_size([800.0, 600.0]),
         ..Default::default()
+    };
+    // crates/app/assets/icon.png, when there is one (see build.rs)
+    #[cfg(app_icon)]
+    let options = match eframe::icon_data::from_png_bytes(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icon.png"))) {
+        Ok(icon) => eframe::NativeOptions { viewport: options.viewport.with_icon(icon), ..options },
+        Err(_) => options,
     };
     eframe::run_native(
         "fallout_2d20",

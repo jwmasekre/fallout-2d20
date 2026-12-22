@@ -81,7 +81,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 3.3.0 - add loot tables: every table from the books (core loot, publications and their issues, rare books, legendary properties, junk items, winter of atom's scavenging tables) with each result's chance, searchable for where an item turns up. all tables have one shape in the db (loot_tables, loot_rows), background rolls use them too
     * 3.4.0 - add dice roller/loot table roller: roll on any loot table (dice, path through tables, moving a roll with luck), change quantities and give what's found to a character. dice window on any page (f2) for skill tests, combat dice, hit locations and any other dice, using the open character's numbers
     * 3.5.0 - add crafting guide: every recipe from the books by workbench, what each needs and whether a character can make it (perks, found recipes, materials). crafting rolls the test, uses the ingredients and adds the result to the character; also ammosmith, super duper and repair materials
-    * 3.6.0 - gm tools - storefront creation
+    * 3.6.0 - gm tools - storefront creation: each party's stores (type, size, keeper, caps, prices), with stock rolled from the loot tables or all books and changed by hand; availability rolls for something rare; copy the price list as text. the app takes an icon from crates/app/assets/icon.png
     * 3.7.0 - storefront user view (likely dependent on LAN situation)
     * 3.8.0 - ui cleanup - ready for testing
         * consider dependency upgrade (see above)

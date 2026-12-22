@@ -543,3 +543,9 @@ what you see.
 - A mod is made for one item: what they own is offered first. Power armor chest pieces and robot bodies take one more uncommon.
 - `finish()` spends and gives: a failure costs ingredients only at a cooking or chemistry station. "They have it" waives an ingredient the app doesn't track; it isn't taken.
 - The junk counts are the materials. Separate junk items come with 5.3.0.
+
+## Storefronts (3.6.0) and the icon
+- `store_page.rs`, a view on the manage-campaign page. Changes are saved at once, but not in the middle of a drag. Rolled stock leaves out things with no price, one-offs (rarity 9) and books the party doesn't use; anything can be added by hand.
+- How many goods a size starts with, and rarity 2 for a traveling merchant, are ours; the rest is from the books.
+- `build.rs`: `crates/app/assets/icon.png` becomes the window icon (`cfg(app_icon)`) and, on Windows, an .ico in nine sizes put in the exe with `winresource`. Without the file nothing changes.
+- A combo box doesn't wrap in `horizontal_wrapped`: start a row with it.

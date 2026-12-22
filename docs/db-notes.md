@@ -241,3 +241,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `Db::craft(character, ingredients, gifts)` takes and gives in one transaction, or changes nothing.
 - Fixed on the way: the five missing armor upgrades (Lighter Build, Pocketed, Deep Pocketed, Lead Lined, Ultra-Light Build, core p. 136); Laminated / Resin / Microcarbon Upgrade are synth materials listed twice and are no longer offered; Robobrain Arm melee 2.
 - `CharacterRecord::recipes` is in exports and synced.
+
+## Storefronts (3.6.0): migration 0054, `stores.rs`, core `store.rs`
+- `stores` (one party's, with type, size, rarity limit, caps, price percentage) and `store_stock` (kind + item_id, mods on it, `for_item` for a loose mod, own price or none for the book's). They replace the original `storefronts` / `store_inventory`, which were never used.
+- `load_goods` lists everything with its cost, rarity, type and book; `save_store` writes a store and all its stock.
+- Prices and rarities were checked against the books' tables; fixed: Assault Rifle, Baton, Walking Cane, Plasma Grenade, Mutfruit Juice, Stimpak Diffuser, heavy combat arms, and core books and magazines (100 caps, rarity 3). Mega Sloth Meat has no rarity in the book and is 3 here. The book prints Synth Arm at rarity 4 and the rest of the set at 3; left at 3.

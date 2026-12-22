@@ -61,6 +61,10 @@ it fills in that character's target numbers and weapons.
 what they know and what they're short of, then craft: the app rolls the test
 (or takes the table's result), uses up the materials and adds the item.
 
+**Storefronts** (manage campaign): stores for the party by type and size, with
+rolled caps and stock at the rarities the books give them. Change anything by
+hand, look for something rare, and copy the price list to share.
+
 **Your own books**: choose your sourcebook PDFs in settings (or let the app
 find them in a folder), and page references open them at that page. Hover an
 item's name for its page, click to open it. The app has page numbers only,

@@ -681,3 +681,10 @@ $ git add -A
 $ git commit -m "3.5.0: crafting guide with every recipe in the books; craft for a character"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-21: 3.6.0 storefronts and app icon (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "3.6.0: storefronts with rolled stock; app icon from assets/icon.png; price fixes"
+$ git push origin main
+(brought to your folder with a bundle)

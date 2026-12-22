@@ -1,0 +1,686 @@
+//! Storefronts (3.6.0), on the manage-campaign page: the party's stores, each
+//! with a type, size, caps and stock. The stock is rolled, then changed by
+//! hand. Players buying and selling comes in 3.7.0.
+
+use std::collections::HashMap;
+
+use eframe::egui;
+use fallout_core::loot::LootTables;
+use fallout_core::store::{add_stock, availability, roll_stock, services, special_item, Goods, Good, Source, Stock, StoreKind, StoreSize};
+use fallout_core::{Attribute, Rng};
+use fallout_db::{Db, ItemDetails, ItemNames, Store};
+use tokio::runtime::Runtime;
+
+use crate::books;
+use crate::campaign_page::Member;
+use crate::crafting_page::fits;
+use crate::scale::px;
+use crate::widgets::header;
+
+const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
+const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
+
+/// The kinds of goods, in the order a store lists them.
+const KINDS: [(&str, &str); 10] = [
+    ("weapons", "weapons"),
+    ("ammo", "ammo"),
+    ("apparel", "apparel"),
+    ("consumables", "consumables"),
+    ("gear", "gear"),
+    ("robot_modules", "robot modules"),
+    ("weapon_mods", "weapon mods"),
+    ("apparel_mods", "apparel mods"),
+    ("materials", "materials"),
+    ("text", "other"),
+];
+
+pub struct StoreTab {
+    party_id: String,
+    loaded: bool,
+    books: Vec<i64>,
+    goods: Goods,
+    tables: LootTables,
+    weapon_fits: HashMap<i64, Vec<i64>>,
+    apparel_fits: HashMap<i64, Vec<i64>>,
+    stores: Vec<Store>,
+    open: Option<usize>,
+    dirty: bool,
+    rng: Rng,
+    message: Option<(bool, String)>,
+    confirm_delete: Option<String>,
+    // a new store
+    new_name: String,
+    new_kind: StoreKind,
+    new_size: StoreSize,
+    // adding stock
+    lines: u32,
+    source: Source,
+    luck: u32,
+    kind: &'static str,
+    search: String,
+    /// Only what this type of store deals in, up to its rarity.
+    usual: bool,
+    text: String,
+    confirm_clear: bool,
+}
+
+/// What a click asks for, done once the page is drawn.
+enum Ask {
+    Create { rolled: bool },
+    Open(usize),
+    Close,
+    Copy(usize),
+    Delete(usize),
+    Roll,
+    Special,
+    Add(Stock),
+    Remove(usize),
+    Clear,
+}
+
+fn same_name(goods: &Goods, s: &Stock) -> String {
+    match goods.of(s) {
+        Some(g) => g.name.clone(),
+        None if !s.label.is_empty() => s.label.clone(),
+        None => format!("{} {}", s.kind, s.item.unwrap_or(0)),
+    }
+}
+
+/// "Laser Gun with Long Barrel", "Hardened (for Pipe Gun)"
+pub(crate) fn stock_name(goods: &Goods, s: &Stock) -> String {
+    let mut name = same_name(goods, s);
+    let mods: Vec<&str> = s.mods.iter().filter_map(|m| goods.get("weapon_mods", *m)).map(|m| m.name.as_str()).collect();
+    if !mods.is_empty() {
+        name.push_str(&format!(" with {}", mods.join(", ")));
+    }
+    let on = if s.kind == "weapon_mods" { "weapons" } else { "apparel" };
+    if let Some(g) = s.for_item.and_then(|i| goods.get(on, i)) {
+        name.push_str(&format!(" (for {})", g.name));
+    }
+    name
+}
+
+/// The price list as text, to read out or paste.
+fn price_list(goods: &Goods, store: &Store) -> String {
+    let mut out = store.name.clone();
+    if !store.keeper.is_empty() {
+        out.push_str(&format!(" ({})", store.keeper));
+    }
+    for (kind, label) in KINDS {
+        let rows: Vec<&Stock> = store.stock.iter().filter(|s| s.kind == kind && s.quantity > 0).collect();
+        if rows.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n\n{}", label.to_uppercase()));
+        for s in rows {
+            let each = if s.quantity > 1 { " each" } else { "" };
+            let many = if s.quantity > 1 { format!(" x{}", s.quantity) } else { String::new() };
+            out.push_str(&format!("\n{}{many}: {} caps{each}", stock_name(goods, s), goods.price(s, store.price_percent)));
+        }
+    }
+    out
+}
+
+impl StoreTab {
+    pub fn new(party_id: &str, books: &[i64]) -> StoreTab {
+        StoreTab {
+            party_id: party_id.to_string(),
+            loaded: false,
+            books: books.to_vec(),
+            goods: Goods::default(),
+            tables: LootTables::default(),
+            weapon_fits: HashMap::new(),
+            apparel_fits: HashMap::new(),
+            stores: Vec::new(),
+            open: None,
+            dirty: false,
+            rng: Rng::from_time(),
+            message: None,
+            confirm_delete: None,
+            new_name: String::new(),
+            new_kind: StoreKind::General,
+            new_size: StoreSize::Shop,
+            lines: StoreSize::Shop.lines(),
+            source: Source::LootTables,
+            luck: 5,
+            kind: "weapons",
+            search: String::new(),
+            usual: true,
+            text: String::new(),
+            confirm_clear: false,
+        }
+    }
+
+    pub fn party_id(&self) -> &str {
+        &self.party_id
+    }
+
+    fn load(&mut self, runtime: &Runtime, db: &Db, details: &ItemDetails, names: &ItemNames) {
+        self.loaded = true;
+        self.weapon_fits = fits(&details.weapon_mod_slots, &names.weapons);
+        self.apparel_fits = fits(&details.apparel_mod_slots, &names.apparel);
+        let read = runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.load_goods().await?, db.load_loot_tables().await?, db.stores(&self.party_id).await?)) });
+        match read {
+            Ok((goods, tables, stores)) => {
+                self.goods = goods;
+                self.tables = tables;
+                self.stores = stores;
+            }
+            Err(e) => self.message = Some((false, format!("could not read the stores: {e}"))),
+        }
+    }
+
+    /// Writes the open store if it changed.
+    fn save(&mut self, runtime: &Runtime, db: &Db) {
+        if !std::mem::take(&mut self.dirty) {
+            return;
+        }
+        if let Some(s) = self.open.and_then(|i| self.stores.get(i)) {
+            if let Err(e) = runtime.block_on(db.save_store(s)) {
+                self.message = Some((false, format!("not saved: {e}")));
+            }
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member], details: &ItemDetails, names: &ItemNames) {
+        if !self.loaded {
+            self.load(runtime, db, details, names);
+        }
+        let mut ask = None;
+        // always a line, so the page doesn't jump
+        match &self.message {
+            Some((ok, text)) => ui.colored_label(if *ok { OK } else { WARN }, text),
+            None => ui.label(" "),
+        };
+        match self.open {
+            Some(i) if i < self.stores.len() => self.store_ui(ui, i, members, &mut ask),
+            _ => {
+                egui::ScrollArea::vertical().id_salt("stores").auto_shrink([false, false]).show(ui, |ui| self.list_ui(ui, &mut ask));
+            }
+        }
+        if let Some(ask) = ask {
+            self.answer(ask, runtime, db);
+        }
+        // not at every step of dragging a number
+        if self.dirty && !ui.input(|i| i.pointer.any_down()) {
+            self.save(runtime, db);
+        }
+    }
+
+    fn list_ui(&mut self, ui: &mut egui::Ui, ask: &mut Option<Ask>) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("new store");
+            let name = ui.add(egui::TextEdit::singleline(&mut self.new_name).id_salt("store_new").hint_text("name").desired_width(px(ui, 220.0)));
+            kind_combo(ui, "store_new_kind", &mut self.new_kind);
+            size_combo(ui, "store_new_size", self.new_kind, &mut self.new_size);
+            let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.button("create with rolled stock").clicked() || enter {
+                *ask = Some(Ask::Create { rolled: true });
+            }
+            if ui.button("create empty").clicked() {
+                *ask = Some(Ask::Create { rolled: false });
+            }
+        });
+        ui.add_space(px(ui, 8.0));
+        if self.stores.is_empty() {
+            ui.weak("no stores yet");
+            return;
+        }
+        for (i, s) in self.stores.iter().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("open").clicked() {
+                    *ask = Some(Ask::Open(i));
+                }
+                if ui.button("copy").on_hover_text("another store with the same stock").clicked() {
+                    *ask = Some(Ask::Copy(i));
+                }
+                if self.confirm_delete.as_deref() == Some(s.id.as_str()) {
+                    if ui.button(egui::RichText::new("really delete").color(WARN)).clicked() {
+                        *ask = Some(Ask::Delete(i));
+                    }
+                    if ui.button("keep").clicked() {
+                        self.confirm_delete = None;
+                    }
+                } else if ui.button("delete").clicked() {
+                    self.confirm_delete = Some(s.id.clone());
+                }
+                ui.strong(&s.name);
+                let mut about = format!("{}, {}", s.kind.name(), s.size.name(s.kind));
+                if !s.keeper.is_empty() {
+                    about.push_str(&format!(", run by {}", s.keeper));
+                }
+                ui.weak(format!("{about}; {} caps, {} goods", s.caps, s.stock.len()));
+            });
+        }
+    }
+
+    fn store_ui(&mut self, ui: &mut egui::Ui, i: usize, members: &[Member], ask: &mut Option<Ask>) {
+        let mut store = self.stores[i].clone();
+        let full = ui.available_width();
+        self.head_ui(ui, &mut store, ask);
+        ui.separator();
+        let height = ui.available_height();
+        let side = px(ui, 430.0);
+        if full - side >= px(ui, 460.0) {
+            ui.horizontal_top(|ui| {
+                let w = full - side - px(ui, 20.0);
+                ui.allocate_ui_with_layout(egui::vec2(w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.set_min_size(egui::vec2(w, height));
+                    ui.set_max_width(w);
+                    egui::ScrollArea::vertical().id_salt("store_stock").auto_shrink([false, false]).show(ui, |ui| self.stock_ui(ui, &mut store, ask));
+                });
+                ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
+                let w = ui.available_width();
+                ui.allocate_ui_with_layout(egui::vec2(w, height), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.set_max_width(w);
+                    self.add_ui(ui, &store, members, ask);
+                });
+            });
+        } else {
+            egui::ScrollArea::vertical().id_salt("store_narrow").auto_shrink([false, false]).show(ui, |ui| {
+                self.stock_ui(ui, &mut store, ask);
+                ui.separator();
+                self.add_ui(ui, &store, members, ask);
+            });
+        }
+        if store != self.stores[i] {
+            self.stores[i] = store;
+            self.dirty = true;
+        }
+    }
+
+    fn head_ui(&mut self, ui: &mut egui::Ui, store: &mut Store, ask: &mut Option<Ask>) {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("< storefronts").clicked() {
+                *ask = Some(Ask::Close);
+            }
+            ui.add(egui::TextEdit::singleline(&mut store.name).id_salt("store_name").desired_width(px(ui, 240.0)));
+            ui.label("run by");
+            ui.add(egui::TextEdit::singleline(&mut store.keeper).id_salt("store_keeper").hint_text("nobody yet").desired_width(px(ui, 180.0)));
+        });
+        // pickers don't wrap, so they start a row
+        ui.horizontal_wrapped(|ui| {
+            let (kind, size) = (store.kind, store.size);
+            kind_combo(ui, "store_kind", &mut store.kind);
+            size_combo(ui, "store_size", store.kind, &mut store.size);
+            if (kind, size) != (store.kind, store.size) {
+                // the standard for what it is now
+                store.max_rarity = store.size.max_rarity(store.kind);
+                self.lines = store.size.lines();
+            }
+            ui.label("sells up to rarity");
+            ui.add(egui::DragValue::new(&mut store.max_rarity).range(0..=6));
+            if store.size != StoreSize::Merchant {
+                ui.checkbox(&mut store.office, "has an office").on_hover_text("counts as one Income higher (Settler's Guide p. 49)");
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("caps");
+            ui.add(egui::DragValue::new(&mut store.caps).range(0..=99_999));
+            let (base, dice) = store.size.caps_dice(store.office);
+            let dice = if base > 0 { format!("roll {base}+{dice}d20") } else { format!("roll {dice}d20") };
+            if ui.button(dice).on_hover_text("the caps it has for buying from the players").clicked() {
+                store.caps = store.size.roll_caps(store.office, &mut self.rng);
+            }
+            ui.separator();
+            ui.label("prices");
+            ui.add(egui::DragValue::new(&mut store.price_percent).range(1..=1000).suffix("%")).on_hover_text("of the book's prices");
+            if ui.button("copy price list").on_hover_text("as text, to paste somewhere").clicked() {
+                ui.ctx().copy_text(price_list(&self.goods, store));
+                self.message = Some((true, "price list copied".into()));
+            }
+        });
+        egui::CollapsingHeader::new("notes and services").id_salt("store_notes").show(ui, |ui| {
+            ui.add(egui::TextEdit::multiline(&mut store.notes).id_salt("store_notes_text").desired_rows(2).desired_width(f32::INFINITY));
+            for s in services(store.kind, store.size) {
+                ui.weak(s);
+            }
+            books::page_link(ui, 3, 50);
+        });
+    }
+
+    fn stock_ui(&mut self, ui: &mut egui::Ui, store: &mut Store, ask: &mut Option<Ask>) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(header(ui, "STOCK"));
+            ui.weak(format!("{} goods", store.stock.len()));
+            if store.stock.is_empty() {
+                return;
+            }
+            if self.confirm_clear {
+                if ui.small_button(egui::RichText::new("really empty it").color(WARN)).clicked() {
+                    *ask = Some(Ask::Clear);
+                }
+                if ui.small_button("keep").clicked() {
+                    self.confirm_clear = false;
+                }
+            } else if ui.small_button("empty").clicked() {
+                self.confirm_clear = true;
+            }
+        });
+        if store.stock.is_empty() {
+            ui.weak("nothing yet: roll some, or add it by hand");
+        }
+        let percent = store.price_percent;
+        for (kind, label) in KINDS {
+            if !store.stock.iter().any(|s| s.kind == kind) {
+                continue;
+            }
+            ui.add_space(px(ui, 4.0));
+            ui.label(header(ui, &label.to_uppercase()));
+            // by name; the rows keep their place in the stock
+            let mut rows: Vec<usize> = (0..store.stock.len()).filter(|i| store.stock[*i].kind == kind).collect();
+            rows.sort_by_key(|i| same_name(&self.goods, &store.stock[*i]).to_lowercase());
+            for i in rows {
+                self.stock_row(ui, i, &mut store.stock[i], percent, ask);
+            }
+        }
+    }
+
+    fn stock_row(&self, ui: &mut egui::Ui, i: usize, s: &mut Stock, percent: i64, ask: &mut Option<Ask>) {
+        ui.push_id(("stock", i), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button("x").on_hover_text("take it out of the stock").clicked() {
+                    *ask = Some(Ask::Remove(i));
+                }
+                ui.add_sized([px(ui, 48.0), ui.spacing().interact_size.y], egui::DragValue::new(&mut s.quantity).range(0..=9999))
+                    .on_hover_text("how many");
+                let mut price = self.goods.price(s, percent);
+                let field = ui.add_sized(
+                    [px(ui, 80.0), ui.spacing().interact_size.y],
+                    egui::DragValue::new(&mut price).range(0..=99_999).suffix(" caps"),
+                );
+                if field.on_hover_text("each").changed() {
+                    s.price = Some(price);
+                }
+                let mut name = egui::RichText::new(stock_name(&self.goods, s));
+                if s.quantity == 0 {
+                    name = name.weak();
+                }
+                let label = ui.label(name);
+                if let Some(id) = s.item.filter(|_| s.kind != "materials") {
+                    books::source(label, &s.kind, id);
+                }
+                if let Some(r) = self.goods.of(s).and_then(|g| g.rarity) {
+                    ui.weak(format!("R{r}"));
+                }
+                if s.special {
+                    ui.colored_label(OK, "special");
+                }
+                if s.quantity == 0 {
+                    ui.colored_label(WARN, "sold out");
+                }
+                if s.price.is_some() && s.kind != "text" {
+                    let usual = self.goods.price(&Stock { price: None, ..s.clone() }, percent);
+                    if ui.small_button(format!("back to {usual}")).on_hover_text("the book's price, with the store's percentage").clicked() {
+                        s.price = None;
+                    }
+                } else if price == 0 {
+                    ui.colored_label(WARN, "no price in the book");
+                }
+                self.fit_combo(ui, s);
+            });
+        });
+    }
+
+    /// Which item a loose mod is made for.
+    fn fit_combo(&self, ui: &mut egui::Ui, s: &mut Stock) {
+        let (map, kind) = match s.kind.as_str() {
+            "weapon_mods" => (&self.weapon_fits, "weapons"),
+            "apparel_mods" => (&self.apparel_fits, "apparel"),
+            _ => return,
+        };
+        let Some(items) = s.item.and_then(|m| map.get(&m)).filter(|i| i.len() > 1) else { return };
+        egui::ComboBox::from_id_salt("fit").selected_text("change").width(px(ui, 90.0)).show_ui(ui, |ui| {
+            for item in items {
+                let name = self.goods.get(kind, *item).map(|g| g.name.as_str()).unwrap_or_default();
+                ui.selectable_value(&mut s.for_item, Some(*item), name);
+            }
+        });
+    }
+
+    fn add_ui(&mut self, ui: &mut egui::Ui, store: &Store, members: &[Member], ask: &mut Option<Ask>) {
+        ui.label(header(ui, "ROLL STOCK"));
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::DragValue::new(&mut self.lines).range(1..=60).suffix(" goods"));
+            ui.label("from");
+            ui.selectable_value(&mut self.source, Source::LootTables, "the loot tables").on_hover_text("the core rulebook's, so common finds are common here");
+            ui.selectable_value(&mut self.source, Source::Anything, "all books").on_hover_text("anything the party's sourcebooks have, each as likely");
+            if ui.button("roll").on_hover_text("adds to what's there").clicked() {
+                *ask = Some(Ask::Roll);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("availability, LCK");
+            ui.add(egui::DragValue::new(&mut self.luck).range(0..=20));
+            egui::ComboBox::from_id_salt("store_luck").selected_text("whose").width(px(ui, 100.0)).show_ui(ui, |ui| {
+                for m in members {
+                    let Some(f) = &m.facts else { continue };
+                    let luck = fallout_core::effective_facts(f).special[Attribute::Luck];
+                    if ui.selectable_label(false, format!("{} ({luck})", m.record.name)).clicked() {
+                        self.luck = luck.max(0) as u32;
+                    }
+                }
+            });
+            let times = store.size.income(store.office);
+            let tip = if times > 0 { format!("one rare item above its usual rarity; {times} a week here") } else { "one rare item above its usual rarity".into() };
+            if ui.button("look for something rare").on_hover_text(tip).clicked() {
+                *ask = Some(Ask::Special);
+            }
+        });
+        ui.add_space(px(ui, 8.0));
+        ui.label(header(ui, "ADD BY HAND"));
+        ui.horizontal_wrapped(|ui| {
+            for (k, label) in KINDS {
+                if ui.selectable_label(self.kind == k, label).clicked() {
+                    self.kind = k;
+                }
+            }
+        });
+        if self.kind == "text" {
+            ui.horizontal(|ui| {
+                let field = ui.add(egui::TextEdit::singleline(&mut self.text).id_salt("store_text").hint_text("anything else").desired_width(px(ui, 260.0)));
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let ready = !self.text.trim().is_empty();
+                if ui.add_enabled(ready, egui::Button::new("add")).clicked() || (enter && ready) {
+                    let label = std::mem::take(&mut self.text).trim().to_string();
+                    *ask = Some(Ask::Add(Stock { kind: "text".into(), label, quantity: 1, price: Some(0), ..Default::default() }));
+                }
+            });
+            ui.weak("set its price in the stock list");
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.search).id_salt("store_search").hint_text("find").desired_width(px(ui, 200.0)));
+            ui.checkbox(&mut self.usual, "only what it usually sells").on_hover_text("this type of store's goods, up to its rarity");
+        });
+        let search = self.search.trim().to_lowercase();
+        let rows: Vec<&Good> = self
+            .goods
+            .list
+            .iter()
+            .filter(|g| g.kind == self.kind && !g.thrown)
+            .filter(|g| search.is_empty() || g.name.to_lowercase().contains(&search))
+            .filter(|g| !self.usual || (store.kind.sells(g) && g.cost > 0 && g.rarity.is_none_or(|r| r <= store.max_rarity)))
+            .collect();
+        if rows.is_empty() {
+            ui.weak("nothing like that");
+        }
+        let line = ui.spacing().interact_size.y;
+        // in the narrow layout it's inside another scroll area
+        let height = ui.available_height().max(px(ui, 260.0));
+        egui::ScrollArea::vertical().id_salt("store_goods").max_height(height).auto_shrink([false, true]).show_rows(ui, line, rows.len(), |ui, range| {
+            for g in &rows[range] {
+                ui.horizontal(|ui| {
+                    if ui.small_button("add").clicked() {
+                        *ask = Some(Ask::Add(self.stock_for(g)));
+                    }
+                    let about = match g.rarity {
+                        Some(r) => format!("{} caps R{r}", g.cost),
+                        None => format!("{} caps", g.cost),
+                    };
+                    let label = ui.add(egui::Label::new(&g.name).truncate());
+                    if g.kind != "materials" {
+                        books::source(label, &g.kind, g.id);
+                    }
+                    // a custom version of something the books have too
+                    ui.weak(if g.book == Some(2) { format!("{about}, custom") } else { about });
+                });
+            }
+        });
+    }
+
+    fn stock_for(&self, g: &Good) -> Stock {
+        let fits = match g.kind.as_str() {
+            "weapon_mods" => self.weapon_fits.get(&g.id),
+            "apparel_mods" => self.apparel_fits.get(&g.id),
+            _ => None,
+        };
+        Stock { for_item: fits.and_then(|f| f.first().copied()), ..Stock::of(g, 1) }
+    }
+
+    /// Rolls more stock for a store. Returns how many goods.
+    fn roll(&mut self, i: usize) -> usize {
+        let s = &mut self.stores[i];
+        let new = roll_stock(s.kind, s.max_rarity, self.lines, self.source, &self.goods, &self.tables, &self.books, &mut self.rng);
+        let n = new.len();
+        for stock in new {
+            add_stock(&mut s.stock, stock);
+        }
+        n
+    }
+
+    fn answer(&mut self, ask: Ask, runtime: &Runtime, db: &Db) {
+        self.message = None;
+        let i = self.open.unwrap_or(0);
+        match ask {
+            Ask::Create { rolled } => {
+                let name = match self.new_name.trim() {
+                    "" => format!("{} {}", self.new_kind.name(), self.new_size.name(self.new_kind)),
+                    n => n.to_string(),
+                };
+                let mut s = Store::new(&self.party_id, &name, self.new_kind, self.new_size);
+                s.caps = s.size.roll_caps(false, &mut self.rng);
+                self.lines = s.size.lines();
+                self.stores.push(s);
+                let i = self.stores.len() - 1;
+                if rolled {
+                    self.roll(i);
+                }
+                self.new_name.clear();
+                self.open = Some(i);
+                self.dirty = true;
+            }
+            Ask::Open(i) => {
+                self.open = Some(i);
+                self.lines = self.stores[i].size.lines();
+                self.confirm_clear = false;
+                self.confirm_delete = None;
+            }
+            Ask::Close => {
+                self.save(runtime, db);
+                self.open = None;
+                self.stores.sort_by_key(|s| s.name.to_lowercase());
+            }
+            Ask::Copy(i) => {
+                let copy = self.stores[i].copy();
+                match runtime.block_on(db.save_store(&copy)) {
+                    Ok(()) => self.stores.insert(i + 1, copy),
+                    Err(e) => self.message = Some((false, e.to_string())),
+                }
+            }
+            Ask::Delete(i) => match runtime.block_on(db.delete_store(&self.stores[i].id)) {
+                Ok(()) => {
+                    self.stores.remove(i);
+                    self.confirm_delete = None;
+                }
+                Err(e) => self.message = Some((false, e.to_string())),
+            },
+            Ask::Roll => {
+                let n = self.roll(i);
+                self.dirty = true;
+                if (n as u32) < self.lines {
+                    self.message = Some((n > 0, format!("only {n} different goods fit this store and rarity")));
+                }
+            }
+            Ask::Special => {
+                let found = availability(self.luck, &mut self.rng);
+                let s = &mut self.stores[i];
+                let rolled = format!("LCK {}: up to rarity {found}", self.luck);
+                match special_item(s.kind, s.max_rarity, found, &self.goods, &self.books, &mut self.rng) {
+                    Some(new) => {
+                        self.message = Some((true, format!("{rolled}, found {}", stock_name(&self.goods, &new))));
+                        add_stock(&mut s.stock, new);
+                        self.dirty = true;
+                    }
+                    None => self.message = Some((false, format!("{rolled}, nothing beyond what it usually has"))),
+                }
+            }
+            Ask::Add(new) => {
+                add_stock(&mut self.stores[i].stock, new);
+                self.dirty = true;
+            }
+            Ask::Remove(k) => {
+                self.stores[i].stock.remove(k);
+                self.dirty = true;
+            }
+            Ask::Clear => {
+                self.stores[i].stock.clear();
+                self.confirm_clear = false;
+                self.dirty = true;
+            }
+        }
+    }
+}
+
+fn kind_combo(ui: &mut egui::Ui, id: &str, kind: &mut StoreKind) {
+    egui::ComboBox::from_id_salt(id).selected_text(kind.name()).width(px(ui, 150.0)).show_ui(ui, |ui| {
+        for k in StoreKind::ALL {
+            ui.selectable_value(kind, k, k.name());
+        }
+    });
+}
+
+fn size_combo(ui: &mut egui::Ui, id: &str, kind: StoreKind, size: &mut StoreSize) {
+    egui::ComboBox::from_id_salt(id).selected_text(size.name(kind)).width(px(ui, 160.0)).show_ui(ui, |ui| {
+        for s in StoreSize::ALL {
+            ui.selectable_value(size, s, s.name(kind));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn good(kind: &str, id: i64, name: &str, cost: i64) -> Good {
+        Good {
+            kind: kind.into(),
+            id,
+            name: name.into(),
+            cost,
+            rarity: Some(1),
+            class: 0,
+            book: Some(1),
+            found: String::new(),
+            thrown: false,
+        }
+    }
+
+    #[test]
+    fn the_price_list_reads_well() {
+        let goods = Goods::new(vec![good("weapons", 1, "Laser Gun", 60), good("weapon_mods", 5, "Long Barrel", 20), good("ammo", 2, "Fusion Cell", 3)]);
+        let mut s = Store::new("p", "Arturo's", StoreKind::Weapons, StoreSize::Shop);
+        s.keeper = "Arturo".into();
+        s.price_percent = 110;
+        s.stock = vec![
+            Stock { kind: "ammo".into(), item: Some(2), quantity: 14, ..Default::default() },
+            Stock { kind: "weapons".into(), item: Some(1), mods: vec![5], quantity: 1, ..Default::default() },
+            Stock { kind: "weapon_mods".into(), item: Some(5), for_item: Some(1), quantity: 1, price: Some(12), ..Default::default() },
+            Stock { kind: "ammo".into(), item: Some(2), quantity: 0, price: Some(9), ..Default::default() },
+        ];
+        assert_eq!(
+            price_list(&goods, &s),
+            "Arturo's (Arturo)\n\nWEAPONS\nLaser Gun with Long Barrel: 88 caps\n\nAMMO\nFusion Cell x14: 3 caps each\n\nWEAPON MODS\nLong Barrel (for Laser Gun): 12 caps"
+        );
+    }
+}

@@ -1504,3 +1504,52 @@ async fn crafting_uses_ingredients_and_adds_the_result() {
     db.replace_character(&found).await.unwrap();
     assert_eq!(db.load_character(&id).await.unwrap().recipes, [rare.id]);
 }
+
+#[tokio::test]
+#[ignore]
+async fn stores_are_rolled_and_saved() {
+    use fallout_core::store::{roll_stock, Source, Stock, StoreKind, StoreSize};
+    use fallout_db::Store;
+    let path = temp_copy("stores");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let goods = db.load_goods().await.unwrap();
+    let tables = db.load_loot_tables().await.unwrap();
+    let books = [1, 3, 4, 5, 6, 7];
+    let mut rng = fallout_core::Rng::new(11);
+    // the book's prices
+    let priced = |kind: &str, name: &str| goods.list.iter().find(|g| g.kind == kind && g.name == name).map(|g| (g.cost, g.rarity)).unwrap();
+    assert_eq!(priced("weapons", "Assault Rifle"), (144, Some(2)));
+    assert_eq!(priced("ammo", "Plasma Grenade"), (135, Some(3)));
+    assert_eq!(priced("apparel", "Combat, Heavy Left Arm"), (145, Some(4)));
+    assert_eq!(priced("consumables", "Backwoodsman - Homesteading Horror"), (100, Some(3)));
+    // every sort and size of store finds something to sell
+    for kind in StoreKind::ALL {
+        for size in StoreSize::ALL {
+            let limit = size.max_rarity(kind);
+            for source in [Source::LootTables, Source::Anything] {
+                let stock = roll_stock(kind, limit, size.lines(), source, &goods, &tables, &books, &mut rng);
+                assert!(stock.len() >= 3, "{kind:?} {size:?} {source:?}: {}", stock.len());
+                for s in &stock {
+                    let g = goods.of(s).unwrap();
+                    assert!(g.rarity.unwrap() <= limit && kind.sells(g) && goods.price(s, 100) > 0 && s.quantity > 0, "{s:?}");
+                }
+            }
+        }
+    }
+    let party = db.load_parties().await.unwrap()[0].id.clone();
+    let mut store = Store::new(&party, "Test Trader", StoreKind::General, StoreSize::Shop);
+    store.stock = roll_stock(store.kind, 2, 10, Source::LootTables, &goods, &tables, &books, &mut rng);
+    store.stock.push(Stock { kind: "text".into(), label: "a map".into(), quantity: 1, price: Some(25), ..Default::default() });
+    store.stock.push(Stock { kind: "weapon_mods".into(), item: Some(1), for_item: Some(12), quantity: 2, ..Default::default() });
+    db.save_store(&store).await.unwrap();
+    assert_eq!(db.stores(&party).await.unwrap(), [store.clone()]);
+    store.stock.remove(0);
+    store.keeper = "Percy".into();
+    db.save_store(&store).await.unwrap();
+    assert_eq!(db.stores(&party).await.unwrap(), [store.clone()]);
+    let copy = store.copy();
+    db.save_store(&copy).await.unwrap();
+    db.delete_store(&store.id).await.unwrap();
+    assert_eq!(db.stores(&party).await.unwrap(), [copy]);
+}

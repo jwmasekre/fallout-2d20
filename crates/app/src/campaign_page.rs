@@ -69,6 +69,7 @@ enum View {
     PartyNpcs,
     Encounters,
     ExtendedTests,
+    Stores,
 }
 
 /// One character in the party, with what its cards need.
@@ -111,6 +112,7 @@ pub struct CampaignPage {
     roster: Option<crate::party_roster::Roster>,
     encounters: Option<crate::encounter_page::EncounterTab>,
     extended: Option<crate::extended_page::ExtendedTab>,
+    stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
     sync_generation: u64,
 }
@@ -137,6 +139,7 @@ impl CampaignPage {
             roster: None,
             encounters: None,
             extended: None,
+            stores: None,
             sync_generation: fallout_net::generation(),
         }
     }
@@ -409,6 +412,7 @@ impl CampaignPage {
                 (View::PartyNpcs, "party NPCs", "companions, allies and recurring NPCs"),
                 (View::Encounters, "encounters", "combat: turn order, range, damage"),
                 (View::ExtendedTests, "extended tests", "long tasks worn down by skill tests (GM's toolkit)"),
+                (View::Stores, "storefronts", "stores with stock and prices"),
             ] {
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
@@ -439,6 +443,13 @@ impl CampaignPage {
                     let facts: Vec<&CharacterFacts> = self.members.iter().filter_map(|m| m.facts.as_ref()).collect();
                     let ap_max = party_ap_max(&facts);
                     tab.show(ui, runtime, db, &self.members, &mut self.ap, ap_max);
+                } else if self.view == View::Stores {
+                    if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();
+                        self.stores = Some(crate::store_page::StoreTab::new(&party, &books));
+                    }
+                    let tab = self.stores.as_mut().expect("just set");
+                    tab.show(ui, runtime, db, &self.members, &self.details, &self.names);
                 } else {
                     if self.encounters.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
                         self.encounters = Some(crate::encounter_page::EncounterTab::new(&party));
