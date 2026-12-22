@@ -231,6 +231,26 @@ impl SpecialAssignment {
         Ok(())
     }
 
+    /// Custom values as near as creation allows to a final SPECIAL, such as an
+    /// npc's, who has more points: what's above the minimum is scaled down
+    /// in proportion. Points left over stay to spend.
+    pub fn suggest(&mut self, wanted: &Special) {
+        let want = Attribute::ALL.map(|a| (wanted[a] - self.limits.bonus(a)).clamp(ASSIGN_MIN, self.limits.assign_max(a)) - ASSIGN_MIN);
+        let (total, room) = (want.iter().sum::<i32>(), CUSTOM_POINTS - 7 * ASSIGN_MIN);
+        let mut extra = want;
+        if total > room {
+            extra = want.map(|w| w * room / total);
+            // the points lost to rounding go where most was cut off
+            let mut order: Vec<usize> = (0..7).collect();
+            order.sort_by_key(|i| std::cmp::Reverse(want[*i] * room % total));
+            let left = room - extra.iter().sum::<i32>();
+            for i in order.into_iter().take(left.max(0) as usize) {
+                extra[i] += 1;
+            }
+        }
+        let _ = self.set_custom_values(extra.map(|e| e + ASSIGN_MIN));
+    }
+
     /// Preset modes: put an attribute's value back in the pool.
     pub fn clear(&mut self, a: Attribute) {
         if self.mode != SpecialMode::Custom {
@@ -319,6 +339,27 @@ mod tests {
 
     fn human() -> AttributeLimits {
         AttributeLimits::for_origin(OriginKind::Human)
+    }
+
+    #[test]
+    fn an_npcs_numbers_are_scaled_to_fit() {
+        let special = |v: [i32; 7]| {
+            let mut s = Special::default();
+            Attribute::ALL.iter().zip(v).for_each(|(a, n)| s[*a] = n);
+            s
+        };
+        let mut a = SpecialAssignment::new(SpecialMode::Balanced, human());
+        // Alice McLafferty, 54 points
+        a.suggest(&special([5, 9, 6, 10, 9, 7, 8]));
+        assert_eq!(a.base_special(), Some(special([5, 6, 5, 7, 6, 5, 6])));
+        // fewer than 40: the rest is left to spend
+        a.suggest(&special([5, 5, 5, 5, 5, 5, 5]));
+        assert_eq!(a.points_remaining(), 5);
+        a.suggest(&special([2, 12, 4, 4, 4, 4, 4]));
+        assert_eq!(a.points_remaining(), 6);
+        let mut m = SpecialAssignment::new(SpecialMode::Balanced, AttributeLimits::for_origin(OriginKind::SuperMutant));
+        m.suggest(&special([12, 6, 11, 9, 8, 6, 4]));
+        assert!(m.is_complete());
     }
 
     #[test]

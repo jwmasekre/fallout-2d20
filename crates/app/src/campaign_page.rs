@@ -42,6 +42,8 @@ pub enum CampaignAction {
     None,
     Back,
     Open(String),
+    /// A new character from this npc, in this party.
+    FromNpc(Box<fallout_db::NpcDraft>, String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -453,6 +455,9 @@ impl CampaignPage {
                         egui::ScrollArea::vertical().id_salt("party_npcs").auto_shrink([false, false]).show(ui, |ui| {
                             roster.show(ui, runtime, db);
                         });
+                    }
+                    if let Some(draft) = roster.to_character.take() {
+                        action = CampaignAction::FromNpc(draft, party.clone());
                     }
                 } else if self.view == View::ExtendedTests {
                     if self.extended.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {

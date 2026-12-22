@@ -93,7 +93,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 4.5.0 - ui cleanup, from the notes of 2026-12-22. weapons table: ammo count with -/+, swap between kinds of ammo and see what it changes. inventory in two columns by default. add/remove items: bigger, ammo grouped by caliber, consumables by type; your own ammo's effects can be written there. "title bar". inverted headings under "what can i do?". injuries from the sheet. gm tools menu. attributes in the turn order
     * 4.5.1 - tie an npc from the party or the codex to a storefront: their name, barter and stat block; group the codex by tag or family
     * 4.5.2 - custom encounter tables and custom loot tables, from scratch or copied from any table: 1 to 10 d20s added up, results spread out evenly on request, chances shown, gaps pointed out. they're listed with the books' and work where those do
-    * 4.5.3 - make an npc from a character and a character from an npc
+    * 4.5.3 - make an npc from a character (codex or manage characters; opens in the npc builder) and a character from an npc (codex or the party's npcs; goes through character creation with name, level, origin, special, tags and skills filled in as far as the rules allow)
         * consider dependency upgrade (see above)
 * 5.0 - expanded rules update 1
     * 5.0.0 - support for expanded rules

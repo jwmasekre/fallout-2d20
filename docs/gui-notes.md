@@ -593,3 +593,7 @@ what you see.
 - `table_editor.rs`, for both kinds. A copy of the encounter deck becomes a 3d20 table, since 52 cards don't fit d20s evenly.
 - Rows of a loot table with the same range are one result there.
 - Messages have one fixed line: when it came and went, the page jumped under the pointer.
+
+## Characters and npcs (4.5.3)
+- `convert.rs`. Character to npc: a Major character with the sheet's own numbers (perks and worn apparel counted), so the builder opens with limits off. The player's notes aren't copied.
+- Npc to character: `Creation::from_npc` keeps the draft while creating and fills a page when it's built. An unfinished one opened again later is an ordinary character. Abilities, inventory and description go in the notes on accepting.

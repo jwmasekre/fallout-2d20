@@ -54,6 +54,7 @@ enum Op {
     Swap(usize, usize),
     SetRep(String, Reputation),
     Edit(usize),
+    Character(usize),
     SyncLevel(usize),
 }
 
@@ -82,6 +83,8 @@ pub struct Roster {
     builder: Option<Builder>,
     /// Allow opening the NPC builder (not inside the sheet's window).
     pub allow_edit: bool,
+    /// Asked to make a player's character from this one.
+    pub to_character: Option<Box<fallout_db::NpcDraft>>,
 }
 
 impl Roster {
@@ -107,6 +110,7 @@ impl Roster {
             message: None,
             builder: None,
             allow_edit: true,
+            to_character: None,
         }
     }
 
@@ -430,6 +434,9 @@ impl Roster {
             if self.allow_edit && ui.button("edit").on_hover_text("change the party's copy in the NPC builder").clicked() {
                 ops.push(Op::Edit(i));
             }
+            if self.allow_edit && ui.button("make a character").on_hover_text("character creation, with what this npc has filled in; the npc stays").clicked() {
+                ops.push(Op::Character(i));
+            }
             if self.confirm_remove.as_deref() == Some(id.as_str()) {
                 ui.colored_label(WARN, format!("remove {}?", npc.name()));
                 if ui.button("yes, remove").clicked() {
@@ -668,6 +675,10 @@ impl Roster {
                         }
                     }
                     r
+                }
+                Op::Character(i) => {
+                    self.to_character = self.npcs.get(i).map(|n| Box::new(n.draft.clone()));
+                    Ok(())
                 }
                 Op::Edit(i) => {
                     let npc = self.npcs[i].clone();

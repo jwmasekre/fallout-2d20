@@ -284,3 +284,6 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 
 ## The GM's own tables (4.5.2)
 - In `encounter_tables` / `loot_tables` with the books', as sourcebook 2, category "custom", sort 1000. `save_encounter_table` and `save_loot_table` refuse a book's table. One that another table (or a scavenging place) uses isn't deleted.
+
+## Backgrounds (4.5.3): migration 0062
+- Backgrounds that start with a thrown weapon now give one of it to throw.

@@ -528,6 +528,7 @@ impl StoreTab {
         let from = if k.starts_with("party:") { "party NPC" } else { "codex" };
         egui::Window::new(&d.name)
             .id(egui::Id::new("store_keeper_block"))
+            .default_pos([ctx.screen_rect().right() - crate::scale::px_ctx(ctx, 600.0), crate::scale::px_ctx(ctx, 60.0)])
             .open(&mut self.show_keeper)
             .default_size([crate::scale::px_ctx(ctx, 560.0), crate::scale::px_ctx(ctx, 560.0)])
             .max_height(ctx.screen_rect().height() - crate::scale::px_ctx(ctx, 80.0))

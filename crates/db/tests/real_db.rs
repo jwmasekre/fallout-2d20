@@ -1891,3 +1891,19 @@ async fn the_gms_own_tables() {
     db.delete_loot_table("mine").await.unwrap();
     assert_eq!(db.loot_tables().await.unwrap(), tables);
 }
+
+#[tokio::test]
+#[ignore]
+async fn backgrounds_give_something_to_throw() {
+    let path = temp_copy("molotov");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let missing: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM background_weapons b JOIN weapons w ON w.id = b.weapon_id JOIN ammo a ON a.id = w.ammo AND a.name = w.name \
+         WHERE (SELECT COUNT(*) FROM background_ammo x WHERE x.bg_weapon_id = b.id AND x.ammo_id = a.id) <> 1",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(missing, 0);
+}

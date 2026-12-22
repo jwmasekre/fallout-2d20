@@ -265,6 +265,10 @@ pub struct Creation {
     addiction_prompt: Option<AddictionPrompt>,
     character_id: Option<String>,
     error: Option<String>,
+    /// The npc this character starts from (4.5.3), and whether their stat
+    /// block is showing.
+    npc: Option<fallout_db::NpcDraft>,
+    show_npc: bool,
 }
 
 fn app_version() -> (i64, i64, i64) {
@@ -363,6 +367,8 @@ impl Creation {
             addiction_prompt: None,
             character_id: None,
             error: None,
+            npc: None,
+            show_npc: false,
         })
     }
 
@@ -506,7 +512,13 @@ impl Creation {
             None => true,
         };
         if fresh {
-            self.special = Some(SpecialPage::new(kind, has_gifted));
+            let mut page = SpecialPage::new(kind, has_gifted);
+            if let Some(d) = self.npc.as_ref().filter(|d| !d.is_creature()) {
+                let mut wanted = fallout_core::Special::default();
+                Attribute::ALL.iter().zip(d.special).for_each(|(a, v)| wanted[*a] = v as i32);
+                page.suggest(&wanted);
+            }
+            self.special = Some(page);
             self.saved_special = None;
             self.reset_perks();
         }
@@ -542,7 +554,19 @@ impl Creation {
             None => true,
         };
         if fresh {
-            self.skills = Some(SkillsPage::new(level, &traits, intelligence));
+            let mut page = SkillsPage::new(level, &traits, intelligence);
+            if let Some(d) = self.npc.as_ref().filter(|d| !d.is_creature()) {
+                let mut ranks = fallout_core::SkillSet::new();
+                let mut tags = Vec::new();
+                for (i, s) in (0..17).filter_map(|i| Some((i, Skill::from_id(i as i64 + 1)?))) {
+                    ranks[s] = d.skills[i] as i32;
+                    if d.tags[i] {
+                        tags.push(s);
+                    }
+                }
+                page.plan_mut().suggest(&ranks, &tags);
+            }
+            self.skills = Some(page);
             self.saved_skills = None;
             self.reset_perks();
         } else if let Some(page) = self.skills.as_mut() {
@@ -699,7 +723,10 @@ impl Creation {
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.heading("new character");
+                ui.heading(match &self.npc {
+                    Some(d) => format!("new character from {}", d.name),
+                    None => "new character".to_string(),
+                });
                 ui.add_space(px(ui, 8.0));
 
                 // ---- player
@@ -805,6 +832,7 @@ impl Creation {
         if page == Page::Review {
             self.ensure_review_cache();
         }
+        self.npc_window(ui.ctx());
         egui::TopBottomPanel::top("creation_tabs").show_inside(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 // keep each tab on one line; the row wraps between tabs instead
@@ -815,14 +843,29 @@ impl Creation {
                 ui.separator();
                 for p in Page::ALL {
                     let enabled = self.page_enabled(p) || p == page;
-                    let response = ui
-                        .add_enabled_ui(enabled, |ui| ui.selectable_label(p == page, p.label()))
-                        .inner;
+                    let response = ui.add_enabled(enabled, egui::SelectableLabel::new(p == page, p.label()));
                     if response.clicked() {
                         self.stage = Stage::Page(p);
                     }
                 }
             });
+            if let Some(d) = &self.npc {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.selectable_label(self.show_npc, "stat block").clicked() {
+                        self.show_npc = !self.show_npc;
+                    }
+                    let what = match page {
+                        Page::Special if d.is_creature() => "a creature has no S.P.E.C.I.A.L. to start from",
+                        Page::Special => "scaled down from theirs to a new character's points; change what you like",
+                        Page::Skills if d.is_creature() => "a creature has no skills to start from",
+                        Page::Skills => "their tags and ranks, as far as a new character's points go",
+                        Page::Origin => "their name, level and likely origin; a higher level means more perks to pick",
+                        Page::Background => "what they carried goes in the character's notes, to add by hand",
+                        _ => "",
+                    };
+                    ui.weak(format!("from {}. {what}", d.name).trim_end().trim_end_matches(". ").to_string());
+                });
+            }
         });
 
         egui::TopBottomPanel::bottom("creation_nav").show_inside(ui, |ui| {
@@ -1717,6 +1760,11 @@ impl Creation {
             Ok(()) => {
                 self.accepted = true;
                 self.error = None;
+                if let (Some(d), Some(id)) = (self.npc.take(), &self.character_id) {
+                    if let Err(e) = runtime.block_on(db.set_notes(id, &crate::convert::notes_for(&d))) {
+                        self.sheet_note = Some(format!("the npc's notes weren't saved: {e}"));
+                    }
+                }
                 true
             }
             Err(e) => {
@@ -2842,6 +2890,35 @@ impl Creation {
 impl Creation {
     /// Opens a saved character: a finished one goes to the sheet, an
     /// unfinished one resumes at its first page that is not saved yet.
+    /// Creation with what an npc has filled in where the rules allow; every
+    /// step is still the player's.
+    pub fn from_npc(runtime: &Runtime, db: &Db, draft: fallout_db::NpcDraft, party: Option<String>) -> Result<Creation, DbError> {
+        let mut c = Creation::start(runtime, db)?;
+        if let Some(p) = party {
+            c.party_id = p;
+        }
+        c.draft.name = draft.name.trim().to_string();
+        c.draft.set_level(draft.level.clamp(1, 100) as u32);
+        if let Some(origin) = crate::convert::origin_for(&draft).and_then(|name| c.catalog.origins.iter().find(|o| o.name == name)) {
+            c.draft.select_origin(origin.id);
+        }
+        c.npc = Some(draft);
+        Ok(c)
+    }
+
+    fn npc_window(&mut self, ctx: &egui::Context) {
+        let Some(d) = &self.npc else { return };
+        egui::Window::new(&d.name)
+            .id(egui::Id::new("creation_npc"))
+            .default_pos([ctx.screen_rect().right() - crate::scale::px_ctx(ctx, 560.0), crate::scale::px_ctx(ctx, 130.0)])
+            .open(&mut self.show_npc)
+            .default_size([crate::scale::px_ctx(ctx, 520.0), crate::scale::px_ctx(ctx, 560.0)])
+            .max_height(ctx.screen_rect().height() - crate::scale::px_ctx(ctx, 80.0))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| crate::npc_page::block_ui(ui, &d.to_block("npc")));
+            });
+    }
+
     pub fn from_record(runtime: &Runtime, db: &Db, record: CharacterRecord) -> Result<Creation, DbError> {
         let mut c = Creation::start(runtime, db)?;
         c.character_id = Some(record.id.clone());

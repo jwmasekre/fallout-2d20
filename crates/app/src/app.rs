@@ -300,6 +300,14 @@ impl App {
                 self.screen = Screen::GmTools;
                 self.focus_menu = true;
             }
+            CampaignAction::FromNpc(draft, party) => match Creation::from_npc(&self.runtime, db, *draft, Some(party)) {
+                Ok(c) => {
+                    self.creation = Some(c);
+                    self.sheet_from_gm = true;
+                    self.screen = Screen::NewCharacter;
+                }
+                Err(e) => self.campaign.set_error(e.to_string()),
+            },
             CampaignAction::Open(id) => {
                 let opened = self
                     .runtime
@@ -406,9 +414,20 @@ impl App {
             }
             return;
         };
-        if let crate::npc_page::NpcAction::Back = self.npcs.show(ui, &self.runtime, db) {
-            self.screen = Screen::GmTools;
-            self.focus_menu = true;
+        match self.npcs.show(ui, &self.runtime, db) {
+            crate::npc_page::NpcAction::None => {}
+            crate::npc_page::NpcAction::Back => {
+                self.screen = Screen::GmTools;
+                self.focus_menu = true;
+            }
+            crate::npc_page::NpcAction::Character(draft) => match Creation::from_npc(&self.runtime, db, *draft, None) {
+                Ok(c) => {
+                    self.creation = Some(c);
+                    self.sheet_from_gm = true;
+                    self.screen = Screen::NewCharacter;
+                }
+                Err(e) => self.npcs.set_error(e.to_string()),
+            },
         }
     }
 
@@ -428,6 +447,11 @@ impl App {
             ManageAction::Back => {
                 self.screen = Screen::MainMenu;
                 self.focus_menu = true;
+            }
+            ManageAction::Npc(id) => {
+                self.npcs = crate::npc_page::NpcPage::new();
+                self.npcs.from_character(&self.runtime, db, &id);
+                self.screen = Screen::Npcs;
             }
             ManageAction::Open(id) => {
                 let opened = self.runtime.block_on(db.load_character(&id)).and_then(|record| {

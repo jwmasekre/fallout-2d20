@@ -751,3 +751,10 @@ $ git add -A
 $ git commit -m "4.5.2: custom encounter and loot tables"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 4.5.3 characters and npcs (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.5.3: npcs from characters, characters from npcs"
+$ git push origin main
+(brought to your folder with a bundle)

@@ -122,3 +122,6 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 
 ## The GM's own tables (4.5.2)
 - `custom_tables`: totals of any number of d20s, spreading results over them by chance, and what's off with the ranges. `EncounterTable::d20s` is how many it rolls (the books' roll 1).
+
+## From an npc (4.5.3)
+- `SpecialAssignment::suggest` scales an npc's S.P.E.C.I.A.L. above the minimum down to the 40 points; `SkillPlan::suggest` takes their tags (highest rank first) and spends points where most is missing. Both stay inside the rules and leave what's over to spend.

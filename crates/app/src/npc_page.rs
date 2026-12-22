@@ -13,6 +13,8 @@ use tokio::runtime::Runtime;
 pub enum NpcAction {
     None,
     Back,
+    /// A new player's character from this npc.
+    Character(Box<NpcDraft>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -137,11 +139,20 @@ pub struct NpcPage {
     confirm_delete: bool,
     message: Option<String>,
     file_path: String,
+    /// Finished characters, to make npcs from: (name, id).
+    characters: Vec<(String, String)>,
+    find_character: String,
+    /// Asked to make a character from this one.
+    to_character: Option<Box<NpcDraft>>,
 }
 
 impl NpcPage {
     pub fn new() -> NpcPage {
         NpcPage::default()
+    }
+
+    pub fn set_error(&mut self, message: String) {
+        self.error = Some(message);
     }
 
     fn load(&mut self, runtime: &Runtime, db: &Db) {
@@ -152,7 +163,29 @@ impl NpcPage {
             }
             Err(e) => self.error = Some(e.to_string()),
         }
+        self.characters = runtime
+            .block_on(db.list_characters())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.accepted)
+            .map(|c| (if c.party.is_empty() { c.name.clone() } else { format!("{} ({})", c.name, c.party) }, c.id))
+            .collect();
+        self.characters.sort_by_key(|(n, _)| n.to_lowercase());
         self.loaded = true;
+    }
+
+    /// The builder with a copy of a player's character.
+    pub fn from_character(&mut self, runtime: &Runtime, db: &Db, id: &str) {
+        match crate::convert::npc_of(runtime, db, id) {
+            Ok(draft) => {
+                let title = format!("npc from {}", draft.name);
+                self.builder = Some(Builder::new(runtime, db, draft, title));
+                self.confirm_delete = false;
+                self.message = None;
+                self.error = None;
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
     }
 
     fn open_builder(&mut self, runtime: &Runtime, db: &Db, how: Open) {
@@ -202,8 +235,17 @@ impl NpcPage {
             if ui.button("build automatron").on_hover_text("a robot from parts (Settler's Guide)").clicked() {
                 self.automatron = Some(crate::automatron::AutomatronPage::new(runtime, db));
             }
+            if let Some(id) = crate::table_editor::search_menu(ui, "from a character", &mut self.find_character, &self.characters) {
+                self.from_character(runtime, db, &id);
+            }
             if let Some(s) = &selected {
                 ui.separator();
+                if ui.button("make a character").on_hover_text("character creation, with what this npc has filled in").clicked() {
+                    match runtime.block_on(db.npc_draft(s.kind, &s.id)) {
+                        Ok(d) => self.to_character = Some(Box::new(d)),
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                }
                 if ui.button("copy and edit").on_hover_text("make a custom npc from this one (also how to level one up)").clicked() {
                     self.open_builder(runtime, db, Open::Copy(s.clone()));
                 }
@@ -338,6 +380,9 @@ impl NpcPage {
         ui.add_space(px(ui, 4.0));
         self.filters_ui(ui);
         self.actions_ui(ui, runtime, db);
+        if let Some(d) = self.to_character.take() {
+            return NpcAction::Character(d);
+        }
         if let Some(e) = &self.error {
             ui.colored_label(egui::Color32::from_rgb(255, 120, 100), e.as_str());
         }
@@ -408,7 +453,7 @@ impl NpcPage {
             ui.label("search");
             ui.add(egui::TextEdit::singleline(&mut self.filter.search).desired_width(px(ui, 200.0)).hint_text("name or keyword"));
             ui.add_space(px(ui, 8.0));
-        let book_name = |id: Option<i64>| match id {
+            let book_name = |id: Option<i64>| match id {
                 None => "every book".to_string(),
                 Some(b) => books.iter().find(|(i, _)| *i == b).map(|(_, n)| n.clone()).unwrap_or_default(),
             };
@@ -423,6 +468,10 @@ impl NpcPage {
                     ui.selectable_value(&mut self.filter.kind, k, k.label());
                 }
             });
+            // a combo box doesn't wrap by itself
+            if ui.available_size_before_wrap().x < px(ui, 170.0) {
+                ui.end_row();
+            }
             egui::ComboBox::from_id_salt("npc_group").selected_text(self.grouping.label()).show_ui(ui, |ui| {
                 for g in [Grouping::None, Grouping::Tag, Grouping::Family] {
                     ui.selectable_value(&mut self.grouping, g, g.label());

@@ -11,6 +11,8 @@ pub enum ManageAction {
     None,
     Back,
     Open(String),
+    /// Make an npc from this character.
+    Npc(String),
 }
 
 #[derive(Default)]
@@ -156,6 +158,12 @@ impl ManagePage {
                         }
                         Err(e) => self.error = Some(e.to_string()),
                     }
+                }
+            }
+            let ready = selected.as_ref().is_some_and(|c| c.accepted);
+            if ui.add_enabled(ready, egui::Button::new("make an npc")).on_hover_text("a copy in the npc builder; the character stays as it is").clicked() {
+                if let Some(c) = &selected {
+                    action = ManageAction::Npc(c.id.clone());
                 }
             }
             if ui.add_enabled(has, egui::Button::new("delete")).clicked() {

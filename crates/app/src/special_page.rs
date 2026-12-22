@@ -72,6 +72,11 @@ impl SpecialPage {
         Some(page)
     }
 
+    /// Starts from someone else's SPECIAL, as near as the rules allow.
+    pub fn suggest(&mut self, wanted: &Special) {
+        self.assignment.suggest(wanted);
+    }
+
     /// The page was built for this origin kind and trait set. A different
     /// origin means different limits, so it starts over.
     pub fn matches(&self, kind: OriginKind, has_gifted: bool) -> bool {

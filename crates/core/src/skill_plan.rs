@@ -242,6 +242,33 @@ impl SkillPlan {
         }
     }
 
+    /// Tags and ranks as near as this plan allows to someone else's final
+    /// ranks (an npc's). Tags first, then points, always where most is
+    /// missing; what's left over stays to spend.
+    pub fn suggest(&mut self, ranks: &SkillSet, tagged: &[Skill]) {
+        let mut tags: Vec<Skill> = tagged.to_vec();
+        tags.sort_by_key(|s| std::cmp::Reverse(ranks[*s]));
+        // twice: the trait slots open the others
+        for _ in 0..2 {
+            for slot in 0..self.slots.len() {
+                if self.tag(slot).is_some() || self.slot_locked(slot) {
+                    continue;
+                }
+                let options = self.slot_options(slot);
+                if let Some(s) = tags.iter().copied().find(|s| options.contains(s)) {
+                    let _ = self.set_tag(slot, Some(s));
+                }
+            }
+        }
+        while let Some(s) = Skill::ALL
+            .into_iter()
+            .filter(|s| self.can_increase(*s) && self.effective(*s) < ranks[*s])
+            .max_by_key(|s| (ranks[*s] - self.effective(*s), ranks[*s]))
+        {
+            self.increase(s);
+        }
+    }
+
     // ---- Tag! perk
 
     pub fn perk_tag_count(&self) -> u32 {
@@ -416,6 +443,33 @@ mod tests {
         assert_eq!(p.points_total(), 15);
         assert_eq!(p.points_remaining(), 15);
         assert!(!p.is_complete());
+    }
+
+    #[test]
+    fn an_npcs_skills_carry_over_as_far_as_they_can() {
+        let mut ranks = SkillSet::new();
+        for (s, n) in [(Skill::Barter, 5), (Skill::Speech, 5), (Skill::Sneak, 3), (Skill::Repair, 2), (Skill::Lockpick, 1), (Skill::Survival, 3)] {
+            ranks[s] = n;
+        }
+        let tags = [Skill::Barter, Skill::Repair, Skill::Sneak, Skill::Speech];
+        // four tags, three slots: the best three
+        let mut p = plain();
+        p.suggest(&ranks, &tags);
+        assert!(p.is_tagged(Skill::Barter) && p.is_tagged(Skill::Speech) && p.is_tagged(Skill::Sneak) && !p.is_tagged(Skill::Repair));
+        assert!(p.points_remaining() >= 0);
+        for s in Skill::ALL {
+            assert!(p.effective(s) <= ranks[s].min(p.max_for(s)) || p.is_tagged(s), "{}", s.name());
+        }
+        // the trait's slot opens the rest
+        let mut p = SkillPlan::new(1, &[EDUCATED], 5);
+        p.suggest(&ranks, &tags);
+        assert!(p.slots().len() == 4 && p.tagged().len() >= 3);
+        // more than there are points for
+        let mut all = SkillSet::new();
+        Skill::ALL.into_iter().for_each(|s| all[s] = 3);
+        let mut p = plain();
+        p.suggest(&all, &[]);
+        assert_eq!(p.points_remaining(), 0);
     }
 
     #[test]
