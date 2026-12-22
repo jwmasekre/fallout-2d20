@@ -542,6 +542,7 @@ impl JoinPage {
                 for (i, place) in status.settlements.iter().enumerate() {
                     settlement_ui(ui, i, place);
                 }
+                vehicles_ui(ui, &status.vehicles);
                 factions_ui(ui, &status.factions);
             }
             // bring in a character from this computer
@@ -832,6 +833,34 @@ fn trades_ui(
     }
     for t in status.trades.iter().filter(here).filter(|t| t.state != "pending").rev().take(3) {
         ui.colored_label(if t.state == "approved" { OK } else { WARN }, fallout_net::trade_line(t));
+    }
+}
+
+/// The party's vehicles; the GM looks after them.
+fn vehicles_ui(ui: &mut egui::Ui, vehicles: &[fallout_net::VehicleView]) {
+    if vehicles.is_empty() {
+        return;
+    }
+    ui.add_space(px(ui, 6.0));
+    ui.label(header(ui, "VEHICLES"));
+    for v in vehicles {
+        let d = v.state.driven();
+        let state = if v.state.wrecked { ", destroyed".to_string() } else { format!(", HP {}/{}, fuel {}/{}", v.state.health, d.vehicle.health, v.state.fuel, d.vehicle.max_fuel) };
+        let title = format!("{} ({}){state}", v.name, v.owner.as_deref().unwrap_or("the party's"));
+        egui::CollapsingHeader::new(title).id_salt(("player_vehicle", &v.id)).show(ui, |ui| {
+            if !v.state.about.is_empty() {
+                ui.label(&v.state.about);
+            }
+            crate::vehicles_page::block_ui(ui, &d.vehicle, "", None, Some(crate::vehicles_page::Doing { health: v.state.health, injuries: &v.state.injuries, driven: &d }));
+            for m in &v.state.mods {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(&m.name).strong());
+                    ui.weak(m.text());
+                });
+            }
+            ui.weak(format!("it can go {} more miles", v.state.reach(false)));
+            ui.label(if v.trunk.is_empty() { "nothing in the trunk".to_string() } else { format!("in the trunk: {}", v.trunk.join(", ")) });
+        });
     }
 }
 

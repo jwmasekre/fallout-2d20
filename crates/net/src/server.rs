@@ -137,6 +137,19 @@ pub fn shop_view(store: &Store, goods: &Goods) -> ShopView {
     }
 }
 
+/// What players see of a vehicle: everything but the GM's notes.
+fn vehicle_view(v: fallout_db::PartyVehicle, stock: &[Stock], goods: &Goods, cards: &[PartyCard]) -> VehicleView {
+    let mut trunk: Vec<String> = stock.iter().filter(|s| s.quantity > 0).map(|s| format!("{} x{}", goods.stock_name(s), s.quantity)).collect();
+    trunk.sort_by_key(|t| t.to_lowercase());
+    VehicleView {
+        id: v.id,
+        name: v.name,
+        owner: v.owner_id.and_then(|id| cards.iter().find(|c| c.id == id).map(|c| c.name.clone())),
+        state: fallout_core::vehicle::Owned { notes: String::new(), ..v.state },
+        trunk,
+    }
+}
+
 /// A settlement for the players: nothing of the GM's notes, the log or an
 /// attack on its way.
 pub fn settlement_view(s: &SettlementRecord, stock: &[Stock], goods: &Goods, organizer: i32, name_of: impl Fn(&str) -> String) -> SettlementView {
@@ -948,6 +961,11 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
                 .collect(),
         })
         .collect();
+    let mut vehicles = Vec::new();
+    for v in db.party_vehicles(party).await?.into_iter().filter(|v| v.visible) {
+        let stock = db.store(&v.id).await.map(|s| s.stock).unwrap_or_default();
+        vehicles.push(vehicle_view(v, &stock, goods, &cards));
+    }
     let shops = db.stores(party).await?.iter().filter(|s| s.visible).map(|s| shop_view(s, goods)).collect();
     let trades = {
         let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -955,5 +973,5 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
         s.trades.retain(|t| t.decided.is_none_or(|d| now.duration_since(d) < OFFER_KEEP));
         s.trades.iter().filter(|t| t.party_id == party && t.player_id == player).map(Trade::status).collect()
     };
-    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements, factions }))
+    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements, factions, vehicles }))
 }

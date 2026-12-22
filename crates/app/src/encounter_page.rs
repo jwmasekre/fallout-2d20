@@ -99,6 +99,13 @@ impl EncounterTab {
         }
     }
 
+    /// Read an open fight again: the party's vehicles may have changed.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        if let Some(t) = &mut self.tracker {
+            t.reload(runtime, db);
+        }
+    }
+
     /// A result from the random encounter tables: open it as an encounter.
     pub fn receive(&mut self, runtime: &Runtime, db: &Db, ctx: &mut Ctx, fight: crate::encounter_tables_page::Fight) {
         let made = runtime.block_on(async {
@@ -304,6 +311,7 @@ pub struct Tracker {
     rng: Rng,
     // vehicles (vehicle_fight.rs)
     garage: Vec<VehicleRecord>,
+    owned: Vec<fallout_db::PartyVehicle>,
     garage_find: String,
     board_find: String,
     pending: Vec<Pending>,
@@ -343,6 +351,7 @@ impl Tracker {
             message: None,
             rng: Rng::from_time(),
             garage: runtime.block_on(db.vehicles()).unwrap_or_default(),
+            owned: Vec::new(),
             garage_find: String::new(),
             board_find: String::new(),
             pending: Vec::new(),
@@ -369,10 +378,12 @@ impl Tracker {
                 db.ranges(&self.enc.id).await?,
                 db.zones(&self.enc.id).await?,
                 db.party_npcs(&self.enc.party_id).await?,
+                db.party_vehicles(&self.enc.party_id).await?,
             ))
         });
         match r {
-            Ok((enc, combatants, ranges, zones, party_npcs)) => {
+            Ok((enc, combatants, ranges, zones, party_npcs, owned)) => {
+                self.owned = owned;
                 self.enc = enc;
                 self.combatants = combatants;
                 self.ranges = ranges;

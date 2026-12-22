@@ -100,7 +100,7 @@ we are not locked into the current db schema. if there are improvments to be mad
 * 5.0 - expanded rules update 1
     * 5.0.0 - skipped: what 4.x added (settlements, factions, scavenging, encounter tables) is the expanded rules
     * 5.1.0 - add vehicles: the 13 from the wanderer's guide and royal flush, and your own (gm tools, vehicles). royal flush's rules, in the rules sidebar too. in an encounter: put a vehicle in the fight and people in it, drive it on the pilot's turn, fire its guns, ram, lose control; hits go by its own locations and scale, and what happens to whoever is aboard is rolled and listed to apply
-    * 5.2.0 - add vehicle management: vehicles a party or character owns, with fuel, cargo, mods, upkeep and repairs
+    * 5.2.0 - add vehicle management: a party's vehicles (manage campaign, vehicles), the party's by default or a character's. fuel and travel, repairs, mods and a trunk of real items; a fight with one changes the same condition. royal flush's five mods, or your own (gm tools, vehicles). players in a hosted game see them
     * 5.3.0 - add specific junk
     * 5.4.0 - enable specific junk requirements for crafting
     * 5.5.0 - ui cleanup - ready for testing

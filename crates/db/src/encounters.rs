@@ -143,6 +143,19 @@ impl Combatant {
         c
     }
 
+    /// One of the party's own: its condition stays with it.
+    pub fn for_party_vehicle(encounter_id: &str, v: &crate::PartyVehicle) -> Combatant {
+        let mut c = Combatant::for_vehicle(encounter_id, v.state.built(), &v.name);
+        c.current_health = v.state.health;
+        c.injuries = v.state.injuries.clone();
+        c.dead = v.state.wrecked;
+        if let Some(d) = c.driven.as_mut() {
+            d.fuel = v.state.fuel;
+            d.owned = Some(v.id.clone());
+        }
+        c
+    }
+
     pub fn is_vehicle(&self) -> bool {
         matches!(self.source, Source::Vehicle)
     }
@@ -401,7 +414,11 @@ impl Db {
             .bind(encounter_id)
             .fetch_all(self.pool())
             .await?;
-        rows.iter().map(row_to_combatant).collect()
+        let mut list: Vec<Combatant> = rows.iter().map(row_to_combatant).collect::<Result<_, _>>()?;
+        for c in list.iter_mut().filter(|c| c.is_vehicle()) {
+            self.refresh_owned(c).await?;
+        }
+        Ok(list)
     }
 
     /// Insert or update a combatant (new ones go to the end).
@@ -462,7 +479,7 @@ impl Db {
         .bind(driven)
         .execute(self.pool())
         .await?;
-        Ok(())
+        self.store_owned(c).await
     }
 
     pub async fn remove_combatant(&self, encounter: &Encounter, id: &str) -> Result<(), DbError> {

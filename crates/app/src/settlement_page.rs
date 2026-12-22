@@ -98,6 +98,52 @@ fn plural(n: i32, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
+/// Pounds in a stockpile or a trunk.
+pub(crate) fn stock_weight(stock: &[Stock], weights: &fallout_db::ItemDetails) -> i64 {
+    let of = |map: &HashMap<i64, i64>, id: i64| map.get(&id).copied().unwrap_or(0);
+    stock
+        .iter()
+        .map(|s| {
+            let id = s.item.unwrap_or(-1);
+            let each = match s.kind.as_str() {
+                "weapons" => weights.weapons.get(&id).map(|w| w.weight).unwrap_or(0) + s.mods.iter().filter_map(|m| weights.mods.get(m)).map(|m| m.weight).sum::<i64>(),
+                "apparel" => of(&weights.apparel_weight, id),
+                "consumables" => of(&weights.consumable_weight, id),
+                "gear" => of(&weights.gear_weight, id),
+                "ammo" => of(&weights.ammo_weight, id),
+                "robot_modules" => of(&weights.module_weight, id),
+                "materials" => i64::from(fallout_core::JUNK_WEIGHT),
+                _ => 0,
+            };
+            each * i64::from(s.quantity)
+        })
+        .sum()
+}
+
+/// What's in a stockpile or a trunk (`out`), or what a character could put in
+/// it: the key and how many to move, when asked.
+pub(crate) fn stock_rows(ui: &mut egui::Ui, list: &[Stock], out: bool, amounts: &mut HashMap<String, u32>, goods: &Goods, can: bool) -> Option<(String, u32)> {
+    let mut moved = None;
+    let mut sorted: Vec<&Stock> = list.iter().collect();
+    sorted.sort_by_key(|s| (s.kind != "materials", goods.stock_name(s).to_lowercase()));
+    for s in sorted {
+        ui.push_id((out, s.key()), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if can {
+                    let n = amounts.entry(format!("{out}{}", s.key())).or_insert(1);
+                    *n = (*n).clamp(1, s.quantity.max(1));
+                    if ui.small_button(if out { "take" } else { "put in" }).clicked() {
+                        moved = Some((s.key(), *n));
+                    }
+                    ui.add(egui::DragValue::new(n).range(1..=s.quantity.max(1)));
+                }
+                ui.label(format!("{} x{}", goods.stock_name(s), s.quantity));
+            });
+        });
+    }
+    moved
+}
+
 fn special(m: &Member, a: Attribute) -> i64 {
     m.facts.as_ref().map(|f| i64::from(effective_facts(f).special[a])).unwrap_or(0)
 }
@@ -232,24 +278,7 @@ impl SettlementTab {
     }
 
     fn weight(&self) -> i64 {
-        let of = |map: &HashMap<i64, i64>, id: i64| map.get(&id).copied().unwrap_or(0);
-        self.stock
-            .iter()
-            .map(|s| {
-                let id = s.item.unwrap_or(-1);
-                let each = match s.kind.as_str() {
-                    "weapons" => self.weights.weapons.get(&id).map(|w| w.weight).unwrap_or(0) + s.mods.iter().filter_map(|m| self.weights.mods.get(m)).map(|m| m.weight).sum::<i64>(),
-                    "apparel" => of(&self.weights.apparel_weight, id),
-                    "consumables" => of(&self.weights.consumable_weight, id),
-                    "gear" => of(&self.weights.gear_weight, id),
-                    "ammo" => of(&self.weights.ammo_weight, id),
-                    "robot_modules" => of(&self.weights.module_weight, id),
-                    "materials" => i64::from(fallout_core::JUNK_WEIGHT),
-                    _ => 0,
-                };
-                each * i64::from(s.quantity)
-            })
-            .sum()
+        stock_weight(&self.stock, &self.weights)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member], perks: &[Perk]) -> Option<Fight> {
@@ -887,34 +916,20 @@ impl SettlementTab {
                 }
             });
         });
-        let rows = |ui: &mut egui::Ui, list: &[Stock], out: bool, amounts: &mut HashMap<String, u32>, ask: &mut Option<Ask>, goods: &Goods, can: bool| {
-            let mut sorted: Vec<&Stock> = list.iter().collect();
-            sorted.sort_by_key(|s| (s.kind != "materials", goods.stock_name(s).to_lowercase()));
-            for s in sorted {
-                ui.push_id((out, s.key()), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if can {
-                            let n = amounts.entry(format!("{out}{}", s.key())).or_insert(1);
-                            *n = (*n).clamp(1, s.quantity.max(1));
-                            if ui.small_button(if out { "take" } else { "put in" }).clicked() {
-                                *ask = Some(Ask::Move { out, key: s.key(), n: *n });
-                            }
-                            ui.add(egui::DragValue::new(n).range(1..=s.quantity.max(1)));
-                        }
-                        ui.label(format!("{} x{}", goods.stock_name(s), s.quantity));
-                    });
-                });
-            }
-        };
         if self.stock.is_empty() {
             ui.weak("empty");
         }
-        rows(ui, &self.stock, true, &mut self.amounts, ask, &self.goods, self.bag.is_some());
+        let mut moved = stock_rows(ui, &self.stock, true, &mut self.amounts, &self.goods, self.bag.is_some()).map(|m| (true, m));
         if let Some(bag) = &self.bag {
             let has = sellables(bag, &self.goods);
             egui::CollapsingHeader::new(format!("what {} has", bag.name)).id_salt("settle_bag").default_open(true).show(ui, |ui| {
-                rows(ui, &has, false, &mut self.amounts, ask, &self.goods, true);
+                if let Some(m) = stock_rows(ui, &has, false, &mut self.amounts, &self.goods, true) {
+                    moved = Some((false, m));
+                }
             });
+        }
+        if let Some((out, (key, n))) = moved {
+            *ask = Some(Ask::Move { out, key, n });
         }
         // anything the GM wants in it
         ui.horizontal_wrapped(|ui| {

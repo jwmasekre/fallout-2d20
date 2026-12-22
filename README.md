@@ -66,6 +66,10 @@ and your own. In an encounter, add one, put people in it, and it moves on its
 pilot's turn: driving, mounted guns, ramming, going out of control, and what
 happens to everyone aboard when it's hit.
 
+A party can keep its own (manage campaign, vehicles), owned together or by one
+character: fuel and trips, repairs, mods and a trunk. What happens to it in a
+fight stays with it, and players in a hosted game can look it over.
+
 **Random encounters** (manage campaign): the books' encounter tables, and
 Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
 pick a result, settle who turns up and how many with the difficulty in view,

@@ -54,7 +54,7 @@ impl Tracker {
     /// The party's side; a vehicle is on it with one of them aboard.
     pub(super) fn party_side(&self, c: &Combatant) -> bool {
         match &c.driven {
-            Some(d) => d.crew.iter().any(|a| self.combatant(&a.id).is_some_and(|c| c.is_party())),
+            Some(d) => d.owned.is_some() || d.crew.iter().any(|a| self.combatant(&a.id).is_some_and(|c| c.is_party())),
             None => c.is_party(),
         }
     }
@@ -91,21 +91,29 @@ impl Tracker {
     pub(super) fn add_vehicle_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("a vehicle").strong());
-            let list: Vec<(String, usize)> = self.garage.iter().enumerate().map(|(i, v)| (format!("{} ({})", v.vehicle.name, v.sourcebook), i)).collect();
-            if let Some(i) = crate::table_editor::search_menu(ui, "add a vehicle", &mut self.garage_find, &list) {
-                let v = self.garage[i].vehicle.clone();
-                let same = self.combatants.iter().filter(|c| c.driven.as_ref().is_some_and(|d| d.vehicle.name == v.name)).count();
-                let name = if same > 0 { format!("{} {}", v.name, same + 1) } else { v.name.clone() };
-                let c = Combatant::for_vehicle(&self.enc.id, v, &name);
+            // the party's own first, but not one that's here already
+            let here = |id: &str| self.combatants.iter().any(|c| c.driven.as_ref().is_some_and(|d| d.owned.as_deref() == Some(id)));
+            let own = self.owned.iter().enumerate().filter(|(_, v)| !here(&v.id)).map(|(i, v)| (format!("{} (the party's)", v.name), (true, i)));
+            let books = self.garage.iter().enumerate().map(|(i, v)| (format!("{} ({})", v.vehicle.name, v.sourcebook), (false, i)));
+            let list: Vec<(String, (bool, usize))> = own.chain(books).collect();
+            if let Some((own, i)) = crate::table_editor::search_menu(ui, "add a vehicle", &mut self.garage_find, &list) {
+                let c = if own {
+                    Combatant::for_party_vehicle(&self.enc.id, &self.owned[i])
+                } else {
+                    let v = self.garage[i].vehicle.clone();
+                    let same = self.combatants.iter().filter(|c| c.driven.as_ref().is_some_and(|d| d.owned.is_none() && d.vehicle.name == v.name)).count();
+                    let name = if same > 0 { format!("{} {}", v.name, same + 1) } else { v.name.clone() };
+                    Combatant::for_vehicle(&self.enc.id, v, &name)
+                };
                 match runtime.block_on(db.save_combatant(&c)) {
                     Ok(()) => {
                         self.reload(runtime, db);
-                        self.say(true, format!("added {name}: put its crew aboard in the turn order"));
+                        self.say(true, format!("added {}: put its crew aboard in the turn order", c.name));
                     }
                     Err(e) => self.say(false, e.to_string()),
                 }
             }
-            ui.weak("with a full tank; make your own under gm tools, vehicles");
+            ui.weak("the party's own come as they are and keep what happens to them; the rest have a full tank");
         });
     }
 
@@ -207,7 +215,10 @@ impl Tracker {
         });
         if self.expanded.contains(&c.id) {
             ui.separator();
-            vehicle_block(ui, &d.vehicle, "in this fight", None, Some(Doing { health: c.current_health, injuries: &c.injuries, driven: d }));
+            // two open at once keep their own column widths
+            ui.push_id(&c.id, |ui| {
+                vehicle_block(ui, &d.vehicle, "in this fight", None, Some(Doing { health: c.current_health, injuries: &c.injuries, driven: d }));
+            });
             ui.horizontal_wrapped(|ui| {
                 if ui.small_button(if c.dead { "not destroyed" } else { "destroyed" }).clicked() {
                     ops.push(Op::Dead(c.id.clone(), !c.dead));

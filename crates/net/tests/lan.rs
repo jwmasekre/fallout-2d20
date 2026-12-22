@@ -201,6 +201,27 @@ fn host_and_player_stay_in_step() {
     rt.block_on(gm.save_faction(&f)).unwrap();
     s.sync_now(&rt);
     assert!(s.lock().status.as_ref().unwrap().factions.is_empty());
+    // the party's vehicles: whose, how they are and what's in them
+    let car = rt.block_on(gm.vehicles()).unwrap().remove(0).vehicle;
+    let mut v = rt.block_on(gm.create_party_vehicle(&party.id, "Rustbucket", car)).unwrap();
+    v.state.notes = "stolen from the khans".into();
+    v.state.health = 9;
+    v.owner_id = Some(id.clone());
+    rt.block_on(gm.save_party_vehicle(&v)).unwrap();
+    let mut trunk = rt.block_on(gm.store(&v.id)).unwrap();
+    trunk.stock = vec![Stock::of(stimpak, 2)];
+    rt.block_on(gm.save_store(&trunk)).unwrap();
+    s.sync_now(&rt);
+    let view = s.lock().status.as_ref().unwrap().vehicles[0].clone();
+    assert_eq!((view.name.as_str(), view.state.health, view.trunk, view.owner.is_some()), ("Rustbucket", 9, vec!["Stimpak x2".to_string()], true));
+    assert!(view.state.notes.is_empty());
+    // the trunk isn't a store to players
+    assert!(s.lock().status.as_ref().unwrap().shops.is_empty());
+    assert!(s.trade(&rt, &v.id, &id, vec![(trunk.stock[0].key(), 1)], vec![], "").is_err());
+    v.visible = false;
+    rt.block_on(gm.save_party_vehicle(&v)).unwrap();
+    s.sync_now(&rt);
+    assert!(s.lock().status.as_ref().unwrap().vehicles.is_empty());
     let key = store.stock[0].key();
     let want = |n: u32| vec![(key.clone(), n)];
     assert!(s.trade(&rt, &store.id, &id, want(1), vec![], "").is_err());

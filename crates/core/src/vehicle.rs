@@ -211,6 +211,271 @@ impl Vehicle {
     }
 }
 
+/// A change made to a vehicle (5.2.0).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Mod {
+    pub name: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub about: String,
+    /// "+100 Cargo", "3 Speed", "Gain High-Performance"; anything else is a
+    /// note (`Change::parse`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub effects: Vec<String>,
+    /// A gun it adds.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub weapon: Option<Mounted>,
+    /// Caps to have it done; 0 when it isn't said.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub cost: i64,
+}
+
+/// The numbers a mod can change, as they're written.
+pub const NUMBERS: [&str; 11] = ["Speed", "mph", "HP", "Cover", "Impact", "Passengers", "Fuel", "Cargo", "Scale", "Physical DR", "Energy DR"];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// "+1 Speed", "-10 HP"
+    Add(&'static str, i64),
+    /// "3 Speed"
+    Set(&'static str, i64),
+    Gain(String),
+    Lose(String),
+    Note(String),
+}
+
+impl Change {
+    pub fn parse(text: &str) -> Change {
+        let t = text.trim();
+        let word = |w: &str| t.get(..w.len()).filter(|s| s.eq_ignore_ascii_case(w)).map(|_| t[w.len()..].trim().to_string()).filter(|r| !r.is_empty());
+        if let Some(q) = word("Gain ") {
+            return Change::Gain(q);
+        }
+        if let Some(q) = word("Lose ") {
+            return Change::Lose(q);
+        }
+        if let Some((n, what)) = t.split_once(' ') {
+            let known = NUMBERS.into_iter().find(|k| k.eq_ignore_ascii_case(what.trim()));
+            if let (Ok(value), Some(k)) = (n.trim_start_matches('+').parse::<i64>(), known) {
+                return if n.starts_with(['+', '-']) { Change::Add(k, value) } else { Change::Set(k, value) };
+            }
+        }
+        Change::Note(t.to_string())
+    }
+}
+
+impl Mod {
+    /// What it does that isn't a number or a quality.
+    pub fn notes(&self) -> Vec<String> {
+        self.effects.iter().filter_map(|e| if let Change::Note(n) = Change::parse(e) { Some(n) } else { None }).collect()
+    }
+
+    /// "+100 Cargo, Gain High-Performance, adds a Minigun"
+    pub fn text(&self) -> String {
+        let gun = self.weapon.iter().map(|w| format!("adds a gun: {}", w.name));
+        self.effects.iter().cloned().chain(gun).collect::<Vec<_>>().join(", ")
+    }
+}
+
+impl Vehicle {
+    /// The vehicle with these on it.
+    pub fn with(&self, mods: &[Mod]) -> Vehicle {
+        let mut v = self.clone();
+        for m in mods {
+            for e in &m.effects {
+                match Change::parse(e) {
+                    Change::Add(k, n) => v.change(k, |x| x + n),
+                    Change::Set(k, n) => v.change(k, |_| n),
+                    Change::Gain(q) => v.gain(&q),
+                    Change::Lose(q) => v.qualities.retain(|x| base_name(x) != base_name(&q)),
+                    Change::Note(_) => {}
+                }
+            }
+            v.weapons.extend(m.weapon.clone());
+        }
+        v
+    }
+
+    fn gain(&mut self, quality: &str) {
+        let base = base_name(quality);
+        // it can't be both
+        let other = match base.as_str() {
+            "enclosed" => "exposed",
+            "exposed" => "enclosed",
+            _ => "",
+        };
+        self.qualities.retain(|x| base_name(x) != base && base_name(x) != other);
+        self.qualities.push(quality.to_string());
+        self.qualities.sort();
+    }
+
+    fn change(&mut self, what: &str, f: impl Fn(i64) -> i64) {
+        let f = |x: i64| f(x).max(0);
+        match what {
+            "Speed" => self.speed = f(self.speed),
+            "mph" => self.mph = f(self.mph),
+            "HP" => self.health = f(self.health).max(1),
+            "Cover" => self.cover = f(self.cover),
+            "Impact" => self.impact = f(self.impact),
+            "Passengers" => self.passengers = f(self.passengers),
+            "Fuel" => self.max_fuel = f(self.max_fuel),
+            "Scale" => self.scale = f(self.scale),
+            "Cargo" => {
+                let n = f(self.cargo());
+                self.qualities.retain(|q| base_name(q) != "cargo");
+                if n > 0 {
+                    self.gain(&format!("Cargo {n}"));
+                }
+            }
+            "Physical DR" => self.places.iter_mut().for_each(|p| p.physical = f(p.physical)),
+            "Energy DR" => self.places.iter_mut().for_each(|p| p.energy = f(p.energy)),
+            _ => {}
+        }
+    }
+}
+
+/// Bottles of liquor that make 1 fuel.
+pub const BOTTLES: i64 = 5;
+
+/// Pounds a passenger's space holds instead.
+pub const SEAT: i64 = 200;
+
+/// A vehicle someone has, between fights (5.2.0).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Owned {
+    /// As it came; `built` has the mods on.
+    pub vehicle: Vehicle,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub mods: Vec<Mod>,
+    pub health: i64,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub injuries: Vec<String>,
+    /// Beyond repair.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub wrecked: bool,
+    pub fuel: i64,
+    /// Liquor in the tank that isn't 1 fuel yet.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub bottles: i64,
+    /// Driven since the last point of fuel went.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub miles: i64,
+    /// For the players.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub about: String,
+    /// The GM's.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub notes: String,
+}
+
+/// How a trip goes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Trip {
+    /// How far it gets.
+    pub miles: i64,
+    pub fuel: i64,
+    /// Driven since the last point, afterwards.
+    pub since: i64,
+    pub minutes: i64,
+    /// Miles on 1 fuel, this way.
+    pub each: i64,
+}
+
+impl Owned {
+    /// In working order with a full tank.
+    pub fn new(vehicle: Vehicle) -> Owned {
+        Owned { health: vehicle.health, fuel: vehicle.max_fuel, vehicle, ..Owned::default() }
+    }
+
+    pub fn built(&self) -> Vehicle {
+        self.vehicle.with(&self.mods)
+    }
+
+    /// For its stat block, and for a fight.
+    pub fn driven(&self) -> Driven {
+        Driven { fuel: self.fuel, ..Driven::new(self.built()) }
+    }
+
+    /// Puts a mod on, or takes one off; more HP or a bigger tank doesn't
+    /// come with damage or missing fuel.
+    pub fn change_mods(&mut self, change: impl FnOnce(&mut Vec<Mod>)) {
+        let before = self.built();
+        change(&mut self.mods);
+        let now = self.built();
+        if self.health > 0 {
+            self.health = (self.health + (now.health - before.health).max(0)).clamp(1, now.health);
+        }
+        self.fuel = self.fuel.clamp(0, now.max_fuel);
+    }
+
+    /// Miles on 1 fuel: a fifth less over difficult terrain, unless it's
+    /// made for it.
+    pub fn miles_each(&self, rough: bool) -> i64 {
+        let v = self.built();
+        let (standard, high) = miles_per_fuel(v.scale);
+        let each = if v.has("High-Quality Engine") { high } else { standard };
+        if rough && !v.has("All-Terrain") {
+            each * 4 / 5
+        } else {
+            each
+        }
+    }
+
+    /// How far it can still go.
+    pub fn reach(&self, rough: bool) -> i64 {
+        if self.driven().speed(self.health, &self.injuries) == 0 {
+            return 0;
+        }
+        (self.fuel * self.miles_each(rough) - self.miles).max(0)
+    }
+
+    pub fn trip(&self, miles: i64, rough: bool) -> Trip {
+        let each = self.miles_each(rough);
+        let goes = miles.clamp(0, self.reach(rough));
+        let total = self.miles + goes;
+        let mph = self.built().mph.max(1);
+        Trip { miles: goes, fuel: (total / each).min(self.fuel), since: total % each, minutes: (goes * 60 + mph / 2) / mph, each }
+    }
+
+    pub fn drive(&mut self, t: &Trip) {
+        self.fuel = (self.fuel - t.fuel).max(0);
+        self.miles = if self.fuel == 0 { 0 } else { t.since };
+    }
+
+    /// Fuel poured in, as far as it fits. How much went in.
+    pub fn refuel(&mut self, points: i64) -> i64 {
+        let n = points.clamp(0, (self.built().max_fuel - self.fuel).max(0));
+        self.fuel += n;
+        n
+    }
+
+    /// A bottle of liquor.
+    pub fn pour(&mut self) {
+        self.bottles += 1;
+        if self.bottles >= BOTTLES {
+            self.bottles -= BOTTLES;
+            self.refuel(1);
+        }
+    }
+
+    /// The INT + Repair difficulty to patch it up, or treat an injury.
+    pub fn repair_difficulty(&self) -> i64 {
+        let v = self.built();
+        (2 + self.injuries.len() as i64 + i64::from(v.has("High-Performance")) - i64::from(v.has("Rugged"))).max(0)
+    }
+
+    pub fn heal(&mut self, points: i64) {
+        self.health = (self.health + points).clamp(0, self.built().health);
+    }
+
+    /// (pounds it holds, passenger spaces that much takes up besides)
+    pub fn load(&self, pounds: i64) -> (i64, i64) {
+        let cargo = self.built().cargo();
+        (cargo, ((pounds - cargo).max(0) + SEAT - 1) / SEAT)
+    }
+}
+
 /// Someone in or on a vehicle.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -256,6 +521,9 @@ pub struct Driven {
     /// Nuclear, wrecked with its engine hit: may go off each round.
     #[cfg_attr(feature = "serde", serde(default))]
     pub melting: bool,
+    /// The party's own vehicle this is, whose condition it shares.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub owned: Option<String>,
 }
 
 /// What a hit did.
@@ -670,6 +938,72 @@ mod tests {
         c.leave("b");
         assert_eq!(c.pilot(), None);
         assert!(c.weapon_out(0, &hurt(&["Chassis"])) && !c.weapon_out(0, &[]));
+    }
+
+    fn a_mod(effects: &[&str]) -> Mod {
+        Mod { name: "m".into(), effects: effects.iter().map(|e| e.to_string()).collect(), ..Mod::default() }
+    }
+
+    #[test]
+    fn mods_change_it() {
+        assert_eq!(Change::parse("+100 Cargo"), Change::Add("Cargo", 100));
+        assert_eq!(Change::parse("-1 speed"), Change::Add("Speed", -1));
+        assert_eq!(Change::parse("90 mph"), Change::Set("mph", 90));
+        assert_eq!(Change::parse("gain High-Performance"), Change::Gain("High-Performance".into()));
+        assert_eq!(Change::parse("+1 to being cool"), Change::Note("+1 to being cool".into()));
+        assert_eq!(Change::parse("Gain "), Change::Note("Gain".into()));
+        let v = Vehicle { qualities: vec!["Cargo 200".into(), "Exposed".into()], ..Vehicle::blank() };
+        let gun = Mod { weapon: Some(Mounted { name: "Minigun".into(), ..Mounted::default() }), ..a_mod(&["Gain Enclosed", "+2 Energy DR", "honks"]) };
+        let w = v.with(&[a_mod(&["+100 Cargo", "3 Speed", "-99 Cover"]), gun.clone()]);
+        assert_eq!((w.cargo(), w.speed, w.cover, w.weapons.len()), (300, 3, 0, 1));
+        assert!(w.has("Enclosed") && !w.has("Exposed"));
+        assert_eq!(w.places.iter().map(|p| p.energy).max(), Some(5));
+        assert_eq!((gun.notes(), gun.text().ends_with("Minigun")), (vec!["honks".to_string()], true));
+        // one that had no trunk
+        assert_eq!(Vehicle::blank().with(&[a_mod(&["+100 Cargo"])]).cargo(), 100);
+    }
+
+    #[test]
+    fn owning_one() {
+        let mut o = Owned::new(Vehicle { name: "Car".into(), ..Vehicle::blank() });
+        o.health = 20;
+        o.change_mods(|m| m.push(a_mod(&["+10 HP"])));
+        assert_eq!((o.health, o.built().health), (30, 38));
+        o.change_mods(|m| m.clear());
+        assert_eq!((o.health, o.built().health), (28, 28));
+        assert_eq!(o.repair_difficulty(), 2);
+        o.injuries = hurt(&["Chassis", "Engine"]);
+        o.vehicle.qualities.push("Rugged".into());
+        assert_eq!(o.repair_difficulty(), 3);
+        o.heal(-99);
+        assert_eq!((o.health, o.reach(false)), (0, 0));
+        assert_eq!([o.load(0), o.load(200), o.load(201)], [(0, 0), (0, 1), (0, 2)]);
+        o.vehicle.qualities.push("Cargo 100".into());
+        assert_eq!([o.load(100), o.load(101)], [(100, 0), (100, 1)]);
+    }
+
+    #[test]
+    fn trips_use_fuel() {
+        // scale 2: 30 miles a point, 50 mph
+        let mut o = Owned::new(Vehicle::blank());
+        assert_eq!((o.reach(false), o.reach(true)), (240, 192));
+        let t = o.trip(75, false);
+        assert_eq!((t.miles, t.fuel, t.since, t.minutes), (75, 2, 15, 90));
+        o.drive(&t);
+        assert_eq!((o.fuel, o.miles, o.reach(false)), (6, 15, 165));
+        // the rest of that point is already gone
+        assert_eq!(o.trip(15, false).fuel, 1);
+        let t = o.trip(500, false);
+        assert_eq!((t.miles, t.fuel), (165, 6));
+        o.drive(&t);
+        assert_eq!((o.fuel, o.miles, o.reach(false)), (0, 0, 0));
+        for _ in 0..6 {
+            o.pour();
+        }
+        assert_eq!((o.fuel, o.bottles), (1, 1));
+        assert_eq!((o.refuel(20), o.fuel), (7, 8));
+        o.vehicle.qualities.push("All-Terrain".into());
+        assert_eq!(o.miles_each(true), 30);
     }
 
     #[test]

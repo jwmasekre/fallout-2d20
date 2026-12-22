@@ -297,3 +297,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `vehicles.data` is `fallout_core::vehicle::Vehicle` as json; sourcebook 2 is the player's own, and the only kind `save_vehicle` and `delete_vehicle` touch.
 - `combat_combatants.kind` can be `vehicle`; its `vehicle` column is `Driven` as json (the fight's own copy).
 - The Wanderer's Guide has no maximum fuel: 8, or 10 for aircraft, as in Royal Flush. Its APC says Enclosed under cover and Exposed under qualities (Enclosed here); its Vertibird has Exposed as cover, so it's in the qualities too.
+
+## Owned vehicles (5.2.0): migration 0066
+- `party_vehicles.owner_id` is null for the party's; deleting the character gives it back to the party. The trunk is the store with the same id, as with a settlement's stockpile, and `Db::stores` leaves it out.
+- `Driven::owned` ties a fight's vehicle to it: `combatants` reads HP, injuries, fuel and "destroyed" from the vehicle, and `save_combatant` writes them back. If the vehicle is deleted, the fight goes on with its copy.
+- `vehicle_mods`: the books' and the player's own. A vehicle has its own copy of a mod, so editing or deleting one doesn't change vehicles that have it.

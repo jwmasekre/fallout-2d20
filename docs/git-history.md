@@ -779,3 +779,10 @@ $ git add -A
 $ git commit -m "5.1.0: vehicles"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 5.2.0 vehicle management (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "5.2.0: vehicle management"
+$ git push origin main
+(brought to your folder with a bundle)

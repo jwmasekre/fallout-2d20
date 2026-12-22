@@ -76,6 +76,7 @@ enum View {
     Stores,
     Settlements,
     Factions,
+    Vehicles,
 }
 
 /// One character in the party, with what its cards need.
@@ -121,6 +122,7 @@ pub struct CampaignPage {
     places: Option<crate::scavenging_page::PlacesTab>,
     settlements: Option<crate::settlement_page::SettlementTab>,
     factions: Option<crate::faction_page::FactionTab>,
+    garage: Option<crate::garage_page::GarageTab>,
     extended: Option<crate::extended_page::ExtendedTab>,
     stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
@@ -151,6 +153,7 @@ impl CampaignPage {
             places: None,
             settlements: None,
             factions: None,
+            garage: None,
             encounters: None,
             extended: None,
             stores: None,
@@ -431,11 +434,19 @@ impl CampaignPage {
                 (View::Stores, "storefronts", "stores with stock and prices"),
                 (View::Settlements, "settlements", "run a settlement day by day"),
                 (View::Factions, "factions", "reputation with factions and places"),
+                (View::Vehicles, "vehicles", "the party's vehicles: fuel, repairs, mods and trunk"),
             ] {
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
                     if let Some(t) = &mut self.tables {
                         t.refresh();
+                    }
+                    // a fight and the vehicles tab change the same ones
+                    if let Some(g) = &mut self.garage {
+                        g.refresh();
+                    }
+                    if let Some(e) = &mut self.encounters {
+                        e.refresh(runtime, db);
                     }
                 }
             }
@@ -472,6 +483,11 @@ impl CampaignPage {
                         self.factions = Some(crate::faction_page::FactionTab::new(&party));
                     }
                     self.factions.as_mut().expect("just set").show(ui, runtime, db, &self.members);
+                } else if self.view == View::Vehicles {
+                    if self.garage.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        self.garage = Some(crate::garage_page::GarageTab::new(&party));
+                    }
+                    self.garage.as_mut().expect("just set").show(ui, runtime, db, &self.members);
                 } else if self.view == View::Stores {
                     if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
                         let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();

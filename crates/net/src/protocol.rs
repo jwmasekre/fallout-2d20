@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
+use fallout_core::vehicle::Owned;
 use fallout_db::NpcDraft;
 
 pub const UDP_PORT: u16 = 47620;
@@ -144,6 +145,19 @@ pub struct FactionView {
     pub own: Vec<(String, i32, String)>,
 }
 
+/// A vehicle of the party's, or of one of its characters (5.2.0).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct VehicleView {
+    pub id: String,
+    pub name: String,
+    /// Whose it is: a character's name, or none for the party's.
+    pub owner: Option<String>,
+    /// Without the GM's notes.
+    pub state: Owned,
+    /// "Stimpak x2"
+    pub trunk: Vec<String>,
+}
+
 /// A settlement as the players see it (4.3.0): how it's doing and what their
 /// characters could do there. The GM runs it, so there's nothing to send back.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -191,6 +205,7 @@ pub struct Status {
     pub trades: Vec<TradeStatus>,
     pub settlements: Vec<SettlementView>,
     pub factions: Vec<FactionView>,
+    pub vehicles: Vec<VehicleView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

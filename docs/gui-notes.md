@@ -603,3 +603,8 @@ what you see.
 - A vehicle `follows` its pilot (or whoever the pilot follows) in the turn order and never has a turn itself. Everyone aboard shares its zone (`move_to`), and `Tracker::range` measures from the vehicle.
 - Damage to people is never applied on its own: it goes in `pending`, and "use" fills in the damage form.
 - `a_chase` (ignored, needs FALLOUT_DB) runs the tracker without a window.
+
+## Owned vehicles (5.2.0)
+- `garage_page.rs` is the campaign's vehicles tab. It and an open encounter change the same vehicles, so switching tabs makes both read again (`refresh`).
+- `settlement_page::stock_rows` and `stock_weight` list and weigh a stockpile or a trunk.
+- Players get `VehicleView` in `Status`, without the GM's notes.

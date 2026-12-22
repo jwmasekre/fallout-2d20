@@ -130,3 +130,8 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - `Vehicle` is a stat block, `Driven` one in a fight (fuel, crew, how it's being driven). HP and injuries stay with the combatant and are passed in.
 - Royal Flush's rules (pp. 28-34) wherever it and the Wanderer's Guide (pp. 127-131) differ: passengers are only hurt by an injury on an Effect, a hit engine leaks fuel instead of burning, an explosion at 0 HP needs an Effect. From the Wanderer's Guide alone: Ram Through and Watercraft.
 - What an injury does goes by the location's name (`Part::of`). `rules::RULES` has the vehicle rules in `Section::Vehicles`; `Rule::book` says which book a page is in.
+
+## Owned vehicles and mods (5.2.0)
+- `vehicle::Owned` keeps the vehicle as it came and its mods apart; `built` puts them together. Change mods with `change_mods`, so more HP or a smaller tank carries over.
+- A mod's effects are lines read by `Change::parse`: "+1 Speed", "3 Speed", "Gain Rugged", "Lose Exposed"; anything else is a note.
+- `trip` remembers the miles driven since the last point of fuel. Five bottles of liquor are 1 fuel.

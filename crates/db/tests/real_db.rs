@@ -1997,3 +1997,67 @@ async fn vehicles_from_the_books_and_your_own() {
     db.delete_vehicle(&mine.id).await.unwrap();
     assert_eq!(db.vehicles().await.unwrap().len(), 13);
 }
+
+#[tokio::test]
+#[ignore]
+async fn a_party_keeps_its_vehicles() {
+    use fallout_core::store::Stock;
+    use fallout_core::vehicle::{Change, Mod};
+    use fallout_db::{Combatant, Deal, VehicleMod};
+    let path = temp_copy("party_vehicles");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted && !c.party.is_empty()).unwrap();
+    let car = db.vehicles().await.unwrap().remove(0).vehicle;
+    let stores = db.stores(&who.party_id).await.unwrap().len();
+    let mut v = db.create_party_vehicle(&who.party_id, "Rustbucket", car).await.unwrap();
+    assert_eq!((v.owner_id.clone(), v.state.health, db.stores(&who.party_id).await.unwrap().len()), (None, 28, stores));
+
+    // the books' mods say things the app understands
+    let mods = db.vehicle_mods().await.unwrap();
+    assert_eq!(mods.len(), 5);
+    assert_eq!(mods.iter().flat_map(|m| &m.data.effects).filter(|e| matches!(Change::parse(e), Change::Note(_))).count(), 1);
+    v.state.change_mods(|m| m.push(mods[0].data.clone()));
+    v.owner_id = Some(who.id.clone());
+    db.save_party_vehicle(&v).await.unwrap();
+    assert_eq!(db.party_vehicle(&v.id).await.unwrap().unwrap(), v);
+    assert_eq!(v.state.built().cargo(), 200);
+    let mut book = mods[0].clone();
+    book.data.name = "changed".into();
+    assert!(db.save_vehicle_mod(&book).await.is_err());
+    let mine = VehicleMod::custom(Mod { name: "Spikes".into(), effects: vec!["+2 Impact".into()], ..Mod::default() });
+    db.save_vehicle_mod(&mine).await.unwrap();
+    assert_eq!(db.vehicle_mods().await.unwrap().last(), Some(&mine));
+    db.delete_vehicle_mod(&mine.id).await.unwrap();
+
+    // its trunk: in and out as with a stockpile
+    let goods = db.load_goods().await.unwrap();
+    let stimpak = goods.list.iter().find(|g| g.name == "Stimpak").unwrap();
+    db.set_stack(&who.id, fallout_db::StackKind::Consumable, stimpak.id, 3).await.unwrap();
+    let key = Stock::of(stimpak, 1).key();
+    let deal = |buy: Vec<(String, u32)>, sell| Deal { store_id: v.id.clone(), character_id: who.id.clone(), buy, sell, caps: 0 };
+    db.trade(&deal(vec![], vec![(key.clone(), 2)]), &goods).await.unwrap();
+    assert_eq!(db.store(&v.id).await.unwrap().stock[0].quantity, 2);
+    db.trade(&deal(vec![(key, 1)], vec![]), &goods).await.unwrap();
+
+    // a fight changes the vehicle itself, and one opened later sees it as it is
+    let a = db.create_encounter(&who.party_id, "a").await.unwrap();
+    let b = db.create_encounter(&who.party_id, "b").await.unwrap();
+    for e in [&a, &b] {
+        db.save_combatant(&Combatant::for_party_vehicle(&e.id, &v)).await.unwrap();
+    }
+    let mut c = db.combatants(&a.id).await.unwrap().remove(0);
+    c.current_health = 11;
+    c.injuries.push("Engine".into());
+    c.driven.as_mut().unwrap().fuel = 3;
+    db.save_combatant(&c).await.unwrap();
+    let state = db.party_vehicle(&v.id).await.unwrap().unwrap().state;
+    assert_eq!((state.health, state.fuel, state.injuries.len(), state.mods.len()), (11, 3, 1, 1));
+    let other = db.combatants(&b.id).await.unwrap().remove(0);
+    assert_eq!((other.current_health, other.injuries.len(), other.driven.unwrap().fuel), (11, 1, 3));
+
+    // gone, but the fight keeps its copy
+    db.delete_party_vehicle(&v.id).await.unwrap();
+    assert!(db.store(&v.id).await.is_err());
+    assert_eq!(db.combatants(&a.id).await.unwrap()[0].current_health, 11);
+}

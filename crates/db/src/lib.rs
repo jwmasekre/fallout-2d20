@@ -39,7 +39,7 @@ mod sync;
 mod vehicles;
 
 pub use factions::FactionRecord;
-pub use vehicles::VehicleRecord;
+pub use vehicles::{PartyVehicle, VehicleMod, VehicleRecord};
 pub use settlements::SettlementRecord;
 pub use locations::{copy_location, Location, LootLine, Lying, Problem, Resident};
 pub use catalog::{
