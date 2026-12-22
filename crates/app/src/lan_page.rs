@@ -88,7 +88,7 @@ impl HostPage {
                 .unwrap_or_default();
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< main menu").clicked() {
+            if ui.button("< gm tools").clicked() {
                 action = LanAction::Back;
                 // parties made meanwhile show next time
                 self.loaded = false;

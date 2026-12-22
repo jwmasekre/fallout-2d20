@@ -140,7 +140,7 @@ pub fn show(ui: &mut egui::Ui, w: &Who) {
 
 fn group_ui(ui: &mut egui::Ui, g: &Group) {
     ui.add_space(px(ui, 4.0));
-    ui.label(egui::RichText::new(&g.title).strong().underline());
+    ui.label(crate::widgets::header(ui, &g.title));
     for c in &g.choices {
         let font = egui::TextStyle::Body.resolve(ui.style());
         let visuals = ui.visuals();

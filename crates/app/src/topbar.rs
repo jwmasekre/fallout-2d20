@@ -86,8 +86,8 @@ pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarStat
 
             ui.separator();
             ui.checkbox(&mut settings.crt_enabled, "crt");
-            ui.checkbox(&mut settings.native_titlebar, "system title bar")
-                .on_hover_text("on: the operating system draws the title bar and window edges");
+            ui.checkbox(&mut settings.native_titlebar, "title bar")
+                .on_hover_text("system title bar: on, the operating system draws the title bar and window edges");
             ui.separator();
             if ui
                 .add(egui::Button::new("rules").selected(settings.rules_open))

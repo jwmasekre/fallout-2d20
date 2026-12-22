@@ -80,7 +80,7 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "perks": pairs(&r.perks),
             "flagged": r.flagged,
             "perk_choices": r.perk_choices.iter().map(|(id, s)| json!([id, s])).collect::<Vec<_>>(),
-            "weapons": r.weapons.iter().map(|w| json!({"id": w.weapon_id, "mods": w.mod_ids, "legendary": w.legendary_id})).collect::<Vec<_>>(),
+            "weapons": r.weapons.iter().map(|w| json!({"id": w.weapon_id, "mods": w.mod_ids, "legendary": w.legendary_id, "ammo": w.ammo_id})).collect::<Vec<_>>(),
             "apparel": r.apparel.iter().map(|a| json!({"id": a.apparel_id, "equipped": a.equipped, "legendary": a.legendary, "mods": a.mod_ids, "frame": a.on_frame, "legendary_id": a.legendary_id, "health_lost": a.health_lost})).collect::<Vec<_>>(),
             "modules": r.modules.iter().map(|m| json!({"id": m.module_id, "equipped": m.equipped})).collect::<Vec<_>>(),
             "consumables": pairs(&r.consumables),
@@ -260,6 +260,7 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
             weapon_id: int(field(w, "id")?, "weapon id")?,
             mod_ids: ints(w, "mods")?,
             legendary_id: w.get("legendary").and_then(Value::as_i64),
+            ammo_id: w.get("ammo").and_then(Value::as_i64),
         });
     }
     for a in list(c, "apparel")? {
@@ -352,7 +353,7 @@ mod tests {
         r.perks = vec![(45, 2), (12, 1)];
         r.flagged = vec![12];
         r.perk_choices = vec![(45, "x".into())];
-        r.weapons = vec![WeaponItem { weapon_id: 5, mod_ids: vec![1, 2], legendary_id: Some(3) }];
+        r.weapons = vec![WeaponItem { weapon_id: 5, mod_ids: vec![1, 2], legendary_id: Some(3), ammo_id: Some(21) }];
         r.weapon_mods = vec![CarriedMod { mod_id: 3, for_id: Some(5), quantity: 2 }];
         r.apparel_mods = vec![CarriedMod { mod_id: 9, for_id: None, quantity: 1 }];
         r.addictions = vec![173, 170];

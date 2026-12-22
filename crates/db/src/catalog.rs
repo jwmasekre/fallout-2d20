@@ -210,6 +210,26 @@ pub struct ApparelModDetail {
     pub effects: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AmmoDetail {
+    pub name: String,
+    /// What it changes about the weapon, as mod effects.
+    pub effects: Vec<String>,
+    /// One of the player's own.
+    pub custom: bool,
+    /// A thrown weapon that is its own ammunition.
+    pub thrown: bool,
+}
+
+/// What a weapon can be loaded with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeaponAmmo {
+    pub usual: i64,
+    /// The usual kind, then its variants by name.
+    pub fits: Vec<i64>,
+    pub loaded: i64,
+}
+
 /// Detail rows for the review page.
 #[derive(Debug, Clone, Default)]
 pub struct ItemDetails {
@@ -224,6 +244,11 @@ pub struct ItemDetails {
     pub repair_kits: std::collections::HashSet<i64>,
     pub gear_weight: HashMap<i64, i64>,
     pub ammo_weight: HashMap<i64, i64>,
+    pub ammo: HashMap<i64, AmmoDetail>,
+    /// Each kind of ammunition's variants (Syringe: Pax, Bleed-Out, ...).
+    pub ammo_variants: HashMap<i64, Vec<i64>>,
+    /// `consumable_types.name` of each consumable.
+    pub consumable_type: HashMap<i64, String>,
     pub module_weight: HashMap<i64, i64>,
     /// Damage effect and quality names, for applying weapon mods.
     pub effect_names: fallout_core::EffectNames,
@@ -254,6 +279,28 @@ pub struct Legendary {
 }
 
 impl ItemDetails {
+    /// What a weapon takes, a mod's change of caliber included, and what's in
+    /// it. Something that no longer fits (the mod came off) doesn't count.
+    pub fn weapon_ammo(&self, w: &fallout_core::WeaponItem) -> Option<WeaponAmmo> {
+        let by_mod = w
+            .mod_ids
+            .iter()
+            .filter_map(|m| self.mods.get(m))
+            .flat_map(|m| &m.effects)
+            .filter_map(|e| match fallout_core::parse_mod_effect(e) {
+                fallout_core::ModEffect::SetAmmo(name) => self.ammo.iter().filter(|(_, a)| a.name.trim() == name.trim()).map(|(id, _)| *id).min(),
+                _ => None,
+            })
+            .last();
+        let usual = by_mod.or(self.weapons.get(&w.weapon_id)?.ammo_id)?;
+        let mut fits = self.ammo_variants.get(&usual).cloned().unwrap_or_default();
+        fits.sort_by_key(|id| self.ammo.get(id).map(|a| a.name.to_lowercase()));
+        fits.retain(|id| *id != usual);
+        fits.insert(0, usual);
+        let loaded = w.ammo_id.filter(|id| fits.contains(id)).unwrap_or(usual);
+        Some(WeaponAmmo { usual, fits, loaded })
+    }
+
     /// What the character has on, for damage resistance: in power armor,
     /// the pieces on that frame (and nothing else); otherwise the worn
     /// apparel, leaving out frames and pieces sitting on a frame.
@@ -1077,6 +1124,26 @@ impl Db {
             } else if text(r, "name")?.contains("Repair Kit") {
                 details.repair_kits.insert(int(r, "id")?);
             }
+        }
+        for r in &sqlx::query("SELECT c.id, t.name FROM consumables c JOIN consumable_types t ON t.id = c.type").fetch_all(&self.pool).await? {
+            details.consumable_type.insert(int(r, "id")?, text(r, "name")?);
+        }
+        for r in &sqlx::query("SELECT a.id, a.name, a.effects, a.sourcebook_id = 2 AS custom, EXISTS (SELECT 1 FROM weapons w WHERE w.ammo = a.id AND w.name = a.name) AS thrown FROM ammo a")
+            .fetch_all(&self.pool)
+            .await?
+        {
+            details.ammo.insert(
+                int(r, "id")?,
+                AmmoDetail {
+                    name: text(r, "name")?,
+                    effects: parse_string_list(&text(r, "effects")?),
+                    custom: r.try_get::<Option<i64>, _>("custom")?.unwrap_or(0) != 0,
+                    thrown: int(r, "thrown")? != 0,
+                },
+            );
+        }
+        for r in &sqlx::query("SELECT DISTINCT base, variant FROM ammo_variants WHERE base IS NOT NULL AND variant IS NOT NULL").fetch_all(&self.pool).await? {
+            details.ammo_variants.entry(int(r, "base")?).or_default().push(int(r, "variant")?);
         }
         for r in &sqlx::query("SELECT name FROM dam_effects ORDER BY id").fetch_all(&self.pool).await? {
             details.effect_names.effects.push(text(r, "name")?);

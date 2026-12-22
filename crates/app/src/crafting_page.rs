@@ -939,7 +939,7 @@ mod tests {
         let slots = HashMap::from([(5, vec![SlotOptions { slot_id: 1, mods: vec![9] }]), (6, vec![SlotOptions { slot_id: 1, mods: vec![9] }])]);
         p.weapon_fits = fits(&slots, &p.names.weapons);
         let mut record = CharacterRecord::new("a".into(), "p".into(), "g".into(), 1);
-        record.weapons = vec![fallout_core::WeaponItem { weapon_id: 5, mod_ids: Vec::new(), legendary_id: None }];
+        record.weapons = vec![fallout_core::WeaponItem { weapon_id: 5, ..Default::default() }];
         record.junk = [3, 0, 0];
         p.who = Some(Crafter { record, intelligence: 6, skills: HashMap::from([(Skill::Repair, (2, true))]) });
         p.recipes = vec![recipe("weapon_mods", 9)];

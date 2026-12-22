@@ -27,6 +27,8 @@ pub enum Screen {
     Npcs,
     Loot,
     Crafting,
+    /// The GM's menu.
+    GmTools,
     Campaign,
     Host,
     Join,
@@ -79,6 +81,8 @@ pub struct App {
     settings: Settings,
     last_saved: String,
     screen: Screen,
+    /// The open sheet came from manage campaign.
+    sheet_from_gm: bool,
     crt_gl: Arc<Mutex<crt::GlState>>,
     runtime: tokio::runtime::Runtime,
     db: DbState,
@@ -120,6 +124,7 @@ impl App {
             settings,
             last_saved,
             screen: Screen::MainMenu,
+            sheet_from_gm: false,
             crt_gl: Arc::new(Mutex::new(crt::GlState::Uninit)),
             runtime,
             db,
@@ -176,7 +181,7 @@ impl App {
 
     fn screen_ui(&mut self, ui: &mut egui::Ui) {
         match self.screen {
-            Screen::MainMenu => {
+            Screen::MainMenu | Screen::GmTools => {
                 // the hidden key: ` (or ~) opens the terminal version (2.7.0),
                 // unless it's being typed into the rules search
                 let typing = ui
@@ -195,7 +200,13 @@ impl App {
                 for extra in [self.host_page.summary(), self.join_page.summary()].into_iter().flatten() {
                     status.push_str(&format!("  |  {extra}"));
                 }
-                match menu::show(ui, &mut self.focus_menu, &status) {
+                let gm = self.screen == Screen::GmTools;
+                if gm && !typing && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.screen = Screen::MainMenu;
+                    self.focus_menu = true;
+                    return;
+                }
+                match menu::show(ui, &mut self.focus_menu, &status, gm) {
                     MenuAction::None => {}
                     MenuAction::Go(screen) => {
                         if screen == Screen::NewCharacter {
@@ -216,6 +227,7 @@ impl App {
                         if screen == Screen::ManageCharacters {
                             self.manage = ManagePage::new();
                         }
+                        self.focus_menu = matches!(screen, Screen::MainMenu | Screen::GmTools);
                         self.screen = screen;
                     }
                     MenuAction::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
@@ -235,12 +247,13 @@ impl App {
 
     fn lan_ui(&mut self, ui: &mut egui::Ui) {
         use crate::lan_page::LanAction;
+        let home = if self.screen == Screen::Host { Screen::GmTools } else { Screen::MainMenu };
         let DbState::Ready(db) = &self.db else {
             ui.heading("host or join a game");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
             if ui.button("back").clicked() {
-                self.screen = Screen::MainMenu;
+                self.screen = home;
                 self.focus_menu = true;
             }
             return;
@@ -253,7 +266,7 @@ impl App {
         match action {
             LanAction::None => {}
             LanAction::Back => {
-                self.screen = Screen::MainMenu;
+                self.screen = home;
                 self.focus_menu = true;
             }
             LanAction::Open(id) => {
@@ -276,7 +289,7 @@ impl App {
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
             if ui.button("back").clicked() {
-                self.screen = Screen::MainMenu;
+                self.screen = Screen::GmTools;
                 self.focus_menu = true;
             }
             return;
@@ -284,7 +297,7 @@ impl App {
         match self.campaign.show(ui, &self.runtime, db) {
             CampaignAction::None => {}
             CampaignAction::Back => {
-                self.screen = Screen::MainMenu;
+                self.screen = Screen::GmTools;
                 self.focus_menu = true;
             }
             CampaignAction::Open(id) => {
@@ -295,6 +308,7 @@ impl App {
                 match opened {
                     Ok(c) => {
                         self.creation = Some(c);
+                        self.sheet_from_gm = true;
                         self.screen = Screen::NewCharacter;
                     }
                     Err(e) => self.campaign.set_error(e.to_string()),
@@ -349,14 +363,14 @@ impl App {
             ui.heading("loot tables");
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
-            if ui.button("main menu").clicked() {
-                self.screen = Screen::MainMenu;
+            if ui.button("gm tools").clicked() {
+                self.screen = Screen::GmTools;
                 self.focus_menu = true;
             }
             return;
         };
         if !self.loot.show(ui, &self.runtime, db) {
-            self.screen = Screen::MainMenu;
+            self.screen = Screen::GmTools;
             self.focus_menu = true;
         }
     }
@@ -365,18 +379,18 @@ impl App {
         let from_sheet = self.crafting_from_sheet && self.creation.is_some();
         let stay = match &self.db {
             DbState::Ready(db) => {
-                self.crafting.show(ui, &self.runtime, db, if from_sheet { "character sheet" } else { "main menu" })
+                self.crafting.show(ui, &self.runtime, db, if from_sheet { "character sheet" } else { "gm tools" })
             }
             _ => {
                 ui.heading("crafting");
                 ui.label("the database is not ready:");
                 ui.label(self.db.describe());
-                !ui.button("main menu").clicked()
+                !ui.button("gm tools").clicked()
             }
         };
         if !stay {
             self.crafting_from_sheet = false;
-            self.screen = if from_sheet { Screen::NewCharacter } else { Screen::MainMenu };
+            self.screen = if from_sheet { Screen::NewCharacter } else { Screen::GmTools };
             self.focus_menu = !from_sheet;
         }
     }
@@ -387,13 +401,13 @@ impl App {
             ui.label("the database is not ready:");
             ui.label(self.db.describe());
             if ui.button("back").clicked() {
-                self.screen = Screen::MainMenu;
+                self.screen = Screen::GmTools;
                 self.focus_menu = true;
             }
             return;
         };
         if let crate::npc_page::NpcAction::Back = self.npcs.show(ui, &self.runtime, db) {
-            self.screen = Screen::MainMenu;
+            self.screen = Screen::GmTools;
             self.focus_menu = true;
         }
     }
@@ -468,7 +482,7 @@ impl App {
         }
         if exit == creation::Exit::MainMenu {
             self.creation = None;
-            self.screen = Screen::MainMenu;
+            self.screen = if std::mem::take(&mut self.sheet_from_gm) { Screen::GmTools } else { Screen::MainMenu };
             self.focus_menu = true;
         }
     }

@@ -5,12 +5,14 @@ use std::collections::BTreeMap;
 
 use crate::loot::Found;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WeaponItem {
     pub weapon_id: i64,
     pub mod_ids: Vec<i64>,
     /// `weapon_legendary.id`
     pub legendary_id: Option<i64>,
+    /// The ammunition loaded (`ammo.id`); `None` for its usual kind.
+    pub ammo_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -44,7 +46,7 @@ impl Inventory {
         self.weapons.push(WeaponItem {
             weapon_id,
             mod_ids: mod_id.into_iter().collect(),
-            legendary_id: None,
+            ..Default::default()
         });
     }
 

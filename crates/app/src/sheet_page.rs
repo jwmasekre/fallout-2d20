@@ -67,6 +67,12 @@ pub enum SheetAction {
     /// Open the crafting page for them.
     Craft,
     Junk(usize, i64),
+    /// Injury slot and +1 or -1.
+    Injury(usize, i64),
+    /// This much more or less of the ammunition loaded in a weapon.
+    WeaponAmmo(usize, i64),
+    /// Load a weapon (index) with a kind of ammunition.
+    LoadAmmo(usize, i64),
     /// Use one of this consumable.
     UseConsumable(i64),
     /// End an active effect (its id).
@@ -139,24 +145,37 @@ fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb) -> Option<SheetActio
     ui.group(|ui| {
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
-            hint(ui.label(egui::RichText::new(limb.name()).strong()), &["hit_location", "called_shot"]);
+            let slot = crate::encounter_page::INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name());
+            centered_row(ui, "limb_name", |ui| {
+                hint(ui.label(egui::RichText::new(limb.name()).strong()), &["hit_location", "called_shot"]);
+                if let Some(slot) = slot {
+                    if ui.small_button("+").on_hover_text("add an injury here").clicked() {
+                        action = Some(SheetAction::Injury(slot, 1));
+                    }
+                }
+            });
             let r = defenses(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
             hint(
                 ui.label(format!("P: {}  E: {}  R: {}", r.physical, r.energy, resistance(r.radiation))),
                 &["dr", "radiation", "critical_hit"],
             );
-            // injuries (2.4.0, set from encounters)
-            if let Some(slot) = crate::encounter_page::INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name()) {
+            // injuries (also set from encounters)
+            if let Some(slot) = slot {
                 let n = v.record.injuries[slot];
                 if n > 0 {
                     let text = if n > 1 { format!("injured x{n}") } else { "injured".to_string() };
                     let kind = fallout_core::combat::InjuryKind::of(limb.name());
-                    let label = ui.colored_label(egui::Color32::from_rgb(255, 150, 110), text);
-                    if hints_on(ui.ctx()) {
-                        hint(label, &[fallout_core::rules::about_injury(kind), "first_aid", "injury_recovery"]);
-                    } else {
-                        label.on_hover_text(kind.effect());
-                    }
+                    centered_row(ui, "limb_injury", |ui| {
+                        let label = ui.colored_label(egui::Color32::from_rgb(255, 150, 110), text);
+                        if hints_on(ui.ctx()) {
+                            hint(label, &[fallout_core::rules::about_injury(kind), "first_aid", "injury_recovery"]);
+                        } else {
+                            label.on_hover_text(kind.effect());
+                        }
+                        if ui.small_button("-").on_hover_text("take one away, once treated").clicked() {
+                            action = Some(SheetAction::Injury(slot, -1));
+                        }
+                    });
                 }
             }
             let d = v.details;
@@ -686,10 +705,12 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
         ui.label("no weapons");
     } else {
         let mut clicked = None;
-        weapons_table(ui, "sheet", &r.weapons, v.facts, v.plan, v.details, v.names, Some(&mut clicked));
+        weapons_table(ui, "sheet", &r.weapons, v.facts, v.plan, v.details, v.names, &r.ammo, Some(&mut clicked));
         match clicked {
             Some((i, crate::review_page::WeaponButton::Mods)) => action = SheetAction::EditWeaponMods(i),
             Some((i, crate::review_page::WeaponButton::Legendary)) => action = SheetAction::WeaponLegendary(i),
+            Some((i, crate::review_page::WeaponButton::Ammo(d))) => action = SheetAction::WeaponAmmo(i, d),
+            Some((i, crate::review_page::WeaponButton::Load(ammo))) => action = SheetAction::LoadAmmo(i, ammo),
             None => {}
         }
     }
@@ -725,8 +746,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     });
     // two columns (everything else | apparel) or one, as toggled below
     let split_key = egui::Id::new("sheet_split_inventory");
-    let split = ui.data_mut(|d| *d.get_persisted_mut_or_default::<bool>(split_key));
-    if split {
+    let split = ui.data_mut(|d| *d.get_persisted_mut_or(split_key, true));
+    // too narrow for the buttons beside the apparel: one column all the same
+    if split && ui.available_width() >= px(ui, 1040.0) {
         ui.columns(2, |cols| {
             let left = {
                 let ui = &mut cols[0];
@@ -762,7 +784,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             action = SheetAction::EditItems;
         }
         let mut two = split;
-        if ui.checkbox(&mut two, "two columns").on_hover_text("apparel in its own column").changed() {
+        if ui.checkbox(&mut two, "two columns").on_hover_text("apparel in its own column, when there's room").changed() {
             ui.data_mut(|d| d.insert_persisted(split_key, two));
         }
     });

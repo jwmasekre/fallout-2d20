@@ -253,6 +253,11 @@ pub(crate) fn weapon_rows(
             .as_deref()
             .and_then(Skill::from_name)
             .or_else(|| Skill::from_id(detail.skill_id));
+        let ammo = details.weapon_ammo(weapon);
+        if let Some(kind) = ammo.as_ref().and_then(|a| details.ammo.get(&a.loaded)).filter(|k| !k.effects.is_empty()) {
+            apply_mod(&mut modded, &kind.effects, &details.effect_names);
+            mod_lines.push(format!("{}: {}", kind.name, kind.effects.join(", ")));
+        }
         let legendary = weapon.legendary_id.and_then(|l| details.weapon_legendary.iter().find(|x| x.id == l));
         if let Some(l) = legendary {
             // the parts that always apply (Mighty +2CD, Rapid +3 rate, ...)
@@ -307,12 +312,11 @@ pub(crate) fn weapon_rows(
         let qualities: Vec<String> = shown_qualities.iter().map(|(n, val)| with_value(n, *val)).collect();
         // rules-text mod effects stay out of the column (it is kept narrow);
         // they are in the mods tooltip on the weapon name
-        let ammo = match &modded.ammo {
-            Some(a) => a.clone(),
-            None => detail
-                .ammo_id
-                .and_then(|id| names.ammo.get(&id).cloned())
-                .unwrap_or_else(|| "-".to_string()),
+        let ammo = match (&ammo, &modded.ammo) {
+            (Some(a), _) => names.ammo.get(&a.loaded).cloned().unwrap_or_else(|| format!("ammo {}", a.loaded)),
+            // a caliber that isn't in the database
+            (None, Some(name)) => name.clone(),
+            (None, None) => "-".to_string(),
         };
         rows.push(WeaponRow {
             name,
@@ -372,6 +376,59 @@ const MOD_BUTTON_WIDTH: f32 = 60.0;
 pub enum WeaponButton {
     Mods,
     Legendary,
+    /// This much more or less of the ammunition it has loaded.
+    Ammo(i64),
+    /// Load it with this kind.
+    Load(i64),
+}
+
+/// "10mm" to swap it for another kind, and how much of it is carried.
+fn ammo_ui(ui: &mut egui::Ui, w: &WeaponItem, carried: &[(i64, u32)], details: &ItemDetails) -> Option<WeaponButton> {
+    let a = details.weapon_ammo(w)?;
+    let have = |id: i64| carried.iter().filter(|(i, _)| *i == id).map(|(_, q)| *q).sum::<u32>();
+    let name = |id: i64| details.ammo.get(&id).map(|k| k.name.clone()).unwrap_or_else(|| format!("ammo {id}"));
+    let mut out = None;
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+    let shown = wrap_words(&name(a.loaded), 14);
+    if a.fits.len() > 1 {
+        let button = ui.menu_button(shown, |ui| {
+            egui::ScrollArea::vertical().max_height(px(ui, 420.0)).show(ui, |ui| {
+                // what they carry first, then what else would fit
+                for carried in [true, false] {
+                    let list: Vec<i64> = a.fits.iter().copied().filter(|id| (have(*id) > 0) == carried).collect();
+                    if !carried && !list.is_empty() {
+                        ui.weak("none carried");
+                    }
+                    for id in list {
+                        let text = if carried { format!("{} ({})", name(id), have(id)) } else { name(id) };
+                        let r = ui.selectable_label(id == a.loaded, text);
+                        let what = details.ammo.get(&id).map(|k| k.effects.join("\n")).unwrap_or_default();
+                        let r = if what.is_empty() { r } else { r.on_hover_text(what) };
+                        if r.clicked() {
+                            out = Some(WeaponButton::Load(id));
+                            ui.close_menu();
+                        }
+                    }
+                }
+            });
+        });
+        button.response.on_hover_text("load another kind");
+    } else {
+        ui.label(crate::widgets::cell(&shown));
+    }
+    ui.horizontal(|ui| {
+        let step = if ui.input(|i| i.modifiers.shift) { 10 } else { 1 };
+        let n = have(a.loaded);
+        if ui.add_enabled(n > 0, egui::Button::new("-").small()).on_hover_text("shift: 10").clicked() {
+            out = Some(WeaponButton::Ammo(-step));
+        }
+        let text = egui::RichText::new(n.to_string());
+        ui.label(if n == 0 { text.color(egui::Color32::from_rgb(255, 150, 90)) } else { text });
+        if ui.small_button("+").on_hover_text("shift: 10").clicked() {
+            out = Some(WeaponButton::Ammo(step));
+        }
+    });
+    out
 }
 
 ///
@@ -385,6 +442,7 @@ pub fn weapons_table(
     plan: &SkillPlan,
     details: &ItemDetails,
     names: &ItemNames,
+    carried: &[(i64, u32)],
     mut mod_clicked: Option<&mut Option<(usize, WeaponButton)>>,
 ) {
     let rows = weapon_rows(weapons, facts, plan, details, names);
@@ -459,7 +517,18 @@ pub fn weapons_table(
                 hint(ui.label(cell(&pad_right(&row.rate, w_rate))), weapon_rules("rate"));
                 hint(ui.label(cell(&pad_right(&row.range, w_range))), weapon_rules("range"));
                 trait_list(ui, &row.qualities, false, true);
-                ui.label(cell(&row.ammo));
+                match mod_clicked.as_deref_mut() {
+                    Some(out) if details.weapon_ammo(&weapons[i]).is_some() => {
+                        ui.vertical(|ui| {
+                            if let Some(b) = ammo_ui(ui, &weapons[i], carried, details) {
+                                *out = Some((i, b));
+                            }
+                        });
+                    }
+                    _ => {
+                        ui.label(cell(&row.ammo));
+                    }
+                }
                 ui.label(cell(&pad_right(&row.weight, w_weight)));
                 ui.end_row();
             }
@@ -504,7 +573,19 @@ pub fn weapons_table(
                     trait_list(ui, &row.qualities, false, false);
                 });
             }
-            ui.label(format!("ammo: {}", row.ammo));
+            match mod_clicked.as_deref_mut() {
+                Some(out) if details.weapon_ammo(&weapons[i]).is_some() => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("ammo:");
+                        if let Some(b) = ammo_ui(ui, &weapons[i], carried, details) {
+                            *out = Some((i, b));
+                        }
+                    });
+                }
+                _ => {
+                    ui.label(format!("ammo: {}", row.ammo));
+                }
+            }
             if !row.mods.is_empty() {
                 ui.label(egui::RichText::new(row.mods.replace('\n', "; ")).weak());
             }
@@ -630,7 +711,7 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
     if v.inventory.weapons.is_empty() {
         ui.label("no weapons");
     } else {
-        weapons_table(ui, "review", &v.inventory.weapons, v.facts, v.plan, v.details, v.names, None);
+        weapons_table(ui, "review", &v.inventory.weapons, v.facts, v.plan, v.details, v.names, &[], None);
         ui.label(
             egui::RichText::new("melee and unarmed weapons include your melee modifier; mod effects are listed, not yet applied to the numbers")
                 .weak(),

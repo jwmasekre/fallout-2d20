@@ -151,10 +151,10 @@ mod tests {
             good("materials", 0, "Common materials", 1, false),
         ]);
         let mut r = CharacterRecord::new("a".into(), "p".into(), "g".into(), 1);
-        let gun = |mods: Vec<i64>, legendary_id| WeaponItem { weapon_id: 1, mod_ids: mods, legendary_id };
+        let gun = |mods: Vec<i64>, legendary_id| WeaponItem { weapon_id: 1, mod_ids: mods, legendary_id, ..Default::default() };
         r.weapons = vec![gun(vec![], None), gun(vec![5], None), gun(vec![], None), gun(vec![], Some(2))];
-        r.weapons.push(WeaponItem { weapon_id: 2, mod_ids: vec![], legendary_id: None });
-        r.weapons.push(WeaponItem { weapon_id: 3, mod_ids: vec![], legendary_id: None });
+        r.weapons.push(WeaponItem { weapon_id: 2, ..Default::default() });
+        r.weapons.push(WeaponItem { weapon_id: 3, ..Default::default() });
         r.ammo = vec![(9, 4)];
         r.apparel = vec![OwnedApparel { apparel_id: 1, equipped: true, ..Default::default() }, OwnedApparel { apparel_id: 1, ..Default::default() }];
         r.junk = [7, 0, 0];

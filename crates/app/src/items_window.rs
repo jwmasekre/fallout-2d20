@@ -26,6 +26,8 @@ pub enum ItemAction {
     RemoveModule(usize),
     /// New total quantity (0 removes the item).
     SetStack(StackKind, i64, u32),
+    /// What a custom kind of ammunition does.
+    AmmoEffects(i64, Vec<String>),
     AddMisc(String),
     RemoveMisc(usize),
     /// New quantity of a carried mod picked for an item (0 removes it).
@@ -73,6 +75,8 @@ pub struct ItemsState {
     misc_text: String,
     /// On the mods tab: the item whose slots are shown.
     mod_target: Option<(ModKind, i64)>,
+    /// The custom ammunition whose effects are being typed, and the text.
+    ammo_edit: Option<(i64, String)>,
 }
 
 impl ItemsState {
@@ -83,6 +87,7 @@ impl ItemsState {
             filter: String::new(),
             misc_text: String::new(),
             mod_target: None,
+            ammo_edit: None,
         }
     }
 }
@@ -123,53 +128,73 @@ pub fn show(ctx: &egui::Context, view: &ItemsView, state: &mut ItemsState, actio
         Mode::Weapons => "add / remove weapons",
         Mode::Items => "add / remove items",
     };
+    // the title and edges take the rest
+    let room = crate::scale::px_ctx(ctx, 780.0).min(ctx.screen_rect().height() - crate::scale::px_ctx(ctx, 70.0));
     egui::Window::new(title)
         .collapsible(false)
         .resizable(true)
-        .default_size([crate::scale::px_ctx(ctx, 640.0), crate::scale::px_ctx(ctx, 520.0)])
+        .default_size([crate::scale::px_ctx(ctx, 960.0).min(ctx.screen_rect().width() - 40.0), room])
+        .max_height(room)
+        .max_width(ctx.screen_rect().width() - 40.0)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
-            match state.mode {
+            // the close button keeps its place at the bottom
+            egui::TopBottomPanel::bottom("items_close").show_separator_line(false).frame(egui::Frame::NONE.inner_margin(4.0)).show_inside(ui, |ui| {
+                if ui.button("close").clicked() {
+                    open = false;
+                }
+            });
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show_inside(ui, |ui| match state.mode {
                 Mode::Weapons => weapons_ui(ui, view, state, action),
                 Mode::Items => items_ui(ui, view, state, action),
-            }
-            ui.add_space(px(ui, 6.0));
-            if ui.button("close").clicked() {
-                open = false;
-            }
+            });
         });
     open
 }
 
-fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action: &mut Option<ItemAction>) {
+/// What they carry: at most a good third of the window, the rest is for the
+/// list below it.
+fn carried_area(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.label(egui::RichText::new("carried").strong());
-    if view.record.weapons.is_empty() {
-        ui.label("no weapons");
-    }
-    for (i, w) in view.record.weapons.iter().enumerate() {
-        ui.horizontal(|ui| {
-            if ui.small_button("remove").clicked() {
-                *action = Some(ItemAction::RemoveWeapon(i));
-            }
-            let name = view
-                .details
-                .weapons
-                .get(&w.weapon_id)
-                .map(|d| d.name.clone())
-                .unwrap_or_else(|| format!("weapon {}", w.weapon_id));
-            let label = if w.mod_ids.is_empty() {
-                ui.label(name)
-            } else {
-                ui.label(format!("{name} ({} mods)", w.mod_ids.len()))
-            };
-            source(label, "weapons", w.weapon_id);
-        });
-    }
+    let most = ui.available_height() * 0.38;
+    egui::ScrollArea::vertical().id_salt("carried").max_height(most).auto_shrink([false, true]).show(ui, add);
+}
+
+/// The list to add from, down to the bottom of the window.
+fn list_area(id: &str) -> egui::ScrollArea {
+    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false])
+}
+
+fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action: &mut Option<ItemAction>) {
+    carried_area(ui, |ui| {
+        if view.record.weapons.is_empty() {
+            ui.label("no weapons");
+        }
+        for (i, w) in view.record.weapons.iter().enumerate() {
+            ui.horizontal(|ui| {
+                if ui.small_button("remove").clicked() {
+                    *action = Some(ItemAction::RemoveWeapon(i));
+                }
+                let name = view
+                    .details
+                    .weapons
+                    .get(&w.weapon_id)
+                    .map(|d| d.name.clone())
+                    .unwrap_or_else(|| format!("weapon {}", w.weapon_id));
+                let label = if w.mod_ids.is_empty() {
+                    ui.label(name)
+                } else {
+                    ui.label(format!("{name} ({} mods)", w.mod_ids.len()))
+                };
+                source(label, "weapons", w.weapon_id);
+            });
+        }
+    });
     ui.separator();
     ui.label(egui::RichText::new("add a weapon").strong());
     filter_box(ui, &mut state.filter);
     let needle = state.filter.trim().to_lowercase();
-    egui::ScrollArea::vertical().max_height(px(ui, 320.0)).show(ui, |ui| {
+    list_area("weapons").show(ui, |ui| {
         let groups = weapon_groups(view, &needle, false);
         for (skill, rows) in groups {
             egui::CollapsingHeader::new(format!("{skill} ({})", rows.len()))
@@ -241,11 +266,11 @@ fn items_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
             single_list(ui, &owned, action, ItemAction::RemoveModule);
             add_list(ui, &view.names.robot_modules, &mut state.filter, action, ItemAction::AddModule);
         }
-        Tab::Ammo => stack_tab(ui, StackKind::Ammo, &r.ammo, &view.names.ammo, &mut state.filter, action),
+        Tab::Ammo => stack_tab(ui, StackKind::Ammo, &r.ammo, &view.names.ammo, &|id| ammo_groups(view.details, id), Some((view.details, &mut state.ammo_edit)), &mut state.filter, action),
         Tab::Consumables => {
-            stack_tab(ui, StackKind::Consumable, &r.consumables, &view.names.consumables, &mut state.filter, action)
+            stack_tab(ui, StackKind::Consumable, &r.consumables, &view.names.consumables, &|id| view.details.consumable_type.get(&id).cloned().into_iter().collect(), None, &mut state.filter, action)
         }
-        Tab::Gear => stack_tab(ui, StackKind::Gear, &r.gear, &view.names.gear, &mut state.filter, action),
+        Tab::Gear => stack_tab(ui, StackKind::Gear, &r.gear, &view.names.gear, &|_| Vec::new(), None, &mut state.filter, action),
         Tab::Mods => match state.mod_target {
             None => mods_tab(ui, view, state, action),
             Some((kind, item)) => mod_slots_page(ui, view, state, kind, item, action),
@@ -255,28 +280,29 @@ fn items_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
 
 /// Owned items that are one row each, with a remove button.
 fn single_list(ui: &mut egui::Ui, owned: &[(String, String)], action: &mut Option<ItemAction>, remove: fn(usize) -> ItemAction) {
-    ui.label(egui::RichText::new("carried").strong());
-    if owned.is_empty() {
-        ui.label("none");
-    }
-    for (i, (name, note)) in owned.iter().enumerate() {
-        ui.horizontal(|ui| {
-            if ui.small_button("remove").clicked() {
-                *action = Some(remove(i));
-            }
-            ui.label(name.as_str());
-            if !note.is_empty() {
-                ui.label(egui::RichText::new(note.as_str()).weak());
-            }
-        });
-    }
+    carried_area(ui, |ui| {
+        if owned.is_empty() {
+            ui.label("none");
+        }
+        for (i, (name, note)) in owned.iter().enumerate() {
+            ui.horizontal(|ui| {
+                if ui.small_button("remove").clicked() {
+                    *action = Some(remove(i));
+                }
+                ui.label(name.as_str());
+                if !note.is_empty() {
+                    ui.label(egui::RichText::new(note.as_str()).weak());
+                }
+            });
+        }
+    });
     ui.separator();
 }
 
 fn add_list(ui: &mut egui::Ui, names: &HashMap<i64, String>, filter: &mut String, action: &mut Option<ItemAction>, add: fn(i64) -> ItemAction) {
     ui.label(egui::RichText::new("add").strong());
     filter_box(ui, filter);
-    egui::ScrollArea::vertical().max_height(px(ui, 260.0)).show(ui, |ui| {
+    list_area("add").show(ui, |ui| {
         for (id, name) in catalog(names, filter) {
             ui.horizontal(|ui| {
                 if ui.small_button("add").clicked() {
@@ -294,6 +320,8 @@ fn stack_tab(
     kind: StackKind,
     owned: &[(i64, u32)],
     names: &HashMap<i64, String>,
+    groups: &dyn Fn(i64) -> Vec<String>,
+    ammo: Option<(&ItemDetails, &mut Option<(i64, String)>)>,
     filter: &mut String,
     action: &mut Option<ItemAction>,
 ) {
@@ -310,36 +338,111 @@ fn stack_tab(
             None => totals.push((*id, *qty)),
         }
     }
-    ui.label(egui::RichText::new("carried").strong());
-    if totals.is_empty() {
-        ui.label("none");
-    }
-    for (id, qty) in &totals {
-        ui.horizontal(|ui| {
-            if ui.small_button("-").clicked() {
-                *action = Some(ItemAction::SetStack(kind, *id, qty.saturating_sub(1)));
-            }
-            ui.label(format!("{qty:>4}"));
-            if ui.small_button("+").clicked() {
-                *action = Some(ItemAction::SetStack(kind, *id, qty + 1));
-            }
-            source(ui.label(name_of(names, *id)), table, id);
-        });
-    }
-    ui.separator();
-    ui.label(egui::RichText::new("add").strong());
-    filter_box(ui, filter);
-    egui::ScrollArea::vertical().max_height(px(ui, 260.0)).show(ui, |ui| {
-        for (id, name) in catalog(names, filter) {
+    carried_area(ui, |ui| {
+        if totals.is_empty() {
+            ui.label("none");
+        }
+        for (id, qty) in &totals {
             ui.horizontal(|ui| {
-                if ui.small_button("add").clicked() {
-                    let have = totals.iter().find(|(i, _)| *i == id).map(|(_, q)| *q).unwrap_or(0);
-                    *action = Some(ItemAction::SetStack(kind, id, have + 1));
+                if ui.small_button("-").clicked() {
+                    *action = Some(ItemAction::SetStack(kind, *id, qty.saturating_sub(1)));
                 }
-                source(ui.label(name), table, id);
+                ui.label(format!("{qty:>4}"));
+                if ui.small_button("+").clicked() {
+                    *action = Some(ItemAction::SetStack(kind, *id, qty + 1));
+                }
+                source(ui.label(name_of(names, *id)), table, id);
             });
         }
     });
+    ui.separator();
+    ui.label(egui::RichText::new("add").strong());
+    filter_box(ui, filter);
+    let mut ammo = ammo;
+    let mut row = |ui: &mut egui::Ui, id: i64, name: &str, action: &mut Option<ItemAction>| {
+        ui.horizontal_wrapped(|ui| {
+            if ui.small_button("add").clicked() {
+                let have = totals.iter().find(|(i, _)| *i == id).map(|(_, q)| *q).unwrap_or(0);
+                *action = Some(ItemAction::SetStack(kind, id, have + 1));
+            }
+            source(ui.label(name), table, id);
+            if let Some((details, edit)) = &mut ammo {
+                ammo_effects_ui(ui, id, details, edit, action);
+            }
+        });
+    };
+    // by group, in the order the names come; what has none stands alone
+    let needle = !filter.trim().is_empty();
+    let mut list: Vec<(String, Vec<(i64, String)>)> = Vec::new();
+    let mut alone: Vec<(i64, String)> = Vec::new();
+    for (id, name) in catalog(names, filter) {
+        let g = groups(id);
+        if g.is_empty() {
+            alone.push((id, name));
+            continue;
+        }
+        for title in g {
+            match list.iter_mut().find(|(t, _)| *t == title) {
+                Some((_, rows)) => rows.push((id, name.clone())),
+                None => list.push((title, vec![(id, name.clone())])),
+            }
+        }
+    }
+    list.sort_by_key(|(t, _)| t.to_lowercase());
+    list_area("add").show(ui, |ui| {
+        for (title, mut rows) in list {
+            // the usual kind before its variants
+            rows.sort_by_key(|(_, name)| *name != title);
+            egui::CollapsingHeader::new(format!("{title} ({})", rows.len())).id_salt((table, &title)).default_open(needle).show(ui, |ui| {
+                for (id, name) in rows {
+                    row(ui, id, &name, action);
+                }
+            });
+        }
+        for (id, name) in alone {
+            row(ui, id, &name, action);
+        }
+    });
+}
+
+/// What a kind of ammunition does; the player's own kinds can be changed.
+fn ammo_effects_ui(ui: &mut egui::Ui, id: i64, details: &ItemDetails, edit: &mut Option<(i64, String)>, action: &mut Option<ItemAction>) {
+    let Some(a) = details.ammo.get(&id) else { return };
+    if edit.as_ref().is_some_and(|(e, _)| *e == id) {
+        let Some((_, text)) = edit.as_mut() else { return };
+        ui.add(egui::TextEdit::singleline(text).id_salt("ammo_effects").desired_width(px(ui, 420.0)).hint_text("+1CD Dam, Gain Piercing 1, Lose Burst"))
+            .on_hover_text(EFFECT_HELP);
+        if ui.small_button("save").clicked() {
+            *action = Some(ItemAction::AmmoEffects(id, text.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect()));
+            *edit = None;
+        }
+        if edit.is_some() && ui.small_button("cancel").clicked() {
+            *edit = None;
+        }
+        return;
+    }
+    if !a.effects.is_empty() {
+        ui.weak(a.effects.join(", "));
+    }
+    if a.custom && ui.small_button("effects").on_hover_text("say what this ammunition changes when it's loaded").clicked() {
+        *edit = Some((id, a.effects.join(", ")));
+    }
+}
+
+const EFFECT_HELP: &str = "separated by commas, as weapon mods are written:\n\
+    +1CD Dam, -1CD Dam\n+1 Rate, +1 Range\nGain Piercing 1, Gain Vicious, Lose Burst\nEnergy Damage\n\
+    anything else is kept as a note";
+
+/// The calibers a kind of ammunition is listed under.
+fn ammo_groups(details: &ItemDetails, id: i64) -> Vec<String> {
+    let name = |id: i64| details.ammo.get(&id).map(|a| a.name.clone());
+    let mut out: Vec<String> = details.ammo_variants.iter().filter(|(base, variants)| **base == id || variants.contains(&id)).filter_map(|(base, _)| name(*base)).collect();
+    if out.is_empty() && details.ammo.get(&id).is_some_and(|a| a.thrown) {
+        out.push("thrown and placed".into());
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// Apparel groups in the order they are listed.
@@ -374,38 +477,39 @@ fn apparel_group(view: &ItemsView, id: i64) -> usize {
 /// Apparel carried and apparel to add, both grouped by type.
 fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action: &mut Option<ItemAction>) {
     let r = view.record;
-    ui.label(egui::RichText::new("carried").strong());
-    if r.apparel.is_empty() {
-        ui.label("none");
-    }
-    for (group, title) in APPAREL_GROUPS.iter().enumerate() {
-        let owned: Vec<(usize, &fallout_core::OwnedApparel)> = r
-            .apparel
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| apparel_group(view, a.apparel_id) == group)
-            .collect();
-        if owned.is_empty() {
-            continue;
+    carried_area(ui, |ui| {
+        if r.apparel.is_empty() {
+            ui.label("none");
         }
-        ui.label(egui::RichText::new(*title).weak());
-        for (i, a) in owned {
-            ui.horizontal(|ui| {
-                if ui.small_button("remove").clicked() {
-                    *action = Some(ItemAction::RemoveApparel(i));
-                }
-                source(ui.label(name_of(&view.names.apparel, a.apparel_id)), "apparel", a.apparel_id);
-                if a.equipped {
-                    ui.label(egui::RichText::new("worn").weak());
-                }
-            });
+        for (group, title) in APPAREL_GROUPS.iter().enumerate() {
+            let owned: Vec<(usize, &fallout_core::OwnedApparel)> = r
+                .apparel
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| apparel_group(view, a.apparel_id) == group)
+                .collect();
+            if owned.is_empty() {
+                continue;
+            }
+            ui.label(egui::RichText::new(*title).weak());
+            for (i, a) in owned {
+                ui.horizontal(|ui| {
+                    if ui.small_button("remove").clicked() {
+                        *action = Some(ItemAction::RemoveApparel(i));
+                    }
+                    source(ui.label(name_of(&view.names.apparel, a.apparel_id)), "apparel", a.apparel_id);
+                    if a.equipped {
+                        ui.label(egui::RichText::new("worn").weak());
+                    }
+                });
+            }
         }
-    }
+    });
     ui.separator();
     ui.label(egui::RichText::new("add").strong());
     filter_box(ui, &mut state.filter);
     let needle = state.filter.trim().to_lowercase();
-    egui::ScrollArea::vertical().max_height(px(ui, 260.0)).show(ui, |ui| {
+    list_area("add").show(ui, |ui| {
         for (group, title) in APPAREL_GROUPS.iter().enumerate() {
             let mut rows: Vec<(i64, String)> = catalog(&view.names.apparel, &state.filter)
                 .into_iter()
@@ -510,7 +614,7 @@ fn mods_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
     ui.label(egui::RichText::new("add mods for").strong());
     filter_box(ui, &mut state.filter);
     let needle = state.filter.trim().to_lowercase();
-    egui::ScrollArea::vertical().id_salt("mod_items").max_height(px(ui, 280.0)).show(ui, |ui| {
+    list_area("mod_items").show(ui, |ui| {
         ui.label(egui::RichText::new("weapons").weak());
         for (skill, rows) in weapon_groups(view, &needle, true) {
             egui::CollapsingHeader::new(format!("{skill} ({})", rows.len()))
@@ -581,7 +685,7 @@ fn mod_slots_page(
         ui.label("this item takes no mods");
         return;
     };
-    egui::ScrollArea::vertical().id_salt("mod_slots_page").max_height(px(ui, 420.0)).show(ui, |ui| {
+    list_area("mod_slots_page").show(ui, |ui| {
         for slot in slots {
             let slot_name = match kind {
                 ModKind::Weapon => weapon_slot_name(d, Some(slot.slot_id)),

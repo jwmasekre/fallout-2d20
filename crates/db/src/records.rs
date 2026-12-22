@@ -258,7 +258,7 @@ impl Db {
         }
 
         // inventory
-        for r in &sqlx::query("SELECT id, weapon_id FROM character_weapons WHERE character_id = ?1 ORDER BY id")
+        for r in &sqlx::query("SELECT id, weapon_id, ammo_id FROM character_weapons WHERE character_id = ?1 ORDER BY id")
             .bind(id)
             .fetch_all(&self.pool)
             .await?
@@ -284,6 +284,7 @@ impl Db {
                 weapon_id: int(r, "weapon_id")?,
                 mod_ids,
                 legendary_id,
+                ammo_id: r.try_get("ammo_id")?,
             });
         }
         let apparel_rows = sqlx::query(
@@ -582,9 +583,10 @@ impl Db {
                 .await?;
         }
         for weapon in &record.weapons {
-            let result = sqlx::query("INSERT INTO character_weapons (weapon_id, character_id) VALUES (?1, ?2)")
+            let result = sqlx::query("INSERT INTO character_weapons (weapon_id, character_id, ammo_id) VALUES (?1, ?2, ?3)")
                 .bind(weapon.weapon_id)
                 .bind(id)
+                .bind(weapon.ammo_id)
                 .execute(&mut *tx)
                 .await?;
             let row_id = result.last_insert_rowid();
@@ -1338,6 +1340,26 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Loads the `index`th weapon with a kind of ammunition; `None` for its
+    /// usual kind.
+    pub async fn set_weapon_ammo(&self, id: &str, index: usize, ammo: Option<i64>) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let (row, _) = Self::owned_row(&mut tx, ModKind::Weapon, id, index).await?;
+        sqlx::query("UPDATE character_weapons SET ammo_id = ?1 WHERE id = ?2").bind(ammo).bind(row).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// What a kind of ammunition does, for the player's own (Custom) kinds.
+    pub async fn set_ammo_effects(&self, ammo: i64, effects: &[String]) -> Result<(), DbError> {
+        let text = serde_json::to_string(effects).map_err(|e| DbError::Invalid(e.to_string()))?;
+        let done = sqlx::query("UPDATE ammo SET effects = ?1 WHERE id = ?2 AND sourcebook_id = 2").bind(text).bind(ammo).execute(&self.pool).await?;
+        if done.rows_affected() == 0 {
+            return Err(DbError::Invalid("only custom ammunition can be changed".into()));
+        }
         Ok(())
     }
 

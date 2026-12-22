@@ -29,7 +29,7 @@ use crate::scale::px;
 use crate::widgets::header;
 use fallout_core::combat::{dying_test, injuries_from_hit, resolve_hit, HitTable, InjuryKind, RangeBand};
 use fallout_core::dice::Rng;
-use fallout_core::{adjust, defenses, derive, effective_facts, Limb};
+use fallout_core::{adjust, Attribute, defenses, derive, effective_facts, Limb};
 use fallout_db::{
     ties, turn_order, Combatant, Db, DbError, Encounter, ItemDetails, ItemNames, NpcDraft, NpcKind, NpcRole,
     NpcSummary, PartyNpc, RangeMode, Ranges, Source, StackKind, Zone, IMMUNE,
@@ -440,6 +440,20 @@ impl Tracker {
                 missing: false,
             },
         }
+    }
+
+    /// "S:5 P:6 E:4 C:7 I:5 A:8 L:5"; a creature's body and mind.
+    fn attributes(&self, c: &Combatant, ctx: &Ctx) -> Option<String> {
+        let special = |of: &dyn Fn(usize) -> i64| ["S", "P", "E", "C", "I", "A", "L"].iter().enumerate().map(|(i, a)| format!("{a}:{}", of(i))).collect::<Vec<_>>().join(" ");
+        if let Some(m) = Self::member(ctx, c) {
+            let eff = effective_facts(m.facts.as_ref()?);
+            return Some(special(&|i| i64::from(eff.special[Attribute::ALL[i]])));
+        }
+        let d = self.draft(c)?;
+        Some(match d.kind {
+            fallout_db::NpcKind::Creature => format!("body:{} mind:{}", d.body, d.mind),
+            _ => special(&|i| d.special[i]),
+        })
     }
 
     fn hit_table(&self, c: &Combatant, ctx: &Ctx) -> HitTable {
@@ -957,6 +971,10 @@ impl Tracker {
                         ui.colored_label(WARN, "defeated");
                     }
                 });
+                // attributes, for ties
+                if let Some(text) = self.attributes(&c, ctx) {
+                    ui.weak(text);
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.label("HP");
                     if ui.small_button("-").clicked() {
@@ -1076,7 +1094,7 @@ impl Tracker {
             if let Some(f) = &m.facts {
                 combat_panel(ui, m, f);
                 if let Some(plan) = &m.plan {
-                    weapons_table(ui, &format!("enc_{}", c.id), &m.record.weapons, f, plan, ctx.details, ctx.names, None);
+                    weapons_table(ui, &format!("enc_{}", c.id), &m.record.weapons, f, plan, ctx.details, ctx.names, &[], None);
                 }
             }
             return;
@@ -1188,7 +1206,7 @@ impl Tracker {
                 .iter()
                 .filter_map(|w| {
                     let d = ctx.details.weapons.get(&w.weapon_id)?;
-                    let ammo = d.ammo_id?;
+                    let ammo = ctx.details.weapon_ammo(w)?.loaded;
                     let qty = m.record.ammo.iter().find(|(id, _)| *id == ammo).map(|(_, q)| *q).unwrap_or(0);
                     let name = ctx.names.ammo.get(&ammo).cloned().unwrap_or_else(|| format!("ammo {ammo}"));
                     Some((d.name.clone(), ammo, name, qty, d.rate))

@@ -274,7 +274,7 @@ impl LootPage {
         }
         let mut stay = true;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("< main menu").clicked() {
+            if ui.button("< gm tools").clicked() {
                 stay = false;
                 // who there is, and what they have, may be different next time
                 self.characters = None;

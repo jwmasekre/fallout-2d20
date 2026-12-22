@@ -730,3 +730,10 @@ $ git add -A
 $ git commit -m "4.4.0: reputation with factions and places, for the party or a character"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 4.5.0 ui cleanup (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "4.5.0: ui cleanup, ammo on the weapons table, gm tools menu"
+$ git push origin main
+(brought to your folder with a bundle)

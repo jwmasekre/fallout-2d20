@@ -2197,6 +2197,44 @@ impl Creation {
                 }
                 r
             }
+            SheetAction::Injury(slot, d) => {
+                let mut injuries = record.injuries;
+                if let Some(n) = injuries.get_mut(slot) {
+                    *n = adjust(*n, d, 0, 99);
+                }
+                let r = runtime.block_on(db.set_injuries(&id, &injuries));
+                if r.is_ok() {
+                    record.injuries = injuries;
+                }
+                r
+            }
+            SheetAction::WeaponAmmo(i, d) => match record.weapons.get(i).and_then(|w| self.catalog.details.weapon_ammo(w)) {
+                Some(a) => {
+                    let have: u32 = record.ammo.iter().filter(|(x, _)| *x == a.loaded).map(|(_, q)| *q).sum();
+                    let value = adjust(i64::from(have), d, 0, 99_999) as u32;
+                    let r = runtime.block_on(db.set_stack(&id, fallout_db::StackKind::Ammo, a.loaded, value));
+                    if r.is_ok() {
+                        let at = record.ammo.iter().position(|(x, _)| *x == a.loaded).unwrap_or(record.ammo.len());
+                        record.ammo.retain(|(x, _)| *x != a.loaded);
+                        if value > 0 {
+                            record.ammo.insert(at.min(record.ammo.len()), (a.loaded, value));
+                        }
+                    }
+                    r
+                }
+                None => Ok(()),
+            },
+            SheetAction::LoadAmmo(i, ammo) => {
+                let usual = record.weapons.get(i).and_then(|w| self.catalog.details.weapon_ammo(w)).map(|a| a.usual);
+                let load = Some(ammo).filter(|a| Some(*a) != usual);
+                let r = runtime.block_on(db.set_weapon_ammo(&id, i, load));
+                if r.is_ok() {
+                    if let Some(w) = record.weapons.get_mut(i) {
+                        w.ammo_id = load;
+                    }
+                }
+                r
+            }
             SheetAction::Xp => {
                 self.sheet_dialog = Some(SheetDialog::Xp(String::new()));
                 Ok(())
@@ -2323,6 +2361,13 @@ impl Creation {
                 ItemAction::AddModule(m) => db.add_module(&id, m).await,
                 ItemAction::RemoveModule(i) => db.remove_module(&id, i).await,
                 ItemAction::SetStack(kind, item, quantity) => db.set_stack(&id, kind, item, quantity).await,
+                ItemAction::AmmoEffects(ammo, effects) => {
+                    db.set_ammo_effects(ammo, &effects).await?;
+                    if let Some(a) = self.catalog.details.ammo.get_mut(&ammo) {
+                        a.effects = effects;
+                    }
+                    Ok(())
+                }
                 ItemAction::AddMisc(text) => {
                     let mut list = misc.clone();
                     list.push(text);

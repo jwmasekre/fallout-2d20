@@ -579,3 +579,9 @@ what you see.
 - What a character with their own rank did alone counts for them and not for the party. This split is ours, not the books'.
 - Two tests: factions (Toolkit p. 8) and settlements (Winter of Atom p. 39). By the Toolkit, no good influences means no dice, so nothing changes; the page says so.
 - A die at or under the rank counts double, so at rank 0 none does, not even a 1.
+
+## UI cleanup (4.5.0)
+- `Screen::GmTools` is the main menu page with other buttons (`menu.rs`). A sheet opened from manage campaign closes to it.
+- `weapons_table` takes the carried ammo; the ammo button and stepper only show where the table has buttons (the sheet).
+- Two inventory columns need 1040 layout pixels, or it stays at one.
+- Items window: what's carried takes at most 38% of the height, the list has the rest.

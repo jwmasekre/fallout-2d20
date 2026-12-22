@@ -272,3 +272,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Factions (4.4.0): migration 0059, `factions.rs`
 - `factions.state` is `fallout_core::faction::Faction` as json. The books' factions are in the program (`KNOWN`, by `key`), not the database, so renaming one keeps its questions and ranks.
 - Party NPCs (`npc_reputation`) and run settlements (`settlements.state`) keep reputations of their own.
+
+## Ammunition (4.5.0): migration 0060
+- `ammo.effects`: json list in the words weapon mods use (`parse_mod_effect`); anything it doesn't know is a note. Set for the books' syringes, arrows, bolts and tranquilizers. The Custom kinds have none until the player writes them (`set_ammo_effects`, sourcebook 2 only).
+- `character_weapons.ammo_id`: the kind loaded, null for the usual one. `ItemDetails::weapon_ammo` works out what fits (a mod's caliber first, then `ammo_variants`) and ignores a kind that no longer does. Applied after mods, before the legendary effect.
+- Data fixes: the crossbow shoots bolts; the Gatling Plasma uses plasma cores, which are no longer a kind of bolt.

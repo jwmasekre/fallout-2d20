@@ -1801,3 +1801,33 @@ async fn factions_are_kept_per_party() {
     db.delete_faction(&f.id).await.unwrap();
     assert_eq!(db.factions(&who.party_id).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+#[ignore]
+async fn weapons_take_other_ammunition() {
+    let path = temp_copy("ammo");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let d = db.load_item_details().await.unwrap();
+    let ammo = |name: &str| *d.ammo.iter().filter(|(_, a)| a.name == name).map(|(id, _)| id).min().unwrap();
+    let weapon = |name: &str| *d.weapons.iter().filter(|(_, w)| w.name == name).map(|(id, _)| id).min().unwrap();
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap();
+    let at = db.load_character(&who.id).await.unwrap().weapons.len();
+    db.add_weapon(&who.id, weapon("Syringer")).await.unwrap();
+    db.set_weapon_ammo(&who.id, at, Some(ammo("Lock Joint"))).await.unwrap();
+    let r = db.load_character(&who.id).await.unwrap();
+    let a = d.weapon_ammo(&r.weapons[at]).unwrap();
+    assert_eq!((a.usual, a.loaded), (ammo("Syringe"), ammo("Lock Joint")));
+    assert_eq!(d.ammo[&a.loaded].effects, ["Gain Stun"]);
+    // it survives a trip over the network, and what doesn't fit is ignored
+    let back = fallout_db::record_from_sync(&fallout_db::sync_text(&r), &r.id, &r.player_id, &r.party_id).unwrap();
+    assert_eq!(back.weapons, r.weapons);
+    db.set_weapon_ammo(&who.id, at, Some(ammo("Missile"))).await.unwrap();
+    let r = db.load_character(&who.id).await.unwrap();
+    assert_eq!(d.weapon_ammo(&r.weapons[at]).unwrap().loaded, ammo("Syringe"));
+    assert_eq!(d.weapons[&weapon("Crossbow")].ammo_id, Some(ammo("Crossbow Bolt")));
+    // only the player's own kinds can be changed
+    assert!(db.set_ammo_effects(ammo("Lock Joint"), &[]).await.is_err());
+    db.set_ammo_effects(ammo("10mm AP"), &["Gain Piercing 1".into()]).await.unwrap();
+    assert_eq!(db.load_item_details().await.unwrap().ammo[&ammo("10mm AP")].effects, ["Gain Piercing 1"]);
+}

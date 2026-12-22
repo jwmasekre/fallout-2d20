@@ -13,27 +13,36 @@ pub enum MenuAction {
     Exit,
 }
 
-pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str) -> MenuAction {
-    let items: [(&str, Option<Screen>); 11] = [
-        ("new character", Some(Screen::NewCharacter)),
-        ("manage characters", Some(Screen::ManageCharacters)),
-        ("manage parties", Some(Screen::ManageParties)),
-        ("manage players", Some(Screen::ManagePlayers)),
-        ("manage campaign", Some(Screen::Campaign)),
-        ("npc codex", Some(Screen::Npcs)),
-        ("loot tables", Some(Screen::Loot)),
-        ("crafting", Some(Screen::Crafting)),
-        ("host a game", Some(Screen::Host)),
-        ("join a game", Some(Screen::Join)),
-        ("exit", None),
-    ];
+/// The front page.
+const MAIN: [(&str, Option<Screen>); 7] = [
+    ("new character", Some(Screen::NewCharacter)),
+    ("manage characters", Some(Screen::ManageCharacters)),
+    ("manage parties", Some(Screen::ManageParties)),
+    ("manage players", Some(Screen::ManagePlayers)),
+    ("gm tools", Some(Screen::GmTools)),
+    ("join a game", Some(Screen::Join)),
+    ("exit", None),
+];
+
+/// What the GM runs a game with (4.5.0).
+const GM: [(&str, Option<Screen>); 6] = [
+    ("manage campaign", Some(Screen::Campaign)),
+    ("npc codex", Some(Screen::Npcs)),
+    ("loot tables", Some(Screen::Loot)),
+    ("crafting", Some(Screen::Crafting)),
+    ("host a game", Some(Screen::Host)),
+    ("main menu", Some(Screen::MainMenu)),
+];
+
+pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str, gm: bool) -> MenuAction {
+    let items: &[(&str, Option<Screen>)] = if gm { &GM } else { &MAIN };
     let mut action = MenuAction::None;
     let room = ui.available_height();
     // scrolls when the window is too short for every button
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| ui.vertical_centered(|ui| {
-        ui.add_space(((room - px(ui, 700.0)) * 0.5).clamp(8.0, room * 0.10));
+        ui.add_space(((room - px(ui, 520.0)) * 0.5).clamp(8.0, room * 0.10));
         ui.label(egui::RichText::new("FALLOUT 2d20").heading().size(px(ui, 44.0)));
-        ui.label("character creator");
+        ui.label(if gm { "gm tools" } else { "character creator" });
         ui.add_space(px(ui, 28.0));
         for (i, (label, target)) in items.iter().enumerate() {
             let button = ui.add_sized(
