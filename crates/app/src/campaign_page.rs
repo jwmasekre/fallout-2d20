@@ -77,6 +77,7 @@ enum View {
     Settlements,
     Factions,
     Vehicles,
+    Travel,
 }
 
 /// One character in the party, with what its cards need.
@@ -123,6 +124,9 @@ pub struct CampaignPage {
     settlements: Option<crate::settlement_page::SettlementTab>,
     factions: Option<crate::faction_page::FactionTab>,
     garage: Option<crate::garage_page::GarageTab>,
+    travel: Option<crate::travel_page::TravelTab>,
+    /// The party plays with the optional thirst rules (6.3.0).
+    parched: bool,
     /// The party plays with specific junk (5.3.0).
     specific_junk: bool,
     /// Whose generic junk is being sorted out.
@@ -159,6 +163,8 @@ impl CampaignPage {
             factions: None,
             garage: None,
             specific_junk: false,
+            travel: None,
+            parched: false,
             sorting: None,
             encounters: None,
             extended: None,
@@ -230,10 +236,11 @@ impl CampaignPage {
                     records.push(db.load_character(&c.id).await?);
                 }
             }
-            Ok::<_, DbError>((ap, records, db.specific_junk(id).await?))
+            Ok::<_, DbError>((ap, records, db.specific_junk(id).await?, db.parched(id).await?))
         });
         match loaded {
-            Ok((ap, records, specific_junk)) => {
+            Ok((ap, records, specific_junk, parched)) => {
+                self.parched = parched;
                 self.specific_junk = specific_junk;
                 self.ap = ap;
                 self.members = records.into_iter().map(|r| self.member_of(r)).collect();
@@ -264,6 +271,35 @@ impl CampaignPage {
             (true, false) => format!("specific junk: {} still have to say what theirs is (on their sheets, or here)", who.join(", ")),
         };
         self.say(true, text);
+    }
+
+    /// What the travel page asks of this one.
+    fn grant(&mut self, runtime: &Runtime, db: &Db, party: &str, wish: Option<crate::travel_page::Wish>) {
+        use crate::travel_page::Wish;
+        match wish {
+            None => {}
+            Some(Wish::Places) => self.view = View::Places,
+            Some(Wish::Reread) => self.reread(runtime, db),
+            Some(Wish::Table(id)) => {
+                // whoever was changed on the way there
+                self.reread(runtime, db);
+                if self.tables.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                    self.tables = Some(crate::encounter_tables_page::TablesTab::new(party));
+                }
+                self.tables.as_mut().expect("just set").roll_on(runtime, db, &id, &self.members);
+                self.view = View::Tables;
+            }
+            Some(Wish::Parched(on)) => {
+                if let Err(e) = runtime.block_on(db.set_parched(party, on)) {
+                    return self.say(false, e.to_string());
+                }
+                // open sheets and joined players read it again
+                for m in &self.members {
+                    fallout_net::mark_changed(&m.record.id);
+                }
+                self.reread(runtime, db);
+            }
+        }
     }
 
     /// The members as they are now, with the same ones ticked.
@@ -529,6 +565,7 @@ impl CampaignPage {
                 (View::Encounters, "encounters", "combat: turn order, range, damage"),
                 (View::Tables, "random encounters", "roll on the books' encounter tables, or draw from the encounter deck"),
                 (View::Places, "scavenging", "places to search: loot, obstacles, hazards and who lives there"),
+                (View::Travel, "travel", "journeys, camps, hunger and thirst on the way, weather and terrain"),
                 (View::ExtendedTests, "extended tests", "long tasks worn down by skill tests (GM's toolkit)"),
                 (View::Stores, "storefronts", "stores with stock and prices"),
                 (View::Settlements, "settlements", "run a settlement day by day"),
@@ -543,6 +580,9 @@ impl CampaignPage {
                     // a fight and the vehicles tab change the same ones
                     if let Some(g) = &mut self.garage {
                         g.refresh();
+                    }
+                    if let Some(t) = &mut self.travel {
+                        t.refresh();
                     }
                     if let Some(e) = &mut self.encounters {
                         e.refresh(runtime, db);
@@ -587,6 +627,13 @@ impl CampaignPage {
                         self.garage = Some(crate::garage_page::GarageTab::new(&party));
                     }
                     self.garage.as_mut().expect("just set").show(ui, runtime, db, &self.members);
+                } else if self.view == View::Travel {
+                    if self.travel.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        self.travel = Some(crate::travel_page::TravelTab::new(&party));
+                    }
+                    let tab = self.travel.as_mut().expect("just set");
+                    let wish = tab.show(ui, runtime, db, &self.members, &self.names, self.parched);
+                    self.grant(runtime, db, &party, wish);
                 } else if self.view == View::Stores {
                     if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
                         let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();

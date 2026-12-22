@@ -109,7 +109,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 6.0.0 - ui cleanup: every button that goes back a page or closes a window has inverted colors
     * 6.1.0 - companions: the settler's guide's twelve, dogmeat's dog and its armor (docs/book-audit.md has the whole list)
     * 6.2.0 - gm helpers: quest and challenge xp beside the xp box, "after the fight" in an encounter (xp for the npcs, searching, butchering and salvaging the bodies), npcs that act as a group, traps and hazards with damage to roll
-    * 6.3.0 - on the road: journeys, camps, exposure, weather and terrain, the optional thirst rules
+    * 6.3.0 - on the road: manage campaign has a travel tab with journeys (three books' rules), camps, time and exposure (hunger, thirst, tiredness, heat and cold for the whole party), weather and terrain. the optional thirst rules are a switch there
     * 6.4.0 - gambling, mining, clinic services, ratings for places the party visits
 
 ## app flow

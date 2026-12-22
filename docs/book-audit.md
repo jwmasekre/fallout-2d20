@@ -14,11 +14,6 @@ The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adve
 
 | What | Where | Now |
 | --- | --- | --- |
-| **Journeys**: destination, navigator, pace, the navigation test, AP spends, getting lost | Toolkit 9, 15-17; Winter of Atom 29-34; Royal Flush 25-27 | only the complication tables. A vehicle trip counts miles and fuel, nothing else |
-| **Camps**: finding a site, level, materials, traits, visitors, leaving it standing, taking it down | Winter of Atom 35-37; Royal Flush 17-23 | only some of the visitor tables |
-| **Exposure**: how fast heat and cold cause Fatigue; the simpler tests at the end of a trip | Core 192; Winter of Atom 28; Royal Flush 43-44 | a number to raise by hand, no rules |
-| **Optional thirst**: three states and the dehydration table | Royal Flush 42-43 | the core rules only |
-| **Weather and terrain**: winter conditions and terrain, travel speed by terrain, forests to ruins, fires, quicksand, avalanches, sandstorms | Toolkit 9-14; Winter of Atom 27-28 | the desert conditions table only |
 | **Gambling**: stakes, risk, the test, winnings; blackjack, caravan, craps, roulette, poker | New Vegas 14-15; Royal Flush 44-47 | nothing |
 | **Mining**: the ore table and smelting | Wanderer's 94 | the materials exist; the ore doesn't |
 | **Settlement values** 0-5 for outlook, defenses and water, for places the party visits | Royal Flush 48 | reputation only |
@@ -26,14 +21,13 @@ The Starter Set's NPCs and rules are covered. Its two pages of loot tables (adve
 
 ## Missing data
 
-- **Camping items**, Royal Flush 21: tent, bedroll, portable stove, camouflage kit, drip purifier, critter traps, camping kit, critter meat.
-- **Camping visitors**, Royal Flush 22: its own d20 table. The app has Winter of Atom's.
 - **Legion Slave Ledger**, New Vegas 35.
 
 ## Done since
 
 - 6.1.0: the twelve companions (Settler's 64-75), Dogmeat's dog (Core 63), dog armor that a dog can wear, and the Grappling Gun's Long barrel (Winter of Atom 98), which now removes Inaccurate.
 - 6.2.0: quest and challenge XP (Core 329), what beaten NPCs leave behind (Core 335), grouped NPCs (Core 335, Winter of Atom 46), and traps and hazards (Core 39, Settler's 189, Winter of Atom 28). Traps built with Home Defense are described, not a recipe in crafting.
+- 6.3.0: journeys (Toolkit 15, Winter of Atom 29, Royal Flush 25), camps (Winter of Atom 35, Royal Flush 17) with their gear and desert visitors, exposure (Core 192, Winter of Atom 28, Royal Flush 43), the optional thirst rules (Royal Flush 42), and weather and terrain (Core 38, Toolkit 9, Winter of Atom 27, Royal Flush 24).
 
 ## Left out on purpose
 

@@ -630,3 +630,8 @@ what you see.
 - `aftermath.rs` (part of the encounter tracker): "after the fight" takes the place of damage and turn on the right. It holds the XP, the bodies and the finds. `leavings.rs` (part of the loot page) fills the finds and uses the loot page's own list to hand them out. The ignored test `every_body_can_be_searched` prints which inventory lines stay plain text (`SHOW=1` prints everything).
 - A group's turn goes on as long as one of its members stands, even when the one it's listed under is down (`first_in`, `standing`).
 - `hazards_page::HazardList` is shown in GM tools and under DAMAGE, where a roll fills in the damage, type and piercing.
+
+## On the road (6.3.0): `travel_page.rs`
+- A campaign tab with four views. It never changes the campaign page itself: `show` returns a `Wish` (roll on an encounter table, go to scavenging, read the characters again, switch the thirst rules) and `CampaignPage::grant` does it.
+- Time and exposure shows what will happen before it does. Dehydration needs dice, so `Hours::seed` makes the preview and the real thing roll the same.
+- `TablesTab::roll_on` opens a table and rolls on it for another page.

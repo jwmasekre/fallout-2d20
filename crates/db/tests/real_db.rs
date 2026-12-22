@@ -1686,7 +1686,19 @@ async fn encounter_tables_are_whole() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let tables = db.encounter_tables().await.unwrap();
-    assert_eq!(tables.len(), 19);
+    assert_eq!(tables.len(), 20);
+    // the ones the travel page rolls on
+    use fallout_core::{camp, journey::Method};
+    let camps = [camp::Style::Winter, camp::Style::Mojave].map(|s| camp::Camp::new("", s).visitors());
+    for id in Method::ALL.iter().flat_map(|m| m.trouble().into_iter().chain([m.encounters()])).chain(camps).chain(["rf_camp"]) {
+        assert!(tables.iter().any(|t| t.id == id), "{id}");
+    }
+    // the gear that brings a camp its traits
+    let names = db.load_item_names().await.unwrap();
+    for t in camp::TRAITS.iter().filter(|t| !t.item.is_empty()) {
+        assert!(names.gear.values().any(|n| n == t.item), "{}", t.item);
+    }
+    assert!(["Critter Meat", "Purified Water"].iter().all(|i| names.consumables.values().any(|n| n == i)));
     let npcs = db.list_npcs().await.unwrap();
     let mut rng = fallout_core::Rng::new(11);
     for t in &tables {

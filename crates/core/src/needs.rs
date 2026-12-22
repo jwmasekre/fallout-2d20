@@ -6,6 +6,8 @@
 //! sources of Fatigue. Each track keeps the Fatigue it caused; exposure is
 //! only a Fatigue count. The character's Fatigue is the sum.
 
+use crate::Rng;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Need {
     Hunger,
@@ -100,6 +102,72 @@ pub struct Needs {
     /// Fatigue from hunger, thirst, sleep
     pub fatigue: [i64; 3],
     pub exposure: i64,
+    /// The party uses the optional thirst rules (6.3.0, Royal Flush p. 42):
+    /// three states, each a step down every four hours. Kept with the party.
+    pub parched: bool,
+    /// What dehydration does to them under those rules: a bit for each row
+    /// of `DEHYDRATION`.
+    pub symptoms: u16,
+}
+
+/// The dehydration table (Royal Flush p. 43): two results of a d20 each.
+pub const DEHYDRATION: [(&str, &str); 10] = [
+    ("Dry mouth", "+1 difficulty on Speech tests; eating takes END + Survival, difficulty 1, or the food does nothing"),
+    ("Can't sweat", "Fatigue from heat is doubled"),
+    ("Extreme thirst", "on first coming to water: INT + Survival, difficulty 2, or drink all they can of it, safe or not"),
+    ("Dizziness", "+1 difficulty on AGI tests; Sprint: 1 CD, and on an Effect they fall prone instead"),
+    ("Swollen feet", "every two hours of heavy travel on foot: END + Athletics, difficulty 1, or 1 Fatigue"),
+    ("Weakness", "+1 difficulty on STR tests; -50 carry weight"),
+    ("Confusion", "+1 difficulty on INT tests; Interact is a major action"),
+    ("Headache", "+1 difficulty on PER tests; Initiative is 2 lower"),
+    ("Racing heart", "+1 difficulty on END tests; 1 Fatigue after every fight"),
+    ("Fainting", "on gaining Fatigue: END + Survival, difficulty their Fatigue (5 at most), or fall unconscious for that many rounds"),
+];
+
+/// How hot or cold it is, for hunger and thirst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Climate {
+    #[default]
+    Mild,
+    Cold,
+    SevereCold,
+    Hot,
+    SevereHeat,
+}
+
+impl Climate {
+    pub const ALL: [Climate; 5] = [Climate::Mild, Climate::Cold, Climate::SevereCold, Climate::Hot, Climate::SevereHeat];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Climate::Mild => "mild",
+            Climate::Cold => "cold (below 40 F)",
+            Climate::SevereCold => "severe cold (below 0 F)",
+            Climate::Hot => "hot (above 90 F)",
+            Climate::SevereHeat => "severe heat (above 110 F)",
+        }
+    }
+
+    pub fn is_cold(self) -> bool {
+        matches!(self, Climate::Cold | Climate::SevereCold)
+    }
+
+    pub fn is_hot(self) -> bool {
+        matches!(self, Climate::Hot | Climate::SevereHeat)
+    }
+
+    /// Fatigue from being out in it with no protection (core rulebook
+    /// p. 192): 1 each time as many hours pass as they have Survival ranks
+    /// (at least one), or 10 minutes per rank when it's severe.
+    pub fn fatigue(self, survival: i64, minutes: i64) -> i64 {
+        let ranks = survival.max(1);
+        match self {
+            Climate::Mild => 0,
+            Climate::Cold | Climate::Hot => minutes / (ranks * 60),
+            Climate::SevereCold | Climate::SevereHeat => minutes / (ranks * 10),
+        }
+    }
 }
 
 impl Default for Needs {
@@ -108,6 +176,8 @@ impl Default for Needs {
             states: [Need::Hunger.default_state(), Need::Thirst.default_state(), Need::Sleep.default_state()],
             fatigue: [0; 3],
             exposure: 0,
+            parched: false,
+            symptoms: 0,
         }
     }
 }
@@ -131,11 +201,140 @@ impl Needs {
     /// removes Fatigue (that takes rest).
     pub fn step(&mut self, need: Need, delta: i64) {
         let i = need.index();
+        if need == Need::Thirst && self.parched {
+            let to = (self.states[i] + delta.signum()).clamp(1, 3);
+            // dehydrated and still going without: it all happens again
+            if delta > 0 && to >= 2 {
+                self.fatigue[i] += 1;
+            }
+            if to < 3 {
+                self.symptoms = 0;
+            }
+            self.states[i] = to;
+            return;
+        }
         let to = need.clamp(self.states[i] + delta.signum());
         if to > self.states[i] && need.step_gains_fatigue(to) {
             self.fatigue[i] += 1;
         }
         self.states[i] = to;
+    }
+
+    /// The best state a track can be in: with the optional rules nobody is
+    /// quenched.
+    pub fn best(&self, need: Need) -> i64 {
+        i64::from(need == Need::Thirst && self.parched)
+    }
+
+    /// Whether it can get worse: under the optional rules dehydration keeps
+    /// adding to itself.
+    pub fn can_worsen(&self, need: Need) -> bool {
+        self.state(need) < need.worst() || (need == Need::Thirst && self.parched)
+    }
+
+    /// What happens in the state a track is in.
+    pub fn rule(&self, need: Need) -> &'static str {
+        match (need, self.parched, self.state(need)) {
+            (Need::Thirst, true, 0 | 1) => "1 AP when they become hydrated; after four hours, thirsty",
+            (Need::Thirst, true, 2) => "1 Fatigue on becoming thirsty; after four hours, dehydrated",
+            (Need::Thirst, true, _) => "1 Fatigue and a roll on the dehydration table, and again every four hours; no Fatigue goes away",
+            (_, _, state) => need.state_rule(state),
+        }
+    }
+
+    /// Going a step worse into dehydration (or staying there) rolls on the
+    /// dehydration table.
+    pub fn rolls_symptom(&self, need: Need, delta: i64) -> bool {
+        need == Need::Thirst && self.parched && delta > 0 && self.state(need) >= 2
+    }
+
+    /// One more symptom they don't have yet; `None` when they have them all,
+    /// which drops them to 0 HP.
+    pub fn add_symptom(&mut self, rng: &mut Rng) -> Option<usize> {
+        let left: Vec<usize> = (0..DEHYDRATION.len()).filter(|k| self.symptoms & (1 << k) == 0).collect();
+        let k = *left.get(rng.below(left.len().max(1) as u32) as usize)?;
+        self.symptoms |= 1 << k;
+        Some(k)
+    }
+
+    /// A step worse or better, with the dehydration roll it may need.
+    pub fn go(&mut self, need: Need, delta: i64, rng: &mut Rng) {
+        let rolls = self.rolls_symptom(need, delta);
+        self.step(need, delta);
+        if rolls {
+            self.add_symptom(rng);
+        }
+    }
+
+    pub fn symptom_list(&self) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+        let bits = self.symptoms;
+        DEHYDRATION.iter().enumerate().filter(move |(k, _)| bits & (1 << k) != 0).map(|(_, s)| s)
+    }
+
+    /// How long until the next step down, in minutes, and whether the last
+    /// state goes on costing Fatigue.
+    fn lasts(&self, need: Need, climate: Climate, asleep: bool) -> i64 {
+        let state = self.state(need) as usize;
+        let hours: i64 = match need {
+            Need::Hunger => [1, 4, 8, 16, 24][state.min(4)],
+            Need::Thirst if self.parched => 4,
+            Need::Thirst => [1, 2, 4, 8][state.min(3)],
+            Need::Sleep => [8, 8, 8, 8, 4][state.min(4)],
+        };
+        let mut minutes = hours * 60;
+        if (need == Need::Hunger && climate.is_cold()) || (need == Need::Thirst && climate.is_hot()) {
+            minutes /= 2;
+        }
+        if need == Need::Thirst && self.parched && asleep {
+            minutes *= 2;
+        }
+        minutes
+    }
+
+    /// Time goes by. The meals or drinks had on the way are spread over it,
+    /// each a step better. Each track starts at the beginning of its state.
+    fn wear(&mut self, need: Need, minutes: i64, helped: u32, climate: Climate, asleep: bool, rng: &mut Rng) {
+        let parts = i64::from(helped) + 1;
+        let mut since = 0;
+        for k in 0..parts {
+            since += minutes * (k + 1) / parts - minutes * k / parts;
+            loop {
+                let lasts = self.lasts(need, climate, asleep);
+                if since < lasts {
+                    break;
+                }
+                since -= lasts;
+                if self.state(need) == need.worst() && !(need == Need::Thirst && self.parched) {
+                    self.fatigue[need.index()] += 1;
+                } else {
+                    self.go(need, 1, rng);
+                }
+            }
+            if k + 1 < parts {
+                self.go(need, -1, rng);
+                since = 0;
+            }
+        }
+    }
+
+    /// Hours on the road or in camp: hunger and thirst go on, and so does
+    /// tiredness while awake. `slept` is for afterwards, with `sleep`.
+    pub fn pass(&mut self, minutes: i64, meals: u32, drinks: u32, climate: Climate, asleep: bool, rng: &mut Rng) {
+        self.wear(Need::Hunger, minutes, meals, climate, asleep, rng);
+        self.wear(Need::Thirst, minutes, drinks, climate, asleep, rng);
+        if !asleep {
+            self.wear(Need::Sleep, minutes, 0, climate, asleep, rng);
+        }
+    }
+
+    /// Switches between the core and the optional thirst rules.
+    pub fn use_parched(&mut self, on: bool) {
+        self.parched = on;
+        if on {
+            self.states[1] = self.states[1].max(1);
+        } else {
+            self.symptoms = 0;
+        }
     }
 
     /// Fatigue from one track up or down (never below 0).
@@ -199,6 +398,9 @@ pub fn condition_mods(needs: &Needs, effects: &[&str]) -> ConditionMods {
     let mut out = ConditionMods::default();
     if needs.state(Need::Sleep) == 0 {
         out.max_health += 2;
+    }
+    if needs.parched && needs.symptom_list().any(|(n, _)| *n == "Weakness") {
+        out.carry_weight -= 50;
     }
     for text in effects {
         for part in text.split([';', '.', ',']) {
@@ -290,7 +492,7 @@ mod tests {
         assert_eq!(n.total_fatigue(), 1);
 
         // sleeping while starving clears sleep's Fatigue only
-        let mut n = Needs { states: [4, 1, 3], fatigue: [1, 0, 1], exposure: 0 };
+        let mut n = Needs { states: [4, 1, 3], fatigue: [1, 0, 1], ..Default::default() };
         n.sleep(false);
         assert_eq!(n.states, [4, 1, 1]);
         assert_eq!(n.total_fatigue(), 1);
@@ -318,5 +520,54 @@ mod tests {
             ],
         );
         assert_eq!(m, ConditionMods { max_health: 2, carry_weight: 0, fatigue: 1 });
+    }
+
+    #[test]
+    fn hours_go_by() {
+        let mut rng = Rng::new(5);
+        // 4 h sated, 8 h peckish, 16 h hungry; thirst 2 + 4 + 8 h
+        let mut n = Needs::default();
+        n.pass(13 * 60, 0, 0, Climate::Mild, false, &mut rng);
+        assert_eq!(n.states, [3, 3, 2]);
+        assert_eq!(n.fatigue, [0, 1, 0]);
+        // cold makes them hungry twice as fast, heat thirsty
+        let mut n = Needs::default();
+        n.pass(6 * 60, 0, 0, Climate::Cold, false, &mut rng);
+        assert_eq!(n.state(Need::Hunger), 3);
+        let mut n = Needs::default();
+        n.pass(3 * 60, 0, 0, Climate::Hot, false, &mut rng);
+        assert_eq!((n.state(Need::Thirst), n.fatigue_from(Need::Thirst)), (3, 1));
+        // a drink every two hours keeps thirst away
+        let mut n = Needs::default();
+        n.pass(8 * 60, 1, 4, Climate::Mild, false, &mut rng);
+        assert!(n.state(Need::Thirst) <= 2 && n.fatigue_from(Need::Thirst) == 0);
+        // asleep, nobody gets tired
+        n.pass(8 * 60, 0, 0, Climate::Mild, true, &mut rng);
+        assert_eq!(n.state(Need::Sleep), 2);
+        assert_eq!([Climate::Cold.fatigue(3, 420), Climate::SevereHeat.fatigue(0, 35), Climate::Mild.fatigue(1, 999)], [2, 3, 0]);
+    }
+
+    #[test]
+    fn the_optional_thirst_rules() {
+        let mut rng = Rng::new(9);
+        let mut n = Needs::default();
+        n.use_parched(true);
+        n.pass(8 * 60, 0, 0, Climate::Mild, false, &mut rng);
+        assert_eq!((n.state(Need::Thirst), n.fatigue_from(Need::Thirst), n.symptoms.count_ones()), (3, 2, 1));
+        // it keeps happening
+        n.go(Need::Thirst, 1, &mut rng);
+        assert_eq!((n.state(Need::Thirst), n.fatigue_from(Need::Thirst), n.symptoms.count_ones()), (3, 3, 2));
+        n.symptoms = 1 << 5;
+        assert_eq!(condition_mods(&n, &[]).carry_weight, -50);
+        n.go(Need::Thirst, -1, &mut rng);
+        assert_eq!((n.state(Need::Thirst), n.symptoms), (2, 0));
+        n.go(Need::Thirst, -1, &mut rng);
+        n.go(Need::Thirst, -1, &mut rng);
+        assert_eq!(n.state(Need::Thirst), 1, "nobody is quenched");
+        // a night's sleep: thirsty, not dehydrated
+        n.pass(8 * 60, 0, 0, Climate::Mild, true, &mut rng);
+        assert_eq!(n.state(Need::Thirst), 2);
+        n.symptoms = 0x3ff;
+        assert_eq!(n.add_symptom(&mut rng), None);
     }
 }

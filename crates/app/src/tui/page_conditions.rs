@@ -77,7 +77,7 @@ fn fatigue_rows(out: &mut Vec<Item<Act>>, view: &ConditionsView, width: usize) {
     for need in Need::ALL {
         let state = needs.state(need);
         let name = need.states()[state as usize];
-        let rule = need.state_rule(state);
+        let rule = needs.rule(need);
         let style = if need.is_source(state) { ui::warn() } else { ui::base() };
         out.push(
             Item::act(
@@ -99,6 +99,9 @@ fn fatigue_rows(out: &mut Vec<Item<Act>>, view: &ConditionsView, width: usize) {
                     .detail("left / right: one less / more"),
             );
         }
+    }
+    for (name, effect) in needs.symptom_list() {
+        out.extend(ui::para(&format!("{name}: {effect}"), width, 2, ui::warn()));
     }
     out.push(
         Item::act(
@@ -206,13 +209,12 @@ pub fn act(view: &ConditionsView, window: &mut ConditionsWindow, act: Act, key: 
                 return Out::None;
             };
             let state = needs.state(need);
-            let worst = need.states().len() as i64 - 1;
             // right is better (food, drink, rest), so a lower state
-            if (d > 0 && state == 0) || (d < 0 && state >= worst) {
+            if (d > 0 && state <= needs.best(need)) || (d < 0 && !needs.can_worsen(need)) {
                 return Out::None;
             }
             let mut next = needs;
-            next.step(need, -d);
+            next.go(need, -d, &mut fallout_core::Rng::from_time());
             Out::Do(ConditionAction::SetNeeds(next))
         }
         Act::Fatigue(need) => {

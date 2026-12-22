@@ -319,3 +319,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## After the fight (6.2.0): migration 0070
 - `combat_combatants.grouped`: acts as one with the combatant it `follows`. Without it, following still means a companion or a vehicle on its leader's turn. `group_of` lists a group, its leader first. `remove_combatant` puts the next member in charge when the leader is taken out of the fight.
 - `searched` and `rewarded`: the body has been searched, the XP given out. `combat_encounters.haul` keeps the finds as json, the same shape as a scavenging place's.
+
+## On the road (6.3.0): migration 0071
+- `travels`: journeys and camps as json, by `kind`. `Db::travels::<Journey>` and `::<Camp>`.
+- `parties.parched` (the optional thirst rules; joined players get it with the party's status) and `characters.dehydration` (a bit for each symptom).
+- Royal Flush's camping gear (p. 21), Critter Meat, and the desert camp visitors table (p. 22).

@@ -89,6 +89,12 @@ NPC can act as a group. "for..." beside the xp box gives the XP of a quest or a
 challenge at the party's level, and "traps and hazards" (gm tools, or an
 encounter's damage) lists the books' traps with their damage to roll.
 
+**Travel** (manage campaign): journeys by the rules of the GM's Toolkit, Winter
+of Atom or Royal Flush, on foot or in one of the party's vehicles; camps with
+their traits and visitors; what the hours do to everyone's hunger, thirst, sleep
+and Fatigue, in any weather; and weather and terrain to look up. The optional
+thirst rules are switched on there.
+
 **Random encounters** (manage campaign): the books' encounter tables, and
 Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
 pick a result, settle who turns up and how many with the difficulty in view,

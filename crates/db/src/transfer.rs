@@ -102,6 +102,7 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "injuries": r.injuries,
             "needs": [r.needs.states[0], r.needs.states[1], r.needs.states[2], r.needs.exposure],
             "fatigue": r.needs.fatigue,
+            "dehydration": r.needs.symptoms,
         }
     });
     serde_json::to_string_pretty(&doc).unwrap_or_default()
@@ -331,6 +332,7 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     if c.get("fatigue").is_some() {
         r.needs.fatigue = fixed::<3>(c, "fatigue")?;
     }
+    r.needs.symptoms = c.get("dehydration").and_then(Value::as_u64).unwrap_or(0).min(0x3ff) as u16;
 
     let mut parts = doc
         .get("app_version")
@@ -388,7 +390,7 @@ mod tests {
         r.luck_points = 4;
         r.current_health = 11;
         r.injuries[3] = 1;
-        r.needs = fallout_core::Needs { states: [0, 1, 4], fatigue: [0, 0, 2], exposure: 1 };
+        r.needs = fallout_core::Needs { states: [0, 1, 4], fatigue: [0, 0, 2], exposure: 1, symptoms: 5, ..Default::default() };
         r
     }
 

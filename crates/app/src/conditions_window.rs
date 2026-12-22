@@ -109,11 +109,10 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
             ui.label(need.name());
             ui.horizontal(|ui| {
                 let name = need.states()[state as usize];
-                let worst = need.states().len() as i64 - 1;
                 // "+" is food, drink or rest (a better state), "-" is worse
-                if let Some(d) = stepper(ui, &format!("{name:<11}"), state < worst, state > 0) {
+                if let Some(d) = stepper(ui, &format!("{name:<11}"), needs.can_worsen(need), state > needs.best(need)) {
                     let mut next = needs;
-                    next.step(need, -d);
+                    next.go(need, -d, &mut Rng::from_time());
                     *action = Some(ConditionAction::SetNeeds(next));
                 }
             });
@@ -129,7 +128,7 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
                     ui.label(egui::RichText::new(" -").weak());
                 }
             });
-            let rule = need.state_rule(state);
+            let rule = needs.rule(need);
             if need.is_source(state) {
                 ui.colored_label(egui::Color32::from_rgb(255, 190, 80), rule);
             } else {
@@ -156,6 +155,15 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
             ui.end_row();
         }
     });
+    for (name, effect) in needs.symptom_list() {
+        ui.colored_label(egui::Color32::from_rgb(255, 190, 80), format!("{name}: {effect}"));
+    }
+    if needs.parched {
+        ui.horizontal_wrapped(|ui| {
+            ui.weak("the optional thirst rules; dehydration again with every symptom already means 0 HP");
+            crate::books::page_link(ui, 7, 42);
+        });
+    }
     ui.add_space(px(ui, 6.0));
     ui.horizontal_wrapped(|ui| {
         let free = !needs.has_source() && needs.total_fatigue() > 0;

@@ -208,6 +208,8 @@ pub struct Status {
     pub vehicles: Vec<VehicleView>,
     /// The party plays with specific junk (5.3.0).
     pub specific_junk: bool,
+    /// The optional thirst rules (6.3.0).
+    pub parched: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

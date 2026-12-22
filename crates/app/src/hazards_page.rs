@@ -28,13 +28,18 @@ impl Default for HazardList {
 pub fn strike_text(h: &Hazard, s: &Strike) -> String {
     let mut text = format!("{} {} damage", s.damage, h.type_name());
     if !h.effects.is_empty() && s.effects > 0 {
-        let what = match h.effects {
-            "Piercing" => format!("ignores {} DR", s.piercing),
-            "Vicious" => "counted in".to_string(),
-            "Persistent" => format!("again for {} round{}", s.effects, if s.effects == 1 { "" } else { "s" }),
-            "Blast" => "everyone in the zone".to_string(),
-            other => other.to_string(),
-        };
+        let what: Vec<String> = h
+            .effects
+            .split(", ")
+            .map(|e| match e {
+                "Piercing" => format!("ignores {} DR", s.piercing),
+                "Vicious" => "counted in".to_string(),
+                "Persistent" => format!("again for {} round{}", s.effects, if s.effects == 1 { "" } else { "s" }),
+                "Blast" => "everyone in the zone".to_string(),
+                other => other.to_string(),
+            })
+            .collect();
+        let what = what.join(", ");
         text.push_str(&format!(", {} Effect{}: {what}", s.effects, if s.effects == 1 { "" } else { "s" }));
     }
     text
@@ -57,7 +62,7 @@ impl HazardList {
             for sort in Sort::ALL.into_iter().filter(|s| self.sort.is_none_or(|x| x == *s)) {
                 let list: Vec<&'static Hazard> =
                     HAZARDS.iter().filter(|h| h.sort == sort && matches(&self.search, &[h.name, h.trigger, h.test, h.effects, h.type_name(), h.note, sort.label()])).collect();
-                let Some(first) = list.first() else { continue };
+                let Some(&first) = list.first() else { continue };
                 any = true;
                 ui.add_space(px(ui, 4.0));
                 ui.horizontal_wrapped(|ui| {
@@ -79,6 +84,10 @@ impl HazardList {
                         }
                         ui.strong(format!("{}:", h.name));
                         ui.label(h.summary());
+                        // the odd one from another page than its heading
+                        if (h.book, h.page) != (first.book, first.page) {
+                            page_link(ui, h.book, h.page);
+                        }
                         if let Some((_, s)) = self.last.as_ref().filter(|(n, _)| *n == h.name) {
                             ui.label(egui::RichText::new(strike_text(h, s)).strong().color(ui.visuals().hyperlink_color));
                         }

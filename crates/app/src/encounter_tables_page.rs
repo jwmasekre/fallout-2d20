@@ -159,6 +159,15 @@ impl TablesTab {
         self.loaded = false;
     }
 
+    /// Opens a table and rolls on it, for another page.
+    pub fn roll_on(&mut self, runtime: &Runtime, db: &Db, id: &str, members: &[Member]) {
+        self.load(runtime, db);
+        self.editor = None;
+        self.search.clear();
+        self.open = id.to_string();
+        self.answer(Ask::Roll(false), runtime, db, party_size(members));
+    }
+
     fn load(&mut self, runtime: &Runtime, db: &Db) {
         self.loaded = true;
         let read = runtime.block_on(async {

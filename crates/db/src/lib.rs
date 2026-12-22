@@ -35,6 +35,7 @@ mod party_npcs;
 mod robots;
 mod records;
 mod transfer;
+mod travels;
 mod repo;
 mod sync;
 mod vehicles;

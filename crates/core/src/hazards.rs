@@ -12,10 +12,12 @@ pub enum Sort {
     Object,
     Hazard,
     Winter,
+    /// What the ground and the weather can do (6.3.0).
+    Ground,
 }
 
 impl Sort {
-    pub const ALL: [Sort; 4] = [Sort::Trap, Sort::Object, Sort::Hazard, Sort::Winter];
+    pub const ALL: [Sort; 5] = [Sort::Trap, Sort::Object, Sort::Hazard, Sort::Winter, Sort::Ground];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -23,6 +25,7 @@ impl Sort {
             Sort::Object => "dangerous objects",
             Sort::Hazard => "hazards",
             Sort::Winter => "winter hazards",
+            Sort::Ground => "weather and terrain",
         }
     }
 }
@@ -52,14 +55,23 @@ pub struct Hazard {
 const SETTLERS: i64 = 3;
 const CORE: i64 = 1;
 const ATOM: i64 = 5;
+const ROYAL_FLUSH: i64 = 7;
 
 const fn h(sort: Sort, name: &'static str, trigger: &'static str, test: &'static str, damage: (i64, &'static str, &'static str), zone: bool, note: &'static str) -> Hazard {
     let (book, page) = match sort {
         Sort::Trap => (SETTLERS, 189),
         Sort::Winter => (ATOM, 28),
+        Sort::Ground => (crate::weather::TOOLKIT, 10),
         _ => (CORE, 39),
     };
     Hazard { sort, name, trigger, test, dice: damage.0, effects: damage.1, dtype: damage.2, zone, note, book, page }
+}
+
+/// The same from another book.
+const fn from(book: i64, page: i64, mut h: Hazard) -> Hazard {
+    h.book = book;
+    h.page = page;
+    h
 }
 
 const SPOT: &str = "spot: difficulty 2";
@@ -99,6 +111,19 @@ pub const HAZARDS: &[Hazard] = &[
     h(Sort::Winter, "Anti-rad dissembler", "", SPOT_PER, (4, "Vicious", "En"), false, "6 CD to anyone suffering from radiation"),
     h(Sort::Winter, "Chemical dispersal unit", "pressure plate", SPOT_PER, (4, "Persistent", "Poi"), false, ""),
     h(Sort::Winter, "Spike pit", "a false covering", DODGE, (4, "Vicious", "Ph"), false, ""),
+    h(Sort::Ground, "Forest fire", "", "", (3, "Persistent", "En"), true, "at the start of their turn; it spreads to a zone next to it each turn"),
+    h(Sort::Ground, "Smoke", "", "", (2, "", "Poi"), true, "at the start of their turn, next to a fire that has burned for a round"),
+    h(Sort::Ground, "Avalanche", "", "notice: PER + Survival, difficulty 2; out of the way: STR or AGI + Athletics, difficulty 1", (10, "Vicious", "Ph"), true, "and buried, on failing"),
+    h(Sort::Ground, "The edge of an avalanche", "", "", (4, "", "Ph"), true, "on passing, 2 CD less for each AP; STR + Athletics to get free, difficulty the Effects"),
+    h(Sort::Ground, "Sandstorm", "", "", (2, "Spread, Piercing", "Ph"), true, "at the start of each round without shelter"),
+    h(Sort::Ground, "Sliding down a slope", "falling prone on it", "", (3, "Stun", "Ph"), false, ""),
+    h(Sort::Ground, "Wading in a bog", "", "", (1, "", "Rad"), false, "to a leg, for each minute"),
+    h(Sort::Ground, "Swimming in bad water", "", "", (1, "Persistent", "Rad"), false, "for each full half hour, all rolled at the end"),
+    h(Sort::Ground, "Exploding car", "a complication or a blast", "AGI + Athletics, difficulty 2, for half", (8, "Radioactive", "En"), true, "a round later"),
+    from(ROYAL_FLUSH, 24, h(Sort::Ground, "Flash flood", "", "END + Survival, difficulty 2, when still prone", (3, "Breaking", "Ph"), false, "and swept 2 zones along")),
+    from(ROYAL_FLUSH, 24, h(Sort::Ground, "Rad-dust storm", "", "END + Survival, difficulty 3", (5, "Vicious, Persistent", "Rad"), true, "at the start of their turn, out in it")),
+    from(ATOM, 27, h(Sort::Ground, "Rad-izzard", "", "END + Survival, difficulty 1 to 3", (2, "Vicious", "Rad"), true, "and 1 Fatigue, at the start of their turn without shelter")),
+    from(CORE, 38, h(Sort::Ground, "Radstorm", "", "", (2, "", "Rad"), true, "at the start of each turn without shelter")),
 ];
 
 /// What makes a trap harder to spot (Settler's Guide p. 189).
@@ -134,9 +159,9 @@ impl Hazard {
     /// The damage of going off once. Vicious adds one for each Effect.
     pub fn roll(&self, rng: &mut Rng, dice: i64) -> Strike {
         let (total, effects) = roll_combat_dice_detail(rng, dice);
-        let vicious = if self.effects == "Vicious" { effects } else { 0 };
+        let vicious = if self.effects.contains("Vicious") { effects } else { 0 };
         // Piercing on its own ignores one point of DR per Effect
-        let piercing = if self.effects == "Piercing" { effects } else { 0 };
+        let piercing = if self.effects.contains("Piercing") { effects } else { 0 };
         Strike { damage: total + vicious, effects, piercing }
     }
 }

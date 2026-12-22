@@ -834,3 +834,10 @@ $ git pull --ff-only origin main
 $ git add -A
 $ git commit -m "docs: git history for 6.2.0"
 $ git push origin main
+
+## 2026-12-22: 6.3.0 on the road (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "6.3.0: on the road"
+$ git push origin main
+(brought to your folder with a bundle)

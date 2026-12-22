@@ -5,6 +5,7 @@
 //! what is allowed, what the numbers are, and what a screen should show.
 
 pub mod attribute;
+pub mod camp;
 pub mod choices;
 pub mod combat;
 pub mod companion;
@@ -19,10 +20,12 @@ pub mod trade;
 pub mod custom_tables;
 pub mod encounter_tables;
 pub mod equipment;
+pub mod exposure;
 pub mod facts;
 pub mod ids;
 pub mod inventory;
 pub mod hazards;
+pub mod journey;
 pub mod junk;
 pub mod leavings;
 pub mod recipe_junk;
@@ -48,6 +51,7 @@ pub mod special;
 pub mod text;
 pub mod vehicle;
 pub mod weapon_mods;
+pub mod weather;
 
 pub use attribute::{Attribute, Special};
 pub use consumables::{
@@ -60,7 +64,7 @@ pub use dice::{parse_quantity, roll_combat_dice, roll_d20s, roll_quantity, Quant
 pub use inventory::{Inventory, WeaponItem};
 pub use levelup::{droppable_perks, lowerable_skills, perks_owed, raisable_skills, takeable_perks};
 pub use mod_slots::{attached_in_slot, build_slots, carried_for_slot, closed_slots, weapon_added_by, CarriedMod, SlotOptions};
-pub use needs::{condition_mods, fatigue_hp_loss, ConditionMods, Need, Needs};
+pub use needs::{Climate, condition_mods, fatigue_hp_loss, ConditionMods, Need, Needs};
 pub use loot::{Found, LootRow, LootTable, LootTables, RollTable, Rolled};
 pub use derived::{derive, DamageResistance, DerivedStats};
 pub use equipment::{best_loadout, can_equip, loadout_of, ApparelKind, ApparelPiece, EquipBlock, Loadout, Resistance, can_wear_power_armor};

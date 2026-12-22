@@ -55,6 +55,7 @@ mod tui;
 mod garage_page;
 mod junk_ui;
 mod hazards_page;
+mod travel_page;
 mod vehicles_page;
 mod widgets;
 

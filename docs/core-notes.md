@@ -153,3 +153,9 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - `rewards`: XP for quests and challenges by level. The book prints 1640 for a major quest at level 11; every other row is double the minor one, so it's 2640 here.
 - `leavings` reads stat blocks: `line` for an inventory line ("10+5CD .38 Ammo", "Leather Leg x2", "Wealth 2"), `yields` for a sentence ("This yields 2CD portions of angler meat with..."), and `exact`, `within`, `ammo` and `armor` to find the app's own item. `plain` holds the other names the books use for the same thing; add to it when something isn't recognized.
 - `hazards`: every trap, dangerous object, hazard and winter hazard in our own words with the page. `roll` counts Vicious into the damage and Piercing as DR ignored. Meant for the journeys of 6.3.0 too.
+
+## On the road (6.3.0): `journey.rs`, `camp.rs`, `exposure.rs`, `weather.rs`, `needs.rs`
+- `journey`: three ways to travel, each from its own book. The Toolkit has a test for each day (hours from the ground and the slowest AGI, Fatigue past END + 2 hours); Winter of Atom and Royal Flush have one test for the whole way. `resolve` moves a journey on and says how long it took.
+- `camp`: the levels cost the same in both books. The tests, failing, visitors and what's recovered depend on `Style`. A failed Royal Flush camp only gives back a level 1 camp's materials.
+- `Needs::pass` lets hours go by on every track, from the beginning of the state each is in. Meals and drinks are spread over the hours, one step each. `Climate::fatigue` reads the core rule as 1 Fatigue each time that many hours pass, not just once; no ranks in Survival count as one.
+- The optional thirst rules are `Needs::parched` (read from the party) and `symptoms` (kept with the character). Use `go` rather than `step`, so dehydration rolls its symptom. Weakness takes 50 off carry weight; the other symptoms are shown as text.

@@ -23,12 +23,12 @@ const CHILD_TABLES: [&str; 21] = [
     "character_carried_weapon_mods", "character_carried_apparel_mods", "character_addictions", "character_diseases",
     "character_recipes", "character_materials",
 ];
-const NEED_COLUMNS: [&str; 7] =
-    ["hunger", "thirst", "sleep", "exposure", "hunger_fatigue", "thirst_fatigue", "sleep_fatigue"];
+const NEED_COLUMNS: [&str; 8] =
+    ["hunger", "thirst", "sleep", "exposure", "hunger_fatigue", "thirst_fatigue", "sleep_fatigue", "dehydration"];
 
 /// The needs in `NEED_COLUMNS` order.
-fn need_values(n: &fallout_core::Needs) -> [i64; 7] {
-    [n.states[0], n.states[1], n.states[2], n.exposure, n.fatigue[0], n.fatigue[1], n.fatigue[2]]
+fn need_values(n: &fallout_core::Needs) -> [i64; 8] {
+    [n.states[0], n.states[1], n.states[2], n.exposure, n.fatigue[0], n.fatigue[1], n.fatigue[2], i64::from(n.symptoms)]
 }
 
 /// One line of the manage characters list.
@@ -128,6 +128,7 @@ impl Db {
             record.needs.fatigue[slot] = int(&row, column)?.max(0);
         }
         record.needs.exposure = int(&row, "exposure")?.max(0);
+        record.needs.symptoms = int(&row, "dehydration")?.clamp(0, 0x3ff) as u16;
         record.version = (int(&row, "version_maj")?, int(&row, "version_min")?, int(&row, "version_pat")?);
         record.prerelease = match row.try_get::<Option<String>, _>("prerelease")? {
             Some(label) if !label.is_empty() => Some((label, int(&row, "prerelease_ver")?)),
@@ -395,6 +396,8 @@ impl Db {
         record.materials = Self::materials_in(&mut tx, id).await?;
         tx.commit().await?;
         record.specific_junk = self.specific_junk(&record.party_id).await?;
+        let parched = self.parched(&record.party_id).await?;
+        record.needs.use_parched(parched);
         Ok(record)
     }
 
