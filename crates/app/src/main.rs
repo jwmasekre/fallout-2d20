@@ -52,6 +52,7 @@ mod theme;
 mod topbar;
 mod trade_ui;
 mod tui;
+mod vehicles_page;
 mod widgets;
 
 use eframe::egui;

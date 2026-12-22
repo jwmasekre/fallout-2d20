@@ -772,3 +772,10 @@ $ git add -A
 $ git commit -m "4.5.5: pulse rounds against robots and power armor"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-22: 5.1.0 vehicles (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "5.1.0: vehicles"
+$ git push origin main
+(brought to your folder with a bundle)

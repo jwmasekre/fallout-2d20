@@ -597,3 +597,9 @@ what you see.
 ## Characters and npcs (4.5.3)
 - `convert.rs`. Character to npc: a Major character with the sheet's own numbers (perks and worn apparel counted), so the builder opens with limits off. The player's notes aren't copied.
 - Npc to character: `Creation::from_npc` keeps the draft while creating and fills a page when it's built. An unfinished one opened again later is an ordinary character. Abilities, inventory and description go in the notes on accepting.
+
+## Vehicles (5.1.0)
+- `vehicles_page.rs`: list, stat block (`block_ui`, also used in encounters) and builder. `vehicle_fight.rs` is a child module of `encounter_page.rs`, so it can use the tracker's private parts.
+- A vehicle `follows` its pilot (or whoever the pilot follows) in the turn order and never has a turn itself. Everyone aboard shares its zone (`move_to`), and `Tracker::range` measures from the vehicle.
+- Damage to people is never applied on its own: it goes in `pending`, and "use" fills in the damage form.
+- `a_chase` (ignored, needs FALLOUT_DB) runs the tracker without a window.

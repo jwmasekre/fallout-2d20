@@ -86,7 +86,7 @@ fn find(id: &str, notes: &Notes) -> Option<Shown> {
             short: r.short.to_string(),
             text: r.text.to_string(),
             source: r.reference(),
-            page: r.page,
+            page: if r.book() == crate::books::CORE { r.page } else { 0 },
             house: notes.house.iter().filter(|h| h.about.as_deref() == Some(id)).cloned().collect(),
         });
     }

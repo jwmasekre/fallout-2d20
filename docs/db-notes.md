@@ -292,3 +292,8 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `ammo.effects` for the Custom kinds, only where nothing was written yet. "Unreliable 2" is junk ammo's doubled Unreliable. "Against <who>: <mod effect>" changes damage or type for those targets only (pulse rounds, reworded in 0064): `fallout_core::against` reads it and the weapons table marks the number with an asterisk.
 - `ammo_variants.effects`: what the pair changes on top of the variant's own (.38 in a .357). `ItemDetails::ammo_effects(usual, ammo)` gives both.
 - `.45-70 Gov't` has none: it is the older custom .45-70, now a variant of the New Vegas one. Costs and rarities were left as they are.
+
+## Vehicles (5.1.0): migration 0065, `vehicles.rs`
+- `vehicles.data` is `fallout_core::vehicle::Vehicle` as json; sourcebook 2 is the player's own, and the only kind `save_vehicle` and `delete_vehicle` touch.
+- `combat_combatants.kind` can be `vehicle`; its `vehicle` column is `Driven` as json (the fight's own copy).
+- The Wanderer's Guide has no maximum fuel: 8, or 10 for aircraft, as in Royal Flush. Its APC says Enclosed under cover and Exposed under qualities (Enclosed here); its Vertibird has Exposed as cover, so it's in the qualities too.

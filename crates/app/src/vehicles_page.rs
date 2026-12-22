@@ -1,0 +1,540 @@
+//! Vehicles (5.1.0), under gm tools: the books' and the player's own, with
+//! a stat block laid out like the book's, and a builder for new ones.
+
+use eframe::egui;
+use fallout_core::combat::RangeBand;
+use fallout_core::rules::about_vehicle_quality;
+use fallout_core::vehicle::{miles_per_fuel, Driven, Mounted, Part, Place, Vehicle, QUALITIES};
+use fallout_db::{damage_type_name, Db, VehicleRecord};
+use tokio::runtime::Runtime;
+
+use crate::books;
+use crate::hints::{hint, trait_list};
+use crate::npc_page::stat_table;
+use crate::scale::px;
+use crate::widgets::{cell, header, pad_center, text_width};
+
+const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
+const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
+
+/// The skills a mounted weapon can use.
+const SKILLS: [&str; 4] = ["Big Guns", "Small Guns", "Energy Weapons", "Explosives"];
+
+/// How one is doing in a fight, for its stat block.
+pub(crate) struct Doing<'a> {
+    pub health: i64,
+    pub injuries: &'a [String],
+    pub driven: &'a Driven,
+}
+
+/// "3 CD", "Enclosed", "none".
+pub(crate) fn cover_text(v: &Vehicle) -> String {
+    if v.has("Enclosed") {
+        "Enclosed".into()
+    } else if v.cover > 0 {
+        format!("{} CD", v.cover)
+    } else {
+        "none".into()
+    }
+}
+
+pub(crate) fn block_ui(ui: &mut egui::Ui, v: &Vehicle, book: &str, page: Option<(i64, i64)>, doing: Option<Doing>) {
+    ui.label(egui::RichText::new(v.name.to_uppercase()).heading().strong());
+    match page {
+        Some((book, page)) => books::page_link(ui, book, page),
+        None => {
+            ui.weak(book);
+        }
+    }
+    if !v.about.trim().is_empty() {
+        ui.add_space(px(ui, 4.0));
+        ui.label(v.about.as_str());
+    }
+    ui.add_space(px(ui, 8.0));
+    let (hp, speed, fuel) = match &doing {
+        Some(d) => (
+            format!("{}/{}", d.health, v.health),
+            format!("{} of {}", d.driven.speed(d.health, d.injuries), v.speed),
+            format!("{}/{}", d.driven.fuel, v.max_fuel),
+        ),
+        None => (v.health.to_string(), v.speed.to_string(), v.max_fuel.to_string()),
+    };
+    stat_table(ui, "veh_main", &["SCALE", "HP", "COVER", "IMPACT"], &[v.scale.to_string(), hp, cover_text(v), format!("{} CD", v.impact)]);
+    stat_table(ui, "veh_move", &["SPEED", "OVERLAND", "PASSENGERS", "FUEL"], &[speed, format!("{} mph", v.mph), v.passengers.to_string(), fuel]);
+    if !v.passengers_note.trim().is_empty() {
+        ui.label(egui::RichText::new(format!("passengers: {}", v.passengers_note.trim())).italics());
+    }
+    let miles = miles_per_fuel(v.scale);
+    let miles = if v.has("High-Quality Engine") { miles.1 } else { miles.0 };
+    let r = ui.weak(format!("{miles} miles on 1 fuel; injured by {} or more damage from a hit", v.critical_at()));
+    hint(r, &["v_fuel", "v_injury"]);
+    ui.add_space(px(ui, 6.0));
+
+    let rows = v.rows();
+    let name_w = text_width(rows.iter().map(|(_, _, p)| p.name.as_str()).chain(["LOCATION"]));
+    egui::Grid::new("veh_places").num_columns(5).striped(true).spacing([px(ui, 6.0), px(ui, 2.0)]).show(ui, |ui| {
+        // damage resistance, as the book calls it
+        for h in ["D20", "LOCATION", "PHYS.", "ENERGY"] {
+            let h = if h == "LOCATION" { format!("{h:<name_w$}") } else { h.to_string() };
+            let r = ui.label(header(ui, &h));
+            if h == "PHYS." || h == "ENERGY" {
+                r.on_hover_text("damage resistance");
+            }
+        }
+        ui.end_row();
+        for (low, high, p) in rows {
+            let hurt = doing.as_ref().is_some_and(|d| d.injuries.contains(&p.name));
+            let d20 = if low == high { low.to_string() } else { format!("{low}-{high}") };
+            ui.label(cell(&pad_center(&d20, 3)));
+            let name = ui.label(if hurt { egui::RichText::new(cell(&format!("{} (injured)", p.name))).color(WARN) } else { egui::RichText::new(cell(&p.name)) });
+            name.on_hover_text(format!("injured: {}", Part::of(&p.name).effect()));
+            ui.label(cell(&pad_center(&p.physical.to_string(), 5)));
+            ui.label(cell(&pad_center(&p.energy.to_string(), 6)));
+            ui.end_row();
+        }
+    });
+    ui.add_space(px(ui, 6.0));
+    ui.label(header(ui, "QUALITIES"));
+    if v.qualities.is_empty() {
+        ui.label("None");
+    }
+    for q in &v.qualities {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let r = ui.label(egui::RichText::new(q.as_str()).strong());
+            if let Some(rule) = about_vehicle_quality(q) {
+                hint(r, &[rule.key]);
+                ui.label(format!(": {}", rule.short));
+            }
+        });
+    }
+    if !v.weapons.is_empty() {
+        ui.add_space(px(ui, 6.0));
+        ui.label(header(ui, "WEAPONS"));
+        for (i, w) in v.weapons.iter().enumerate() {
+            let out = doing.as_ref().is_some_and(|d| d.driven.weapon_out(i, d.injuries));
+            weapon_ui(ui, w, out);
+        }
+    }
+    ui.add_space(px(ui, 12.0));
+}
+
+/// A mounted weapon in a few lines.
+pub(crate) fn weapon_ui(ui: &mut egui::Ui, w: &Mounted, out: bool) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(w.name.to_uppercase()).strong());
+        if out {
+            ui.colored_label(WARN, "out: injured");
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("{} CD {} damage, fire rate {}, range {}, {}", w.damage, damage_type_name(&w.dtype), w.rate, RangeBand::parse(&w.range).map(|b| b.name()).unwrap_or("-"), w.skill));
+    });
+    for (what, list, effect) in [("effects:", &w.effects, true), ("qualities:", &w.qualities, false)] {
+        if !list.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(what);
+                trait_list(ui, &list.join(", "), effect, false);
+            });
+        }
+    }
+    ui.add_space(px(ui, 3.0));
+}
+
+/// One being built, with its lists as text so commas can be typed.
+struct Editor {
+    record: VehicleRecord,
+    title: String,
+    cargo: i64,
+    /// effects / qualities of each weapon
+    text: Vec<[String; 2]>,
+    saved: Vehicle,
+    sure: bool,
+}
+
+fn split(text: &str) -> Vec<String> {
+    text.split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect()
+}
+
+impl Editor {
+    fn new(record: VehicleRecord, title: String) -> Editor {
+        Editor {
+            cargo: record.vehicle.cargo(),
+            text: record.vehicle.weapons.iter().map(|w| [w.effects.join(", "), w.qualities.join(", ")]).collect(),
+            saved: record.vehicle.clone(),
+            sure: false,
+            record,
+            title,
+        }
+    }
+
+    fn form_ui(&mut self, ui: &mut egui::Ui) {
+        let v = &mut self.record.vehicle;
+        ui.label(header(ui, "BASICS"));
+        egui::Grid::new("veh_basics").num_columns(2).spacing([px(ui, 10.0), px(ui, 4.0)]).show(ui, |ui| {
+            ui.label("name");
+            ui.add(egui::TextEdit::singleline(&mut v.name).id_salt("veh_name").desired_width(px(ui, 280.0)));
+            ui.end_row();
+            ui.label("about");
+            ui.add(egui::TextEdit::multiline(&mut v.about).id_salt("veh_about").desired_rows(2).desired_width(px(ui, 380.0)));
+            ui.end_row();
+            let mut number = |ui: &mut egui::Ui, label: &str, value: &mut i64, max: i64, after: &str, tip: &str| {
+                ui.label(label).on_hover_text(tip);
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(value).range(0..=max));
+                    ui.weak(after);
+                });
+                ui.end_row();
+            };
+            number(ui, "scale", &mut v.scale, 10, "0 is about a person's size; each more doubles it", "bigger is harder to injure, and harder to steer where size matters");
+            number(ui, "HP", &mut v.health, 999, "", "health points");
+            number(ui, "speed", &mut v.speed, 20, "zones a turn", "how far it goes at full speed in a fight");
+            number(ui, "overland", &mut v.mph, 999, "mph", "average speed on a journey");
+            number(ui, "passengers", &mut v.passengers, 999, "with the crew", "spaces for people; each can hold 200 lbs. of things instead");
+            number(ui, "cover", &mut v.cover, 20, "CD, for exposed passengers", "combat dice of cover");
+            number(ui, "impact", &mut v.impact, 30, "CD", "damage when it rams something");
+            number(ui, "fuel", &mut v.max_fuel, 99, "at most", "the books give 7 or 8, and 10 for aircraft");
+            ui.label("passengers note");
+            ui.add(egui::TextEdit::singleline(&mut v.passengers_note).id_salt("veh_pnote").hint_text("such as: +2 in power armor").desired_width(px(ui, 280.0)));
+            ui.end_row();
+        });
+
+        ui.add_space(px(ui, 6.0));
+        ui.label(header(ui, "QUALITIES"));
+        ui.horizontal_wrapped(|ui| {
+            for q in QUALITIES {
+                let mut on = v.has(q);
+                let rule = about_vehicle_quality(q);
+                let r = ui.checkbox(&mut on, q);
+                let changed = r.changed();
+                if let Some(rule) = rule {
+                    r.on_hover_text(format!("{}\n{}", rule.short, rule.text).trim().to_string());
+                }
+                if q == "Cargo" && on {
+                    ui.add(egui::DragValue::new(&mut self.cargo).range(0..=99999).suffix(" lbs."));
+                }
+                if changed || (q == "Cargo" && on) {
+                    v.qualities.retain(|x| fallout_core::rules::base_name(x) != q.to_lowercase());
+                    if on {
+                        v.qualities.push(if q == "Cargo" { format!("Cargo {}", self.cargo) } else { q.to_string() });
+                    }
+                    v.qualities.sort();
+                }
+            }
+        });
+
+        ui.add_space(px(ui, 6.0));
+        ui.label(header(ui, "HIT LOCATIONS"));
+        ui.weak("each goes from after the one before to its d20 number; the last is 20. The name says what an injury does: engine, weapon or gun, wheel, track, wing or rudder; anything else counts as the chassis");
+        let mut remove = None;
+        let mut low = 1;
+        let count = v.places.len();
+        egui::Grid::new("veh_edit_places").num_columns(5).spacing([px(ui, 8.0), px(ui, 3.0)]).show(ui, |ui| {
+            for h in ["LOCATION", "D20", "PHYS.", "ENERGY", ""] {
+                if h.is_empty() {
+                    ui.label("");
+                } else {
+                    ui.label(header(ui, h));
+                }
+            }
+            ui.end_row();
+            for (i, p) in v.places.iter_mut().enumerate() {
+                ui.add_sized([px(ui, 200.0), ui.spacing().interact_size.y], egui::TextEdit::singleline(&mut p.name).id_salt(("veh_place", i))).on_hover_text(Part::of(&p.name).effect());
+                ui.horizontal(|ui| {
+                    ui.label(if p.to < low { egui::RichText::new("none, to").color(WARN) } else { egui::RichText::new(format!("{low} to")) });
+                    ui.add(egui::DragValue::new(&mut p.to).range(1..=20));
+                });
+                low = p.to + 1;
+                ui.add(egui::DragValue::new(&mut p.physical).range(0..=99));
+                ui.add(egui::DragValue::new(&mut p.energy).range(0..=99));
+                if ui.add_enabled(count > 1, egui::Button::new("remove").small()).clicked() {
+                    remove = Some(i);
+                }
+                ui.end_row();
+            }
+        });
+        if let Some(i) = remove {
+            let gone = v.places.remove(i);
+            if let Some(last) = v.places.last_mut() {
+                last.to = 20;
+            }
+            for w in v.weapons.iter_mut().filter(|w| w.place.as_ref() == Some(&gone.name)) {
+                w.place = None;
+            }
+        }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(v.places.len() < 20, egui::Button::new("add a location")).clicked() {
+                let (physical, energy) = v.places.last().map(|p| (p.physical, p.energy)).unwrap_or((1, 1));
+                v.places.push(Place { name: String::new(), to: 20, physical, energy });
+            }
+            if ui.button("spread evenly").on_hover_text("share the d20 out over the locations").clicked() {
+                let n = v.places.len() as u32;
+                for (i, p) in v.places.iter_mut().enumerate() {
+                    p.to = (i as u32 + 1) * 20 / n;
+                }
+            }
+        });
+
+        ui.add_space(px(ui, 6.0));
+        ui.label(header(ui, "WEAPONS"));
+        let places: Vec<String> = v.places.iter().map(|p| p.name.clone()).filter(|n| !n.trim().is_empty()).collect();
+        let mut remove = None;
+        for (i, w) in v.weapons.iter_mut().enumerate() {
+            ui.group(|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut w.name).id_salt(("veh_w", i)).hint_text("name").desired_width(px(ui, 260.0)));
+                    if ui.small_button("remove").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("damage");
+                    ui.add(egui::DragValue::new(&mut w.damage).range(1..=40).suffix(" CD"));
+                    ui.label("fire rate");
+                    ui.add(egui::DragValue::new(&mut w.rate).range(0..=20));
+                });
+                ui.horizontal_wrapped(|ui| {
+                    let mut combo = |ui: &mut egui::Ui, id: &str, now: &mut String, list: &[(&str, &str)], width: f32| {
+                        let shown = list.iter().find(|(k, _)| k == now).map(|(_, n)| n.to_string()).unwrap_or_else(|| now.clone());
+                        egui::ComboBox::from_id_salt((id, i)).selected_text(shown).width(px(ui, width)).show_ui(ui, |ui| {
+                            for (k, n) in list {
+                                ui.selectable_value(now, k.to_string(), *n);
+                            }
+                        });
+                    };
+                    combo(ui, "veh_type", &mut w.dtype, &[("Ph", "Physical"), ("En", "Energy"), ("Ph/En", "Physical and Energy")], 90.0);
+                    combo(ui, "veh_range", &mut w.range, &[("C", "Close"), ("M", "Medium"), ("L", "Long"), ("X", "Extreme")], 80.0);
+                    combo(ui, "veh_skill", &mut w.skill, &SKILLS.map(|s| (s, s)), 110.0);
+                });
+                let text = &mut self.text[i];
+                for (k, (label, eg)) in [("effects", "Burst, Piercing 1"), ("qualities", "Gatling, Inaccurate")].iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(*label);
+                        ui.add(egui::TextEdit::singleline(&mut text[k]).id_salt(("veh_wt", i, k)).hint_text(format!("such as: {eg}")).desired_width(px(ui, 300.0)));
+                    });
+                }
+                w.effects = split(&text[0]);
+                w.qualities = split(&text[1]);
+                ui.horizontal(|ui| {
+                    ui.label("knocked out by an injury to");
+                    egui::ComboBox::from_id_salt(("veh_wplace", i)).selected_text(w.place.clone().unwrap_or_else(|| "nothing".into())).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut w.place, None, "nothing");
+                        for p in &places {
+                            ui.selectable_value(&mut w.place, Some(p.clone()), p.as_str());
+                        }
+                    });
+                });
+            });
+        }
+        if let Some(i) = remove {
+            v.weapons.remove(i);
+            self.text.remove(i);
+        }
+        if ui.button("add a weapon").clicked() {
+            v.weapons.push(Mounted { damage: 5, dtype: "Ph".into(), range: "M".into(), skill: "Big Guns".into(), ..Mounted::default() });
+            self.text.push(Default::default());
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct VehiclesPage {
+    loaded: bool,
+    list: Vec<VehicleRecord>,
+    search: String,
+    selected: Option<String>,
+    editor: Option<Editor>,
+    confirm_delete: bool,
+    message: Option<(bool, String)>,
+}
+
+impl VehiclesPage {
+    fn load(&mut self, runtime: &Runtime, db: &Db) {
+        self.loaded = true;
+        match runtime.block_on(db.vehicles()) {
+            Ok(list) => self.list = list,
+            Err(e) => self.message = Some((false, e.to_string())),
+        }
+    }
+
+    /// False to go back.
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> bool {
+        if !self.loaded {
+            self.load(runtime, db);
+        }
+        if self.editor.is_some() {
+            self.editor_ui(ui, runtime, db);
+            return true;
+        }
+        ui.heading("vehicles");
+        ui.add_space(px(ui, 4.0));
+        let picked = self.selected.as_ref().and_then(|id| self.list.iter().find(|v| &v.id == id)).cloned();
+        ui.horizontal_wrapped(|ui| {
+            ui.label("search");
+            ui.add(egui::TextEdit::singleline(&mut self.search).id_salt("veh_search").hint_text("name or quality").desired_width(px(ui, 200.0)));
+            if ui.button("new vehicle").clicked() {
+                self.edit(VehicleRecord::custom(Vehicle::blank()), "new vehicle".into());
+            }
+            let Some(v) = &picked else { return };
+            if ui.button("copy and edit").on_hover_text("one of your own, starting from this").clicked() {
+                let mut mine = VehicleRecord::custom(v.vehicle.clone());
+                if v.is_custom() {
+                    mine.vehicle.name.push_str(" (copy)");
+                }
+                self.edit(mine, format!("copy of {}", v.vehicle.name));
+            }
+            if v.is_custom() {
+                if ui.button("edit").clicked() {
+                    self.edit(v.clone(), format!("editing {}", v.vehicle.name));
+                }
+                if !self.confirm_delete {
+                    self.confirm_delete = ui.button("delete").clicked();
+                } else {
+                    ui.colored_label(WARN, format!("delete {}?", v.vehicle.name));
+                    if ui.button("yes, delete").clicked() {
+                        self.confirm_delete = false;
+                        self.selected = None;
+                        self.message = Some(match runtime.block_on(db.delete_vehicle(&v.id)) {
+                            Ok(()) => (true, format!("deleted {}", v.vehicle.name)),
+                            Err(e) => (false, e.to_string()),
+                        });
+                        self.load(runtime, db);
+                    }
+                    if ui.button("keep").clicked() {
+                        self.confirm_delete = false;
+                    }
+                }
+            }
+        });
+        // always one line, so the page doesn't jump
+        match &self.message {
+            Some((ok, text)) => ui.colored_label(if *ok { OK } else { WARN }, text.as_str()),
+            None => ui.weak("put them in a fight from an encounter: manage campaign, encounters"),
+        };
+        let height = (ui.available_height() - px(ui, 44.0)).max(px(ui, 160.0));
+        let list_w = px(ui, 330.0).min(ui.available_width() * 0.4);
+        let mut clicked = None;
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(list_w, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_min_size(egui::vec2(list_w, height));
+                egui::ScrollArea::vertical().id_salt("veh_list").auto_shrink([false, false]).show(ui, |ui| {
+                    let want = self.search.trim().to_lowercase();
+                    let shown: Vec<&VehicleRecord> = self
+                        .list
+                        .iter()
+                        .filter(|v| want.is_empty() || v.vehicle.name.to_lowercase().contains(&want) || v.vehicle.qualities.iter().any(|q| q.to_lowercase().contains(&want)))
+                        .collect();
+                    if shown.is_empty() {
+                        ui.weak("nothing matches");
+                    }
+                    let mut book = "";
+                    for v in shown {
+                        if v.sourcebook != book {
+                            ui.add_space(px(ui, 4.0));
+                            ui.label(header(ui, &v.sourcebook));
+                            book = &v.sourcebook;
+                        }
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        if ui.selectable_label(self.selected.as_ref() == Some(&v.id), v.vehicle.name.as_str()).clicked() {
+                            clicked = Some(v.id.clone());
+                        }
+                    }
+                });
+            });
+            ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
+            let w = ui.available_width();
+            ui.allocate_ui_with_layout(egui::vec2(w, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                egui::ScrollArea::both().id_salt("veh_block").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width((w - px(ui, 16.0)).max(px(ui, 120.0)));
+                    match &picked {
+                        Some(v) => block_ui(ui, &v.vehicle, &v.sourcebook, v.page.map(|p| (v.sourcebook_id, p)), None),
+                        None => {
+                            ui.weak("select a vehicle to see its stat block");
+                        }
+                    }
+                });
+            });
+        });
+        if clicked.is_some() {
+            self.selected = clicked;
+            self.confirm_delete = false;
+            self.message = None;
+        }
+        ui.add_space(px(ui, 6.0));
+        !(ui.button("back").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)))
+    }
+
+    fn edit(&mut self, record: VehicleRecord, title: String) {
+        self.editor = Some(Editor::new(record, title));
+        self.confirm_delete = false;
+        self.message = None;
+    }
+
+    fn editor_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        let Some(e) = self.editor.as_mut() else { return };
+        ui.heading(e.title.as_str());
+        let problem = e.record.vehicle.problem();
+        match (&problem, &self.message) {
+            (Some(p), _) => ui.colored_label(WARN, p.as_str()),
+            (None, Some((ok, text))) => ui.colored_label(if *ok { OK } else { WARN }, text.as_str()),
+            (None, None) => ui.weak("ready to save"),
+        };
+        let height = (ui.available_height() - px(ui, 44.0)).max(px(ui, 160.0));
+        let left = (ui.available_width() * 0.55).max(px(ui, 400.0)).min(ui.available_width() - px(ui, 200.0));
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(left, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_min_size(egui::vec2(left, height));
+                ui.set_max_width(left);
+                egui::ScrollArea::both().id_salt("veh_form").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width((left - px(ui, 16.0)).max(px(ui, 120.0)));
+                    e.form_ui(ui);
+                });
+            });
+            ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
+            let w = ui.available_width();
+            ui.allocate_ui_with_layout(egui::vec2(w, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                egui::ScrollArea::both().id_salt("veh_preview").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width((w - px(ui, 16.0)).max(px(ui, 120.0)));
+                    block_ui(ui, &e.record.vehicle, "Custom", None, None);
+                });
+            });
+        });
+        ui.add_space(px(ui, 6.0));
+        let (mut close, mut saved) = (false, None);
+        ui.horizontal_wrapped(|ui| {
+            for (label, done) in [("save", false), ("save and close", true)] {
+                if ui.add_enabled(problem.is_none(), egui::Button::new(label)).clicked() {
+                    match runtime.block_on(db.save_vehicle(&e.record)) {
+                        Ok(()) => {
+                            e.saved = e.record.vehicle.clone();
+                            saved = Some(e.record.id.clone());
+                            self.message = Some((true, format!("saved {}", e.record.vehicle.name.trim())));
+                            close = done;
+                        }
+                        Err(err) => self.message = Some((false, err.to_string())),
+                    }
+                }
+            }
+            if e.sure {
+                ui.colored_label(WARN, "close without saving?");
+                close |= ui.button("yes, close").clicked();
+                if ui.button("keep editing").clicked() {
+                    e.sure = false;
+                }
+            } else if ui.button("close").clicked() {
+                if e.saved == e.record.vehicle {
+                    close = true;
+                } else {
+                    e.sure = true;
+                }
+            }
+        });
+        if saved.is_some() {
+            self.selected = saved;
+            self.load(runtime, db);
+        }
+        if close {
+            self.editor = None;
+        }
+    }
+}

@@ -422,7 +422,7 @@ pub fn section_view(section: Section, search: &str, house: &[HouseRule], extra: 
             short: r.short.to_string(),
             text: r.text.to_string(),
             source: r.reference(),
-            page: Some((books::CORE, i64::from(r.page))),
+            page: Some((r.book(), i64::from(r.page))),
             key: Some(r.key),
             house: house.iter().filter(|h| h.about.as_deref() == Some(r.key)).cloned().collect(),
         });

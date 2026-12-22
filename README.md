@@ -61,6 +61,11 @@ it fills in that character's target numbers and weapons.
 what they know and what they're short of, then craft: the app rolls the test
 (or takes the table's result), uses up the materials and adds the item.
 
+**Vehicles** (gm tools): the ones from the Wanderer's Guide and Royal Flush,
+and your own. In an encounter, add one, put people in it, and it moves on its
+pilot's turn: driving, mounted guns, ramming, going out of control, and what
+happens to everyone aboard when it's hit.
+
 **Random encounters** (manage campaign): the books' encounter tables, and
 Royal Flush's encounter deck with its cards remembered per party. Roll, draw or
 pick a result, settle who turns up and how many with the difficulty in view,

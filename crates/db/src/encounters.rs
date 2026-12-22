@@ -9,6 +9,7 @@ use sqlx::Row;
 use crate::npc_edit::NpcDraft;
 use crate::{Db, DbError, INJURY_COLUMNS};
 use fallout_core::combat::RangeBand;
+use fallout_core::vehicle::{Driven, Vehicle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RangeMode {
@@ -56,6 +57,7 @@ pub enum Source {
     Character(String),
     PartyNpc(String),
     Npc,
+    Vehicle,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +67,8 @@ pub struct Combatant {
     pub source: Source,
     /// NPCs added for the fight: their copy.
     pub draft: Option<NpcDraft>,
+    /// Vehicles: the fight's copy, its fuel, crew and driving.
+    pub driven: Option<Driven>,
     pub name: String,
     pub initiative: i64,
     pub tiebreak: i64,
@@ -91,6 +95,7 @@ impl Combatant {
             encounter_id: encounter_id.to_string(),
             source,
             draft: None,
+            driven: None,
             name: name.to_string(),
             initiative,
             tiebreak: 0,
@@ -128,13 +133,27 @@ impl Combatant {
         c
     }
 
+    /// A vehicle, with a full tank and nobody aboard. It acts on its pilot's
+    /// turn.
+    pub fn for_vehicle(encounter_id: &str, vehicle: Vehicle, name: &str) -> Combatant {
+        let mut c = Combatant::new(encounter_id, Source::Vehicle, name, 0);
+        c.max_health = vehicle.health.max(1);
+        c.current_health = c.max_health;
+        c.driven = Some(Driven::new(vehicle));
+        c
+    }
+
+    pub fn is_vehicle(&self) -> bool {
+        matches!(self.source, Source::Vehicle)
+    }
+
     pub fn is_character(&self) -> bool {
         matches!(self.source, Source::Character(_))
     }
 
     /// The party's side: characters and party NPCs.
     pub fn is_party(&self) -> bool {
-        !matches!(self.source, Source::Npc)
+        matches!(self.source, Source::Character(_) | Source::PartyNpc(_))
     }
 
     /// What the turn order goes by: the variable initiative roll, or the
@@ -281,7 +300,12 @@ fn row_to_combatant(r: &sqlx::sqlite::SqliteRow) -> Result<Combatant, DbError> {
     let source = match kind.as_str() {
         "character" => Source::Character(r.try_get::<Option<String>, _>("character_id")?.unwrap_or_default()),
         "party_npc" => Source::PartyNpc(r.try_get::<Option<String>, _>("party_npc_id")?.unwrap_or_default()),
+        "vehicle" => Source::Vehicle,
         _ => Source::Npc,
+    };
+    let driven = match r.try_get::<Option<String>, _>("vehicle")? {
+        Some(t) => Some(serde_json::from_str::<Driven>(&t).map_err(|e| DbError::Invalid(format!("vehicle data can't be read: {e}")))?),
+        None => None,
     };
     let draft = match r.try_get::<Option<String>, _>("draft")? {
         Some(t) => Some(
@@ -294,6 +318,7 @@ fn row_to_combatant(r: &sqlx::sqlite::SqliteRow) -> Result<Combatant, DbError> {
         encounter_id: r.try_get("encounter_id")?,
         source,
         draft,
+        driven,
         name: r.try_get("name")?,
         initiative: r.try_get("initiative")?,
         tiebreak: r.try_get("tiebreak")?,
@@ -385,6 +410,7 @@ impl Db {
             Source::Character(id) => ("character", Some(id.as_str()), None),
             Source::PartyNpc(id) => ("party_npc", None, Some(id.as_str())),
             Source::Npc => ("npc", None, None),
+            Source::Vehicle => ("vehicle", None, None),
         };
         let exists: Option<i64> = sqlx::query_scalar("SELECT sort FROM combat_combatants WHERE id = ?1")
             .bind(&c.id)
@@ -401,15 +427,16 @@ impl Db {
                 last.map(|s| s + 1).unwrap_or(0)
             }
         };
+        let driven = c.driven.as_ref().map(|d| serde_json::to_string(d).unwrap_or_default());
         let draft = c.draft.as_ref().map(|d| serde_json::to_string(d).unwrap_or_default());
         sqlx::query(
             "INSERT INTO combat_combatants (id, encounter_id, kind, character_id, party_npc_id, draft, name, \
              initiative, tiebreak, follows, zone_id, hit_table, current_health, max_health, luck_points, injuries, \
-             dying, dead, notes, sort, roll) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21) \
+             dying, dead, notes, sort, roll, vehicle) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
              ON CONFLICT (id) DO UPDATE SET draft = ?6, name = ?7, initiative = ?8, tiebreak = ?9, follows = ?10, \
              zone_id = ?11, hit_table = ?12, current_health = ?13, max_health = ?14, luck_points = ?15, \
-             injuries = ?16, dying = ?17, dead = ?18, notes = ?19, roll = ?21",
+             injuries = ?16, dying = ?17, dead = ?18, notes = ?19, roll = ?21, vehicle = ?22",
         )
         .bind(&c.id)
         .bind(&c.encounter_id)
@@ -432,6 +459,7 @@ impl Db {
         .bind(if c.notes.trim().is_empty() { None } else { Some(c.notes.as_str()) })
         .bind(sort)
         .bind(c.roll)
+        .bind(driven)
         .execute(self.pool())
         .await?;
         Ok(())

@@ -25,6 +25,7 @@ pub enum Screen {
     ManageParties,
     ManagePlayers,
     Npcs,
+    Vehicles,
     Loot,
     Crafting,
     /// The GM's menu.
@@ -95,6 +96,7 @@ pub struct App {
     window_fitted: bool,
     npcs: crate::npc_page::NpcPage,
     loot: crate::loot_page::LootPage,
+    vehicles: crate::vehicles_page::VehiclesPage,
     crafting: crate::crafting_page::CraftingPage,
     /// Crafting was opened from a character sheet, still open behind it.
     crafting_from_sheet: bool,
@@ -136,6 +138,7 @@ impl App {
             window_fitted: false,
             npcs: crate::npc_page::NpcPage::new(),
             loot: Default::default(),
+            vehicles: Default::default(),
             crafting: Default::default(),
             crafting_from_sheet: false,
             dice: Default::default(),
@@ -215,6 +218,9 @@ impl App {
                         if screen == Screen::Npcs {
                             self.npcs = crate::npc_page::NpcPage::new();
                         }
+                        if screen == Screen::Vehicles {
+                            self.vehicles = Default::default();
+                        }
                         if screen == Screen::Campaign {
                             self.campaign = crate::campaign_page::CampaignPage::new();
                         }
@@ -235,6 +241,7 @@ impl App {
             }
             Screen::Npcs => self.npcs_ui(ui),
             Screen::Loot => self.loot_ui(ui),
+            Screen::Vehicles => self.vehicles_ui(ui),
             Screen::Crafting => self.crafting_ui(ui),
             Screen::Host | Screen::Join => self.lan_ui(ui),
             Screen::Campaign => self.campaign_ui(ui),
@@ -378,6 +385,22 @@ impl App {
             return;
         };
         if !self.loot.show(ui, &self.runtime, db) {
+            self.screen = Screen::GmTools;
+            self.focus_menu = true;
+        }
+    }
+
+    fn vehicles_ui(&mut self, ui: &mut egui::Ui) {
+        let stay = match &self.db {
+            DbState::Ready(db) => self.vehicles.show(ui, &self.runtime, db),
+            _ => {
+                ui.heading("vehicles");
+                ui.label("the database is not ready:");
+                ui.label(self.db.describe());
+                !ui.button("gm tools").clicked()
+            }
+        };
+        if !stay {
             self.screen = Screen::GmTools;
             self.focus_menu = true;
         }

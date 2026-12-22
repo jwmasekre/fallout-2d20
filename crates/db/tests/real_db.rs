@@ -1941,3 +1941,59 @@ async fn custom_ammunition_does_something() {
     assert_eq!(d.ammo_effects(ammo(".357 Magnum"), ammo(".38 SWC")), ["-1CD Dam", "Gain Reliable", "Gain Piercing 1"]);
     assert!(d.ammo_effects(ammo(".38"), ammo(".38")).is_empty());
 }
+
+#[tokio::test]
+#[ignore]
+async fn vehicles_from_the_books_and_your_own() {
+    use fallout_core::vehicle::{Aboard, Drive, Vehicle};
+    use fallout_db::{Combatant, VehicleRecord};
+    let path = temp_copy("vehicles");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let list = db.vehicles().await.unwrap();
+    assert_eq!(list.len(), 13);
+    let names = db.load_item_details().await.unwrap().effect_names;
+    for v in &list {
+        assert_eq!(v.vehicle.problem(), None, "{}", v.vehicle.name);
+        assert!(v.page.is_some() && v.vehicle.max_fuel > 0);
+        for q in &v.vehicle.qualities {
+            assert!(fallout_core::rules::about_vehicle_quality(q).is_some(), "{q}");
+        }
+        for w in &v.vehicle.weapons {
+            assert!(fallout_core::Skill::from_name(&w.skill).is_some(), "{}", w.skill);
+            assert!(w.place.as_ref().is_none_or(|p| v.vehicle.place(p).is_some()));
+            for e in &w.effects {
+                let base = fallout_core::rules::base_name(e);
+                assert!(names.effects.iter().any(|n| fallout_core::rules::base_name(n) == base), "{e}");
+            }
+            for q in &w.qualities {
+                let base = fallout_core::rules::base_name(q);
+                assert!(names.qualities.iter().any(|n| fallout_core::rules::base_name(n) == base), "{q}");
+            }
+        }
+    }
+    // the books' can't be changed, a copy can
+    let mut book = list[0].clone();
+    book.vehicle.health = 1;
+    assert!(db.save_vehicle(&book).await.is_err());
+    db.delete_vehicle(&book.id).await.unwrap();
+    let mut mine = VehicleRecord::custom(Vehicle { name: "Rig".into(), ..Vehicle::blank() });
+    db.save_vehicle(&mine).await.unwrap();
+    mine.vehicle.health = 60;
+    db.save_vehicle(&mine).await.unwrap();
+    let list = db.vehicles().await.unwrap();
+    assert_eq!((list.len(), list.last().unwrap()), (14, &mine));
+    // in a fight
+    let party = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted && !c.party.is_empty()).unwrap().party_id;
+    let e = db.create_encounter(&party, "chase").await.unwrap();
+    let mut c = Combatant::for_vehicle(&e.id, mine.vehicle.clone(), "Rig");
+    let d = c.driven.as_mut().unwrap();
+    d.board(Aboard { id: "x".into(), pilot: true, ..Aboard::default() });
+    d.drive(Drive::Hasty, 60, &[], 0, true);
+    db.save_combatant(&c).await.unwrap();
+    let back = db.combatants(&e.id).await.unwrap().remove(0);
+    assert!(back.is_vehicle() && !back.is_party());
+    assert_eq!((back.current_health, &back.driven), (60, &c.driven));
+    db.delete_vehicle(&mine.id).await.unwrap();
+    assert_eq!(db.vehicles().await.unwrap().len(), 13);
+}

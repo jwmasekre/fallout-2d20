@@ -16,6 +16,9 @@
 //! Luck and injuries, are written to the character / party NPC straight
 //! away. NPCs added for the fight keep theirs in the encounter.
 
+#[path = "vehicle_fight.rs"]
+mod vehicle_fight;
+
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
@@ -32,8 +35,9 @@ use fallout_core::dice::Rng;
 use fallout_core::{adjust, Attribute, defenses, derive, effective_facts, Limb};
 use fallout_db::{
     ties, turn_order, Combatant, Db, DbError, Encounter, ItemDetails, ItemNames, NpcDraft, NpcKind, NpcRole,
-    NpcSummary, PartyNpc, RangeMode, Ranges, Source, StackKind, Zone, IMMUNE,
+    NpcSummary, PartyNpc, RangeMode, Ranges, Source, StackKind, VehicleRecord, Zone, IMMUNE,
 };
+use vehicle_fight::{Pending, VehicleOp};
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
@@ -272,6 +276,7 @@ enum Op {
     PairRange(String, String, RangeBand),
     AddZone,
     RemoveZone(String),
+    Vehicle(String, VehicleOp),
 }
 
 pub struct Tracker {
@@ -297,6 +302,15 @@ pub struct Tracker {
     show_ranges: bool,
     message: Option<(bool, String)>,
     rng: Rng,
+    // vehicles (vehicle_fight.rs)
+    garage: Vec<VehicleRecord>,
+    garage_find: String,
+    board_find: String,
+    pending: Vec<Pending>,
+    drive_ap: i64,
+    terrain: i64,
+    terrain_big: bool,
+    lost_zones: i64,
 }
 
 fn is_out(c: &Combatant, live: &Live) -> bool {
@@ -328,6 +342,14 @@ impl Tracker {
             show_ranges: false,
             message: None,
             rng: Rng::from_time(),
+            garage: runtime.block_on(db.vehicles()).unwrap_or_default(),
+            garage_find: String::new(),
+            board_find: String::new(),
+            pending: Vec::new(),
+            drive_ap: 0,
+            terrain: 1,
+            terrain_big: false,
+            lost_zones: 0,
         };
         t.reload(runtime, db);
         t.codex = runtime.block_on(db.list_npcs()).unwrap_or_default();
@@ -384,7 +406,7 @@ impl Tracker {
         match &c.source {
             Source::PartyNpc(_) => self.party_npc(c).map(|n| &n.draft),
             Source::Npc => c.draft.as_ref(),
-            Source::Character(_) => None,
+            Source::Character(_) | Source::Vehicle => None,
         }
     }
 
@@ -430,7 +452,7 @@ impl Tracker {
                 },
                 None => Live { missing: true, ..Default::default() },
             },
-            Source::Npc => Live {
+            Source::Npc | Source::Vehicle => Live {
                 hp: c.current_health,
                 max_hp: c.max_health,
                 luck: c.luck_points,
@@ -495,6 +517,9 @@ impl Tracker {
             };
             return (v as i64, v >= core_immune);
         }
+        if let Some(d) = &c.driven {
+            return d.resistance(location, dtype);
+        }
         let Some(d) = self.draft(c) else { return (0, false) };
         let loc = NPC_LOCATIONS.iter().position(|l| *l == location);
         let by_loc = |arr: &[Option<i64>; 6]| loc.and_then(|i| arr[i]);
@@ -522,7 +547,7 @@ impl Tracker {
 
     fn first_in(&self, ctx: &Ctx, ids: &[String]) -> Option<String> {
         ids.iter()
-            .find(|id| self.combatant(id).is_some_and(|c| !is_out(c, &self.live(c, ctx))))
+            .find(|id| self.combatant(id).is_some_and(|c| !c.is_vehicle() && !is_out(c, &self.live(c, ctx))))
             .cloned()
     }
 
@@ -621,7 +646,7 @@ impl Tracker {
                     .unwrap_or_else(|| "nobody (straight to round 1)".into());
                 egui::ComboBox::from_id_salt("enc_initiator").selected_text(current).show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.initiator_pick, None, "nobody (straight to round 1)");
-                    for c in &self.combatants {
+                    for c in self.combatants.iter().filter(|c| !c.is_vehicle()) {
                         ui.selectable_value(&mut self.initiator_pick, Some(c.id.clone()), c.name.as_str());
                     }
                 });
@@ -684,7 +709,7 @@ impl Tracker {
             .iter()
             .filter_map(|c| match &c.source {
                 Source::Character(id) | Source::PartyNpc(id) => Some(id.clone()),
-                Source::Npc => None,
+                Source::Npc | Source::Vehicle => None,
             })
             .collect();
         ui.label(egui::RichText::new("party characters").strong());
@@ -786,6 +811,7 @@ impl Tracker {
                 }
             }
         });
+        self.add_vehicle_ui(ui, runtime, db);
         let xp: i64 = self.combatants.iter().filter_map(|c| c.draft.as_ref()?.xp).sum();
         if xp > 0 {
             let party = crate::encounter_tables_page::party_size(ctx.members);
@@ -900,12 +926,16 @@ impl Tracker {
                 egui::Color32::TRANSPARENT
             });
             // the party's side (characters and party NPCs) gets a heavy border
-            let party_side = is_party(&c);
+            let party_side = self.party_side(&c);
             if party_side {
                 frame = frame.stroke(egui::Stroke::new(px(ui, 2.5), ui.visuals().selection.stroke.color));
             }
             frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                if c.is_vehicle() {
+                    self.vehicle_card(ui, &c, ops);
+                    return;
+                }
                 ui.horizontal_wrapped(|ui| {
                     if follower {
                         ui.add_space(px(ui, 18.0));
@@ -970,6 +1000,9 @@ impl Tracker {
                     } else if live.hp <= 0 && !live.missing {
                         ui.colored_label(WARN, "defeated");
                     }
+                    if let Some(text) = self.aboard_text(&c.id) {
+                        ui.weak(text);
+                    }
                 });
                 // attributes, for ties
                 if let Some(text) = self.attributes(&c, ctx) {
@@ -1001,21 +1034,9 @@ impl Tracker {
                             ui.label(egui::RichText::new(format!("rads {r}")).weak());
                         }
                     }
-                    if self.enc.range_mode == RangeMode::Zones && !self.zones.is_empty() {
-                        let zone = c.zone.as_deref().and_then(|z| self.zones.iter().find(|x| x.id == z)).map(|z| z.name.clone());
-                        let mut pick = c.zone.clone();
-                        egui::ComboBox::from_id_salt(("enc_zone", &c.id))
-                            .selected_text(zone.unwrap_or_else(|| "zone?".into()))
-                            .width(px(ui, 110.0))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut pick, None, "no zone");
-                                for z in &self.zones {
-                                    ui.selectable_value(&mut pick, Some(z.id.clone()), z.name.as_str());
-                                }
-                            });
-                        if pick != c.zone {
-                            ops.push(Op::Zone(c.id.clone(), pick));
-                        }
+                    // aboard a vehicle, they're where it is
+                    if self.vehicle_of(&c.id).is_none() {
+                        self.zone_ui(ui, &c, ops);
                     }
                 });
                 // injuries
@@ -1086,6 +1107,27 @@ impl Tracker {
                     });
                 }
             });
+        }
+    }
+
+    /// Which zone someone or something is in, when zones are used.
+    fn zone_ui(&self, ui: &mut egui::Ui, c: &Combatant, ops: &mut Vec<Op>) {
+        if self.enc.range_mode != RangeMode::Zones || self.zones.is_empty() {
+            return;
+        }
+        let zone = c.zone.as_deref().and_then(|z| self.zones.iter().find(|x| x.id == z)).map(|z| z.name.clone());
+        let mut pick = c.zone.clone();
+        egui::ComboBox::from_id_salt(("enc_zone", &c.id))
+            .selected_text(zone.unwrap_or_else(|| "zone?".into()))
+            .width(px(ui, 110.0))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut pick, None, "no zone");
+                for z in &self.zones {
+                    ui.selectable_value(&mut pick, Some(z.id.clone()), z.name.as_str());
+                }
+            });
+        if pick != c.zone {
+            ops.push(Op::Zone(c.id.clone(), pick));
         }
     }
 
@@ -1178,6 +1220,7 @@ impl Tracker {
                 }
             });
         }
+        self.aboard_ui(ui, &c, ctx, ops);
         // the character's options (3.1.2)
         if let Some(m) = Self::member(ctx, &c) {
             if let (Some(facts), Some(plan)) = (&m.facts, &m.plan) {
@@ -1235,8 +1278,10 @@ impl Tracker {
             }
         }
         // ranges to everyone else
-        let weapons = self.ranged_weapons(&c, ctx);
-        let others: Vec<Combatant> = self.combatants.iter().filter(|o| o.id != c.id).cloned().collect();
+        let mut weapons = self.ranged_weapons(&c, ctx);
+        weapons.extend(self.mounted_range(&c.id));
+        let own = self.vehicle_of(&c.id).map(|v| v.id.clone());
+        let others: Vec<Combatant> = self.combatants.iter().filter(|o| o.id != c.id && Some(&o.id) != own.as_ref()).cloned().collect();
         if !others.is_empty() {
             ui.label(egui::RichText::new("range").strong());
             // scrolls sideways rather than stretching the column
@@ -1249,8 +1294,8 @@ impl Tracker {
                     }
                     ui.end_row();
                     for o in &others {
-                        party_mark(ui, is_party(o), |ui| ui.label(o.name.as_str()));
-                        match self.ranges.between(self.enc.range_mode, &c, o) {
+                        party_mark(ui, self.party_side(o), |ui| ui.label(o.name.as_str()));
+                        match self.range(&c, o) {
                             Some(b) => {
                                 ui.label(b.name());
                                 for (_, wb) in &weapons {
@@ -1279,7 +1324,7 @@ impl Tracker {
         // followers act on this turn too
         let followers: Vec<Combatant> =
             self.combatants.iter().filter(|f| f.follows.as_deref() == Some(c.id.as_str())).cloned().collect();
-        for f in followers {
+        for f in followers.into_iter().filter(|f| !f.is_vehicle()) {
             ui.separator();
             ui.label(header(ui, &format!("WITH {}", f.name.to_uppercase())));
             ui.label(
@@ -1288,6 +1333,7 @@ impl Tracker {
                 )
                 .weak(),
             );
+            self.aboard_ui(ui, &f, ctx, ops);
             self.stats_ui(ui, &f, ctx);
         }
     }
@@ -1297,6 +1343,7 @@ impl Tracker {
         if self.combatants.is_empty() {
             return;
         }
+        self.pending_ui(ui, ctx);
         let target = self.dmg.target.clone().and_then(|id| self.combatant(&id).cloned());
         ui.horizontal_wrapped(|ui| {
             ui.label("target");
@@ -1308,6 +1355,10 @@ impl Tracker {
             });
             ui.label("damage");
             ui.add(egui::DragValue::new(&mut self.dmg.amount).range(0..=99));
+            // a combo box doesn't wrap by itself
+            if ui.available_size_before_wrap().x < px(ui, 120.0) {
+                ui.end_row();
+            }
             egui::ComboBox::from_id_salt("enc_dmg_type").selected_text(DAMAGE_TYPES[self.dmg.dtype].1).show_ui(ui, |ui| {
                 for (k, (_, n)) in DAMAGE_TYPES.iter().enumerate() {
                     ui.selectable_value(&mut self.dmg.dtype, k, *n);
@@ -1317,23 +1368,22 @@ impl Tracker {
             ui.add(egui::DragValue::new(&mut self.dmg.piercing).range(0..=20));
         });
         if let Some(t) = &target {
-            let table = self.hit_table(t, ctx);
+            let (table, locations) = self.places(t, ctx);
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("location ({})", table.name()));
-                let locations = table.locations();
-                if self.dmg.location.as_deref().is_none_or(|l| !locations.contains(&l)) {
+                ui.label(format!("location ({table})"));
+                if self.dmg.location.as_ref().is_none_or(|l| !locations.contains(l)) {
                     self.dmg.location = Some(locations[1.min(locations.len() - 1)].to_string());
                 }
                 let current = self.dmg.location.clone().unwrap_or_default();
                 egui::ComboBox::from_id_salt("enc_dmg_loc").selected_text(current).show_ui(ui, |ui| {
                     for l in &locations {
-                        ui.selectable_value(&mut self.dmg.location, Some(l.to_string()), *l);
+                        ui.selectable_value(&mut self.dmg.location, Some(l.clone()), l.as_str());
                     }
                 });
                 if ui.button("roll d20").on_hover_text("a random hit location").clicked() {
                     let roll = self.rng.below(20) + 1;
-                    let loc = table.location(roll);
-                    self.dmg.location = Some(loc.to_string());
+                    let loc = self.place_at(t, ctx, roll);
+                    self.dmg.location = Some(loc.clone());
                     self.dmg.last = Some(format!("rolled {roll}: {loc}"));
                 }
                 let loc = self.dmg.location.clone().unwrap_or_default();
@@ -1343,6 +1393,9 @@ impl Tracker {
                     ops.push(Op::Damage);
                 }
             });
+            if let Some(note) = self.target_note(t) {
+                ui.weak(note);
+            }
         }
         if let Some(last) = &self.dmg.last {
             ui.add(egui::Label::new(last.as_str()).wrap());
@@ -1413,16 +1466,17 @@ impl Tracker {
             }
             RangeMode::Pairs => {
                 ui.label(egui::RichText::new("set the range between each pair").weak());
-                let list = self.combatants.clone();
+                // whoever is aboard a vehicle is as far as it is
+                let list: Vec<Combatant> = self.combatants.iter().filter(|c| self.vehicle_of(&c.id).is_none()).cloned().collect();
                 egui::ScrollArea::horizontal().id_salt("enc_pair_scroll").show(ui, |ui| {
                 egui::Grid::new("enc_pair_grid").spacing([px(ui, 6.0), px(ui, 3.0)]).show(ui, |ui| {
                     ui.label("");
                     for c in &list {
-                        name_cell(ui, c).on_hover_text(c.name.as_str());
+                        name_cell(ui, c, self.party_side(c)).on_hover_text(c.name.as_str());
                     }
                     ui.end_row();
                     for (i, a) in list.iter().enumerate() {
-                        name_cell(ui, a).on_hover_text(a.name.as_str());
+                        name_cell(ui, a, self.party_side(a)).on_hover_text(a.name.as_str());
                         for (j, b) in list.iter().enumerate() {
                             if i == j {
                                 ui.label("-");
@@ -1483,7 +1537,7 @@ impl Tracker {
                     self.replace_party_npc(n);
                 }
             }
-            Source::Npc => {
+            Source::Npc | Source::Vehicle => {
                 let mut c2 = c.clone();
                 c2.current_health = value;
                 runtime.block_on(db.save_combatant(&c2))?;
@@ -1523,7 +1577,7 @@ impl Tracker {
                     self.replace_party_npc(n);
                 }
             }
-            Source::Npc => {
+            Source::Npc | Source::Vehicle => {
                 let mut c2 = c.clone();
                 edit_list(&mut c2.injuries, location, add);
                 runtime.block_on(db.save_combatant(&c2))?;
@@ -1535,6 +1589,9 @@ impl Tracker {
 
     fn damage(&mut self, runtime: &Runtime, db: &Db, ctx: &mut Ctx) -> Result<(), DbError> {
         let Some(c) = self.dmg.target.clone().and_then(|id| self.combatant(&id).cloned()) else { return Ok(()) };
+        if c.is_vehicle() {
+            return self.damage_vehicle(runtime, db, ctx, &c);
+        }
         let live = self.live(&c, ctx);
         let (code, type_name) = DAMAGE_TYPES[self.dmg.dtype];
         let location = self.dmg.location.clone().unwrap_or_else(|| "Torso".into());
@@ -1632,7 +1689,7 @@ impl Tracker {
                             }
                             None => Ok(()),
                         },
-                        Source::Npc => {
+                        Source::Npc | Source::Vehicle => {
                             let mut c2 = c.clone();
                             c2.luck_points = value;
                             let r = runtime.block_on(db.save_combatant(&c2));
@@ -1659,7 +1716,8 @@ impl Tracker {
                     }
                     r
                 }
-                Op::Zone(id, z) => self.update(runtime, db, &id, |c| c.zone = z.clone()),
+                Op::Zone(id, z) => self.move_to(runtime, db, &id, z),
+                Op::Vehicle(id, op) => self.vehicle_op(runtime, db, &id, op),
                 Op::HitTable(id, t) => self.update(runtime, db, &id, |c| c.hit_table = t.clone()),
                 Op::Dying(id, v) => self.update(runtime, db, &id, |c| c.dying = v),
                 Op::Dead(id, v) => self.update(runtime, db, &id, |c| {
@@ -1669,7 +1727,7 @@ impl Tracker {
                     }
                 }),
                 Op::Remove(id) => {
-                    let r = runtime.block_on(db.remove_combatant(&self.enc, &id));
+                    let r = self.clear_seats(runtime, db, &id).and_then(|()| runtime.block_on(db.remove_combatant(&self.enc, &id)));
                     if self.enc.current.as_deref() == Some(id.as_str()) {
                         self.next(ctx);
                         let _ = runtime.block_on(db.save_encounter(&self.enc));
@@ -1717,8 +1775,9 @@ impl Tracker {
                     runtime.block_on(db.save_encounter(&self.enc))
                 }
                 Op::Next => {
+                    let round = self.enc.round;
                     self.next(ctx);
-                    runtime.block_on(db.save_encounter(&self.enc))
+                    runtime.block_on(db.save_encounter(&self.enc)).and_then(|()| self.vehicles_next(runtime, db, ctx, round))
                 }
                 Op::End => {
                     self.enc.ended = true;
@@ -1811,7 +1870,10 @@ impl Tracker {
         self.replace(c);
         for mut f in followers {
             f.initiative = initiative;
-            f.zone = zone.clone();
+            // a vehicle and whoever is in it move by themselves
+            if !f.is_vehicle() && self.vehicle_of(&f.id).is_none() {
+                f.zone = zone.clone();
+            }
             f.roll = roll;
             runtime.block_on(db.save_combatant(&f))?;
             self.replace(f);
@@ -1838,11 +1900,6 @@ pub fn abbreviate(name: &str) -> String {
     }
 }
 
-/// The party's side: characters and party NPCs.
-fn is_party(c: &Combatant) -> bool {
-    !matches!(c.source, Source::Npc)
-}
-
 /// A widget with the party's heavy border around it when `party`.
 fn party_mark(ui: &mut egui::Ui, party: bool, add: impl FnOnce(&mut egui::Ui) -> egui::Response) -> egui::Response {
     if !party {
@@ -1854,9 +1911,9 @@ fn party_mark(ui: &mut egui::Ui, party: bool, add: impl FnOnce(&mut egui::Ui) ->
 
 /// A short name in the range table: the party's side outlined (as in the
 /// turn order), everyone else in the usual header style.
-fn name_cell(ui: &mut egui::Ui, c: &Combatant) -> egui::Response {
+fn name_cell(ui: &mut egui::Ui, c: &Combatant, party: bool) -> egui::Response {
     let short = abbreviate(&c.name);
-    if is_party(c) {
+    if party {
         party_mark(ui, true, |ui| ui.label(egui::RichText::new(short).strong()))
     } else {
         ui.label(header(ui, &short))

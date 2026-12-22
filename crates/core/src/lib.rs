@@ -40,6 +40,7 @@ pub mod skill_plan;
 pub mod skills;
 pub mod special;
 pub mod text;
+pub mod vehicle;
 pub mod weapon_mods;
 
 pub use attribute::{Attribute, Special};

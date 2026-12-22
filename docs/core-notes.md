@@ -125,3 +125,8 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 
 ## From an npc (4.5.3)
 - `SpecialAssignment::suggest` scales an npc's S.P.E.C.I.A.L. above the minimum down to the 40 points; `SkillPlan::suggest` takes their tags (highest rank first) and spends points where most is missing. Both stay inside the rules and leave what's over to spend.
+
+## Vehicles (5.1.0): `vehicle.rs`
+- `Vehicle` is a stat block, `Driven` one in a fight (fuel, crew, how it's being driven). HP and injuries stay with the combatant and are passed in.
+- Royal Flush's rules (pp. 28-34) wherever it and the Wanderer's Guide (pp. 127-131) differ: passengers are only hurt by an injury on an Effect, a hit engine leaks fuel instead of burning, an explosion at 0 HP needs an Effect. From the Wanderer's Guide alone: Ram Through and Watercraft.
+- What an injury does goes by the location's name (`Part::of`). `rules::RULES` has the vehicle rules in `Section::Vehicles`; `Rule::book` says which book a page is in.

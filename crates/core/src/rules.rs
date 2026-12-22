@@ -18,10 +18,11 @@ pub enum Section {
     Qualities,
     DerivedStats,
     Junk,
+    Vehicles,
 }
 
 impl Section {
-    pub const ALL: [Section; 9] = [
+    pub const ALL: [Section; 10] = [
         Section::SkillTests,
         Section::ActionPoints,
         Section::Luck,
@@ -31,6 +32,7 @@ impl Section {
         Section::Qualities,
         Section::DerivedStats,
         Section::Junk,
+        Section::Vehicles,
     ];
 
     pub fn label(self) -> &'static str {
@@ -44,6 +46,7 @@ impl Section {
             Section::Qualities => "equipment qualities",
             Section::DerivedStats => "derived stats",
             Section::Junk => "junk",
+            Section::Vehicles => "vehicles",
         }
     }
 
@@ -59,6 +62,7 @@ impl Section {
             Section::Qualities => "qualities",
             Section::DerivedStats => "derived_stats",
             Section::Junk => "junk",
+            Section::Vehicles => "vehicles",
         }
     }
 
@@ -80,13 +84,23 @@ pub struct Rule {
     pub short: &'static str,
     /// The rest of it, or "" when the short line says it all.
     pub text: &'static str,
-    /// The core rulebook page.
+    /// The page, in `book`.
     pub page: u16,
 }
 
 impl Rule {
+    /// The sourcebook it's in: Royal Flush has the vehicles, Core the rest.
+    pub fn book(&self) -> i64 {
+        if self.section == Section::Vehicles {
+            7
+        } else {
+            1
+        }
+    }
+
     pub fn reference(&self) -> String {
-        format!("Core Rulebook p. {}", self.page)
+        let book = if self.book() == 7 { "Royal Flush" } else { "Core Rulebook" };
+        format!("{book} p. {}", self.page)
     }
 }
 
@@ -1207,7 +1221,319 @@ pub const RULES: &[Rule] = &[
         text: "",
         page: 90,
     },
+    Rule {
+        key: "v_crew",
+        section: Section::Vehicles,
+        group: "crew",
+        title: "Crew",
+        short: "Taking a role in a vehicle is a minor action; everyone else aboard is a passenger",
+        text: "One pilot, and one gunner to a weapon each round. Without a pilot it can't move, and one already moving fails every movement test. One character can fill several roles, with +1 difficulty to the tests of each, unless the vehicle is Single-Seat.",
+        page: 28,
+    },
+    Rule {
+        key: "v_cargo_space",
+        section: Section::Vehicles,
+        group: "crew",
+        title: "Passengers and cargo",
+        short: "A passenger space can hold 200 lbs. instead, and 200 lbs. of cargo space a passenger",
+        text: "A vehicle carries nothing extra without the Cargo quality. Riding in the cargo space is rough: +2CD damage from whatever hits the vehicle.",
+        page: 33,
+    },
+    Rule {
+        key: "v_maneuver",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Maneuver (minor)",
+        short: "Move anywhere within Close range",
+        text: "A vehicle takes one movement action a turn, whichever it is.",
+        page: 28,
+    },
+    Rule {
+        key: "v_careful",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Careful piloting (major)",
+        short: "Move half its Speed in zones, rounded up; a terrain test is 1 easier",
+        text: "",
+        page: 28,
+    },
+    Rule {
+        key: "v_hasty",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Hasty piloting (major)",
+        short: "Move its full Speed; tests by anyone aboard are +1 difficulty until the pilot's next turn",
+        text: "",
+        page: 29,
+    },
+    Rule {
+        key: "v_defensive",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Defensive piloting (major)",
+        short: "Move its Speed less 1, then AGI + Pilot against its Scale for +1 Defense",
+        text: "",
+        page: 29,
+    },
+    Rule {
+        key: "v_focused",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Focused driving (major)",
+        short: "AGI + Pilot, difficulty 1: its full Speed, and another zone for each AP",
+        text: "Tests by anyone aboard are +1 difficulty until the pilot's next turn.",
+        page: 29,
+    },
+    Rule {
+        key: "v_terrain",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Terrain test",
+        short: "AGI + Pilot against the terrain's difficulty, or the vehicle goes out of control",
+        text: "Some terrain only matters to vehicles above or below a certain Scale, or with a certain quality. Where size makes it worse, the GM can add the Scale to the difficulty, the complication range or both.",
+        page: 30,
+    },
+    Rule {
+        key: "v_ram_through",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Ram through",
+        short: "2 AP after failing a terrain test: keep going anyway",
+        text: "The vehicle takes damage, as much as the GM decides. (Wanderer's Guide, p. 130)",
+        page: 30,
+    },
+    Rule {
+        key: "v_fuel",
+        section: Section::Vehicles,
+        group: "driving",
+        title: "Fuel",
+        short: "A gallon of fuel, or five bottles of liquor, is 1 fuel; at 0 it can't move",
+        text: "Miles on 1 fuel by Scale: 40 at 0, 35 at 1, 30 at 2, 25 at 3, 20 at 4, 15 at 5; a fifth more with a High-Quality Engine, a fifth less over difficult terrain without All-Terrain.",
+        page: 31,
+    },
+    Rule {
+        key: "v_jarring",
+        section: Section::Vehicles,
+        group: "out of control",
+        title: "Jarring stop",
+        short: "It stops at once; everyone aboard suffers 3CD Stun Physical damage",
+        text: "",
+        page: 30,
+    },
+    Rule {
+        key: "v_skid",
+        section: Section::Vehicles,
+        group: "out of control",
+        title: "Skid",
+        short: "It slides the way the GM says",
+        text: "If something solid stops it, the vehicle suffers 1CD Piercing 1 Physical damage, +1CD for each zone it moved.",
+        page: 30,
+    },
+    Rule {
+        key: "v_spin",
+        section: Section::Vehicles,
+        group: "out of control",
+        title: "Spin",
+        short: "It stops, facing another way; its next movement is +1 difficulty, or needs a test",
+        text: "",
+        page: 30,
+    },
+    Rule {
+        key: "v_stuck",
+        section: Section::Vehicles,
+        group: "out of control",
+        title: "Stuck",
+        short: "It stops and can't leave the zone",
+        text: "Until whatever holds it is gone, or the pilot passes AGI + Pilot, difficulty 2.",
+        page: 30,
+    },
+    Rule {
+        key: "v_plummet",
+        section: Section::Vehicles,
+        group: "out of control",
+        title: "Plummet",
+        short: "An aircraft drops three zones and goes one forward",
+        text: "If it reaches the ground it crashes: 4CD Piercing 2 Physical damage, +2CD for each zone it moved, to it and to everyone aboard.",
+        page: 30,
+    },
+    Rule {
+        key: "v_attack",
+        section: Section::Vehicles,
+        group: "attacks and damage",
+        title: "Attacking a vehicle",
+        short: "Defense 1 while it moves, 0 while it stands; roll on its own hit locations",
+        text: "It takes no Radiation or Poison damage. Aiming at a location is +1 difficulty, as usual.",
+        page: 30,
+    },
+    Rule {
+        key: "v_mounted",
+        section: Section::Vehicles,
+        group: "attacks and damage",
+        title: "Mounted weapons",
+        short: "The gunner fires them with the weapon's own skill, as if in two hands and without Recoil",
+        text: "",
+        page: 30,
+    },
+    Rule {
+        key: "v_passenger",
+        section: Section::Vehicles,
+        group: "attacks and damage",
+        title: "Hitting a passenger",
+        short: "2 AP after hitting an Exposed vehicle: hit someone aboard instead",
+        text: "Blast hits the vehicle and exposed passengers; Arc and Burst can take them as extra targets. The vehicle's Cover protects them.",
+        page: 31,
+    },
+    Rule {
+        key: "v_ram",
+        section: Section::Vehicles,
+        group: "attacks and damage",
+        title: "Ramming",
+        short: "END + Pilot, difficulty 1, against something in Reach after moving: deals its Impact",
+        text: "Ramming a vehicle or a building costs it half its Impact in Physical damage, rounded up.",
+        page: 31,
+    },
+    Rule {
+        key: "v_injury",
+        section: Section::Vehicles,
+        group: "attacks and damage",
+        title: "Vehicle injuries",
+        short: "A hit of 5 damage plus its Scale injures the location, once each",
+        text: "Chassis: attacks against it deal +2CD. Engine: loses 1 fuel at the start of each of its turns. Weapon: it can't be used. Wheel, track, wing or rudder: +1 difficulty to pilot it and 1 less Speed.",
+        page: 32,
+    },
+    Rule {
+        key: "v_zero",
+        section: Section::Vehicles,
+        group: "attacks and damage",
+        title: "A vehicle at 0 HP",
+        short: "It takes an injury and stops working, out of control if it moved last turn",
+        text: "With more injuries than its Scale it's destroyed for good; otherwise it can be repaired like a robot. With an injured engine, roll 1CD: on an Effect it explodes for 6CD Energy damage to everyone within Close range.",
+        page: 32,
+    },
+    Rule {
+        key: "v_bump",
+        section: Section::Vehicles,
+        group: "attacks and damage",
+        title: "Bumps and bruises",
+        short: "When the vehicle is injured, roll 1CD for each person aboard: on an Effect they suffer 4CD Stun Physical damage",
+        text: "",
+        page: 32,
+    },
+    Rule {
+        key: "vq_all_terrain",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "All-Terrain",
+        short: "Re-roll 1d20 on tests for difficult terrain, which costs it no extra fuel",
+        text: "",
+        page: 33,
+    },
+    Rule {
+        key: "vq_cargo",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Cargo",
+        short: "Carries that many pounds besides its passengers",
+        text: "",
+        page: 33,
+    },
+    Rule {
+        key: "vq_cumbersome",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Cumbersome",
+        short: "Movement tests are +1 difficulty",
+        text: "",
+        page: 33,
+    },
+    Rule {
+        key: "vq_enclosed",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Enclosed",
+        short: "Nobody inside can be attacked from outside, or attack out of it with their own weapons",
+        text: "They're also safe from radiation in the surroundings.",
+        page: 33,
+    },
+    Rule {
+        key: "vq_exposed",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Exposed",
+        short: "People aboard can be attacked, and can attack with their own weapons",
+        text: "",
+        page: 34,
+    },
+    Rule {
+        key: "vq_flying",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Flying",
+        short: "Flies, through the empty zones above the ground; out of control, it plummets",
+        text: "",
+        page: 34,
+    },
+    Rule {
+        key: "vq_performance",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "High-Performance",
+        short: "2 AP after a successful test to move it: another zone",
+        text: "Repairing it is +1 difficulty.",
+        page: 34,
+    },
+    Rule {
+        key: "vq_engine",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "High-Quality Engine",
+        short: "Goes a fifth further on its fuel",
+        text: "",
+        page: 34,
+    },
+    Rule {
+        key: "vq_nuclear",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Nuclear Powered",
+        short: "Runs on Fusion Cores; its fuel is the core's charges",
+        text: "At 0 HP with an injured engine it starts to melt down: roll 1CD at the start of each round after, and on an Effect it explodes for 10CD, plus its Scale, of Breaking, Radioactive, Vicious damage to everything within Close range.",
+        page: 34,
+    },
+    Rule {
+        key: "vq_rugged",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Rugged",
+        short: "Repairing it is 1 easier",
+        text: "",
+        page: 34,
+    },
+    Rule {
+        key: "vq_single_seat",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Single-Seat",
+        short: "The pilot can also be the gunner at no penalty",
+        text: "",
+        page: 34,
+    },
+    Rule {
+        key: "vq_watercraft",
+        section: Section::Vehicles,
+        group: "vehicle qualities",
+        title: "Watercraft",
+        short: "Travels on water, and only there",
+        text: "With a Chassis injury it takes on water, and sinks after twice its Scale in rounds. (Wanderer's Guide, p. 131)",
+        page: 34,
+    },
 ];
+
+/// The rule for a vehicle quality as a vehicle lists it ("Cargo 100").
+pub fn about_vehicle_quality(name: &str) -> Option<&'static Rule> {
+    let base = base_name(name);
+    RULES.iter().find(|r| r.group == "vehicle qualities" && r.title.to_lowercase() == base)
+}
 
 #[cfg(test)]
 mod tests {
@@ -1267,6 +1593,17 @@ mod tests {
         }
         assert_eq!(base_name("Two-Handed"), "two-handed");
         assert_eq!(base_name("Close Quarters"), "close quarters");
+    }
+
+    #[test]
+    fn vehicles_point_at_their_rules() {
+        for q in crate::vehicle::QUALITIES {
+            assert!(about_vehicle_quality(q).is_some(), "{q}");
+        }
+        assert_eq!(about_vehicle_quality("Cargo 400").unwrap().key, "vq_cargo");
+        for d in crate::vehicle::Drive::ALL {
+            assert_eq!(rule(d.rule()).unwrap().book(), 7);
+        }
     }
 
     #[test]
