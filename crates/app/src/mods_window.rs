@@ -412,6 +412,7 @@ pub fn apparel_mods_tooltip(details: &ItemDetails, mod_ids: &[i64]) -> String {
         .join("\n")
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_mods.rs"]
 pub(crate) mod tui;
 

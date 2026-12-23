@@ -96,7 +96,9 @@ pub fn inv_widths(ui: &egui::Ui) -> [f32; 3] {
     let last = (c * 5.0).max(button_width(ui, 7) + c);
     // the name column gives way in a narrow (two-column) inventory, leaving
     // room for the weight, the last column and a few buttons
-    let name = px(ui, 300.0).min(ui.available_width() - weight - last - px(ui, 140.0)).max(px(ui, 140.0));
+    // (on a phone those are two letters: see equip_table)
+    let buttons = if crate::layout::narrow(ui) { button_width(ui, 1) * 2.0 + ui.spacing().item_spacing.x * 4.0 } else { px(ui, 140.0) };
+    let name = px(ui, 300.0).min(ui.available_width() - weight - last - buttons).max(px(ui, 100.0));
     [name, weight, last]
 }
 

@@ -727,5 +727,6 @@ fn perk_cards(
     });
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_levelup.rs"]
 pub(crate) mod tui;

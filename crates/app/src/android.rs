@@ -183,14 +183,6 @@ pub fn keyboard(ctx: &egui::Context) {
 
 /// What Java left, and the room it says there is.
 pub fn feed(ctx: &egui::Context, raw: &mut egui::RawInput) {
-    for event in &mut raw.events {
-        // the phone's back button is Escape
-        if let egui::Event::Key { key, .. } = event {
-            if *key == egui::Key::BrowserBack {
-                *key = egui::Key::Escape;
-            }
-        }
-    }
     let mut inbox = inbox();
     raw.events.append(&mut inbox.typed);
     if let Some(screen) = raw.screen_rect.as_mut() {
@@ -221,6 +213,8 @@ extern "system" fn Java_io_github_jwmasekre_fallout2d20_MainActivity_onKey(_: JN
         1 => egui::Key::Backspace,
         2 => egui::Key::Delete,
         3 => egui::Key::Enter,
+        // the back gesture
+        4 => egui::Key::Escape,
         _ => return,
     };
     let mut inbox = inbox();

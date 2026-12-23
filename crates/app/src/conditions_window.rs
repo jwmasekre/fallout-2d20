@@ -481,8 +481,10 @@ pub fn prompt(ctx: &egui::Context, p: &mut AddictionPrompt) -> PromptOutcome {
     outcome
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_addiction.rs"]
 pub(crate) mod tui;
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_conditions.rs"]
 pub(crate) mod tui_conditions;

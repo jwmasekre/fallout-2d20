@@ -2019,7 +2019,7 @@ impl Creation {
                         }
                     } else {
                         ui.label("save the character as a JSON file at:");
-                        ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
+                        ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(crate::layout::dialog_width(ui, 520.0)));
                         if ui.button("browse...").clicked() {
                             if let Some(path) = crate::files::save_file("save the character", &crate::files::JSON, &dialog.path) {
                                 dialog.path = path;
@@ -3209,5 +3209,6 @@ fn health_box(
     });
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_creation.rs"]
 pub(crate) mod tui;

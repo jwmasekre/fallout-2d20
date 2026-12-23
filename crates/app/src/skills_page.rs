@@ -248,5 +248,6 @@ impl SkillsPage {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_skills.rs"]
 pub(crate) mod tui;

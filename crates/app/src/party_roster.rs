@@ -839,5 +839,6 @@ impl Roster {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_roster.rs"]
 pub(crate) mod tui;

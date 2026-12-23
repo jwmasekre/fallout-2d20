@@ -45,6 +45,7 @@ public class MainActivity extends NativeActivity {
     private static final int KEY_BACKSPACE = 1;
     private static final int KEY_DELETE = 2;
     private static final int KEY_ENTER = 3;
+    private static final int KEY_BACK = 4;
 
     private static native void onTyped(String text);
     private static native void onKey(int key);
@@ -86,6 +87,18 @@ public class MainActivity extends NativeActivity {
             }
         });
         decor.requestApplyInsets();
+        // back goes to the page before, like Escape. Before Android 13 it's a
+        // key press, which goes to Rust's window library and gets lost there.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    new android.window.OnBackInvokedCallback() {
+                        @Override
+                        public void onBackInvoked() {
+                            onKey(KEY_BACK);
+                        }
+                    });
+        }
     }
 
     @Override
