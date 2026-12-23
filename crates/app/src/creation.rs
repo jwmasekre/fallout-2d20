@@ -846,6 +846,21 @@ impl Creation {
                 if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
                     *exit = Exit::MainMenu;
                 }
+                // seven tabs would fill a third of a phone
+                if crate::layout::narrow(ui) {
+                    let at = Page::ALL.iter().position(|p| *p == page).unwrap_or(0);
+                    egui::ComboBox::from_id_salt("creation_page")
+                        .selected_text(format!("{} of {}: {}", at + 1, Page::ALL.len(), page.label()))
+                        .show_ui(ui, |ui| {
+                            for p in Page::ALL {
+                                let enabled = self.page_enabled(p) || p == page;
+                                if ui.add_enabled(enabled, egui::SelectableLabel::new(p == page, p.label())).clicked() {
+                                    self.stage = Stage::Page(p);
+                                }
+                            }
+                        });
+                    return;
+                }
                 ui.separator();
                 for p in Page::ALL {
                     let enabled = self.page_enabled(p) || p == page;
@@ -876,8 +891,10 @@ impl Creation {
 
         egui::TopBottomPanel::bottom("creation_nav").show_inside(ui, |ui| {
             ui.add_space(px(ui, 4.0));
+            let short = crate::layout::narrow(ui);
             ui.horizontal(|ui| {
                 let back_label = match page.prev() {
+                    _ if short => "< back".to_string(),
                     Some(prev) => format!("< back: {}", prev.label()),
                     None => "< back: player and party".to_string(),
                 };
@@ -907,7 +924,7 @@ impl Creation {
                             _ => self.page_enabled(next),
                         };
                         let clicked = ui
-                            .add_enabled(ready, crate::widgets::inverted(ui, format!("next: {} >", next.label())))
+                            .add_enabled(ready, crate::widgets::inverted(ui, if short { "next >".to_string() } else { format!("next: {} >", next.label()) }))
                             .clicked();
                         if clicked {
                             let proceed = match page {

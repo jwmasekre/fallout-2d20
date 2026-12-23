@@ -360,7 +360,7 @@ fn equip_table(ui: &mut egui::Ui, id: &str, title: &str, rows: &[EquipRow]) -> O
     let slot_w = if narrow { [crate::widgets::button_width(ui, 1); 2] } else { [crate::widgets::button_width(ui, 6), crate::widgets::button_width(ui, 9)] };
     let mut clicked = None;
     ui.add_space(px(ui, 4.0));
-    egui::Grid::new(("sheet_equip", id)).num_columns(if any_buttons { 5 } else { 3 }).striped(true).show(ui, |ui| {
+    egui::Grid::new(("sheet_equip", id)).num_columns(if any_buttons { 5 } else { 3 }).min_col_width(if narrow { 0.0 } else { ui.spacing().interact_size.x }).striped(true).show(ui, |ui| {
         fixed_cell(ui, name_w, |ui| {
             ui.label(header(ui, title));
         });

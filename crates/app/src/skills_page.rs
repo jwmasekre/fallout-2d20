@@ -145,7 +145,8 @@ impl SkillsPage {
         let mut choice: Option<Option<Skill>> = None;
 
         ui.horizontal(|ui| {
-            ui.add_sized([px(ui, 220.0), px(ui, 22.0)], egui::Label::new(label));
+            let narrow = crate::layout::narrow(ui);
+            ui.add_sized([px(ui, if narrow { 170.0 } else { 220.0 }), px(ui, 22.0)], egui::Label::new(label).truncate());
             ui.add_enabled_ui(!locked && !fixed, |ui| {
                 let text = current.map(|s| s.name()).unwrap_or("select a skill");
                 egui::ComboBox::from_id_salt(("tag_slot", slot))
@@ -162,6 +163,9 @@ impl SkillsPage {
                         }
                     });
             });
+            if narrow {
+                return;
+            }
             if fixed {
                 ui.label(egui::RichText::new("given by the trait").weak());
             } else if locked {
@@ -203,13 +207,17 @@ impl SkillsPage {
             None => format!("{name} ({attribute_name})"),
         };
 
+        // a phone has room for the name, the buttons and what it comes to
+        let narrow = crate::layout::narrow(ui);
         ui.horizontal(|ui| {
             ui.add_sized(
-                [150.0, 22.0],
+                [if narrow { px(ui, 140.0) } else { 150.0 }, 22.0],
                 egui::Label::new(egui::RichText::new(name).strong()).sense(egui::Sense::hover()),
             )
             .on_hover_text(tooltip);
-            ui.label(egui::RichText::new(attribute.abbreviation()).weak());
+            if !narrow {
+                ui.label(egui::RichText::new(attribute.abbreviation()).weak());
+            }
 
             if ui
                 .add_enabled(self.plan.can_decrease(skill), egui::Button::new("-"))
@@ -228,6 +236,12 @@ impl SkillsPage {
             }
 
             let tagged = self.plan.is_tagged(skill);
+            if narrow {
+                let effective = self.plan.effective(skill);
+                ui.label(egui::RichText::new(format!("-> {effective}")).monospace());
+                ui.label(egui::RichText::new(format!("{} TN {}{}", attribute.abbreviation(), special[attribute] + effective, if tagged { " tag" } else { "" })).weak());
+                return;
+            }
             let skilled = self.plan.skilled_bonus(skill);
             let mut notes = String::new();
             if tagged {
