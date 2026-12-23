@@ -21,7 +21,8 @@ newest() { ls -d "$1"/* 2>/dev/null | sort -V | tail -1; }
 sdk=${ANDROID_HOME:?set ANDROID_HOME}
 tools=$(newest "$sdk/build-tools")
 ndk=${ANDROID_NDK_HOME:-$(newest "$sdk/ndk")}
-jar=$(ls "$sdk"/platforms/android-{35,36,37}/android.jar 2>/dev/null | head -1)
+jar=$(for v in 35 36 37; do f=$sdk/platforms/android-$v/android.jar; [ -f "$f" ] && echo "$f" && break; done || true)
+[ -n "$jar" ] || { echo "no Android platform 35 or later in $sdk" >&2; exit 1; }
 bin=$(ls -d "$ndk"/toolchains/llvm/prebuilt/*/bin | head -1)
 echo "build-tools $tools, ndk $ndk, $jar"
 
