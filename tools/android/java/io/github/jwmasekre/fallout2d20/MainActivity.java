@@ -79,6 +79,10 @@ public class MainActivity extends NativeActivity {
                     android.graphics.Insets i = insets.getInsets(
                             WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                     onInsets(i.left, i.top, i.right, i.bottom);
+                    // it came up after the text box had already lost the focus
+                    if (insets.isVisible(WindowInsets.Type.ime()) && !typing.wanted) {
+                        keyboard(false);
+                    }
                 } else {
                     onInsets(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                             insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());

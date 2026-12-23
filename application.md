@@ -112,6 +112,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 6.3.0 - on the road: manage campaign has a travel tab with journeys (three books' rules), camps, time and exposure (hunger, thirst, tiredness, heat and cold for the whole party), weather and terrain. the optional thirst rules are a switch there
     * 6.4.0 - gambling (a tab in manage campaign), mining (an ore loot table, and smelting in crafting), clinic services ("treat someone" at a medical storefront), and outlook, defenses and water for places the party visits (factions)
     * 6.4.1 - each rad takes 1 off maximum HP everywhere (sheet, campaign, encounters, joined players, clinics); RadAway and the like cure rads when used; irradiated food and drink is rolled for
+* 7.0 - android
+    * 7.0.0 - the player's side on android phones: creation, sheet, level up, crafting, dice, rules and joining a game. the database is chosen once on the phone. github builds the apk
 
 ## app flow
 

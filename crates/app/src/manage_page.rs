@@ -84,7 +84,7 @@ impl ManagePage {
                 if self.list.is_empty() {
                     ui.label("no characters yet");
                 }
-                if crate::layout::narrow(ui) {
+                if crate::platform::phone() || crate::layout::narrow(ui) {
                     for c in &self.list {
                         let name = if c.name.trim().is_empty() { "(unnamed)" } else { c.name.trim() };
                         let state = if c.accepted { format!("level {}", c.level) } else { "unfinished".to_string() };

@@ -96,6 +96,9 @@ try:
     # starting it is where Android and Rust have to wait for each other
     for n in range(int(os.environ.get("STARTS", "0"))):
         adb("shell", "am", "force-stop", APP)
+        if n % 3:
+            # as if it had just been installed
+            adb("shell", "pm", "clear", APP)
         time.sleep(1)
         adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
         for _ in range(12):
@@ -148,6 +151,8 @@ try:
             time.sleep(2)
             adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
             time.sleep(3)
+        elif what == "wait":
+            time.sleep(float(rest[0]))
         elif what == "idle":
             adb("logcat", "-c")
             time.sleep(6)

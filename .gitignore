@@ -12,3 +12,8 @@
 # fonts are shipped with releases, not kept in the repository
 /fonts
 __pycache__/
+
+# the key the Android app is signed with (kept outside, but in case)
+*.p12
+*.jks
+*.apk

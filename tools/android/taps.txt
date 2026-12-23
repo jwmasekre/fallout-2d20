@@ -1,29 +1,34 @@
 # what try.py does once the app has data; screen pixels at 1080x2400
 idle menu
-tap 445 170          # settings
-shot 4-settings
-tap 445 170
 tap 540 730          # new character
-shot 5-new-character
 tap 350 515          # the new player's name
-shot 6-keyboard
-tap 190 1720         # q w on the keyboard
-tap 300 1720
-type Josh
-shot 7-typed
-key 4                # the keyboard goes
-shot 8-back
-key 4                # then the page
-shot 9-menu
-tap 540 730
-tap 350 515
+wait 6               # the emulator's keyboard is slow the first time
+shot 4-keyboard
+tap 160 1715         # on the keyboard: w, e, backspace
+tap 265 1715
+tap 1010 2025
+type Josh            # as a keyboard with real keys would
+shot 5-typed
 tap 860 515          # create player
+wait 3
+shot 6-created
+key 4                # the keyboard goes, if it's still there
+key 4                # then the page
+shot 7-menu
+tap 445 170          # settings
+tap 83 500           # crt
+wait 2
+tap 445 170
+shot 8-crt
+tap 445 170
+tap 83 500
+tap 230 705          # save a copy
+wait 4
+shot 9-save
+key 4
+wait 2
 home-and-back
-shot 10-again
 turn 1
-shot 11-sideways
+shot 10-sideways
 turn 0
 idle page
-key 4
-key 4                # and out of the app
-shot 12-home
