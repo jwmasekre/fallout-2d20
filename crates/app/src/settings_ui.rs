@@ -68,7 +68,7 @@ pub fn show(
     let phone = crate::platform::phone();
     let shown = egui::Window::new("settings")
         .open(open)
-        .default_width(crate::scale::px_ctx(ctx, 460.0))
+        .default_width(crate::layout::window_width(ctx, 460.0))
         .vscroll(true)
         .show(ctx, |ui| {
             if phone {
@@ -151,7 +151,7 @@ pub fn show(
 pub fn palette_window(ctx: &egui::Context, open: &mut bool, settings: &mut Settings, name: &mut String) {
     let shown = egui::Window::new("custom palette")
         .open(open)
-        .default_width(crate::scale::px_ctx(ctx, 340.0))
+        .default_width(crate::layout::window_width(ctx, 340.0))
         .show(ctx, |ui| {
             let mut p = settings.custom_palette;
             let mut changed = false;

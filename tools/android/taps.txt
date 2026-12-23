@@ -1,17 +1,29 @@
 # what try.py does once the app has data; screen pixels at 1080x2400
-tap 445 170          # settings (when the bar starts under the status bar)
+idle menu
+tap 445 170          # settings
 shot 4-settings
 tap 445 170
-tap 540 740          # new character
+tap 540 730          # new character
 shot 5-new-character
-tap 350 440          # the new player's name
+tap 350 515          # the new player's name
 shot 6-keyboard
+tap 190 1720         # q w on the keyboard
+tap 300 1720
 type Josh
 shot 7-typed
-key 4                # the keyboard goes, then the page
+key 4                # the keyboard goes
 shot 8-back
-turn 1
-shot 9-sideways
-turn 0
+key 4                # then the page
+shot 9-menu
+tap 540 730
+tap 350 515
+tap 860 515          # create player
 home-and-back
 shot 10-again
+turn 1
+shot 11-sideways
+turn 0
+idle page
+key 4
+key 4                # and out of the app
+shot 12-home

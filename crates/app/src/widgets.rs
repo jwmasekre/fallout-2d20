@@ -98,7 +98,7 @@ pub fn inv_widths(ui: &egui::Ui) -> [f32; 3] {
     // the name column gives way in a narrow (two-column) inventory, leaving
     // room for the weight, the last column and a few buttons
     // (on a phone those are two letters: see equip_table)
-    let buttons = if crate::layout::narrow(ui) { button_width(ui, 1) * 2.0 + ui.spacing().item_spacing.x * 4.0 } else { px(ui, 140.0) };
+    let buttons = if crate::layout::narrow(ui) { button_width(ui, 1) * 2.0 + ui.spacing().item_spacing.x * 6.0 } else { px(ui, 140.0) };
     let name = px(ui, 300.0).min(ui.available_width() - weight - last - buttons).max(px(ui, 100.0));
     [name, weight, last]
 }
@@ -191,6 +191,14 @@ pub fn centered_row(ui: &mut egui::Ui, id: &str, add_contents: impl FnOnce(&mut 
     if (used - last).abs() > 1.0 {
         ui.data_mut(|d| d.insert_temp(key, used));
         ui.ctx().request_repaint();
+    }
+}
+
+/// Starts the next line of a wrapped row when a dropdown of this width (layout
+/// pixels) doesn't fit: egui doesn't do it by itself.
+pub fn wrap_combo(ui: &mut egui::Ui, width: f32) {
+    if ui.available_size_before_wrap().x < px(ui, width + 10.0) {
+        ui.end_row();
     }
 }
 

@@ -69,7 +69,7 @@ pub fn frame_window(
         .id(egui::Id::new("frame_window"))
         .collapsible(false)
         .resizable(true)
-        .default_width(crate::scale::px_ctx(ctx, 760.0))
+        .default_width(crate::layout::window_width(ctx, 760.0))
         .max_height(screen * 0.8)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
@@ -258,7 +258,7 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
         .id(egui::Id::new("legendary_window"))
         .collapsible(false)
         .resizable(true)
-        .default_width(crate::scale::px_ctx(ctx, 680.0))
+        .default_width(crate::layout::window_width(ctx, 680.0))
         .max_height(screen * 0.8)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {

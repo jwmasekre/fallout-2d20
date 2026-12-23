@@ -34,6 +34,12 @@ pub fn narrow(ui: &egui::Ui) -> bool {
     ui.available_width() < crate::scale::px(ui, 640.0)
 }
 
+/// The width a window opens at: `wanted` layout pixels, or what the screen
+/// has.
+pub fn window_width(ctx: &egui::Context, wanted: f32) -> f32 {
+    crate::scale::px_ctx(ctx, wanted).min(ctx.screen_rect().width() - 32.0)
+}
+
 /// The width for a dialog's text and boxes: `wanted` layout pixels, or what
 /// the screen has.
 pub fn dialog_width(ui: &egui::Ui, wanted: f32) -> f32 {

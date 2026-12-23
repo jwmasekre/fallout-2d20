@@ -115,6 +115,9 @@ public class MainActivity extends NativeActivity {
             @Override
             public void run() {
                 InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                typing.wanted = show;
+                typing.setFocusable(show);
+                typing.setFocusableInTouchMode(show);
                 if (show) {
                     typing.requestFocus();
                     imm.restartInput(typing);
@@ -270,19 +273,24 @@ public class MainActivity extends NativeActivity {
 
     /** An invisible view for the keyboard to type into; Rust gets the text. */
     private static class Typing extends View {
+        /** A text box has the focus. Otherwise there's nothing to type into, or
+         * Android would bring the keyboard along when the app comes back. */
+        boolean wanted = false;
+
         Typing(Context context) {
             super(context);
-            setFocusable(true);
-            setFocusableInTouchMode(true);
         }
 
         @Override
         public boolean onCheckIsTextEditor() {
-            return true;
+            return wanted;
         }
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
+            if (!wanted) {
+                return null;
+            }
             // plain letters as they're typed: no suggestions that rewrite what
             // Rust already has
             info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS

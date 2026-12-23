@@ -2904,10 +2904,15 @@ impl Creation {
         let shown = egui::Window::new("companion and allies")
             .open(&mut open)
             .collapsible(false)
-            .default_size([screen.width() * 0.7, screen.height() * 0.7])
+            .default_size([(screen.width() * 0.7).max(screen.width().min(500.0) - 24.0), screen.height() * 0.7])
             .show(ctx, |ui| {
                 ui.label(
-                    egui::RichText::new("the whole party's NPCs, and editing them, are on the manage campaign page").weak(),
+                    egui::RichText::new(if crate::platform::phone() {
+                        "the GM edits them, and the rest of the party's NPCs, on their computer"
+                    } else {
+                        "the whole party's NPCs, and editing them, are on the manage campaign page"
+                    })
+                    .weak(),
                 );
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     roster.show(ui, runtime, db);

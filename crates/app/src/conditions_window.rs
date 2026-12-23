@@ -51,7 +51,7 @@ pub fn show(ctx: &egui::Context, view: &ConditionsView, window: &mut ConditionsW
         .id(egui::Id::new("conditions_window"))
         .collapsible(false)
         .resizable(true)
-        .default_width(crate::scale::px_ctx(ctx, 620.0))
+        .default_width(crate::layout::window_width(ctx, 620.0))
         .max_height(screen * 0.8)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
@@ -98,11 +98,15 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
         .weak(),
     );
     ui.add_space(px(ui, 6.0));
-    egui::Grid::new("fatigue_grid").num_columns(4).striped(true).show(ui, |ui| {
+    // on a phone what happens goes under the table, for what matters now
+    let narrow = crate::layout::narrow(ui);
+    egui::Grid::new("fatigue_grid").num_columns(if narrow { 3 } else { 4 }).striped(true).show(ui, |ui| {
         ui.label(header(ui, "source"));
         ui.label(header(ui, "state"));
         ui.label(header(ui, "fatigue"));
-        ui.label(header(ui, "what happens"));
+        if !narrow {
+            ui.label(header(ui, "what happens"));
+        }
         ui.end_row();
         for need in Need::ALL {
             let state = needs.state(need);
@@ -129,7 +133,9 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
                 }
             });
             let rule = needs.rule(need);
-            if need.is_source(state) {
+            if narrow {
+                // below
+            } else if need.is_source(state) {
                 ui.colored_label(egui::Color32::from_rgb(255, 190, 80), rule);
             } else {
                 ui.label(egui::RichText::new(rule).weak());
@@ -145,16 +151,25 @@ fn fatigue_ui(ui: &mut egui::Ui, view: &ConditionsView, action: &mut Option<Cond
                 *action = Some(ConditionAction::SetNeeds(next));
             }
         });
-        ui.label(egui::RichText::new("cold or heat without protection; ends with an hour of shelter").weak());
+        if !narrow {
+            ui.label(egui::RichText::new("cold or heat without protection; ends with an hour of shelter").weak());
+        }
         ui.end_row();
         if view.disease_fatigue > 0 {
             ui.label("diseases");
             ui.label("");
             ui.label(format!("{:>4}", view.disease_fatigue));
-            ui.label(egui::RichText::new("goes when the disease does (see diseases)").weak());
+            if !narrow {
+                ui.label(egui::RichText::new("goes when the disease does (see diseases)").weak());
+            }
             ui.end_row();
         }
     });
+    if narrow {
+        for need in Need::ALL.into_iter().filter(|n| n.is_source(needs.state(*n))) {
+            ui.colored_label(egui::Color32::from_rgb(255, 190, 80), format!("{}: {}", need.name(), needs.rule(need)));
+        }
+    }
     for (name, effect) in needs.symptom_list() {
         ui.colored_label(egui::Color32::from_rgb(255, 190, 80), format!("{name}: {effect}"));
     }

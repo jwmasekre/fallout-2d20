@@ -269,6 +269,7 @@ impl Roster {
             ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("search").desired_width(px(ui, 150.0)));
             let search = self.search.trim().to_lowercase();
             let picked = self.pick.and_then(|i| self.codex.get(i)).map(|s| format!("{} (lvl {})", s.name, s.level));
+            crate::widgets::wrap_combo(ui, 260.0);
             egui::ComboBox::from_id_salt(("roster_pick", &self.party_id, &self.owner))
                 .selected_text(picked.unwrap_or_else(|| "pick an NPC".into()))
                 .width(px(ui, 260.0))

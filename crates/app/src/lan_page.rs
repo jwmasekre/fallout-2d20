@@ -411,10 +411,14 @@ impl JoinPage {
 
     fn search(&mut self, runtime: &Runtime) {
         self.searched = true;
+        #[cfg(target_os = "android")]
+        crate::android::lan(true);
         match discover(runtime, Duration::from_millis(1200), &[]) {
             Ok(f) => self.found = f,
             Err(e) => self.message = Some((false, format!("couldn't look for games: {e}"))),
         }
+        #[cfg(target_os = "android")]
+        crate::android::lan(false);
     }
 
     fn player_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime) {
@@ -496,7 +500,7 @@ impl JoinPage {
                     ui.label(egui::RichText::new("none in this party yet: bring one in below").weak());
                 }
                 for c in &status.characters {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button(format!("open {}", c.name)).clicked() {
                             open = Some(c.id.clone());
                         }
@@ -545,7 +549,7 @@ impl JoinPage {
                 vehicles_ui(ui, &status.vehicles);
                 factions_ui(ui, &status.factions);
             }
-            // bring in a character from this computer
+            // bring in a character from this computer or phone
             ui.add_space(px(ui, 6.0));
             ui.label(header(ui, "BRING IN A CHARACTER"));
             if self.local.is_empty() {
@@ -558,7 +562,7 @@ impl JoinPage {
                 .filter(|c| c.accepted && !links.iter().any(|l| l.character_id == c.id))
                 .cloned()
                 .collect();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let label = self
                     .upload_pick
                     .as_deref()
@@ -589,27 +593,50 @@ impl JoinPage {
                 // the party
                 ui.add_space(px(ui, 6.0));
                 ui.label(header(ui, "THE PARTY"));
-                egui::Grid::new("lan_party").striped(true).spacing([px(ui, 12.0), px(ui, 3.0)]).show(ui, |ui| {
-                    for h in ["name", "player", "origin", "level", "HP", "luck", "def", "init", "rads", "injuries"] {
-                        ui.label(header(ui, h));
-                    }
-                    ui.end_row();
+                if crate::layout::narrow(ui) {
+                    // ten columns don't fit a phone: two lines each
                     for c in &status.cards {
-                        let name = egui::RichText::new(c.name.as_str());
-                        ui.label(if c.mine { name.strong() } else { name });
-                        ui.label(c.player.as_str());
-                        ui.label(c.origin.as_str());
-                        ui.label(c.level.to_string());
-                        let hp = egui::RichText::new(format!("{}/{}", c.hp, c.max_hp));
-                        ui.label(if c.hp <= 0 { hp.color(WARN) } else { hp });
-                        ui.label(format!("{}/{}", c.luck, c.max_luck));
-                        ui.label(c.defense.to_string());
-                        ui.label(c.initiative.to_string());
-                        ui.label(c.rads.to_string());
-                        ui.label(if c.injuries > 0 { c.injuries.to_string() } else { "-".into() });
+                        ui.horizontal_wrapped(|ui| {
+                            let name = egui::RichText::new(c.name.as_str());
+                            ui.label(if c.mine { name.strong().underline() } else { name.strong() });
+                            ui.weak(format!("{}, {} {}", c.player, c.origin, c.level));
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(px(ui, 12.0));
+                            let hp = egui::RichText::new(format!("HP {}/{}", c.hp, c.max_hp));
+                            ui.label(if c.hp <= 0 { hp.color(WARN) } else { hp });
+                            ui.label(format!("luck {}/{}  def {}  init {}", c.luck, c.max_luck, c.defense, c.initiative));
+                            if c.rads > 0 {
+                                ui.label(format!("rads {}", c.rads));
+                            }
+                            if c.injuries > 0 {
+                                ui.colored_label(WARN, format!("injuries {}", c.injuries));
+                            }
+                        });
+                    }
+                } else {
+                    egui::Grid::new("lan_party").striped(true).spacing([px(ui, 12.0), px(ui, 3.0)]).show(ui, |ui| {
+                        for h in ["name", "player", "origin", "level", "HP", "luck", "def", "init", "rads", "injuries"] {
+                            ui.label(header(ui, h));
+                        }
                         ui.end_row();
+                        for c in &status.cards {
+                            let name = egui::RichText::new(c.name.as_str());
+                            ui.label(if c.mine { name.strong() } else { name });
+                            ui.label(c.player.as_str());
+                            ui.label(c.origin.as_str());
+                            ui.label(c.level.to_string());
+                            let hp = egui::RichText::new(format!("{}/{}", c.hp, c.max_hp));
+                            ui.label(if c.hp <= 0 { hp.color(WARN) } else { hp });
+                            ui.label(format!("{}/{}", c.luck, c.max_luck));
+                            ui.label(c.defense.to_string());
+                            ui.label(c.initiative.to_string());
+                            ui.label(c.rads.to_string());
+                            ui.label(if c.injuries > 0 { c.injuries.to_string() } else { "-".into() });
+                            ui.end_row();
                     }
                 });
+                }
 
                 // companions
                 if !status.companions.is_empty() {
@@ -727,6 +754,7 @@ impl JoinPage {
             back = ui.add(crate::widgets::inverted(ui, "< the game")).clicked();
             ui.label("as");
             let current = status.characters.iter().find(|c| c.id == visit.character_id).map(|c| c.name.as_str()).unwrap_or("");
+            crate::widgets::wrap_combo(ui, 200.0);
             egui::ComboBox::from_id_salt("shop_as").selected_text(current).width(px(ui, 200.0)).show_ui(ui, |ui| {
                 for c in &status.characters {
                     if ui.selectable_label(c.id == visit.character_id, c.name.as_str()).clicked() {

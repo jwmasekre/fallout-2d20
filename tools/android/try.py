@@ -27,6 +27,11 @@ def shot(name):
     print("shot", name, flush=True)
 
 
+def splash(name):
+    """An almost empty picture: Android's own start screen."""
+    return os.path.getsize(f"{shots}/{name}.png") < 60000
+
+
 def tap(x, y, wait=1.5):
     adb("shell", "input", "tap", str(int(x)), str(int(y)))
     time.sleep(wait)
@@ -86,8 +91,21 @@ try:
     time.sleep(8)
     shot("1-start")
     alive()
-    if os.path.getsize(f"{shots}/1-start.png") < 60000:
-        stacks("an almost empty screen")
+    if splash("1-start"):
+        stacks("still the splash screen")
+    # starting it is where Android and Rust have to wait for each other
+    for n in range(int(os.environ.get("STARTS", "0"))):
+        adb("shell", "am", "force-stop", APP)
+        time.sleep(1)
+        adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        for _ in range(12):
+            time.sleep(1.5)
+            shot("0-again")
+            if not splash("0-again"):
+                break
+        else:
+            stacks(f"start {n + 2} hangs")
+            raise SystemExit("it doesn't always start")
     # the only wide button: try down the middle until the picker is up
     for y in range(int(height * 0.25), int(height * 0.65), int(height * 0.03)):
         tap(width / 2, y, 0.7)
@@ -130,6 +148,11 @@ try:
             time.sleep(2)
             adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
             time.sleep(3)
+        elif what == "idle":
+            adb("logcat", "-c")
+            time.sleep(6)
+            busy = adb("logcat", "-d", "-s", "EGL_emulation", check=False).count("app_time_stats")
+            print(f"idle: drew in {busy} of 6 seconds", rest)
         elif what == "shot":
             shot(rest[0])
         else:
