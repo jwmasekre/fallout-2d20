@@ -673,9 +673,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     // skills are narrow, so they get a fixed slice and combat gets the rest;
     // stacked when the window is narrow
     let side_by_side = crate::layout::columns_that_fit(ui, 460.0, 2) >= 2;
-    let skills_ui = |ui: &mut egui::Ui| {
+    let skills_ui = |ui: &mut egui::Ui, some: &[Skill]| {
         ui.label(egui::RichText::new(skill_header_line()).monospace().strong().color(ui.visuals().panel_fill).background_color(ui.visuals().strong_text_color()));
-        for skill in Skill::ALL {
+        for &skill in some {
             let line = skill_line(v.plan.is_tagged(skill), skill.name(), v.plan.effective(skill));
             let (rank, a) = (v.plan.effective(skill), skill.attribute());
             // a tagged skill's critical range is its rank
@@ -748,7 +748,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     ui.set_width(skills_width);
-                    skills_ui(ui);
+                    skills_ui(ui, &Skill::ALL);
                 },
             );
             let rest = ui.available_width();
@@ -758,7 +758,19 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             });
         });
     } else {
-        skills_ui(ui);
+        // side by side in two halves where a line fits twice (most phones)
+        let line = crate::widgets::char_width(ui) * (SKILL_NAME_WIDTH + 5) as f32;
+        if ui.available_width() >= line * 2.0 {
+            let (left, right) = Skill::ALL.split_at(Skill::ALL.len().div_ceil(2));
+            ui.columns(2, |cols| {
+                // (columns justify their text otherwise)
+                for (ui, some) in cols.iter_mut().zip([left, right]) {
+                    ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| skills_ui(ui, some));
+                }
+            });
+        } else {
+            skills_ui(ui, &Skill::ALL);
+        }
         ui.add_space(px(ui, 8.0));
         combat_ui(ui);
     }

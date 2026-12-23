@@ -47,7 +47,10 @@ dir=$profile
 work=$root/target/android/$abi
 rm -rf "$work"
 mkdir -p "$work/lib/$abi" "$work/classes" "$work/res/drawable-nodpi"
-"$bin/llvm-strip" -o "$work/lib/$abi/libfallout_2d20.so" "target/$target/$dir/libfallout_app.so"
+strip=--strip-all
+# keep the names, for reading a stack
+[ "$profile" = dev ] && strip=--strip-debug
+"$bin/llvm-strip" $strip -o "$work/lib/$abi/libfallout_2d20.so" "target/$target/$dir/libfallout_app.so"
 
 # --- the Java side and the package
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | head -1)

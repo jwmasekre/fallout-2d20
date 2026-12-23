@@ -730,12 +730,16 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
         ui.label("robots wear robot armor only");
     }
     ui.add_space(px(ui, 4.0));
-    egui::Grid::new("review_limbs").num_columns(5).striped(true).show(ui, |ui| {
+    // no room for what's worn on a phone; the list below says what covers what
+    let narrow = crate::layout::narrow(ui);
+    egui::Grid::new("review_limbs").num_columns(if narrow { 4 } else { 5 }).striped(true).show(ui, |ui| {
         ui.label(egui::RichText::new("location").strong());
         ui.label(egui::RichText::new("physical").strong());
         ui.label(egui::RichText::new("energy").strong());
         ui.label(egui::RichText::new("radiation").strong());
-        ui.label(egui::RichText::new("worn").strong());
+        if !narrow {
+            ui.label(egui::RichText::new("worn").strong());
+        }
         ui.end_row();
         for (limb, dr) in &v.loadout.limbs {
             ui.label(limb.name());
@@ -750,7 +754,9 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
                 .filter(|p| p.covers.contains(limb))
                 .map(|p| p.name.as_str())
                 .collect();
-            ui.label(if worn.is_empty() { "-".to_string() } else { worn.join(", ") });
+            if !narrow {
+                ui.label(if worn.is_empty() { "-".to_string() } else { worn.join(", ") });
+            }
             ui.end_row();
         }
     });

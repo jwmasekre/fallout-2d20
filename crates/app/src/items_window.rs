@@ -215,7 +215,7 @@ fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, actio
 }
 
 fn items_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action: &mut Option<ItemAction>) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for tab in Tab::ALL {
             if ui.selectable_label(state.tab == tab, tab.label()).clicked() {
                 state.tab = tab;

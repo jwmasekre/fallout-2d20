@@ -391,6 +391,41 @@ impl Creation {
         exit
     }
 
+    /// A phone's back gesture: closes the window on top, or else goes back a
+    /// page. Windows where something half done would be lost stay open; they
+    /// have a cancel button.
+    pub fn back(&mut self) -> Exit {
+        if self.pending.is_some()
+            || self.level_flow.is_some()
+            || self.addiction_prompt.is_some()
+            || self.sort_junk.is_some()
+            || matches!(self.sheet_dialog, Some(SheetDialog::Notes(_)))
+        {
+            return Exit::Stay;
+        }
+        let closed = [
+            self.export.take().is_some(),
+            self.sheet_dialog.take().is_some(),
+            self.legendary_window.take().is_some(),
+            self.mods_window.take().is_some(),
+            self.frame_window.take().is_some(),
+            self.items_window.take().is_some(),
+            self.conditions_window.take().is_some(),
+            self.allies_window.take().is_some(),
+            std::mem::take(&mut self.show_npc),
+        ];
+        if closed.contains(&true) {
+            return Exit::Stay;
+        }
+        if !self.accepted {
+            if let Stage::Page(page) = self.stage {
+                self.stage = page.prev().map_or(Stage::Setup, Stage::Page);
+                return Exit::Stay;
+            }
+        }
+        Exit::MainMenu
+    }
+
     // ------------------------------------------------------------ helpers
 
     fn party(&self) -> Option<&PartyRow> {
@@ -2967,7 +3002,11 @@ impl Creation {
                 SheetDialog::Notes(text) => {
                     // twice the old 10 rows by 480, but never wider than the screen
                     let width = px(ui, 960.0).min(ui.ctx().screen_rect().width() * 0.85);
-                    ui.add(egui::TextEdit::multiline(text).desired_rows(20).desired_width(width));
+                    // long notes scroll, so the buttons stay on the screen
+                    let room = (ui.ctx().screen_rect().height() - px(ui, 140.0)).max(px(ui, 60.0));
+                    egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+                        ui.add(egui::TextEdit::multiline(text).desired_rows(20).desired_width(width));
+                    });
                     ui.horizontal(|ui| {
                         if ui.button("save").clicked() {
                             match runtime.block_on(db.set_notes(&id, text)) {

@@ -38,6 +38,27 @@ def alive():
         raise SystemExit("the app is not running")
 
 
+def responding():
+    """Where the app is stuck, when Android says it doesn't answer."""
+    ui = adb("shell", "dumpsys", "window", check=False)
+    focus = " ".join(re.findall(r"mCurrentFocus=.*", ui))
+    if "Not Responding" not in focus and APP in focus:
+        return
+    stacks("the focus is on " + focus)
+
+
+def stacks(why):
+    print("STACKS:", why)
+    adb("root", check=False)
+    time.sleep(2)
+    adb("wait-for-device")
+    out = adb("shell", f"debuggerd -b $(pidof {APP})", check=False)
+    for part in out.split("\n\n"):
+        name = part.strip().splitlines()[0] if part.strip() else ""
+        if re.search(r"allout2d20|android_main|Thread-|tokio|fallout", name):
+            print("\n".join(l[:230] for l in part.strip().splitlines()[:45]), "\n")
+
+
 def tap_text(pattern, tries=10):
     """A tap in somebody else's app (the file picker), by what it says."""
     for _ in range(tries):
@@ -65,6 +86,8 @@ try:
     time.sleep(8)
     shot("1-start")
     alive()
+    if os.path.getsize(f"{shots}/1-start.png") < 60000:
+        stacks("an almost empty screen")
     # the only wide button: try down the middle until the picker is up
     for y in range(int(height * 0.25), int(height * 0.65), int(height * 0.03)):
         tap(width / 2, y, 0.7)
@@ -117,4 +140,5 @@ finally:
     mine = [l for l in log.splitlines() if re.search(r"fallout|FATAL|AndroidRuntime|DEBUG  |RustStdout|libEGL|InputMethod", l)]
     with open(f"{shots}/log.txt", "w") as f:
         f.write("\n".join(mine[-1500:]))
-    print("\n".join(l for l in mine if re.search(r"E/|F/", l))[-6000:])
+    pids = set(re.findall(r"Start proc (\d+):io.github.jwmasekre", log))
+    print("\n".join(l[:220] for l in log.splitlines() if re.search(r"E/|F/", l) and "fallout" in l or any(re.search(rf"\(\s*{p}\)", l) for p in pids))[-15000:])

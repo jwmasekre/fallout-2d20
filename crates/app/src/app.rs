@@ -128,6 +128,8 @@ pub struct App {
     applied_font_size: Option<f32>,
     /// Set once the window has been checked against the monitor.
     window_fitted: bool,
+    /// Frames still to draw after a tap (a phone).
+    settle: u8,
     /// Game data chosen on a phone that already has some: replace it?
     replacing: Option<PathBuf>,
     /// What came of choosing or saving the game data on a phone.
@@ -175,6 +177,7 @@ impl App {
             applied_font_path: None,
             applied_font_size: None,
             window_fitted: false,
+            settle: 0,
             replacing: None,
             data_note: None,
             npcs: crate::npc_page::NpcPage::new(),
@@ -599,9 +602,50 @@ impl App {
             }
         }
         if exit == creation::Exit::MainMenu {
-            self.creation = None;
-            self.screen = if std::mem::take(&mut self.sheet_from_gm) { Screen::GmTools } else { Screen::MainMenu };
-            self.focus_menu = true;
+            self.leave_character();
+        }
+    }
+
+    fn leave_character(&mut self) {
+        self.creation = None;
+        self.screen = if std::mem::take(&mut self.sheet_from_gm) { Screen::GmTools } else { Screen::MainMenu };
+        self.focus_menu = true;
+    }
+
+    /// A phone's back gesture, where the page itself doesn't know Escape.
+    fn phone_back(&mut self, ctx: &egui::Context) {
+        let escape = |i: &mut egui::InputState| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+        let over = [
+            &mut self.settings.rules_open,
+            &mut self.topbar.palette_open,
+            &mut self.topbar.about_open,
+            &mut self.topbar.settings_open,
+            &mut self.topbar.dice_open,
+        ];
+        // an open list closes by itself
+        if ctx.memory(|m| m.any_popup_open()) {
+            return;
+        }
+        if let Some(open) = over.into_iter().find(|o| **o) {
+            if ctx.input_mut(escape) {
+                *open = false;
+            }
+            return;
+        }
+        match self.screen {
+            Screen::NewCharacter if ctx.input_mut(escape) => {
+                if self.creation.as_mut().map_or(creation::Exit::MainMenu, |c| c.back()) == creation::Exit::MainMenu {
+                    self.leave_character();
+                }
+            }
+            Screen::Join if ctx.input_mut(escape) => {
+                self.screen = Screen::MainMenu;
+            }
+            Screen::Crafting if ctx.input_mut(escape) => {
+                self.crafting_from_sheet = false;
+                self.screen = if self.creation.is_some() { Screen::NewCharacter } else { Screen::MainMenu };
+            }
+            _ => {}
         }
     }
 
@@ -913,11 +957,21 @@ impl eframe::App for App {
         self.fit_window(ctx);
         self.apply_style(ctx);
         topbar::show(ctx, &mut self.settings, &mut self.topbar);
-        self.rules_ui(ctx);
-        egui::CentralPanel::default().show(ctx, |ui| self.screen_ui(ui));
         if crate::platform::phone() {
             self.data_ui(ctx);
+            self.phone_back(ctx);
+            // a window finds its size over a few frames; no mouse moves on a
+            // phone to draw them
+            if ctx.input(|i| i.pointer.any_released() || !i.keys_down.is_empty()) {
+                self.settle = 20;
+            }
+            if self.settle > 0 {
+                self.settle -= 1;
+                ctx.request_repaint();
+            }
         }
+        self.rules_ui(ctx);
+        egui::CentralPanel::default().show(ctx, |ui| self.screen_ui(ui));
         self.windows(ctx);
         self.persist(ctx);
         self.draw_crt(ctx);

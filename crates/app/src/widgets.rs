@@ -25,9 +25,9 @@ pub fn expander(ui: &mut egui::Ui, title: &str, text: &str, from: Option<(&str, 
 }
 
 /// Label and value pairs laid out in at least two side-by-side columns
-/// (more when the width allows), filled row by row.
+/// (more when the width allows, one on a phone), filled row by row.
 pub fn pairs_grid(ui: &mut egui::Ui, id: &str, pairs: &[(String, String)]) {
-    let cols = columns_that_fit(ui, 330.0, 4).max(2);
+    let cols = columns_that_fit(ui, 330.0, 4).max(if crate::layout::narrow(ui) { 1 } else { 2 });
     egui::Grid::new(id).num_columns(cols * 2).striped(true).spacing([px(ui, 16.0), px(ui, 4.0)]).show(ui, |ui| {
         for (i, (label, value)) in pairs.iter().enumerate() {
             ui.label(label.as_str());
@@ -45,6 +45,7 @@ pub fn pairs_grid(ui: &mut egui::Ui, id: &str, pairs: &[(String, String)]) {
 /// SPECIAL on one wrapped line, like the top of the character sheet.
 /// `marker` marks attributes whose shown value differs from the base.
 pub fn special_strip(ui: &mut egui::Ui, values: &[(Attribute, i32)]) {
+    let gap = px(ui, if crate::layout::narrow(ui) { 4.0 } else { 12.0 });
     ui.horizontal_wrapped(|ui| {
         for (a, value) in values {
             ui.label(
@@ -52,7 +53,7 @@ pub fn special_strip(ui: &mut egui::Ui, values: &[(Attribute, i32)]) {
                     .strong()
                     .monospace(),
             );
-            ui.add_space(px(ui, 12.0));
+            ui.add_space(gap);
         }
     });
 }
