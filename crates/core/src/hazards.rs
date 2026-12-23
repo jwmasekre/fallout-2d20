@@ -58,6 +58,8 @@ const ATOM: i64 = 5;
 const ROYAL_FLUSH: i64 = 7;
 const RUST_DEVILS: i64 = 10;
 const MARIPOSA: i64 = 13;
+const AWESOME_TALES: i64 = 14;
+const INTO_THE_ABYSS: i64 = 15;
 
 const fn h(sort: Sort, name: &'static str, trigger: &'static str, test: &'static str, damage: (i64, &'static str, &'static str), zone: bool, note: &'static str) -> Hazard {
     let (book, page) = match sort {
@@ -111,6 +113,12 @@ pub const HAZARDS: &[Hazard] = &[
     from(MARIPOSA, 19, h(Sort::Hazard, "Red force field", "passing through", "INT + Science, difficulty 2, at its terminal turns it off", (3, "Piercing, Burst", "En"), false, "where the Energy DR is lowest; its frame has 20 HP and 5 DR")),
     from(MARIPOSA, 23, h(Sort::Hazard, "FEV goo", "", "", (5, "Persistent", "Ph"), false, "Physical and Radiation both, past every resistance, immunity and armor, on entering or starting a turn in it; not to the mutated")),
     from(MARIPOSA, 23, h(Sort::Hazard, "FEV fumes", "", "", (1, "Piercing", "Poi"), true, "at the start of each turn; not to the mutated")),
+    from(AWESOME_TALES, 28, h(Sort::Hazard, "Heavy fallout", "crossing the crater", "AGI + Survival, difficulty 4", (5, "", "Rad"), false, "failed: 8 CD Piercing, Vicious instead, and another hour and test")),
+    from(AWESOME_TALES, 75, h(Sort::Hazard, "Irradiated sludge", "", "", (1, "", "Rad"), false, "for every minute wading in it")),
+    from(AWESOME_TALES, 81, h(Sort::Hazard, "Electrified fence", "being thrown or driven into it", "", (5, "Stun", "Ph"), false, "")),
+    from(INTO_THE_ABYSS, 13, h(Sort::Hazard, "Drowning", "", "", (4, "", "Ph"), false, "every turn, ignoring Physical DR, once out of breath: END rounds in a fight, END x 10 seconds outside one")),
+    from(INTO_THE_ABYSS, 21, h(Sort::Hazard, "Leaking reactor", "", "", (5, "", "Rad"), true, "every turn")),
+    from(INTO_THE_ABYSS, 24, h(Sort::Hazard, "Glowing ink cloud", "", "", (2, "Persistent", "Rad"), true, "on starting a turn in it or moving through; PER and END tests in it are 1 harder")),
     h(Sort::Winter, "Icicles", "", "", (3, "Piercing", "Ph"), false, ""),
     h(Sort::Winter, "Irradiated snow", "", "", (2, "Vicious", "Rad"), false, ""),
     h(Sort::Winter, "Snowslide", "", "", (2, "Stun", "Ph"), false, ""),

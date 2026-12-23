@@ -1696,7 +1696,7 @@ async fn encounter_tables_are_whole() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let tables = db.encounter_tables().await.unwrap();
-    assert_eq!(tables.len(), 24);
+    assert_eq!(tables.len(), 27);
     // the ones the travel page rolls on
     use fallout_core::{camp, journey::Method};
     let camps = [camp::Style::Winter, camp::Style::Mojave].map(|s| camp::Camp::new("", s).visitors());
@@ -1750,7 +1750,7 @@ async fn places_are_whole_and_copy() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let books = db.book_locations().await.unwrap();
-    assert_eq!(books.len(), 42);
+    assert_eq!(books.len(), 78);
     let tables = db.load_loot_tables().await.unwrap();
     let names = db.load_item_names().await.unwrap();
     let npcs = db.list_npcs().await.unwrap();
@@ -1803,7 +1803,7 @@ async fn places_are_whole_and_copy() {
     // the books' own stay
     assert!(db.save_location(&books[0]).await.is_err());
     db.delete_location("wg_poseidon").await.unwrap();
-    assert_eq!(db.book_locations().await.unwrap().len(), 42);
+    assert_eq!(db.book_locations().await.unwrap().len(), 78);
 }
 
 #[tokio::test]
@@ -2410,4 +2410,25 @@ async fn npc_packs_are_in() {
     // the ammunition is the pack's own
     let shells: Vec<(String,)> = sqlx::query_as("SELECT a.name FROM weapons w JOIN ammo a ON a.id = w.ammo WHERE w.sourcebook_id = 9 ORDER BY 1").fetch_all(db.pool()).await.unwrap();
     assert_eq!(shells.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), [".308", "9mm", "Custom Shell", "Tranquilizer Dart", "Tranquilizer Dart"]);
+}
+
+#[tokio::test]
+#[ignore]
+async fn quest_books_are_in() {
+    let path = temp_copy("quests");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let npcs = db.list_npcs().await.unwrap();
+    let count = |book: i64| npcs.iter().filter(|n| n.sourcebook_id == book).count();
+    assert_eq!([14, 15, 16].map(count), [25, 5, 10]);
+
+    // the Warhorse armor covers the whole body, and its left arm costs as much as its right
+    let armor: Vec<(String, i64, i64)> = sqlx::query_as("SELECT a.name, a.base_health, c.location_id FROM apparel a JOIN apparel_covers c ON c.apparel_id = a.id WHERE a.sourcebook_id = 14 AND a.type = 5 ORDER BY 3").fetch_all(db.pool()).await.unwrap();
+    assert_eq!(armor.iter().map(|a| (a.1, a.2)).collect::<Vec<_>>(), [(14, 1), (14, 2), (14, 3), (29, 4), (14, 5), (14, 6)]);
+    // the speargun shoots the Settlers harpoons, and works under water
+    let quals: Vec<(String,)> = sqlx::query_as("SELECT q.name FROM weapons w JOIN weapon_quals x ON x.weapon_id = w.id JOIN qualities q ON q.id = x.qual_id JOIN ammo a ON a.id = w.ammo WHERE w.name = 'Speargun' AND a.name = 'Harpoon' ORDER BY 1").fetch_all(db.pool()).await.unwrap();
+    assert_eq!(quals.iter().map(|q| q.0.as_str()).collect::<Vec<_>>(), ["Aquatic", "Suppressed", "Two-Handed"]);
+    // the wetsuit was in Wanderers without its effect
+    let suit: (String,) = sqlx::query_as("SELECT eff FROM apparel WHERE name = 'Marine Wetsuit' AND sourcebook_id = 4").fetch_one(db.pool()).await.unwrap();
+    assert!(suit.0.contains("breathe under water"));
 }

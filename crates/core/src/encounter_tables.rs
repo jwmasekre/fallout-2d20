@@ -189,6 +189,7 @@ pub fn count_text(text: &str) -> String {
     match text {
         "pcs" => "as many as the party".into(),
         "pcs+1" => "one more than the party".into(),
+        "2xpcs" => "two for each character".into(),
         "3xpcs" => "three times the party".into(),
         t if t.starts_with('~') => String::new(),
         t => t.replace("CD", " CD"),

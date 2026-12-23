@@ -338,3 +338,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - 0074: 15 places (three with zones inside) and four encounter tables. New creatures and items get their ids from the database, so the JSON goes in with @names@ that the last lines of the migration replace.
 - Ammunition found by combat dice in the packs' loot tables is stored as the average.
 - `tools/android/empty.sql` lists both migrations as applied: without any game data they have nothing to hang on to.
+
+## Quest books (7.2.0): migrations 0075 and 0076
+
+- 0075: sourcebooks 14 (Astoundingly Awesome Tales 1-5), 15 (Into the Abyss) and 16 (One Last Visit), 25 characters and 15 creatures, the weapon quality Aquatic, 7 weapons, 7 pieces of armor, 18 kinds of food and drink, 2 items and the Waterproofing robot mod. Safe to run twice; characters have fixed ids. It also fills in the effect of the Wanderer's Marine Wetsuit and Marine Tactical Helmet, which only Into the Abyss prints, if it's still empty.
+- 0076: 36 places (five of them with others inside, two of those two deep) and 3 encounter tables, made like 0074.
+- Not added again, since an earlier book has them: Yao Guai, Raider, Raider Scavver, Deathclaw, Sentry Bot, Laser Turret 3-Shot, Wastelander, NCR Trooper, Protectron, Super Mutant, Mirelurk, Mirelurk Hunter, Feral Ghoul, Feral Ghoul Stalker (Wanderer's), Bloatfly, Radroach; radroach meat, irradiated blood, dirty water, beer and whiskey; the marine gear.
+- The Warhorse armor's built-in weapons are weapons of their own with no weight or price, because the book prints none.

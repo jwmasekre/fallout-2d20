@@ -89,20 +89,29 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// The sourcebook it's in: Royal Flush has the vehicles, Core the rest.
+    /// The sourcebook it's in: Royal Flush has the vehicles, Into the Abyss
+    /// (7.2.0) what happens under water, Core the rest.
     pub fn book(&self) -> i64 {
         if self.section == Section::Vehicles {
             7
+        } else if self.group == UNDER_WATER || self.key == "q_aquatic" {
+            15
         } else {
             1
         }
     }
 
     pub fn reference(&self) -> String {
-        let book = if self.book() == 7 { "Royal Flush" } else { "Core Rulebook" };
+        let book = match self.book() {
+            7 => "Royal Flush",
+            15 => "Into the Abyss",
+            _ => "Core Rulebook",
+        };
         format!("{book} p. {}", self.page)
     }
 }
+
+const UNDER_WATER: &str = "under water";
 
 /// The rule with this key.
 pub fn rule(key: &str) -> Option<&'static Rule> {
@@ -1078,6 +1087,33 @@ pub const RULES: &[Rule] = &[
         page: 39,
     },
     Rule {
+        key: "underwater_moving",
+        section: Section::Environment,
+        group: UNDER_WATER,
+        title: "Moving under water",
+        short: "One zone per turn, and no sprinting",
+        text: "Power armor and robots that can't fly are too heavy to swim and walk along the bottom. Creatures with the Aquatic ability move as they like. Anything else the GM finds awkward down there gets harder, or impossible: talking, for one.",
+        page: 13,
+    },
+    Rule {
+        key: "underwater_attacks",
+        section: Section::Environment,
+        group: UNDER_WATER,
+        title: "Attacks under water",
+        short: "Ranged: +1 difficulty at Medium, +4 farther; melee with STR: +1",
+        text: "Firearms also widen the complication range by 4, and melee attacks with STR by 1. Weapons with the Aquatic quality have none of these penalties.",
+        page: 13,
+    },
+    Rule {
+        key: "drowning",
+        section: Section::Environment,
+        group: UNDER_WATER,
+        title: "Breath and drowning",
+        short: "Hold it for END rounds in a fight, or END x 10 seconds outside one; then 4 combat dice a turn",
+        text: "Drowning damage is physical and ignores Physical DR. At 0 HP you're unconscious and dying. Robots needn't breathe, but water damages them the same way from the first turn, unless they're Aquatic or have the Waterproofing mod, and even those leak once their chassis has been damaged, until it's repaired.",
+        page: 13,
+    },
+    Rule {
         key: "q_accurate",
         section: Section::Qualities,
         group: "",
@@ -1094,6 +1130,15 @@ pub const RULES: &[Rule] = &[
         short: "Aim does nothing for this weapon",
         text: "",
         page: 90,
+    },
+    Rule {
+        key: "q_aquatic",
+        section: Section::Qualities,
+        group: "",
+        title: "Aquatic",
+        short: "No penalties for attacks made under water",
+        text: "",
+        page: 13,
     },
     Rule {
         key: "q_blast",
@@ -1604,6 +1649,14 @@ mod tests {
         for d in crate::vehicle::Drive::ALL {
             assert_eq!(rule(d.rule()).unwrap().book(), 7);
         }
+    }
+
+    #[test]
+    fn under_water_is_another_book() {
+        for key in ["underwater_moving", "underwater_attacks", "drowning", "q_aquatic"] {
+            assert_eq!(rule(key).unwrap().reference(), "Into the Abyss p. 13");
+        }
+        assert_eq!(rule("hazards").unwrap().reference(), "Core Rulebook p. 39");
     }
 
     #[test]

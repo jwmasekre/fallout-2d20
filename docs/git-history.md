@@ -895,3 +895,10 @@ $ git add -A
 $ git commit -m "android: sign with keys whose password ends in a carriage return"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-23: 7.2.0 the quest books (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "7.2.0: the quest books"
+$ git push origin main
+(brought to your folder with a bundle)

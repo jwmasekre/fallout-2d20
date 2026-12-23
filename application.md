@@ -115,6 +115,7 @@ we are not locked into the current db schema. if there are improvments to be mad
 * 7.0 - android
     * 7.0.0 - the player's side on android phones: creation, sheet, level up, crafting, dice, rules and joining a game. the database is chosen once on the phone. github builds the apk
     * 7.1.0 - the five npc packs (hollywood heroes, rust devils, enclave remnants, reilly's rangers, mariposa military base): npcs, gear, places, encounter tables and hazards
+    * 7.2.0 - the quest books (astoundingly awesome tales 1-5, into the abyss, one last visit): npcs, gear, places, encounter tables, hazards and the rules for being under water
 
 ## app flow
 

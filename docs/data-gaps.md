@@ -352,3 +352,14 @@ Entered with the number the rules give; the printed one is in brackets.
 - **Super Mutant Muscle** Long Pipe Rifle TN 7 (8). **Minuteman Ally** Laser Musket TN 8 (5).
 - **Brotherhood Squire and Field Scribe** Laser Pistol, and the **Eyebot Sentry's** Laser: the skill that fits the printed TN is Energy Weapons and Guns (Small Guns and Melee).
 - **Mutant Hound:** its Immune to Radiation describes poison and both resistances are 0; it's immune to both, like the core one. HP 6 is as printed (Body 6 + 1 would be 7).
+
+## Quest books (0075 and 0076)
+Entered as printed; what the rules would give is in brackets.
+- **Deathclaw Alpha Male** Heavy Object TN 10 (11). **Lee Winters** Unarmed TN 12 (11). **The Overseer** Shock Baton TN 7 (8). **Farrah** shotgun TN 9 (11), HP 17 (15). **Ghoul Competitor** HP 11 (12), Initiative 11 (12). **His Intimidating Eminence's Mister Handy** HP 15 (16).
+- **Z** Initiative 16 (20). **Revenant** Initiative 13 (12). **Mr. Frothy** HP 16 (19), and 90 XP.
+- **Abomination:** Radiation and Poison DR are printed as 0, but its abilities make it immune to both, and so it is here.
+- **Robot assassins** (Awesome Tales p. 94): 11 to 13 belong to two rows; they're the eyebot. **One-Eyed Ike's shootout** (One Last Visit p. 20) prints 15-20 and 16+; the Revenants win on 15 or more here.
+- **Yao guai** at the Super-Duper Mart (p. 16): "Sneak + Survival", read as AGI + Sneak.
+- **Atomatoys Factory Scavenging Table** (p. 77) isn't printed anywhere; junk stands in for it.
+- **Waterproofing** robot mod: the quest gives its recipe, but no complexity or materials are printed, so it can't be crafted in the app. **Stalker meat** (p. 80) has no price, weight or rarity.
+- **The coast road** (Into the Abyss p. 9) lists three encounters without numbers; the d20 ranges are ours.

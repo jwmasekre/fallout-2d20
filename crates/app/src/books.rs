@@ -31,7 +31,7 @@ pub const CORE: i64 = 1;
 /// `sourcebooks`.
 pub const TOOLKIT: i64 = 100;
 
-pub const BOOKS: [Book; 12] = [
+pub const BOOKS: [Book; 15] = [
     Book { id: CORE, title: "Core Rulebook", offset: 2, words: &[&["core", "rule"], &["corebook"]] },
     Book { id: 3, title: "Settler's Guide", offset: 4, words: &[&["settler"]] },
     Book { id: 4, title: "Wanderer's Guide", offset: 4, words: &[&["wanderer"]] },
@@ -44,6 +44,11 @@ pub const BOOKS: [Book; 12] = [
     Book { id: 11, title: "Enclave Remnants", offset: 0, words: &[&["enclave", "remnants"]] },
     Book { id: 12, title: "Reilly's Rangers", offset: 0, words: &[&["reilly"]] },
     Book { id: 13, title: "Mariposa Military Base", offset: 2, words: &[&["mariposa"]] },
+    // the quest books (7.2.0); the first five issues are one file, and go last
+    // because the others can have the series' name in theirs
+    Book { id: 15, title: "Into the Abyss", offset: 0, words: &[&["into the abyss"]] },
+    Book { id: 16, title: "One Last Visit", offset: 2, words: &[&["one last visit"]] },
+    Book { id: 14, title: "Astoundingly Awesome Tales", offset: 4, words: &[&["astoundingly awesome tales"]] },
     Book { id: TOOLKIT, title: "GM's Toolkit", offset: 0, words: &[&["toolkit"]] },
 ];
 
@@ -531,6 +536,9 @@ mod tests {
             ("[NPC Pack] 2 - Enclave Remnants.pdf", Some(11)),
             ("[NPC Pack] 3 - Reilly_s Rangers.pdf", Some(12)),
             ("[NPC Pack] 4 Mariposa Military Base.pdf", Some(13)),
+            ("Astoundingly Awesome Tales Issues #1-5.pdf", Some(14)),
+            ("Astoundingly Awesome Tales 06 - Into the Abyss.pdf", Some(15)),
+            ("Astoundingly Awesome Tales 07 - One Last Visit.pdf", Some(16)),
             ("Core Rulebook.txt", None),
             ("Winter of Atom map pack.pdf", None),
         ] {

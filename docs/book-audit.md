@@ -6,6 +6,8 @@ Books: Core, GM's Toolkit, Settler's Guide, Wanderer's Guide, Winter of Atom, Ne
 
 The five NPC packs came later (7.1.0). Left out of the app: their stories, plot seeds and advice on playing the characters, Butcher's and Donovan's services at the Rangers' compound (p. 18-19; the clinic and crafting pages can stand in for them), and what follows Mariposa (p. 24).
 
+The three quest books came after them (7.2.0). Left out of the app: their stories and read-aloud text, the town of Skull Canyon and the Zetan complex under it (p. 48-64, no loot; four Protectrons every ten minutes once the alarm is raised), the carnival games (p. 95-98), what Nectar does (p. 6, symptoms only), the wares of Nuka-Town's three traders (One Last Visit p. 11; a storefront can stand in for them), and the extended tests of quests 3 and 4 (p. 65 and 79: effort 20, resistance 2, with 4 breakthroughs at difficulty 2, and 3 at difficulty 3), which the extended test tracker can run.
+
 ## Complete
 
 Origins, backgrounds, perks and companion perks; NPCs and creatures; weapons, ammunition, armor, mods, chems, food, magazines and recipes, New Vegas' unique loot included (one book is missing, below); vehicles; settlements; faction and settlement reputation; scavenging places and loot tables; encounter tables other than the ones below; extended tests and variable initiative.
