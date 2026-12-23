@@ -668,3 +668,14 @@ what you see.
 - `scale::px` and `layout` count a font with wider letters than the built-in one as a bigger font, so tables turn into cards in time.
 - The scroll bar has 10 points of its own (`floating_allocated_width`), everywhere.
 - Encounters are renamed in the list or on their own page. "remove" in the turn order asks first; it used to be under a combatant's details.
+
+## The campaign builder (7.4.0): `crates/campaign`
+
+    cargo run -p fallout_campaign --release      # binary: fallout_campaign
+    FALLOUT_DB=/path/to/fallout_2d20.db cargo test -p fallout_campaign -- --include-ignored
+
+- It borrows the main program's look: `fallout_app` is a library whose `shell` (connection, style, window size, CRT), `topbar::titlebar`, `settings`, `theme`, `widgets`, `scale`, `files` and `books` are public. Its icon comes from `crates/app/build.rs` too.
+- It reads `settings.json` and never writes it; its own things are in `campaign_builder.json` beside it. When its window gets the focus back it reads the settings and characters again.
+- The pages change `Open::o` freely. `Open::settle`, once a frame, works the levels out again when something differs and saves it when they pause. A new page needs nothing more than that.
+- The ignored tests run the whole program without a window: they look for text on the screen and click it.
+- The Starter Set's adventure booklet is book 101 in `books::BOOKS`. A book whose PDF isn't in the settings is looked for in the folder of one that is.

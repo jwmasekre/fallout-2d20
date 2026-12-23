@@ -930,3 +930,9 @@ $ git add -A
 $ git commit -m "7.3.3: choose a font on the phone"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-23: 7.4.0, the campaign builder
+
+$ git switch -c campaign-builder
+$ git add -A -- . ":!icon.png" ":!icon.psd"
+$ git commit -m "7.4.0: the campaign builder"

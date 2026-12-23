@@ -33,6 +33,16 @@ players and parties, and choose which sourcebooks each party may use.
 stats, SPECIAL and skills, and gear. Party and GM action point pools; HP,
 luck and rads for everyone; XP and caps awards to several characters at once.
 
+**Campaign builder**: a second program, `fallout_campaign`, for writing a
+campaign of your own. It has the shapes the quest books share (campaigns,
+chapters, quests, acts and scenes) with a question for every blank, ideas to
+roll for, and links to the pages where the books do it well. Set the level the
+characters start at, and it says about what level they'll be at every quest and
+fight, how hard each fight is for them, where they'd fall short, and what would
+make up for it. There's a map of what leads to what, a list of people and
+places, a page for playing it, and an export to Markdown. It uses the main
+program's database: link a campaign to a party to send it fights and places.
+
 **Database content editor**: browse and edit any table, and import rows from
 CSV, for entering sourcebook material without a separate database tool.
 
@@ -152,8 +162,8 @@ You need a stable [Rust toolchain](https://rustup.rs/).
 cargo build --release
 ```
 
-The executable is `target/release/fallout_2d20` (`fallout_2d20.exe` on
-Windows).
+The executables are `target/release/fallout_2d20` and the campaign builder,
+`target/release/fallout_campaign` (`.exe` on Windows).
 
 Playing over the network (2.6.0): the GM uses "host a game", ticks the
 parties to host and reads out each one's join code; players use "join a
@@ -171,10 +181,10 @@ are bumped and pushed:
 ```
 
 It checks the tree is clean, the commit is on `origin/main`, every
-`Cargo.toml` says that version and the tag is new. Then it builds, copies the
-exe (and LICENSE) into `..\fallout_2d20_releases`, starts it so you can try it
+`Cargo.toml` says that version and the tag is new. Then it builds, copies both
+programs (and LICENSE) into `..\fallout_2d20_releases`, starts it so you can try it
 (this also migrates the database there), and after you close it and confirm,
-creates `v2.2.0`, pushes it and zips exe, database, `readme.txt` and LICENSE
+creates `v2.2.0`, pushes it and zips the programs, database, `readme.txt` and LICENSE
 into `fallout_2d20-2.2.0-windows.zip`. Options: `-Commit <sha>` (default
 HEAD), `-NoPackage` (tag only), `-Build` (build without packaging),
 `-ReleasesDir <path>`, `-NoPush`, `-Yes` (no confirmation). `Get-Help .\tools\tag-release.ps1`
@@ -202,6 +212,10 @@ The app needs two things that are **not** in this repository:
 - **A font** (optional): any `.ttf` or `.otf` can be chosen in settings; with
   none chosen, egui's built-in font is used.
 
+The campaign builder (`fallout_campaign`) uses the same database and the same
+settings, which it only reads: keep both programs in one folder. When a new
+version has to update the database, close one before starting the other.
+
 Settings are saved in your configuration folder under
 `fallout_2d20/settings.json` (`%APPDATA%` on Windows, `~/.config` on Linux).
 
@@ -225,7 +239,7 @@ Tests that need a real database are marked `#[ignore]`. Run them against a
 **copy** of the database:
 
 ```sh
-FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -- --ignored
+FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -p fallout_campaign -- --ignored
 ```
 
 ## Layout
@@ -236,6 +250,7 @@ FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -- --ignored
 | `crates/db` | SQLite access (sqlx): loading the catalog, saving characters, players and parties, the content editor. |
 | `crates/db/migrations` | Schema changes and data entry for new sourcebooks, applied in order. |
 | `crates/app` | The egui application. |
+| `crates/campaign` | The campaign builder, a second program on the same database. |
 | `tools/android` | Building and trying out the Android app. |
 | `docs/` | Design notes per crate, and `git-history.md`, a log of every git command run on this repository. |
 | `application.md` | The original specification and roadmap. |

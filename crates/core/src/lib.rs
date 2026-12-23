@@ -6,6 +6,7 @@
 
 pub mod attribute;
 pub mod camp;
+pub mod campaign;
 pub mod choices;
 pub mod clinic;
 pub mod combat;

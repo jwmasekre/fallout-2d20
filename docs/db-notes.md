@@ -351,3 +351,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - 0077: sourcebooks 17 (Map Pack 1: Vault) and 18 (Map Pack 2: Wasteland Locales), 14 characters and 4 creatures, Kay's Cutter, the Better Place gas grenade and the Orb.
 - 0078: `locations.map_page`, the page of a place's map in its own book; 26 places and 2 tables. A thing lying in a place can have `"dice"` ("8+4CD") that are rolled when it's found, instead of `"quantity"`. Three places of 0076 now use it, and the West-Tek security cabinet no longer rolls for more than it holds.
 - Not added again: Protectron, Machine Gun Turret Mk I and 3 Shot, Vault Dweller, Feral Ghoul, Laser Turret 3-Shot, Deathclaw, Knight, Radscorpion.
+
+## Campaigns (7.4.0): migration 0079
+
+- `campaigns`, `campaign_nodes`, `campaign_links`, `campaign_entries` and `campaign_log`. Deleting a party leaves its campaign (`party_id` is set to null); deleting a campaign or a node takes everything in it along, but a log line only loses its node.
+- `Db::save_campaign_changes(before, now)` writes only what differs, in one transaction, so the builder and the main program can be open together, and undo is saving an older version.
+- `Db::add_npcs` and `Db::stage_fight` put NPCs in an encounter: the encounter page and the builder both use them.
+- Tests on a real database: `campaigns_come_back_as_they_were`, `a_campaign_outlives_its_party`, `fights_are_staged_for_a_party`.

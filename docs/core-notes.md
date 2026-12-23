@@ -171,3 +171,12 @@ Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat a
 - `derived::full_health` is the maximum before radiation, `max_health` takes `CharacterFacts::rads` off it (never under 0). `health_with_rads(full, rads, health)` cuts current HP to what's left. Core rulebook p. 31.
 - `CharacterRecord::facts` fills in the rads, and now also counts what diseases and active effects say about maximum HP (`condition_texts`, read with the character), so the campaign page and the sheet agree.
 - `irradiated(rng, info, lead_belly, immune)`: `consumables.rads` is a number of combat dice, not rads; each Effect is 1 rad, whatever they wear (p. 35). Lead Belly rolls again at rank 1 and ends it at rank 2.
+
+## Campaigns (7.4.0): `campaign/`
+
+- `model`: an `Outline` is a campaign with its nodes (chapter > quest > act > scene), links, entries (people, places, factions, clues, deadlines) and log. `slots`: the questions, by kind; `templates`: the shapes; `ideas`: d20 tables. All of it is our own wording. The books are only pointed to, by number and printed page.
+- `pacing::pace` is where every level comes from. It plays the campaign in order (the GM's, but nothing before what unlocks it), adding the XP of fights, challenges, finished quests and a chapter's allowance; every character gets all of it (core p. 334). `At::level` is with what's expected, `low` and `high` with only what's required and with everything. Of several choices only one counts: the one taken, the likely one, or the first.
+- A quest's reward goes by the quest's own level: what it's written for, else its enemies' average (core p. 329). Going by the party's level makes every reward raise the next, and a campaign meant to end at 16 ended at 34.
+- With a linked party that has started, what's finished keeps its planned levels and the rest is counted from the characters' average XP.
+- `Gap::short` only counts what's missing once the gaps before it are filled. `templates::fill_gap` makes the side quests that `fill_text` suggests; tests check that they do close it.
+- `check` is advice, never a limit.

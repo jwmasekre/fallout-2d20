@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
 use fallout_core::dice_pool::{combat_dice, combat_total, d20s, Test};
-use fallout_core::encounter_tables::HowMany;
+use fallout_core::encounter_tables::{difficulty_text, HowMany};
 use fallout_core::scavenging::{
     category, hazard_dice, hazard_every, level, level_dice, loot_lines, obstacle_difficulty, time_text, CATEGORIES, COMPLICATIONS, DEGREES, SCALES,
     WEAPONS, WEAPON_TABLES,
@@ -18,7 +18,7 @@ use tokio::runtime::Runtime;
 use crate::books;
 use crate::campaign_page::Member;
 use crate::dice_window::test_dice;
-use crate::encounter_tables_page::{difficulty_text, kind_of, party_size, ref_kind, Fight};
+use crate::encounter_tables_page::{kind_of, party_size, ref_kind, Fight};
 use crate::loot_page::LootPage;
 use crate::scale::px;
 use crate::widgets::header;

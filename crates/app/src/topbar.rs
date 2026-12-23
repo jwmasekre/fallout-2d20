@@ -20,7 +20,7 @@ const RADIO_MIN_WIDTH: f32 = 780.0; // layout pixels, scaled with the font
 
 /// The app's own title bar: drag to move, double-click to maximize, and the
 /// minimize / maximize / close buttons.
-fn titlebar(ctx: &egui::Context) {
+pub fn titlebar(ctx: &egui::Context, title: &str) {
     egui::TopBottomPanel::top("titlebar").show(ctx, |ui| {
         let rect = ui.max_rect();
         let drag = ui.interact(rect, ui.id().with("drag"), egui::Sense::click_and_drag());
@@ -32,7 +32,7 @@ fn titlebar(ctx: &egui::Context) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
         }
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("FALLOUT 2d20").strong());
+            ui.label(egui::RichText::new(title).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(crate::widgets::inverted(ui, "x")).on_hover_text("close").clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -70,7 +70,7 @@ pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarStat
         return phone(ctx, settings, state);
     }
     if !settings.native_titlebar {
-        titlebar(ctx);
+        titlebar(ctx, "FALLOUT 2d20");
     }
     egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
         ui.horizontal_wrapped(|ui| {

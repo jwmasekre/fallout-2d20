@@ -31,7 +31,11 @@ pub const CORE: i64 = 1;
 /// `sourcebooks`.
 pub const TOOLKIT: i64 = 100;
 
-pub const BOOKS: [Book; 17] = [
+/// The Starter Set's adventures (7.4.0): only the campaign builder refers to
+/// them.
+pub const STARTER: i64 = 101;
+
+pub const BOOKS: [Book; 18] = [
     Book { id: CORE, title: "Core Rulebook", offset: 2, words: &[&["core", "rule"], &["corebook"]] },
     Book { id: 3, title: "Settler's Guide", offset: 4, words: &[&["settler"]] },
     Book { id: 4, title: "Wanderer's Guide", offset: 4, words: &[&["wanderer"]] },
@@ -53,6 +57,7 @@ pub const BOOKS: [Book; 17] = [
     Book { id: 17, title: "Map Pack 1: Vault", offset: 0, words: &[&["poster maps", "vault"]] },
     Book { id: 18, title: "Map Pack 2: Wasteland Locales", offset: 0, words: &[&["poster maps", "locales"]] },
     Book { id: TOOLKIT, title: "GM's Toolkit", offset: 0, words: &[&["toolkit"]] },
+    Book { id: STARTER, title: "Starter Set: Adventures", offset: 0, words: &[&["starter", "adventure"]] },
 ];
 
 pub fn book(id: i64) -> Option<&'static Book> {

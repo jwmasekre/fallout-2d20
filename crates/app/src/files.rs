@@ -17,6 +17,7 @@ pub const JSON: FileKind = FileKind { name: "character JSON", extensions: &["jso
 pub const NPCS: FileKind = FileKind { name: "NPC JSON", extensions: &["json"] };
 pub const DATABASE: FileKind = FileKind { name: "SQLite database", extensions: &["db", "sqlite", "sqlite3"] };
 pub const PDF: FileKind = FileKind { name: "PDF", extensions: &["pdf"] };
+pub const MARKDOWN: FileKind = FileKind { name: "Markdown", extensions: &["md"] };
 pub const FONT: FileKind = FileKind { name: "font", extensions: &["ttf", "otf"] };
 
 #[cfg_attr(target_os = "android", allow(dead_code))]

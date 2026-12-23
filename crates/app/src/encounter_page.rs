@@ -34,6 +34,7 @@ use crate::scale::px;
 use crate::widgets::header;
 use fallout_core::combat::{dying_test, injuries_from_hit, resolve_hit, HitTable, InjuryKind, RangeBand};
 use fallout_core::dice::Rng;
+use fallout_core::encounter_tables::difficulty_text;
 use fallout_core::{adjust, Attribute, defenses, derive, effective_facts, Limb};
 use fallout_db::{
     ties, turn_order, Combatant, Db, DbError, Encounter, ItemDetails, ItemNames, NpcDraft, NpcKind, NpcRole,
@@ -939,7 +940,7 @@ impl Tracker {
         let xp: i64 = self.combatants.iter().filter_map(|c| c.draft.as_ref()?.xp).sum();
         if xp > 0 {
             let party = crate::encounter_tables_page::party_size(ctx.members);
-            ui.weak(format!("the NPCs so far: {}", crate::encounter_tables_page::difficulty_text(xp, party)));
+            ui.weak(format!("the NPCs so far: {}", difficulty_text(xp, party)));
         }
     }
 
@@ -1010,20 +1011,8 @@ impl Tracker {
     /// (carrying on from any already in the fight).
     fn add_npcs(&mut self, runtime: &Runtime, db: &Db, draft: NpcDraft, name: &str, count: i64) {
         let name = if name.trim().is_empty() { "NPC".to_string() } else { name.trim().to_string() };
-        let existing = self
-            .combatants
-            .iter()
-            .filter(|c| c.name == name || c.name.strip_prefix(&name).is_some_and(|r| r.trim().parse::<i64>().is_ok()))
-            .count() as i64;
-        let numbered = count > 1 || existing > 0;
-        for k in 0..count {
-            let label = if numbered { format!("{name} {}", existing + k + 1) } else { name.clone() };
-            let mut d = draft.clone();
-            d.name = label.clone();
-            let c = Combatant::for_npc(&self.enc.id, d, &label);
-            if let Err(e) = runtime.block_on(db.save_combatant(&c)) {
-                return self.say(false, e.to_string());
-            }
+        if let Err(e) = runtime.block_on(db.add_npcs(&self.enc.id, draft, &name, count)) {
+            return self.say(false, e.to_string());
         }
         self.reload(runtime, db);
         self.roll_newcomers(runtime, db);

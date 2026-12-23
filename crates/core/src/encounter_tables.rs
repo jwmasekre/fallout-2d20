@@ -227,6 +227,17 @@ pub fn difficulty(xp: i64, level: i64, pcs: i64) -> &'static str {
     }
 }
 
+/// "392 XP: an average fight for 5 characters at level 7 (...)", for a party
+/// of (how many, level).
+pub fn difficulty_text(xp: i64, (pcs, level): (i64, i64)) -> String {
+    let who = if pcs == 1 { "1 character".to_string() } else { format!("{pcs} characters") };
+    let word = difficulty(xp, level, pcs);
+    let article = if word == "average" { "an" } else { "a" };
+    let fight = if word == "beyond hard" { "beyond a hard fight".to_string() } else { format!("{article} {word} fight") };
+    let hard = xp_budget(level + 5, pcs);
+    format!("{xp} XP: {fight} for {who} at level {level} (average {} to {}, hard up to {hard})", xp_budget(level, pcs), xp_budget(level + 1, pcs))
+}
+
 /// How many of each to fill what's left of the budget: one of each at
 /// least, then around in turn. `most` caps each.
 pub fn fit(xps: &[i64], left: i64, most: u32) -> Vec<u32> {
@@ -312,6 +323,15 @@ mod tests {
             assert!(matches!(read("1+1d3"), Some(HowMany::Book(2..=4))));
             assert!(matches!(read("3+3CD"), Some(HowMany::Book(3..=9))));
         }
+    }
+
+    #[test]
+    fn difficulty_reads_well() {
+        assert_eq!(
+            difficulty_text(392, (5, 7)),
+            "392 XP: an average fight for 5 characters at level 7 (average 400 to 450, hard up to 650)"
+        );
+        assert!(difficulty_text(900, (1, 2)).starts_with("900 XP: beyond a hard fight for 1 character"));
     }
 
     #[test]

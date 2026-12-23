@@ -12,7 +12,7 @@ mod conditions_window;
 mod crafting_page;
 mod convert;
 mod creation;
-mod files;
+pub mod files;
 mod font;
 mod gear_windows;
 mod crt;
@@ -36,15 +36,16 @@ mod options_panel;
 mod owners_page;
 mod perk_page;
 mod platform;
-mod books;
+pub mod books;
 mod hints;
 mod rules_page;
-mod scale;
+pub mod scale;
 mod scavenging_page;
 mod faction_page;
 mod settlement_page;
 mod review_page;
-mod settings;
+pub mod settings;
+pub mod shell;
 mod sheet_page;
 mod settings_ui;
 mod skills_page;
@@ -52,8 +53,8 @@ mod special_page;
 mod store_page;
 mod stats_page;
 mod table_editor;
-mod theme;
-mod topbar;
+pub mod theme;
+pub mod topbar;
 mod trade_ui;
 #[cfg(not(target_os = "android"))]
 mod tui;
@@ -63,10 +64,20 @@ mod gambling_page;
 mod hazards_page;
 mod travel_page;
 mod vehicles_page;
-mod widgets;
+pub mod widgets;
 
 #[cfg(not(target_os = "android"))]
 use eframe::egui;
+
+/// crates/app/assets/icon.png, when there is one (see build.rs)
+#[cfg(not(target_os = "android"))]
+pub fn with_icon(viewport: egui::ViewportBuilder) -> egui::ViewportBuilder {
+    #[cfg(app_icon)]
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icon.png"))) {
+        return viewport.with_icon(icon);
+    }
+    viewport
+}
 
 /// Starts the app on a computer.
 #[cfg(not(target_os = "android"))]
@@ -91,12 +102,7 @@ pub fn run() -> eframe::Result {
             .with_min_inner_size(if phone { [320.0, 320.0] } else { [800.0, 600.0] }),
         ..Default::default()
     };
-    // crates/app/assets/icon.png, when there is one (see build.rs)
-    #[cfg(app_icon)]
-    let options = match eframe::icon_data::from_png_bytes(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icon.png"))) {
-        Ok(icon) => eframe::NativeOptions { viewport: options.viewport.with_icon(icon), ..options },
-        Err(_) => options,
-    };
+    let options = eframe::NativeOptions { viewport: with_icon(options.viewport), ..options };
     eframe::run_native(
         "fallout_2d20",
         options,

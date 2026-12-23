@@ -120,6 +120,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 7.3.1 - from trying it on a phone: clean text, nothing off the right edge at small fonts, pages that roll on after a flick; on the sheet, weapons and inventory close, and the name and special stay at the top
     * 7.3.2 - encounters can be renamed, anyone in the turn order removed, room for the scroll bar, and a letter spacing setting
     * 7.3.3 - choose a font on the phone
+    * 7.4.0 - the campaign builder, a program of its own (fallout_campaign) on the same database: templates and questions from how the quest books are built, the level the characters will be at every fight and quest with how hard it is and where more xp is needed, a quest map, ideas to roll, cast and places, session tracking, export to markdown, and sending fights and places to a party
 
 ## app flow
 

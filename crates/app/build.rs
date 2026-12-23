@@ -2,15 +2,16 @@
 //! at `crates/app/assets/icon.png` and build: it becomes the window and
 //! taskbar icon and, on Windows, the icon of the exe. An `icon.ico` beside it
 //! is used for the exe as it is instead, for hand-made small sizes. Without
-//! either the app builds with the default icon.
+//! either the app builds with the default icon. The campaign builder is built
+//! with this script too, so the paths start from `crates`.
 
 use std::path::Path;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(app_icon)");
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=assets");
-    let assets = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("assets");
+    println!("cargo:rerun-if-changed=../app/build.rs");
+    println!("cargo:rerun-if-changed=../app/assets");
+    let assets = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../app/assets");
     let (png, ico) = (assets.join("icon.png"), assets.join("icon.ico"));
     if png.exists() {
         println!("cargo:rustc-cfg=app_icon");

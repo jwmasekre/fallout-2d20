@@ -3,12 +3,13 @@
     Builds, tries out, tags and packages a fallout_2d20 release.
 
 .DESCRIPTION
-    Checks that the release can be tagged, builds it, copies the exe into the
-    releases folder and starts it so you can try it (and so it migrates the
-    database there), then, once you've closed it and said yes, creates the
-    annotated tag v<Version>, pushes it, and zips the exe, database, readme.txt
-    and LICENSE into fallout_2d20-<Version>-windows.zip. Every git or cargo
-    command is printed before it runs.
+    Checks that the release can be tagged, builds it, copies both programs
+    (fallout_2d20.exe and the campaign builder, fallout_campaign.exe) into the
+    releases folder and starts the first so you can try it (and so it migrates
+    the database there), then, once you've closed it and said yes, creates the
+    annotated tag v<Version>, pushes it, and zips the programs, database,
+    readme.txt and LICENSE into fallout_2d20-<Version>-windows.zip. Every git
+    or cargo command is printed before it runs.
 
     Checks, in order:
       - the version looks like 2.2.0
@@ -159,14 +160,15 @@ if ($package) {
 
 if ($Build -or $package) {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Fail "cargo isn't on the PATH" }
-    Write-Host "> cargo build --release -p fallout_app" -ForegroundColor DarkGray
-    & cargo build --release -p fallout_app
+    Write-Host "> cargo build --release -p fallout_app -p fallout_campaign" -ForegroundColor DarkGray
+    & cargo build --release -p fallout_app -p fallout_campaign
     if ($LASTEXITCODE -ne 0) { Fail "release build failed" }
 }
 
 if ($package) {
-    Write-Host "> copy target\release\fallout_2d20.exe and LICENSE to $ReleasesDir" -ForegroundColor DarkGray
+    Write-Host "> copy target\release\fallout_2d20.exe, fallout_campaign.exe and LICENSE to $ReleasesDir" -ForegroundColor DarkGray
     Copy-Item .\target\release\fallout_2d20.exe $exe -Force -ErrorAction Stop
+    Copy-Item .\target\release\fallout_campaign.exe (Join-Path $ReleasesDir "fallout_campaign.exe") -Force -ErrorAction Stop
     Copy-Item .\LICENSE (Join-Path $ReleasesDir "LICENSE") -Force -ErrorAction Stop
 
     # Try it out; this also migrates the release database. The app backs the
@@ -202,7 +204,7 @@ if (-not $NoPush) {
 }
 
 if ($package) {
-    $files = @("fallout_2d20.exe", "fallout_2d20.db", "readme.txt", "LICENSE") | ForEach-Object { Join-Path $ReleasesDir $_ }
+    $files = @("fallout_2d20.exe", "fallout_campaign.exe", "fallout_2d20.db", "readme.txt", "LICENSE") | ForEach-Object { Join-Path $ReleasesDir $_ }
     Write-Host "> Compress-Archive -> $zip" -ForegroundColor DarkGray
     Compress-Archive -Path $files -DestinationPath $zip -ErrorAction Stop
     $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()

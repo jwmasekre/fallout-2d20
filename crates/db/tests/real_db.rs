@@ -2463,3 +2463,124 @@ async fn map_packs_are_in() {
         assert!(l.lines.iter().all(|x| x.items.is_empty() || x.min as usize <= x.items.len()), "{}", l.name);
     }
 }
+
+/// Every kind of campaign, saved and read again (7.4.0).
+#[tokio::test]
+#[ignore]
+async fn campaigns_come_back_as_they_were() {
+    use fallout_core::campaign::{templates, Campaign, Entry, EntryKind, Foe, LogKind, LogLine, Outline, Status};
+    async fn same(db: &Db, o: &Outline, what: &str) {
+        let (mut o, mut back) = (o.clone(), db.campaign_outline(&o.campaign.id).await.unwrap());
+        for x in [&mut o, &mut back] {
+            x.nodes.sort_by(|a, b| a.id.cmp(&b.id));
+            x.links.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+        assert_eq!(back, o, "{what}");
+    }
+    let path = temp_copy("campaigns");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let today = db.today().await.unwrap();
+    assert_eq!(today.len(), 10);
+    let mut id = || fallout_db::new_id();
+    let mut made = Vec::new();
+    for shape in templates::CAMPAIGNS {
+        let c = Campaign { id: id(), name: format!("Test {}", shape.key), template: shape.key.into(), start_level: 3, end_level: Some(9), ..Default::default() };
+        let mut o = templates::start(c, &mut id);
+        db.create_campaign(&o).await.unwrap();
+        same(&db, &o, shape.key).await;
+        let before = o.clone();
+        let e = Entry { id: id(), kind: EntryKind::Place, name: "It's a place".into(), notes: "a\nb".into(), source: Some(("location".into(), "mp_garage".into())) };
+        let first = &mut o.nodes[1];
+        first.slots.insert("goal".into(), "don't \"quote\" me".into());
+        first.fight.foes.push(Foe { kind: "creature".into(), id: "1".into(), name: "x".into(), level: 2, xp: 17, count: 3 });
+        first.fight.challenges = vec![3, 5];
+        first.status = Status::Active;
+        first.place = Some((1.5, -2.0));
+        first.entries.push(e.id.clone());
+        o.log.push(LogLine { id: id(), session: 2, date: today.clone(), node: Some(first.id.clone()), kind: LogKind::Decision, text: "so be it".into() });
+        o.entries.push(e);
+        o.campaign.session = 2;
+        db.save_campaign_changes(&before, &o).await.unwrap();
+        same(&db, &o, shape.key).await;
+        made.push(o);
+    }
+
+    // a chapter takes everything in it along, except a quest that moved out;
+    // and all of it can come back
+    let whole = made.remove(1);
+    let mut o = whole.clone();
+    let chapters: Vec<String> = o.children(None).iter().map(|n| n.id.clone()).collect();
+    let moved = o.children(Some(&chapters[0]))[2].id.clone();
+    o.node_mut(&moved).unwrap().parent = Some(chapters[1].clone());
+    o.remove(&chapters[0]);
+    assert_eq!((o.log.len(), o.log[0].node.clone()), (1, None));
+    db.save_campaign_changes(&whole, &o).await.unwrap();
+    same(&db, &o, "removed").await;
+    db.save_campaign_changes(&o, &whole).await.unwrap();
+    same(&db, &whole, "undone").await;
+
+    // all or nothing
+    let mut bad = whole.clone();
+    bad.nodes[0].title = "changed".into();
+    bad.links[0].to = "nobody".into();
+    assert!(db.save_campaign_changes(&whole, &bad).await.is_err());
+    same(&db, &whole, "refused").await;
+
+    // deleting one leaves nothing of it
+    let id = &whole.campaign.id;
+    db.delete_campaign(id).await.unwrap();
+    for t in ["nodes", "links", "entries", "log"] {
+        let (n,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM campaign_{t} WHERE campaign_id = ?1")).bind(id).fetch_one(db.pool()).await.unwrap();
+        assert_eq!(n, 0, "{t}");
+    }
+    db.close().await;
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_campaign_outlives_its_party() {
+    use fallout_core::campaign::{Campaign, Outline};
+    let path = temp_copy("campaign_party");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let party = db.create_party("Short-lived", &[]).await.unwrap();
+    let c = Campaign { id: fallout_db::new_id(), name: "Test".into(), party_id: Some(party.clone()), ..Default::default() };
+    let o = Outline { campaign: c.clone(), ..Default::default() };
+    db.create_campaign(&o).await.unwrap();
+    assert_eq!(db.campaign_outline(&c.id).await.unwrap().campaign.party_id, Some(party.clone()));
+    db.delete_party(&party).await.unwrap();
+    assert_eq!(db.campaign_outline(&c.id).await.unwrap().campaign.party_id, None);
+    // still open in the builder, which doesn't know yet
+    let mut later = o.clone();
+    later.campaign.name = "Renamed".into();
+    db.save_campaign_changes(&o, &later).await.unwrap();
+    let back = db.campaign_outline(&c.id).await.unwrap().campaign;
+    assert_eq!((back.name.as_str(), back.party_id), ("Renamed", None));
+    db.close().await;
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A scene's fight, sent to the main program's encounter list.
+#[tokio::test]
+#[ignore]
+async fn fights_are_staged_for_a_party() {
+    let path = temp_copy("stage_fight");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let party = db.create_party("Stagers", &[]).await.unwrap();
+    let all = db.list_npcs().await.unwrap();
+    let pick = |k: fallout_db::NpcKind| all.iter().find(|n| n.kind == k).unwrap();
+    let (a, b) = (pick(fallout_db::NpcKind::Creature), pick(fallout_db::NpcKind::Character));
+    let npcs = [(a.kind, a.id.clone(), "Beast".to_string(), 3), (b.kind, b.id.clone(), "Boss".to_string(), 1), (a.kind, a.id.clone(), "Beast".to_string(), 1)];
+    let e = db.stage_fight(&party, "The gate", "from the campaign", &npcs).await.unwrap();
+    let list = db.encounters(&party).await.unwrap();
+    assert_eq!((list.len(), list[0].id == e.id, list[0].notes.as_str()), (1, true, "from the campaign"));
+    let mut names: Vec<String> = db.combatants(&e.id).await.unwrap().into_iter().map(|c| c.name).collect();
+    names.sort();
+    assert_eq!(names, ["Beast 1", "Beast 2", "Beast 3", "Beast 4", "Boss"]);
+    // one that's gone from the codex: nothing is made
+    let gone = [(a.kind, a.id.clone(), "Beast".to_string(), 1), (b.kind, "nobody".to_string(), "Ghost".to_string(), 1)];
+    assert!(db.stage_fight(&party, "Another", "", &gone).await.unwrap_err().to_string().contains("Ghost"));
+    assert_eq!(db.encounters(&party).await.unwrap().len(), 1);
+    db.close().await;
+    let _ = std::fs::remove_file(&path);
+}

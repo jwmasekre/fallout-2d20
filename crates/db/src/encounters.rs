@@ -513,6 +513,25 @@ impl Db {
         self.store_owned(c).await
     }
 
+    /// Adds `count` copies of an NPC, numbered when there's more than one
+    /// (carrying on from any already in the fight).
+    pub async fn add_npcs(&self, encounter_id: &str, draft: NpcDraft, name: &str, count: i64) -> Result<(), DbError> {
+        let name = if name.trim().is_empty() { "NPC" } else { name.trim() };
+        let there = self.combatants(encounter_id).await?;
+        let existing = there
+            .iter()
+            .filter(|c| c.name == name || c.name.strip_prefix(name).is_some_and(|r| r.trim().parse::<i64>().is_ok()))
+            .count() as i64;
+        let numbered = count > 1 || existing > 0;
+        for k in 0..count {
+            let label = if numbered { format!("{name} {}", existing + k + 1) } else { name.to_string() };
+            let mut d = draft.clone();
+            d.name = label.clone();
+            self.save_combatant(&Combatant::for_npc(encounter_id, d, &label)).await?;
+        }
+        Ok(())
+    }
+
     pub async fn remove_combatant(&self, encounter: &Encounter, id: &str) -> Result<(), DbError> {
         let mut tx = self.pool().begin().await?;
         sqlx::query("DELETE FROM combat_ranges WHERE a = ?1 OR b = ?1").bind(id).execute(&mut *tx).await?;

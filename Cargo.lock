@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_app"
-version = "7.3.3"
+version = "7.4.0"
 dependencies = [
  "ab_glyph",
  "crossterm",
@@ -1299,15 +1299,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallout_campaign"
+version = "7.4.0"
+dependencies = [
+ "eframe",
+ "fallout_app",
+ "fallout_core",
+ "fallout_db",
+ "image",
+ "serde",
+ "serde_json",
+ "tokio",
+ "winresource",
+]
+
+[[package]]
 name = "fallout_core"
-version = "7.3.3"
+version = "7.4.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "fallout_db"
-version = "7.3.3"
+version = "7.4.0"
 dependencies = [
  "fallout_core",
  "serde",
@@ -1319,7 +1334,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_net"
-version = "7.3.3"
+version = "7.4.0"
 dependencies = [
  "fallout_core",
  "fallout_db",

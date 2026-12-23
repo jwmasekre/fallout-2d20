@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use eframe::egui;
 use fallout_core::dice_pool::{combat_dice, combat_total};
 use fallout_core::encounter_tables::{
-    count_text, difficulty, fit, follow, party_level, roll, xp_budget, EncounterRow, EncounterTable, Group, Hit, HowMany,
+    count_text, difficulty_text, fit, follow, party_level, roll, xp_budget, EncounterRow, EncounterTable, Group, Hit, HowMany,
 };
 use fallout_core::custom_tables::CUSTOM;
 use fallout_core::loot::chance;
@@ -104,15 +104,6 @@ pub(crate) fn party_size(members: &[Member]) -> (i64, i64) {
     ((levels.len() as i64).max(1), party_level(&levels))
 }
 
-/// "392 XP: an average fight for 5 characters at level 7 (up to 450)"
-pub(crate) fn difficulty_text(xp: i64, (pcs, level): (i64, i64)) -> String {
-    let who = if pcs == 1 { "1 character".to_string() } else { format!("{pcs} characters") };
-    let word = difficulty(xp, level, pcs);
-    let article = if word == "average" { "an" } else { "a" };
-    let fight = if word == "beyond hard" { "beyond a hard fight".to_string() } else { format!("{article} {word} fight") };
-    let hard = xp_budget(level + 5, pcs);
-    format!("{xp} XP: {fight} for {who} at level {level} (average {} to {}, hard up to {hard})", xp_budget(level, pcs), xp_budget(level + 1, pcs))
-}
 
 pub(crate) fn kind_of(kind: &str) -> NpcKind {
     if kind == "creature" {
@@ -670,19 +661,5 @@ impl TablesTab {
             .filter_map(|c| self.npc(&c.group, c.pick).map(|n| (n.kind, n.id.clone(), n.name.clone(), i64::from(c.n))))
             .collect();
         Fight { name, notes: notes.join("\n"), npcs, into: self.into.clone(), with_party: self.with_party }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn difficulty_reads_well() {
-        assert_eq!(
-            difficulty_text(392, (5, 7)),
-            "392 XP: an average fight for 5 characters at level 7 (average 400 to 450, hard up to 650)"
-        );
-        assert!(difficulty_text(900, (1, 2)).starts_with("900 XP: beyond a hard fight for 1 character"));
     }
 }

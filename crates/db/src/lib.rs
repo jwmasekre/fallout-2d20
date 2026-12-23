@@ -10,6 +10,7 @@
 // the character export is one large `json!` literal
 #![recursion_limit = "256"]
 
+mod campaigns;
 mod catalog;
 mod clinic;
 mod conditions;
