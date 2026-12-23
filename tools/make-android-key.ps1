@@ -57,7 +57,8 @@ if (Test-Path $store) {
     $random = [Security.Cryptography.RandomNumberGenerator]::Create()
     $random.GetBytes($bytes)
     $password = -join ($bytes | ForEach-Object { $_.ToString("x2") })
-    Set-Content -Path $passwordFile -Value $password -Encoding ascii
+    # no line ending: openssl would take a carriage return for a part of it
+    Set-Content -Path $passwordFile -Value $password -Encoding ascii -NoNewline
 
     $key = Join-Path $Folder "key.tmp"
     $cert = Join-Path $Folder "cert.tmp"

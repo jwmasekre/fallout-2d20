@@ -70,6 +70,16 @@ javac -Xlint:-options -source 8 -target 8 -classpath "$jar" -d "$work/classes" $
 if [ -n "${ANDROID_KEYSTORE:-}" ]; then
     store=$ANDROID_KEYSTORE
     export KEY_PASSWORD=${ANDROID_KEYSTORE_PASSWORD:?set ANDROID_KEYSTORE_PASSWORD}
+    # make-android-key.ps1 7.0.0 left a carriage return at the end of the key's
+    # password, which nobody would type: the same key, wrapped again without it
+    export KEY_PASSWORD_CR=$KEY_PASSWORD$'\r'
+    if ! openssl pkcs12 -in "$store" -passin env:KEY_PASSWORD -noout 2>/dev/null &&
+        openssl pkcs12 -in "$store" -passin env:KEY_PASSWORD_CR -noout 2>/dev/null; then
+        (umask 077 && openssl pkcs12 -in "$store" -passin env:KEY_PASSWORD_CR -nodes -out "$work/key.pem" 2>/dev/null &&
+            openssl pkcs12 -export -name app -in "$work/key.pem" -out "$work/key.p12" -passout env:KEY_PASSWORD)
+        rm -f "$work/key.pem"
+        store=$work/key.p12
+    fi
 else
     echo "no ANDROID_KEYSTORE: signing with a throwaway key"
     store=$work/throwaway.p12
@@ -78,5 +88,6 @@ else
         -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=fallout_2d20 test"
 fi
 "$tools/apksigner" sign --ks "$store" --ks-type PKCS12 --ks-pass env:KEY_PASSWORD --out "$out" "$work/aligned.apk"
+rm -f "$work/key.p12"
 "$tools/apksigner" verify --print-certs "$out" | head -3
 ls -l "$out"

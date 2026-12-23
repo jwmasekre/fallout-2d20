@@ -888,3 +888,10 @@ $ git add -A
 $ git commit -m "7.1.0: the five npc packs"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-23: the signing key's password (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "android: sign with keys whose password ends in a carriage return"
+$ git push origin main
+(brought to your folder with a bundle)
