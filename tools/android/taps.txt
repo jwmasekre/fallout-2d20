@@ -1,0 +1,6 @@
+# what try.py does once the app has data; screen pixels at 1080x2400
+turn 1
+shot 4-sideways
+turn 0
+home-and-back
+shot 5-back-again

@@ -194,7 +194,12 @@ pub fn status(state: &Mutex<GlState>) -> String {
 
 unsafe fn compile(gl: &glow::Context, kind: u32, source: &str) -> Result<glow::NativeShader, String> {
     let shader = gl.create_shader(kind)?;
-    gl.shader_source(shader, source);
+    // phones have OpenGL ES, which names its versions differently
+    if gl.version().is_embedded {
+        gl.shader_source(shader, &source.replacen("#version 330 core", "#version 300 es\nprecision highp float;", 1));
+    } else {
+        gl.shader_source(shader, source);
+    }
     gl.compile_shader(shader);
     if !gl.get_shader_compile_status(shader) {
         let log = gl.get_shader_info_log(shader);

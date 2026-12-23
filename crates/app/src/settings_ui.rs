@@ -8,23 +8,73 @@ use crate::crt::CrtParams;
 use crate::settings::Settings;
 use crate::theme::{NamedPalette, ThemeId};
 
-/// Returns true when the player asked to (re)connect to the database.
+/// What they asked for that the settings can't do by themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wants {
+    Nothing,
+    /// (Re)connect to the database.
+    Connect,
+    /// A phone: choose other game data, or save a copy of it.
+    OtherData,
+    SaveData,
+    Palette,
+    About,
+}
+
+/// A phone's settings that a computer has elsewhere: the top bar has no room
+/// for the theme, and paths mean nothing there.
+fn phone_ui(ui: &mut egui::Ui, settings: &mut Settings, db_status: &str) -> Wants {
+    let mut wants = Wants::Nothing;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("theme");
+        let mut chosen = settings.theme;
+        egui::ComboBox::from_id_salt("phone_theme").selected_text(chosen.label()).show_ui(ui, |ui| {
+            for theme in ThemeId::ALL {
+                ui.selectable_value(&mut chosen, theme, theme.label());
+            }
+        });
+        settings.select_theme(chosen);
+        if settings.theme == ThemeId::Custom && ui.button("edit palette").clicked() {
+            wants = Wants::Palette;
+        }
+    });
+    ui.checkbox(&mut settings.crt_enabled, "crt effect (uses more battery)");
+    ui.separator();
+    ui.label("game data");
+    ui.weak(db_status);
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("save a copy...").clicked() {
+            wants = Wants::SaveData;
+        }
+        if ui.button("replace it...").clicked() {
+            wants = Wants::OtherData;
+        }
+    });
+    ui.separator();
+    if ui.button("about").clicked() {
+        wants = Wants::About;
+    }
+    wants
+}
+
 pub fn show(
     ctx: &egui::Context,
     open: &mut bool,
     settings: &mut Settings,
     db_status: &str,
     crt_status: &str,
-) -> bool {
-    let mut reconnect = false;
+) -> Wants {
+    let mut wants = Wants::Nothing;
+    let phone = crate::platform::phone();
     let shown = egui::Window::new("settings")
         .open(open)
         .default_width(crate::scale::px_ctx(ctx, 460.0))
         .vscroll(true)
         .show(ctx, |ui| {
-            egui::CollapsingHeader::new("paths")
-                .default_open(true)
-                .show(ui, |ui| {
+            if phone {
+                wants = phone_ui(ui, settings, db_status);
+            } else {
+                egui::CollapsingHeader::new("paths").default_open(true).show(ui, |ui| {
                     ui.label("database file");
                     ui.text_edit_singleline(&mut settings.db_path);
                     ui.horizontal(|ui| {
@@ -34,7 +84,7 @@ pub fn show(
                             }
                         }
                         if ui.button("connect").clicked() {
-                            reconnect = true;
+                            wants = Wants::Connect;
                         }
                         ui.label(db_status);
                     });
@@ -52,6 +102,7 @@ pub fn show(
                         }
                     });
                 });
+            }
 
             egui::CollapsingHeader::new("font")
                 .default_open(true)
@@ -66,12 +117,14 @@ pub fn show(
                         .on_hover_text("hover a number for the rule behind it, click to open it in the rules (F1)");
                 });
 
-            egui::CollapsingHeader::new("sourcebook PDFs").show(ui, |ui| {
-                crate::books::settings_ui(ui, &mut settings.books);
-            });
+            if !phone {
+                egui::CollapsingHeader::new("sourcebook PDFs").show(ui, |ui| {
+                    crate::books::settings_ui(ui, &mut settings.books);
+                });
+            }
 
             egui::CollapsingHeader::new("crt shader")
-                .default_open(true)
+                .default_open(!phone)
                 .show(ui, |ui| {
                     let c = &mut settings.crt;
                     let mut slider = |ui: &mut egui::Ui, label: &str, value: &mut f32, max: f32| {
@@ -91,7 +144,7 @@ pub fn show(
                 });
         });
     crate::widgets::invert_close(ctx, shown.as_ref());
-    reconnect
+    wants
 }
 
 /// Color pickers for the custom theme, plus named palettes to save and load.

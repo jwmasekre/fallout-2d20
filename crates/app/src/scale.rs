@@ -50,6 +50,13 @@ pub fn scale_spacing(style: &mut egui::Style, body: f32) {
     s.icon_width_inner = base.icon_width_inner * k;
     s.icon_spacing = base.icon_spacing * k;
     s.combo_width = base.combo_width * k;
+    if crate::platform::phone() {
+        // fingers need more than a mouse does
+        s.interact_size.y = base.interact_size.y.max(18.0) * k * 1.8;
+        s.button_padding = base.button_padding * k * 2.0;
+        s.icon_width = base.icon_width * k * 1.5;
+        s.icon_width_inner = base.icon_width_inner * k * 1.5;
+    }
 }
 
 #[cfg(test)]

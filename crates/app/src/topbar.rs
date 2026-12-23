@@ -49,7 +49,26 @@ fn titlebar(ctx: &egui::Context) {
     });
 }
 
+/// A phone's bar: the theme and the rest are in the settings.
+fn phone(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarState) {
+    egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            if ui.add(egui::Button::new("rules").selected(settings.rules_open)).clicked() {
+                settings.rules_open = !settings.rules_open;
+            }
+            for (label, open) in [("dice", &mut state.dice_open), ("settings", &mut state.settings_open)] {
+                if ui.add(egui::Button::new(label).selected(*open)).clicked() {
+                    *open = !*open;
+                }
+            }
+        });
+    });
+}
+
 pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarState) {
+    if crate::platform::phone() {
+        return phone(ctx, settings, state);
+    }
     if !settings.native_titlebar {
         titlebar(ctx);
     }

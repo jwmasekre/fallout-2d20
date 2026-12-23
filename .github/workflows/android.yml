@@ -1,0 +1,80 @@
+# Builds the Android app. The APK is under "Artifacts" on the run's page.
+name: android
+on:
+  push:
+    branches: [main, android]
+    paths: ["crates/**", "Cargo.*", "tools/android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-linux-android
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target/aarch64-linux-android
+          key: arm-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: arm-${{ hashFiles('Cargo.lock') }}-
+      - name: the signing key, if there is one
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "$KEY" | base64 -d > "$RUNNER_TEMP/key.p12"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/key.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no ANDROID_KEYSTORE_BASE64 secret: this APK can't be installed over an earlier one"
+          fi
+      - run: tools/android/build.sh aarch64-linux-android release fallout_2d20.apk
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      - run: rm -f "$RUNNER_TEMP/key.p12"
+        if: always()
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fallout_2d20-android
+          path: fallout_2d20.apk
+
+  # starts it in an emulator, with an empty database
+  try:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-linux-android
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target/x86_64-linux-android
+          key: x86-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: x86-${{ hashFiles('Cargo.lock') }}-
+      - run: tools/android/build.sh x86_64-linux-android dev try.apk
+      - run: python3 -c "import sqlite3; sqlite3.connect('empty.db').executescript(open('tools/android/empty.sql').read())"
+      - name: let the emulator use the machine's virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 tools/android/try.py try.apk empty.db shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots

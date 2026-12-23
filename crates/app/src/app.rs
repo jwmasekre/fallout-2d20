@@ -79,6 +79,39 @@ fn migrate_db(runtime: &tokio::runtime::Runtime, path: PathBuf) -> DbState {
     }
 }
 
+/// Whether a chosen file is one of the app's databases.
+fn looks_right(runtime: &tokio::runtime::Runtime, path: &std::path::Path) -> Result<(), String> {
+    let start = std::fs::read(path).map(|b| b.starts_with(b"SQLite format 3\0")).unwrap_or(false);
+    if !start {
+        return Err("that file isn't a database: look for fallout_2d20.db".into());
+    }
+    runtime.block_on(fallout_db::needs_migration(path)).map(|_| ()).map_err(|e| format!("could not use that file: {e}"))
+}
+
+/// Puts a chosen database where the app keeps its own. The one it replaces
+/// stays beside it, until the next time.
+fn put_in_place(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let beside = |end: &str| {
+        let mut name = to.as_os_str().to_os_string();
+        name.push(end);
+        PathBuf::from(name)
+    };
+    // copied first, so that running out of room leaves the old one working
+    let new = beside(".new");
+    std::fs::copy(from, &new)?;
+    if to.exists() {
+        std::fs::rename(to, beside(".previous"))?;
+    }
+    // changes of the old one that weren't folded in would spoil the new one
+    for end in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(beside(end));
+    }
+    std::fs::rename(&new, to)?;
+    // it's the app's own copy of what they chose
+    let _ = std::fs::remove_file(from);
+    Ok(())
+}
+
 pub struct App {
     settings: Settings,
     last_saved: String,
@@ -95,6 +128,10 @@ pub struct App {
     applied_font_size: Option<f32>,
     /// Set once the window has been checked against the monitor.
     window_fitted: bool,
+    /// Game data chosen on a phone that already has some: replace it?
+    replacing: Option<PathBuf>,
+    /// What came of choosing or saving the game data on a phone.
+    data_note: Option<String>,
     npcs: crate::npc_page::NpcPage,
     loot: crate::loot_page::LootPage,
     vehicles: crate::vehicles_page::VehiclesPage,
@@ -138,6 +175,8 @@ impl App {
             applied_font_path: None,
             applied_font_size: None,
             window_fitted: false,
+            replacing: None,
+            data_note: None,
             npcs: crate::npc_page::NpcPage::new(),
             loot: Default::default(),
             vehicles: Default::default(),
@@ -193,6 +232,7 @@ impl App {
                 let typing = ui
                     .memory(|m| m.focused())
                     .is_some_and(|id| egui::TextEdit::load_state(ui.ctx(), id).is_some());
+                #[cfg(not(target_os = "android"))]
                 if !typing && ui.input(|i| i.key_pressed(egui::Key::Backtick)) {
                     self.tui_note = Some(match crate::tui::launch() {
                         Ok(()) => "opened the terminal version".to_string(),
@@ -205,6 +245,22 @@ impl App {
                 }
                 for extra in [self.host_page.summary(), self.join_page.summary()].into_iter().flatten() {
                     status.push_str(&format!("  |  {extra}"));
+                }
+                if let Some(note) = &self.data_note {
+                    status.push_str(&format!("  |  {note}"));
+                }
+                if crate::platform::phone() {
+                    // back, on the front page, leaves the app
+                    #[cfg(target_os = "android")]
+                    if self.screen == Screen::MainMenu && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        crate::android::background();
+                    }
+                    if !matches!(self.db, DbState::Ready(_) | DbState::NeedsMigration(_)) {
+                        if menu::choose_data(ui, &status) {
+                            self.ask_data();
+                        }
+                        return;
+                    }
                 }
                 let gm = self.screen == Screen::GmTools;
                 if gm && !typing && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -549,6 +605,98 @@ impl App {
         }
     }
 
+    fn ask_data(&mut self) {
+        self.data_note = None;
+        crate::files::ask_file("database", "choose the game data", &crate::files::DATABASE, &self.settings.db_path);
+    }
+
+    /// Drops what the pages read from the old database.
+    fn forget_data(&mut self, ctx: &egui::Context) {
+        self.rules.forget();
+        self.loot.forget();
+        self.crafting.forget();
+        self.trades.forget();
+        self.dice.forget(ctx);
+    }
+
+    /// The game data on a phone: a database chosen once, kept in the app's
+    /// own folder (7.0.0).
+    fn data_ui(&mut self, ctx: &egui::Context) {
+        if let Some(note) = crate::files::handed_over() {
+            self.data_note = Some(note);
+        }
+        match crate::files::picked("database") {
+            Some(Ok(path)) => {
+                let path = PathBuf::from(path);
+                match looks_right(&self.runtime, &path) {
+                    Err(e) => self.data_note = Some(e),
+                    Ok(()) if self.settings.db_file().exists() => self.replacing = Some(path),
+                    Ok(()) => self.install_data(ctx, &path),
+                }
+            }
+            Some(Err(e)) => self.data_note = Some(e),
+            None => {}
+        }
+        let Some(path) = self.replacing.clone() else { return };
+        let mut choice = None;
+        egui::Window::new("replace the game data?")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_max_width(px(ui, 320.0));
+                ui.label("The characters on this phone are part of its game data. They'll be gone from the app, replaced by the ones in the file you chose.");
+                ui.label("To keep one, export it first and import it afterwards.");
+                ui.horizontal(|ui| {
+                    if ui.button("replace").clicked() {
+                        choice = Some(true);
+                    }
+                    if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
+                        choice = Some(false);
+                    }
+                });
+            });
+        if let Some(yes) = choice {
+            self.replacing = None;
+            if yes {
+                self.install_data(ctx, &path);
+            }
+        }
+    }
+
+    fn install_data(&mut self, ctx: &egui::Context, from: &std::path::Path) {
+        // trying the phone version on a computer: use the file where it is
+        if cfg!(not(target_os = "android")) {
+            self.settings.db_path = from.to_string_lossy().into_owned();
+            self.forget_data(ctx);
+            self.db = connect_db(&self.runtime, self.settings.db_file());
+            return;
+        }
+        let to = self.settings.db_file();
+        if let DbState::Ready(db) = &self.db {
+            self.runtime.block_on(db.close());
+        }
+        self.creation = None;
+        self.manage = ManagePage::new();
+        self.join_page = Default::default();
+        self.screen = Screen::MainMenu;
+        let done = put_in_place(from, &to);
+        self.data_note = done.err().map(|e| format!("could not use that file: {e}"));
+        self.forget_data(ctx);
+        self.db = connect_db(&self.runtime, to);
+    }
+
+    /// Hands them a copy of the whole database, for safekeeping or another
+    /// device.
+    fn save_data(&mut self) {
+        let DbState::Ready(db) = &self.db else { return };
+        let path = crate::files::outgoing("fallout_2d20.db");
+        match self.runtime.block_on(db.copy_to(&path)) {
+            Ok(()) => crate::files::hand_over(&path, "application/octet-stream"),
+            Err(e) => self.data_note = Some(format!("could not save a copy: {e}")),
+        }
+    }
+
     /// The rules reference (3.1.0). Drawn before the page, so docked it
     /// takes its room from the side.
     fn rules_ui(&mut self, ctx: &egui::Context) {
@@ -574,20 +722,23 @@ impl App {
         if self.topbar.settings_open {
             let crt_status = crt::status(&self.crt_gl);
             let db_status = self.db.describe();
-            let reconnect = settings_ui::show(
+            let wants = settings_ui::show(
                 ctx,
                 &mut self.topbar.settings_open,
                 &mut self.settings,
                 &db_status,
                 &crt_status,
             );
-            if reconnect {
-                self.rules.forget();
-                self.loot.forget();
-                self.crafting.forget();
-                self.trades.forget();
-                self.dice.forget(ctx);
-                self.db = connect_db(&self.runtime, self.settings.db_file());
+            match wants {
+                settings_ui::Wants::Nothing => {}
+                settings_ui::Wants::Connect => {
+                    self.forget_data(ctx);
+                    self.db = connect_db(&self.runtime, self.settings.db_file());
+                }
+                settings_ui::Wants::OtherData => self.ask_data(),
+                settings_ui::Wants::SaveData => self.save_data(),
+                settings_ui::Wants::Palette => self.topbar.palette_open = true,
+                settings_ui::Wants::About => self.topbar.about_open = true,
             }
         }
         if self.topbar.palette_open {
@@ -612,9 +763,9 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
+                ui.set_max_width(px(ui, 520.0).min(ui.ctx().screen_rect().width() - px(ui, 40.0)));
                 ui.label(format!("{} was made by an older version.", path.display()));
-                ui.label("Updating adds what this version needs; your characters and");
-                ui.label("custom entries stay. A backup copy is saved next to it first.");
+                ui.label("Updating adds what this version needs; your characters and custom entries stay. A backup copy is saved next to it first.");
                 ui.add_space(px(ui, 8.0));
                 ui.horizontal(|ui| {
                     if ui.button("update").clicked() {
@@ -628,11 +779,7 @@ impl App {
         match choice {
             Some(true) => {
                 self.db = migrate_db(&self.runtime, path);
-                self.rules.forget();
-                self.loot.forget();
-                self.crafting.forget();
-                self.trades.forget();
-                self.dice.forget(ctx);
+                self.forget_data(ctx);
             }
             Some(false) => {
                 self.db = DbState::Failed("update skipped; use connect in settings to retry".to_string())
@@ -656,7 +803,7 @@ impl App {
     /// On a scaled display the 1366x1024 starting size can be bigger than the
     /// screen (1080p at 150% is 1280x720 points). Shrink it once to fit.
     fn fit_window(&mut self, ctx: &egui::Context) {
-        if self.window_fitted {
+        if self.window_fitted || crate::platform::phone() {
             return;
         }
         let (inner, monitor) = ctx.input(|i| {
@@ -680,8 +827,9 @@ impl App {
         let palette = self.settings.active_palette();
 
         // the OS cursor is not drawn through the shader, so draw our own
+        // (a finger has none)
         ctx.set_cursor_icon(egui::CursorIcon::None);
-        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()).filter(|_| !crate::platform::phone()) {
             let painter = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Tooltip,
                 egui::Id::new("software_cursor"),
@@ -733,6 +881,8 @@ impl eframe::App for App {
     /// Pointer positions go through the screen distortion before egui sees
     /// them, so clicks land on what is drawn under the cursor.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        #[cfg(target_os = "android")]
+        crate::android::feed(_ctx, raw_input);
         // the rules window is not drawn through the shader
         if raw_input.viewport_id != egui::ViewportId::ROOT {
             return;
@@ -765,9 +915,14 @@ impl eframe::App for App {
         topbar::show(ctx, &mut self.settings, &mut self.topbar);
         self.rules_ui(ctx);
         egui::CentralPanel::default().show(ctx, |ui| self.screen_ui(ui));
+        if crate::platform::phone() {
+            self.data_ui(ctx);
+        }
         self.windows(ctx);
         self.persist(ctx);
         self.draw_crt(ctx);
+        #[cfg(target_os = "android")]
+        crate::android::keyboard(ctx);
     }
 }
 
@@ -819,6 +974,22 @@ fn fit_to_monitor(window: egui::Vec2, monitor: egui::Vec2) -> Option<egui::Vec2>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_game_data_replaces_the_old_and_its_leftovers() {
+        let dir = std::env::temp_dir().join(format!("fallout_data_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("picked.db"), dir.join("own.db"));
+        for (name, text) in [("picked.db", "new"), ("own.db", "old"), ("own.db-wal", "x"), ("own.db-shm", "x")] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        put_in_place(&from, &to).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["own.db", "own.db.previous"]);
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_window_that_fits_is_left_alone() {

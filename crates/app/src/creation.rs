@@ -156,9 +156,7 @@ fn file_stem(name: &str) -> String {
 }
 
 fn default_export_path(name: &str) -> String {
-    let dir = dirs::document_dir()
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let dir = crate::platform::documents_dir();
     dir.join(format!("{}.json", file_stem(name))).to_string_lossy().into_owned()
 }
 
@@ -2014,18 +2012,34 @@ impl Creation {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ui.ctx(), |ui| {
-                    ui.label("save the character as a JSON file at:");
-                    ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
-                    if ui.button("browse...").clicked() {
-                        if let Some(path) = crate::files::save_file("save the character", &crate::files::JSON, &dialog.path) {
-                            dialog.path = path;
+                    if crate::platform::phone() {
+                        ui.label("save the character as a JSON file.");
+                        if let Some(message) = crate::files::handed_over() {
+                            dialog.message = Some(message);
+                        }
+                    } else {
+                        ui.label("save the character as a JSON file at:");
+                        ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
+                        if ui.button("browse...").clicked() {
+                            if let Some(path) = crate::files::save_file("save the character", &crate::files::JSON, &dialog.path) {
+                                dialog.path = path;
+                            }
                         }
                     }
                     if let Some(message) = &dialog.message {
                         ui.label(message.as_str());
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("save").clicked() {
+                        if crate::platform::phone() {
+                            if ui.button("choose where...").clicked() {
+                                let name = std::path::Path::new(&dialog.path).file_name().unwrap_or("character.json".as_ref());
+                                let path = crate::files::outgoing(&name.to_string_lossy());
+                                match std::fs::write(&path, export_character(record, player, party)) {
+                                    Ok(()) => crate::files::hand_over(&path, "application/json"),
+                                    Err(e) => dialog.message = Some(format!("could not save: {e}")),
+                                }
+                            }
+                        } else if ui.button("save").clicked() {
                             let path = dialog.path.trim().to_string();
                             let exists = std::path::Path::new(&path).exists();
                             if exists && dialog.confirmed.as_deref() != Some(path.as_str()) {

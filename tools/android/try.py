@@ -1,0 +1,120 @@
+"""Tries the app in an emulator (GitHub runs it): starts it, gives it an empty
+database through the file picker, types, turns it, and keeps screenshots.
+
+    python3 tools/android/try.py app.apk empty.db shots
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+APP = "io.github.jwmasekre.fallout2d20"
+apk, db, shots = sys.argv[1:4]
+os.makedirs(shots, exist_ok=True)
+
+
+def adb(*args, check=True, binary=False):
+    done = subprocess.run(["adb", *args], capture_output=True, timeout=180)
+    if check and done.returncode:
+        raise SystemExit(f"adb {' '.join(args)}: {done.stderr.decode(errors='replace')}{done.stdout.decode(errors='replace')}")
+    return done.stdout if binary else done.stdout.decode(errors="replace")
+
+
+def shot(name):
+    with open(f"{shots}/{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", binary=True))
+    print("shot", name, flush=True)
+
+
+def tap(x, y, wait=1.5):
+    adb("shell", "input", "tap", str(int(x)), str(int(y)))
+    time.sleep(wait)
+
+
+def alive():
+    if not adb("shell", "pidof", APP, check=False).strip():
+        shot("gone")
+        raise SystemExit("the app is not running")
+
+
+def tap_text(pattern, tries=10):
+    """A tap in somebody else's app (the file picker), by what it says."""
+    for _ in range(tries):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        ui = adb("shell", "cat", "/sdcard/ui.xml", check=False)
+        for node in re.findall(r"<node [^>]*>", ui):
+            said = " ".join(re.findall(r'(?:text|content-desc)="([^"]*)"', node))
+            box = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+            if re.search(pattern, said) and box:
+                l, t, r, b = map(int, box.groups())
+                tap((l + r) / 2, (t + b) / 2, 2)
+                return True
+        time.sleep(1)
+    print("not found:", pattern)
+    return False
+
+
+try:
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+    print("screen", width, height, adb("shell", "wm", "density"))
+    adb("install", "-r", apk)
+    adb("push", db, "/sdcard/Download/fallout_2d20.db")
+    adb("logcat", "-c")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    time.sleep(8)
+    shot("1-start")
+    alive()
+    # the only wide button: try down the middle until the picker is up
+    for y in range(int(height * 0.25), int(height * 0.65), int(height * 0.03)):
+        tap(width / 2, y, 0.7)
+        if APP not in adb("shell", "dumpsys", "activity", "activities", check=False).split("ResumedActivity", 1)[-1][:200]:
+            break
+    time.sleep(2)
+    shot("2-picker")
+    if not tap_text(r"fallout_2d20\.db"):
+        tap_text(r"Show roots")
+        tap_text(r"^\s*Downloads")
+        shot("2-picker-downloads")
+        tap_text(r"fallout_2d20\.db")
+    time.sleep(4)
+    shot("3-with-data")
+    alive()
+    # the taps of this part are for the emulator's 1080x2400 at 420 dpi
+    for line in open(os.path.join(os.path.dirname(__file__), "taps.txt")):
+        parts = line.split("#")[0].split()
+        if not parts:
+            continue
+        what, rest = parts[0], parts[1:]
+        if what == "tap":
+            tap(*rest[:2])
+        elif what == "type":
+            # through the emulator's keyboard, as a hardware one would
+            adb("shell", "input", "text", rest[0])
+            time.sleep(1)
+        elif what == "drag":
+            adb("shell", "input", "swipe", *rest, "400")
+            time.sleep(1.5)
+        elif what == "key":
+            adb("shell", "input", "keyevent", rest[0])
+            time.sleep(1.5)
+        elif what == "turn":
+            adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+            adb("shell", "settings", "put", "system", "user_rotation", rest[0])
+            time.sleep(4)
+        elif what == "home-and-back":
+            adb("shell", "input", "keyevent", "3")
+            time.sleep(2)
+            adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
+            time.sleep(3)
+        elif what == "shot":
+            shot(rest[0])
+        else:
+            raise SystemExit(f"taps.txt: {line}")
+        alive()
+finally:
+    log = adb("logcat", "-d", "-v", "brief", check=False)
+    mine = [l for l in log.splitlines() if re.search(r"fallout|FATAL|AndroidRuntime|DEBUG  |RustStdout|libEGL|InputMethod", l)]
+    with open(f"{shots}/log.txt", "w") as f:
+        f.write("\n".join(mine[-1500:]))
+    print("\n".join(l for l in mine if re.search(r"E/|F/", l))[-6000:])

@@ -46,11 +46,12 @@ impl Default for Settings {
             custom_palette: Palette::default(),
             custom_defined: false,
             saved_palettes: Vec::new(),
-            crt_enabled: true,
+            // it costs battery, so a phone starts without it
+            crt_enabled: !crate::platform::phone(),
             crt: CrtParams::default(),
             db_path: "fallout_2d20.db".to_string(),
             font_path: String::new(),
-            font_size: 16.0,
+            font_size: if crate::platform::phone() { 14.0 } else { 16.0 },
             native_titlebar: false,
             tui_terminal_colors: false,
             rules_open: false,
@@ -69,6 +70,11 @@ impl Default for Settings {
 /// path next to the program (where a release keeps it).
 pub fn resolve(path: &str) -> PathBuf {
     let path = PathBuf::from(path.trim());
+    // a phone app has one folder of its own
+    #[cfg(target_os = "android")]
+    if let Some(dir) = crate::android::files_dir() {
+        return dir.join(path);
+    }
     if path.is_absolute() || path.as_os_str().is_empty() {
         return path;
     }
@@ -89,7 +95,7 @@ impl Settings {
     }
 
     pub fn config_path() -> Option<PathBuf> {
-        dirs::config_dir().map(|d| d.join("fallout_2d20").join("settings.json"))
+        crate::platform::config_dir().map(|d| d.join("settings.json"))
     }
 
     /// Missing or unreadable files give the defaults.

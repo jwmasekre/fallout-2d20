@@ -170,9 +170,7 @@ impl ManagePage {
                 self.confirm_delete = selected.as_ref().map(|c| c.id.clone());
             }
             if ui.button("import").clicked() {
-                let dir = dirs::document_dir()
-                    .or_else(dirs::home_dir)
-                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let dir = crate::platform::documents_dir();
                 self.import = Some(ImportDialog {
                     path: dir.join("character.json").to_string_lossy().into_owned(),
                     message: None,
@@ -286,9 +284,12 @@ impl ManagePage {
                     ui.label("path of the character JSON file:");
                     ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
                     if ui.button("browse...").clicked() {
-                        if let Some(path) = crate::files::pick_file("choose a character file", &crate::files::JSON, &dialog.path) {
-                            dialog.path = path;
-                        }
+                        crate::files::ask_file("character", "choose a character file", &crate::files::JSON, &dialog.path);
+                    }
+                    match crate::files::picked("character") {
+                        Some(Ok(path)) => dialog.path = path,
+                        Some(Err(e)) => dialog.message = Some(e),
+                        None => {}
                     }
                     if let Some(message) = &dialog.message {
                         ui.label(message.as_str());
