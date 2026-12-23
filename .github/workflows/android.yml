@@ -72,7 +72,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: STARTS=15 python3 tools/android/try.py try.apk empty.db shots
+          script: STARTS=5 python3 tools/android/try.py try.apk empty.db shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

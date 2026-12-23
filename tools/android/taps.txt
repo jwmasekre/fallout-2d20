@@ -12,8 +12,7 @@ shot 5-typed
 tap 860 515          # create player
 wait 3
 shot 6-created
-key 4                # the keyboard goes, if it's still there
-key 4                # then the page
+key 4                # back to the menu
 shot 7-menu
 tap 445 170          # settings
 tap 83 500           # crt
@@ -25,10 +24,13 @@ tap 83 500
 tap 230 705          # save a copy
 wait 4
 shot 9-save
-key 4
-wait 2
+tap 900 2200         # save, in Android's own page
+wait 4
+shot 9-saved
 home-and-back
 turn 1
 shot 10-sideways
 turn 0
 idle page
+key 4                # and out of the app
+shot 11-home
