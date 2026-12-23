@@ -60,6 +60,8 @@ const RUST_DEVILS: i64 = 10;
 const MARIPOSA: i64 = 13;
 const AWESOME_TALES: i64 = 14;
 const INTO_THE_ABYSS: i64 = 15;
+const MAPS_VAULT: i64 = 17;
+const MAPS_LOCALES: i64 = 18;
 
 const fn h(sort: Sort, name: &'static str, trigger: &'static str, test: &'static str, damage: (i64, &'static str, &'static str), zone: bool, note: &'static str) -> Hazard {
     let (book, page) = match sort {
@@ -119,6 +121,9 @@ pub const HAZARDS: &[Hazard] = &[
     from(INTO_THE_ABYSS, 13, h(Sort::Hazard, "Drowning", "", "", (4, "", "Ph"), false, "every turn, ignoring Physical DR, once out of breath: END rounds in a fight, END x 10 seconds outside one")),
     from(INTO_THE_ABYSS, 21, h(Sort::Hazard, "Leaking reactor", "", "", (5, "", "Rad"), true, "every turn")),
     from(INTO_THE_ABYSS, 24, h(Sort::Hazard, "Glowing ink cloud", "", "", (2, "Persistent", "Rad"), true, "on starting a turn in it or moving through; PER and END tests in it are 1 harder")),
+    from(MAPS_VAULT, 9, h(Sort::Hazard, "Better Place mist", "breathing it", "END + Survival, difficulty 3, after an hour, and again every hour until it works", (0, "", "Poi"), true, "everything looks lovely, and CHA tests against anyone affected are 2 easier; Addictol cures it, chem immunity or a gas mask keeps it out")),
+    from(MAPS_VAULT, 24, h(Sort::Hazard, "Better Place, concentrated", "", "END + Survival, difficulty 3, every round", (0, "", "Poi"), true, "failed: lost in a dream of bliss, perhaps for good; Addictol cures it")),
+    from(MAPS_LOCALES, 13, h(Sort::Hazard, "Fallout-soaked street", "", "", (1, "", "Rad"), true, "every minute; 1 AP makes a spot within Close range do 2 CD")),
     h(Sort::Winter, "Icicles", "", "", (3, "Piercing", "Ph"), false, ""),
     h(Sort::Winter, "Irradiated snow", "", "", (2, "Vicious", "Rad"), false, ""),
     h(Sort::Winter, "Snowslide", "", "", (2, "Stun", "Ph"), false, ""),
@@ -140,6 +145,7 @@ pub const HAZARDS: &[Hazard] = &[
     from(ROYAL_FLUSH, 24, h(Sort::Ground, "Rad-dust storm", "", "END + Survival, difficulty 3", (5, "Vicious, Persistent", "Rad"), true, "at the start of their turn, out in it")),
     from(ATOM, 27, h(Sort::Ground, "Rad-izzard", "", "END + Survival, difficulty 1 to 3", (2, "Vicious", "Rad"), true, "and 1 Fatigue, at the start of their turn without shelter")),
     from(CORE, 38, h(Sort::Ground, "Radstorm", "", "", (2, "", "Rad"), true, "at the start of each turn without shelter")),
+    from(MAPS_LOCALES, 35, h(Sort::Ground, "Desert radstorm", "", "", (4, "", "Rad"), true, "every hour without shelter or protection")),
 ];
 
 /// What makes a trap harder to spot (Settler's Guide p. 189).

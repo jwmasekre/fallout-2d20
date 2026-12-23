@@ -1280,7 +1280,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_app"
-version = "7.2.0"
+version = "7.3.0"
 dependencies = [
  "crossterm",
  "dirs",
@@ -1301,14 +1301,14 @@ dependencies = [
 
 [[package]]
 name = "fallout_core"
-version = "7.2.0"
+version = "7.3.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "fallout_db"
-version = "7.2.0"
+version = "7.3.0"
 dependencies = [
  "fallout_core",
  "serde",
@@ -1320,7 +1320,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_net"
-version = "7.2.0"
+version = "7.3.0"
 dependencies = [
  "fallout_core",
  "fallout_db",

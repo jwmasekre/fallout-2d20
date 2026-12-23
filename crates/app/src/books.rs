@@ -31,7 +31,7 @@ pub const CORE: i64 = 1;
 /// `sourcebooks`.
 pub const TOOLKIT: i64 = 100;
 
-pub const BOOKS: [Book; 15] = [
+pub const BOOKS: [Book; 17] = [
     Book { id: CORE, title: "Core Rulebook", offset: 2, words: &[&["core", "rule"], &["corebook"]] },
     Book { id: 3, title: "Settler's Guide", offset: 4, words: &[&["settler"]] },
     Book { id: 4, title: "Wanderer's Guide", offset: 4, words: &[&["wanderer"]] },
@@ -49,6 +49,9 @@ pub const BOOKS: [Book; 15] = [
     Book { id: 15, title: "Into the Abyss", offset: 0, words: &[&["into the abyss"]] },
     Book { id: 16, title: "One Last Visit", offset: 2, words: &[&["one last visit"]] },
     Book { id: 14, title: "Astoundingly Awesome Tales", offset: 4, words: &[&["astoundingly awesome tales"]] },
+    // the poster maps' booklets (7.3.0)
+    Book { id: 17, title: "Map Pack 1: Vault", offset: 0, words: &[&["poster maps", "vault"]] },
+    Book { id: 18, title: "Map Pack 2: Wasteland Locales", offset: 0, words: &[&["poster maps", "locales"]] },
     Book { id: TOOLKIT, title: "GM's Toolkit", offset: 0, words: &[&["toolkit"]] },
 ];
 
@@ -63,7 +66,8 @@ fn guess(file_name: &str) -> Option<i64> {
         return None;
     }
     // map packs, sheets and the like that come with a book
-    if ["character sheet", "map", "sheets", "screen", "errata"].iter().any(|w| name.contains(w)) {
+    let booklet = name.contains("poster maps");
+    if !booklet && ["character sheet", "map", "sheets", "screen", "errata"].iter().any(|w| name.contains(w)) {
         return None;
     }
     BOOKS.iter().find(|b| b.words.iter().any(|set| set.iter().all(|w| name.contains(w)))).map(|b| b.id)
@@ -385,7 +389,15 @@ fn page_of(shelf: &Shelf, kind: &str, id: &str) -> Option<(i64, i64)> {
 
 /// "Core Rulebook p. 96" as a link to that page.
 pub fn page_link(ui: &mut egui::Ui, id: i64, page: i64) {
-    let text = reference(id, page);
+    link(ui, id, page, reference(id, page), "open the PDF at this page");
+}
+
+/// "map" as a link to a place's map, in the same book.
+pub fn map_link(ui: &mut egui::Ui, id: i64, page: i64) {
+    link(ui, id, page, "map".into(), "open the PDF at this place's map");
+}
+
+fn link(ui: &mut egui::Ui, id: i64, page: i64, text: String, hover: &str) {
     let Some(shelf) = shelf(ui.ctx()) else {
         ui.weak(text);
         return;
@@ -395,7 +407,7 @@ pub fn page_link(ui: &mut egui::Ui, id: i64, page: i64) {
     let r = ui
         .add(egui::Label::new(if linked { label.underline() } else { label }).selectable(false).sense(egui::Sense::CLICK))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(if linked { "open the PDF at this page" } else { "choose this book's PDF in settings to open it from here" });
+        .on_hover_text(if linked { hover } else { "choose this book's PDF in settings to open it from here" });
     if r.clicked() {
         open_from(ui.ctx(), &shelf.settings, id, page);
     }
@@ -539,6 +551,8 @@ mod tests {
             ("Astoundingly Awesome Tales Issues #1-5.pdf", Some(14)),
             ("Astoundingly Awesome Tales 06 - Into the Abyss.pdf", Some(15)),
             ("Astoundingly Awesome Tales 07 - One Last Visit.pdf", Some(16)),
+            ("[Poster Maps] Pack 1 - Vault.pdf", Some(17)),
+            ("[Poster Maps] Pack 2 Wasteland Locales.pdf", Some(18)),
             ("Core Rulebook.txt", None),
             ("Winter of Atom map pack.pdf", None),
         ] {

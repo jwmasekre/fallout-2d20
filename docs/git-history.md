@@ -902,3 +902,10 @@ $ git add -A
 $ git commit -m "7.2.0: the quest books"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-23: 7.3.0 the map packs (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "7.3.0: the poster map packs"
+$ git push origin main
+(brought to your folder with a bundle)

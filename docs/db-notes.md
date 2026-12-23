@@ -345,3 +345,9 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - 0076: 36 places (five of them with others inside, two of those two deep) and 3 encounter tables, made like 0074.
 - Not added again, since an earlier book has them: Yao Guai, Raider, Raider Scavver, Deathclaw, Sentry Bot, Laser Turret 3-Shot, Wastelander, NCR Trooper, Protectron, Super Mutant, Mirelurk, Mirelurk Hunter, Feral Ghoul, Feral Ghoul Stalker (Wanderer's), Bloatfly, Radroach; radroach meat, irradiated blood, dirty water, beer and whiskey; the marine gear.
 - The Warhorse armor's built-in weapons are weapons of their own with no weight or price, because the book prints none.
+
+## Map packs (7.3.0): migrations 0077 and 0078
+
+- 0077: sourcebooks 17 (Map Pack 1: Vault) and 18 (Map Pack 2: Wasteland Locales), 14 characters and 4 creatures, Kay's Cutter, the Better Place gas grenade and the Orb.
+- 0078: `locations.map_page`, the page of a place's map in its own book; 26 places and 2 tables. A thing lying in a place can have `"dice"` ("8+4CD") that are rolled when it's found, instead of `"quantity"`. Three places of 0076 now use it, and the West-Tek security cabinet no longer rolls for more than it holds.
+- Not added again: Protectron, Machine Gun Turret Mk I and 3 Shot, Vault Dweller, Feral Ghoul, Laser Turret 3-Shot, Deathclaw, Knight, Radscorpion.

@@ -431,6 +431,10 @@ impl PlacesTab {
             if let (Some(book), Some(page)) = (l.sourcebook_id, l.page) {
                 books::page_link(ui, book, page);
             }
+            if let (Some(book), Some(page)) = (l.sourcebook_id, l.map_page) {
+                ui.weak("|");
+                books::map_link(ui, book, page);
+            }
         });
         // the pickers don't wrap, so they start the row
         ui.horizontal_wrapped(|ui| {

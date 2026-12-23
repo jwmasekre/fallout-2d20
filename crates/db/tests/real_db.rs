@@ -1696,7 +1696,7 @@ async fn encounter_tables_are_whole() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let tables = db.encounter_tables().await.unwrap();
-    assert_eq!(tables.len(), 27);
+    assert_eq!(tables.len(), 29);
     // the ones the travel page rolls on
     use fallout_core::{camp, journey::Method};
     let camps = [camp::Style::Winter, camp::Style::Mojave].map(|s| camp::Camp::new("", s).visitors());
@@ -1750,7 +1750,7 @@ async fn places_are_whole_and_copy() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let books = db.book_locations().await.unwrap();
-    assert_eq!(books.len(), 78);
+    assert_eq!(books.len(), 104);
     let tables = db.load_loot_tables().await.unwrap();
     let names = db.load_item_names().await.unwrap();
     let npcs = db.list_npcs().await.unwrap();
@@ -1803,7 +1803,7 @@ async fn places_are_whole_and_copy() {
     // the books' own stay
     assert!(db.save_location(&books[0]).await.is_err());
     db.delete_location("wg_poseidon").await.unwrap();
-    assert_eq!(db.book_locations().await.unwrap().len(), 78);
+    assert_eq!(db.book_locations().await.unwrap().len(), 104);
 }
 
 #[tokio::test]
@@ -2431,4 +2431,35 @@ async fn quest_books_are_in() {
     // the wetsuit was in Wanderers without its effect
     let suit: (String,) = sqlx::query_as("SELECT eff FROM apparel WHERE name = 'Marine Wetsuit' AND sourcebook_id = 4").fetch_one(db.pool()).await.unwrap();
     assert!(suit.0.contains("breathe under water"));
+}
+
+#[tokio::test]
+#[ignore]
+async fn map_packs_are_in() {
+    let path = temp_copy("maps");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let npcs = db.list_npcs().await.unwrap();
+    let count = |book: i64| npcs.iter().filter(|n| n.sourcebook_id == book).count();
+    assert_eq!([17, 18].map(count), [3, 15]);
+
+    // sixteen maps, and a party's copy of a place keeps its own
+    let books = db.book_locations().await.unwrap();
+    assert_eq!(books.iter().filter(|l| l.map_page.is_some()).count(), 16);
+    let party: (String,) = sqlx::query_as("SELECT id FROM parties LIMIT 1").fetch_one(db.pool()).await.unwrap();
+    let copy = fallout_db::copy_location(&books, "mp_checkpoint", &party.0);
+    assert_eq!(copy.iter().map(|l| l.map_page).collect::<Vec<_>>(), [Some(25), None]);
+    for l in &copy {
+        db.save_location(l).await.unwrap();
+    }
+    let saved = db.locations(&party.0).await.unwrap();
+    let saved = saved.iter().find(|l| l.id == copy[0].id).unwrap();
+    assert_eq!(saved.map_page, Some(25));
+    assert_eq!(saved.lines[0].items[0].dice, "8+4CD");
+
+    // a list of what's there never promises more than it holds
+    let cabinet = books.iter().find(|l| l.id == "aa_wt_storage").unwrap();
+    for l in books.iter().filter(|l| l.sourcebook_id >= Some(17)).chain([cabinet]) {
+        assert!(l.lines.iter().all(|x| x.items.is_empty() || x.min as usize <= x.items.len()), "{}", l.name);
+    }
 }

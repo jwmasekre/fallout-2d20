@@ -363,3 +363,14 @@ Entered as printed; what the rules would give is in brackets.
 - **Atomatoys Factory Scavenging Table** (p. 77) isn't printed anywhere; junk stands in for it.
 - **Waterproofing** robot mod: the quest gives its recipe, but no complexity or materials are printed, so it can't be crafted in the app. **Stalker meat** (p. 80) has no price, weight or rarity.
 - **The coast road** (Into the Abyss p. 9) lists three encounters without numbers; the d20 ranges are ours.
+
+## Map packs (0077 and 0078)
+Entered as printed; what the rules would give is in brackets.
+- **Initiative:** Vault Security, Ariana Sinclair and the Followers of the Orb 10 (12), Cam Angel 14 (16), Lug and Nut 15 (14).
+- **HP:** Mr. Meecham 34 (38), Cam Angel 26 (21), Jet Streamer Scavver 10 (13), Lug and Nut 20 (23), 'Vada 28 (33).
+- **TN:** Lug and Nut Unarmed 13 (11), Paladin Lysander Unarmed and laser rifle 14 (13), 'Vada Unarmed 7 (4).
+- **XP:** the Eightfold Speaker 32 (24), Cam Angel 122 (120). The scavvers are printed as notable, with a normal character's numbers, and are normal here.
+- **The Concierge** has no stat block: it's the core Protectron with the three mods the book names. No book has rules for its Electroshock Paddles.
+- **Jet Streamers** (p. 17): seven under Cam, four of them in the barn; the other three are the farmhands.
+- **Security office** (Vault p. 10): 2 to 6 oddities, but only five are listed; a sixth is rolled.
+- **Better Place gas grenade** has no weight, price or rarity printed. Rarity 5 is ours.

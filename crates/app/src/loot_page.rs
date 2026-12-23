@@ -550,7 +550,9 @@ impl LootPage {
     /// The name of something lying somewhere, with its number.
     pub(crate) fn lying_name(&self, l: &Lying) -> String {
         let row = LootRow { kind: l.kind.clone(), item: l.ids.first().copied(), label: l.label.clone(), ..Default::default() };
-        let many = if l.quantity == 1 { String::new() } else { l.quantity.to_string() };
+        let many = if !l.dice.is_empty() {
+            l.dice.replace("CD", " CD")
+        } else if l.quantity == 1 { String::new() } else { l.quantity.to_string() };
         match l.kind.as_str() {
             "prewar" if l.quantity == 0 => format!("Pre-war money worth {} caps", l.label),
             _ => self.describe_as(&row, &many).0,
@@ -576,7 +578,11 @@ impl LootPage {
     pub(crate) fn find_lying(&mut self, table: &str, l: &Lying) {
         let item = (!l.ids.is_empty()).then(|| l.ids[self.rng.below(l.ids.len() as u32) as usize]);
         let dice = l.kind == "prewar" && l.quantity == 0;
-        let quantity = if dice { fallout_core::roll_quantity(&mut self.rng, &l.label) } else { l.quantity };
+        let quantity = match (dice, l.dice.as_str()) {
+            (true, _) => fallout_core::roll_quantity(&mut self.rng, &l.label),
+            (_, "") => l.quantity,
+            (_, text) => fallout_core::roll_quantity(&mut self.rng, text),
+        };
         let row = LootRow {
             kind: l.kind.clone(),
             item,
@@ -986,6 +992,10 @@ mod tests {
         let mut p = page();
         p.by_id.tables.insert("x".into(), p.tables[0].clone());
         p.find_on("x", "3");
+        // the base is always there; the dice only add to it
+        p.find_lying("", &Lying { kind: "ammo".into(), ids: vec![2], dice: "8+4CD".into(), ..Default::default() });
+        assert!((8..=16).contains(&p.found[0].items[0].quantity));
+        p.found.remove(0);
         p.find_lying("", &Lying { kind: "prewar".into(), label: "2d20".into(), ..Default::default() });
         p.find_lying("", &Lying { kind: "apparel".into(), ids: vec![1, 2], quantity: 1, label: "Synth armor".into(), ..Default::default() });
         p.found[1].items[0].given = Some("Ada".into());

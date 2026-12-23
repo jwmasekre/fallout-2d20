@@ -15,6 +15,9 @@ pub struct Lying {
     pub ids: Vec<i64>,
     pub mods: Vec<i64>,
     pub quantity: u32,
+    /// Rolled when it's found, instead of `quantity` ("8+4CD"; 7.3.0).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub dice: String,
     pub label: String,
 }
 
@@ -73,6 +76,8 @@ pub struct Location {
     pub parent: Option<String>,
     pub sourcebook_id: Option<i64>,
     pub page: Option<i64>,
+    /// The page of its map in the same book (7.3.0).
+    pub map_page: Option<i64>,
     pub sort: i64,
     pub name: String,
     pub category: String,
@@ -123,6 +128,7 @@ fn row_to_location(r: &sqlx::sqlite::SqliteRow) -> Result<Location, DbError> {
         parent: r.try_get("parent")?,
         sourcebook_id: r.try_get("sourcebook_id")?,
         page: r.try_get("page")?,
+        map_page: r.try_get("map_page")?,
         sort: r.try_get("sort")?,
         name: r.try_get("name")?,
         category: r.try_get("category")?,
@@ -161,8 +167,8 @@ impl Db {
         let text = |v: Result<String, serde_json::Error>| v.map_err(|e| DbError::Invalid(e.to_string()));
         sqlx::query(
             "INSERT INTO locations (id, party_id, parent, sourcebook_id, page, sort, name, category, scale, degree, level, minutes,
-                difficulty, complication, about, lines, problems, searches, closed, haul)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                difficulty, complication, about, lines, problems, searches, closed, haul, map_page)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
              ON CONFLICT (id) DO UPDATE SET parent = excluded.parent, sort = excluded.sort, name = excluded.name,
                 category = excluded.category, scale = excluded.scale, degree = excluded.degree, level = excluded.level,
                 minutes = excluded.minutes, difficulty = excluded.difficulty, complication = excluded.complication,
@@ -190,6 +196,7 @@ impl Db {
         .bind(l.searches)
         .bind(l.closed)
         .bind(l.haul.to_string())
+        .bind(l.map_page)
         .execute(self.pool())
         .await?;
         Ok(())
