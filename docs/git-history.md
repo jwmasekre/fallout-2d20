@@ -877,5 +877,7 @@ $ git merge --squash android        (all of the branch's changes, as one)
 $ git commit -m "7.0.0: the player's side on android"
 $ git push origin main
 $ git branch -D android
-$ git push origin --delete android  (its changes are all in the commit above)
+$ git push origin --delete android  (GitHub refused it: Claude's access can't delete
+                                     branches. It can go; its changes are all in
+                                     the commit above)
 (brought to your folder with a bundle)
