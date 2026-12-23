@@ -331,3 +331,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Ore and treatment (6.4.0): migration 0072
 - Seven ores in `gear` with no price or rarity, so no store stocks them, and the `wanderers_ore` loot table. `Need::Gear` lets `craft` spend them.
 - `Db::treat` is all or nothing: the patient pays, the store's till gets the caps and its `rev` goes up, so an open store page can't write over it.
+
+## NPC packs (7.1.0): migrations 0073 and 0074
+- Sourcebooks 9 Hollywood Heroes, 10 Rust Devils, 11 Enclave Remnants, 12 Reilly's Rangers, 13 Mariposa Military Base: 52 characters, 17 creatures and robots, their weapons, ammunition, armor, food, gear, two weapon mods, a power armor system, a robot mod, four recipes, one damage effect and four qualities.
+- Reprints that aren't added again: Bloatfly and Mongrel Dog (core); robot armor, Mr. Handy Buzz Blade, Gauss Pistol, Plasma Caster and its mods, Dynamite, the Vertibird and its rules, Delay, Recoil, Surge (Wanderer's Guide); Arc (Settler's Guide). The Tesla Rifle is added, since the pack's does 5CD and the Settler's Guide's 4CD. The Shovel stands next to the custom one.
+- 0074: 15 places (three with zones inside) and four encounter tables. New creatures and items get their ids from the database, so the JSON goes in with @names@ that the last lines of the migration replace.
+- Ammunition found by combat dice in the packs' loot tables is stored as the average.
+- `tools/android/empty.sql` lists both migrations as applied: without any game data they have nothing to hang on to.

@@ -56,6 +56,8 @@ const SETTLERS: i64 = 3;
 const CORE: i64 = 1;
 const ATOM: i64 = 5;
 const ROYAL_FLUSH: i64 = 7;
+const RUST_DEVILS: i64 = 10;
+const MARIPOSA: i64 = 13;
 
 const fn h(sort: Sort, name: &'static str, trigger: &'static str, test: &'static str, damage: (i64, &'static str, &'static str), zone: bool, note: &'static str) -> Hazard {
     let (book, page) = match sort {
@@ -93,6 +95,8 @@ pub const HAZARDS: &[Hazard] = &[
     h(Sort::Object, "Rigged grenades", "tripwire", SPOT_PER, (6, "", "Ph"), true, ""),
     h(Sort::Object, "Rigged shotgun", "pressure plate", DODGE, (6, "Vicious", "Ph"), false, ""),
     h(Sort::Object, "Sentry turret", "its sensors", "PER + Survival, difficulty 3", (0, "", "Ph"), false, "attacks whoever is nearest each turn: add a turret to the fight"),
+    from(RUST_DEVILS, 33, h(Sort::Object, "Assaultron totem", "a laser tripwire, on entering the zone", "AGI + Survival, difficulty 2", (5, "Piercing", "En"), true, "AGI + Energy Weapons, difficulty 2, disarms it: 1 CD common materials, and an Assaultron Head on an Effect")),
+    from(RUST_DEVILS, 36, h(Sort::Object, "Gas jets", "tripwire", DODGE, (4, "Persistent", "En"), false, "")),
     h(Sort::Hazard, "Falling debris", "", "", (3, "", "Ph"), false, ""),
     h(Sort::Hazard, "Falling", "", "", (3, "Stun", "Ph"), false, "for each zone fallen"),
     h(Sort::Hazard, "Open flame", "", "", (2, "", "En"), false, ""),
@@ -103,6 +107,10 @@ pub const HAZARDS: &[Hazard] = &[
     h(Sort::Hazard, "Irradiated water", "", "", (2, "Persistent", "Rad"), false, ""),
     h(Sort::Hazard, "Irradiated air", "", "", (2, "Piercing", "Rad"), false, ""),
     h(Sort::Hazard, "Radioactive waste", "", "", (5, "", "Rad"), false, "for being near it"),
+    from(RUST_DEVILS, 38, h(Sort::Hazard, "Active forge", "a stray shot or a misfire", "", (2, "", "En"), true, "")),
+    from(MARIPOSA, 19, h(Sort::Hazard, "Red force field", "passing through", "INT + Science, difficulty 2, at its terminal turns it off", (3, "Piercing, Burst", "En"), false, "where the Energy DR is lowest; its frame has 20 HP and 5 DR")),
+    from(MARIPOSA, 23, h(Sort::Hazard, "FEV goo", "", "", (5, "Persistent", "Ph"), false, "Physical and Radiation both, past every resistance, immunity and armor, on entering or starting a turn in it; not to the mutated")),
+    from(MARIPOSA, 23, h(Sort::Hazard, "FEV fumes", "", "", (1, "Piercing", "Poi"), true, "at the start of each turn; not to the mutated")),
     h(Sort::Winter, "Icicles", "", "", (3, "Piercing", "Ph"), false, ""),
     h(Sort::Winter, "Irradiated snow", "", "", (2, "Vicious", "Rad"), false, ""),
     h(Sort::Winter, "Snowslide", "", "", (2, "Stun", "Ph"), false, ""),

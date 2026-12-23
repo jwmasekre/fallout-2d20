@@ -1473,7 +1473,7 @@ async fn crafting_uses_ingredients_and_adds_the_result() {
     let recipes = db.load_recipes().await.unwrap();
     let details = db.load_item_details().await.unwrap();
     let names = db.load_item_names().await.unwrap();
-    assert!(recipes.iter().filter(|r| r.id > 0).count() == 619);
+    assert!(recipes.iter().filter(|r| r.id > 0).count() == 623);
     assert!(recipes.iter().any(|r| r.id < 0 && r.name == ".38"));
     assert!(!recipes.iter().any(|r| r.id < 0 && (r.name == "Frag Grenade" || r.name == "Berserk")));
     for r in recipes.iter().filter(|r| r.id > 0) {
@@ -1696,7 +1696,7 @@ async fn encounter_tables_are_whole() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let tables = db.encounter_tables().await.unwrap();
-    assert_eq!(tables.len(), 20);
+    assert_eq!(tables.len(), 24);
     // the ones the travel page rolls on
     use fallout_core::{camp, journey::Method};
     let camps = [camp::Style::Winter, camp::Style::Mojave].map(|s| camp::Camp::new("", s).visitors());
@@ -1750,13 +1750,15 @@ async fn places_are_whole_and_copy() {
     migrate(&path).await.unwrap();
     let db = Db::open(&path).await.unwrap();
     let books = db.book_locations().await.unwrap();
-    assert_eq!(books.len(), 27);
+    assert_eq!(books.len(), 42);
     let tables = db.load_loot_tables().await.unwrap();
     let names = db.load_item_names().await.unwrap();
     let npcs = db.list_npcs().await.unwrap();
     let mut rng = fallout_core::Rng::new(3);
     for l in &books {
-        assert!(!l.lines.is_empty() && !l.about.is_empty(), "{}", l.id);
+        // something to find, here or in the places inside
+        assert!(!l.lines.is_empty() || books.iter().any(|b| b.parent.as_ref() == Some(&l.id)), "{}", l.id);
+        assert!(!l.about.is_empty(), "{}", l.id);
         assert!(fallout_core::scavenging::CATEGORIES.iter().any(|c| c.key == l.category), "{}", l.category);
         for line in &l.lines {
             assert!(line.table == "weapons" || tables.tables.contains_key(&line.table), "{} {}", l.id, line.table);
@@ -1801,7 +1803,7 @@ async fn places_are_whole_and_copy() {
     // the books' own stay
     assert!(db.save_location(&books[0]).await.is_err());
     db.delete_location("wg_poseidon").await.unwrap();
-    assert_eq!(db.book_locations().await.unwrap().len(), 27);
+    assert_eq!(db.book_locations().await.unwrap().len(), 42);
 }
 
 #[tokio::test]
@@ -2389,4 +2391,23 @@ async fn ore_and_a_doctor() {
     // too dear: nothing changes
     assert!(db.treat(&id, &store.id, &Treatment { health: Some(9), caps: 100, ..Default::default() }).await.is_err());
     assert_eq!(db.load_character(&id).await.unwrap().current_health, 3);
+}
+
+#[tokio::test]
+#[ignore]
+async fn npc_packs_are_in() {
+    let path = temp_copy("packs");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let npcs = db.list_npcs().await.unwrap();
+    let count = |book: i64| npcs.iter().filter(|n| n.sourcebook_id == book).count();
+    assert_eq!([9, 10, 11, 12, 13].map(count), [18, 22, 12, 7, 10]);
+
+    // the user's own shovel and the supplement's tesla rifle stay as they are
+    let dam = sqlx::query_as::<_, (String, i64, String)>("SELECT name, sourcebook_id, dam FROM weapons WHERE name IN ('Shovel', 'Tesla Rifle') ORDER BY 1, 2").fetch_all(db.pool()).await.unwrap();
+    let dam: Vec<_> = dam.iter().map(|d| (d.0.as_str(), d.1, d.2.as_str())).collect();
+    assert_eq!(dam, [("Shovel", 2, "4"), ("Shovel", 9, "3"), ("Tesla Rifle", 3, "4"), ("Tesla Rifle", 10, "5")]);
+    // the ammunition is the pack's own
+    let shells: Vec<(String,)> = sqlx::query_as("SELECT a.name FROM weapons w JOIN ammo a ON a.id = w.ammo WHERE w.sourcebook_id = 9 ORDER BY 1").fetch_all(db.pool()).await.unwrap();
+    assert_eq!(shells.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), [".308", "9mm", "Custom Shell", "Tranquilizer Dart", "Tranquilizer Dart"]);
 }

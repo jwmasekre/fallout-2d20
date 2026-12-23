@@ -881,3 +881,10 @@ $ git push origin --delete android  (GitHub refused it: Claude's access can't de
                                      branches. It can go; its changes are all in
                                      the commit above)
 (brought to your folder with a bundle)
+
+## 2026-12-23: 7.1.0 the NPC packs (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "7.1.0: the five npc packs"
+$ git push origin main
+(brought to your folder with a bundle)

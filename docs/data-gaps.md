@@ -192,6 +192,42 @@ Entered as printed, except where marked fixed. Creature HP is Body + Level (Litt
   - Otto's DR "3, 2 (Arms, Torso, Legs)" read as head 3, rest 2; Fiend DR "2,3 (Head)" as head 3, rest 2.
   - Cho Dae's Nuka-Grenade has no attribute or skill; Hurq's Pain Train says "difficulty of 2m"; Boulanger's Power Fist TN is "13 with power armor".
 - **Starter Set (0043)**: Doctor Rast is printed twice with different skills (the second is an option); his inventory says Laser Pistol, his attack Laser Rifle. Rad Rocky's Let Rip names a Pipe Gun (he carries a Pipe Revolver). The Synth Replica's attacks read "Body + Small Guns / Melee Weapons" on a creature block.
+- **NPC packs (0073)**, entered as printed (HP and Initiative by the rules: END + level, plus LCK for a notable character and twice LCK for a major one; PER + AGI, plus 2 or 4):
+  - Lucy MacLean (p. 6): Initiative printed 16, by the rules 17.
+  - Knight Titus (p. 16): HP printed 18, by the rules 17.
+  - Knight Titus (p. 16): Initiative printed 15, by the rules 16.
+  - Dr. Wilzig (p. 22): Initiative printed 15, by the rules 13.
+  - Slim (p. 25): HP printed 8, by the rules 7.
+  - Slim (p. 25): Initiative printed 10, by the rules 11.
+  - Rust Devil Cutter (p. 9): HP printed 13, by the rules 14.
+  - Rust Devil Fiend (p. 10): HP printed 13, by the rules 14.
+  - Mister Handy Annihilator (p. 19): Self Destruct: printed TN 7, END + Explosives is 8.
+  - Sentry Bot Butcher (p. 26): Missile Launcher: printed TN 12, Body + Guns is 17.
+  - Ahab (p. 27): Missile Launcher: printed TN 12, Body + Melee is 16.
+  - Ahab (p. 27): Self Destruct: printed TN 12, Body + Melee is 16.
+  - Captain Kreger (p. 7): Initiative printed 22, by the rules 21.
+  - Cannibal Johnson (p. 12): Unarmed Strike: printed TN 9, STR + Unarmed is 12.
+  - Arcade Gannon (p. 16): HP printed 17, by the rules 19.
+  - Arcade Gannon (p. 16): Initiative printed 13, by the rules 15.
+  - Arcade Gannon (p. 16): Plasma Gun: printed TN 10, PER + Energy Weapons is 11.
+  - Arcade Gannon (p. 16): Ripper: printed TN 9, STR + Melee Weapons is 8.
+  - Arcade Gannon (p. 16): Unarmed Strike: printed TN 6, STR + Unarmed is 5.
+  - Brick (p. 11): HP printed 21, by the rules 24.
+  - Probationary Ranger Brawler (p. 13): HP printed 15, by the rules 14.
+  - Probationary Ranger Brawler (p. 13): Initiative printed 11, by the rules 12.
+  - Probationary Ranger Scout (p. 13): Chinese Rifle: printed TN 10, AGI + Small Guns is 9.
+  - Super Mutant Miner (p. 6): Power Fist: printed TN 12, STR + Unarmed is 11.
+  - Super Mutant Miner (p. 6): Spiked Knuckles: printed TN 12, STR + Unarmed is 11.
+  - Melchior the Magnificent (p. 10): Wattz 2000 Laser Rifle: printed TN 9, PER + Energy Weapons is 11.
+  - Arcade Gannon is printed as a Major character, with a notable one's XP and luck points: stored as Notable. New Vegas has him too, as Major.
+  - "Piercing" without a number is stored as Piercing 1, as in the core book. Butcher's submachine gun Let Rip says 6CD, where 4 + 3 is 7.
+  - The Fiend's attack is a pipe bolt-action rifle, the inventory has a hunting rifle. Johnson (level 7) attacks with a combat knife that isn't in his inventory: added.
+  - Eugene: Fire Rate 4 in the table, 3 in Brick's block, where it also has Gatling. The weapon has 4 and Gatling.
+  - The Plasma Caster has Range C in the Hauler's block, M in every table. The Welding Torch's Fuel is set to its base damage, 4.
+  - Ahab Sentry Head: the table's columns have slipped (weight "Repair", cost 4, rarity 6, perks right). Stored without a weight.
+  - No complexity is printed for the 10mm Receiver, the Serrated Shovel and the Integrated Flight System, so there's no recipe for them: they can be fitted, not crafted.
+  - Moldaver's Raider is the core Raider with the changes from p. 5; the melee weapon is a baton of our choosing. Maximus in Titus' armor follows p. 14.
+  - Mariposa refers to its own pages by the PDF's numbers, two more than the ones printed on them.
 - **Wanderer's Guide NPC creation guides**: the book has guides for making NPCs; use them for the NPC builder (2.2.0).
 - **Mister Handy line**: Miss Nanny (medical) is its own entry from the sidebar (Repair 1, Medicine 2, Medicine tagged instead of Speech). Protectron personalities are stored as options on the Protectron.
 - **Mongrel Dog** is built from the Dog sidebar: Body 6, Mind 4, HP 9 and Bite TN 9 recomputed, XP kept at 24.

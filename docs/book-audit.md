@@ -4,6 +4,8 @@ What the nine books have that the app doesn't. Every stat block, perk, origin, e
 
 Books: Core, GM's Toolkit, Settler's Guide, Wanderer's Guide, Winter of Atom, New Vegas, Royal Flush, and the Starter Set's rules and adventure booklets.
 
+The five NPC packs came later (7.1.0). Left out of the app: their stories, plot seeds and advice on playing the characters, Butcher's and Donovan's services at the Rangers' compound (p. 18-19; the clinic and crafting pages can stand in for them), and what follows Mariposa (p. 24).
+
 ## Complete
 
 Origins, backgrounds, perks and companion perks; NPCs and creatures; weapons, ammunition, armor, mods, chems, food, magazines and recipes, New Vegas' unique loot included (one book is missing, below); vehicles; settlements; faction and settlement reputation; scavenging places and loot tables; encounter tables other than the ones below; extended tests and variable initiative.

@@ -114,6 +114,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 6.4.1 - each rad takes 1 off maximum HP everywhere (sheet, campaign, encounters, joined players, clinics); RadAway and the like cure rads when used; irradiated food and drink is rolled for
 * 7.0 - android
     * 7.0.0 - the player's side on android phones: creation, sheet, level up, crafting, dice, rules and joining a game. the database is chosen once on the phone. github builds the apk
+    * 7.1.0 - the five npc packs (hollywood heroes, rust devils, enclave remnants, reilly's rangers, mariposa military base): npcs, gear, places, encounter tables and hazards
 
 ## app flow
 

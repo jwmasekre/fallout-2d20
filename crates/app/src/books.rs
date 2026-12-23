@@ -31,13 +31,19 @@ pub const CORE: i64 = 1;
 /// `sourcebooks`.
 pub const TOOLKIT: i64 = 100;
 
-pub const BOOKS: [Book; 7] = [
+pub const BOOKS: [Book; 12] = [
     Book { id: CORE, title: "Core Rulebook", offset: 2, words: &[&["core", "rule"], &["corebook"]] },
     Book { id: 3, title: "Settler's Guide", offset: 4, words: &[&["settler"]] },
     Book { id: 4, title: "Wanderer's Guide", offset: 4, words: &[&["wanderer"]] },
     Book { id: 5, title: "Winter of Atom", offset: 2, words: &[&["winter", "atom"]] },
     Book { id: 6, title: "New Vegas Setting Guide", offset: 4, words: &[&["new", "vegas"]] },
     Book { id: 7, title: "Royal Flush", offset: 4, words: &[&["royal", "flush"]] },
+    // the NPC packs (7.1.0); most number their pages from the cover
+    Book { id: 9, title: "Hollywood Heroes", offset: 0, words: &[&["hollywood", "heroes"]] },
+    Book { id: 10, title: "Rust Devils", offset: 0, words: &[&["rust", "devils"]] },
+    Book { id: 11, title: "Enclave Remnants", offset: 0, words: &[&["enclave", "remnants"]] },
+    Book { id: 12, title: "Reilly's Rangers", offset: 0, words: &[&["reilly"]] },
+    Book { id: 13, title: "Mariposa Military Base", offset: 2, words: &[&["mariposa"]] },
     Book { id: TOOLKIT, title: "GM's Toolkit", offset: 0, words: &[&["toolkit"]] },
 ];
 
@@ -520,6 +526,11 @@ mod tests {
             ("7.[Quest Book] Royal Flush.pdf", Some(7)),
             (".6.Fallout - Starter Set - Rules Booklet [OEF][2022-02-28].pdf", None),
             ("0.MUH052193 Fallout - GM's Toolkit Booklet [2021-04-22].pdf", Some(TOOLKIT)),
+            ("[NPC Pack] 0 - Hollywood Heroes.pdf", Some(9)),
+            ("[NPC Pack] 1 - Rust Devils.pdf", Some(10)),
+            ("[NPC Pack] 2 - Enclave Remnants.pdf", Some(11)),
+            ("[NPC Pack] 3 - Reilly_s Rangers.pdf", Some(12)),
+            ("[NPC Pack] 4 Mariposa Military Base.pdf", Some(13)),
             ("Core Rulebook.txt", None),
             ("Winter of Atom map pack.pdf", None),
         ] {
