@@ -604,5 +604,6 @@ fn choice_section(
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_background.rs"]
 pub(crate) mod tui;

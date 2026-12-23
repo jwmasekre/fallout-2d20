@@ -102,6 +102,17 @@ impl Db {
         Db::open(path).await
     }
 
+    /// Finishes everything and lets go of the file.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    /// Writes everything to a new file, which must not exist.
+    pub async fn copy_to(&self, path: impl AsRef<Path>) -> Result<(), DbError> {
+        sqlx::query("VACUUM INTO ?1").bind(path.as_ref().to_string_lossy().into_owned()).execute(&self.pool).await?;
+        Ok(())
+    }
+
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }

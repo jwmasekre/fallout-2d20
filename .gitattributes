@@ -1,3 +1,5 @@
 # The database remembers the exact bytes of every migration it has applied,
 # so they need the same line endings on every computer.
 crates/db/migrations/*.sql text eol=lf
+# scripts for Linux
+*.sh text eol=lf

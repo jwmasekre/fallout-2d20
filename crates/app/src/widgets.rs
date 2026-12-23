@@ -25,9 +25,9 @@ pub fn expander(ui: &mut egui::Ui, title: &str, text: &str, from: Option<(&str, 
 }
 
 /// Label and value pairs laid out in at least two side-by-side columns
-/// (more when the width allows), filled row by row.
+/// (more when the width allows, one on a phone), filled row by row.
 pub fn pairs_grid(ui: &mut egui::Ui, id: &str, pairs: &[(String, String)]) {
-    let cols = columns_that_fit(ui, 330.0, 4).max(2);
+    let cols = columns_that_fit(ui, 330.0, 4).max(if crate::layout::narrow(ui) { 1 } else { 2 });
     egui::Grid::new(id).num_columns(cols * 2).striped(true).spacing([px(ui, 16.0), px(ui, 4.0)]).show(ui, |ui| {
         for (i, (label, value)) in pairs.iter().enumerate() {
             ui.label(label.as_str());
@@ -45,6 +45,7 @@ pub fn pairs_grid(ui: &mut egui::Ui, id: &str, pairs: &[(String, String)]) {
 /// SPECIAL on one wrapped line, like the top of the character sheet.
 /// `marker` marks attributes whose shown value differs from the base.
 pub fn special_strip(ui: &mut egui::Ui, values: &[(Attribute, i32)]) {
+    let gap = px(ui, if crate::layout::narrow(ui) { 4.0 } else { 12.0 });
     ui.horizontal_wrapped(|ui| {
         for (a, value) in values {
             ui.label(
@@ -52,7 +53,7 @@ pub fn special_strip(ui: &mut egui::Ui, values: &[(Attribute, i32)]) {
                     .strong()
                     .monospace(),
             );
-            ui.add_space(px(ui, 12.0));
+            ui.add_space(gap);
         }
     });
 }
@@ -96,7 +97,9 @@ pub fn inv_widths(ui: &egui::Ui) -> [f32; 3] {
     let last = (c * 5.0).max(button_width(ui, 7) + c);
     // the name column gives way in a narrow (two-column) inventory, leaving
     // room for the weight, the last column and a few buttons
-    let name = px(ui, 300.0).min(ui.available_width() - weight - last - px(ui, 140.0)).max(px(ui, 140.0));
+    // (on a phone those are two letters: see equip_table)
+    let buttons = if crate::layout::narrow(ui) { button_width(ui, 1) * 2.0 + ui.spacing().item_spacing.x * 6.0 } else { px(ui, 140.0) };
+    let name = px(ui, 300.0).min(ui.available_width() - weight - last - buttons).max(px(ui, 100.0));
     [name, weight, last]
 }
 
@@ -188,6 +191,14 @@ pub fn centered_row(ui: &mut egui::Ui, id: &str, add_contents: impl FnOnce(&mut 
     if (used - last).abs() > 1.0 {
         ui.data_mut(|d| d.insert_temp(key, used));
         ui.ctx().request_repaint();
+    }
+}
+
+/// Starts the next line of a wrapped row when a dropdown of this width (layout
+/// pixels) doesn't fit: egui doesn't do it by itself.
+pub fn wrap_combo(ui: &mut egui::Ui, width: f32) {
+    if ui.available_size_before_wrap().x < px(ui, width + 10.0) {
+        ui.end_row();
     }
 }
 

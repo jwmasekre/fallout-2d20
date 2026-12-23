@@ -1,4 +1,9 @@
 //! The system's file dialogs.
+//!
+//! A phone's file picker is another app that answers later, so the player's
+//! pages use `ask_file` and look for the answer with `picked` each frame. The
+//! `pick_..` and `save_file` functions wait for the answer: they're for pages
+//! only a computer shows, and give nothing on a phone.
 
 use std::path::Path;
 
@@ -14,12 +19,14 @@ pub const DATABASE: FileKind = FileKind { name: "SQLite database", extensions: &
 pub const PDF: FileKind = FileKind { name: "PDF", extensions: &["pdf"] };
 pub const FONT: FileKind = FileKind { name: "font", extensions: &["ttf", "otf"] };
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn start_dir(current: &str) -> Option<std::path::PathBuf> {
     let path = Path::new(current.trim());
     let dir = if path.is_dir() { Some(path) } else { path.parent() };
     dir.filter(|d| !d.as_os_str().is_empty() && d.is_dir()).map(|d| d.to_path_buf())
 }
 
+#[cfg(not(target_os = "android"))]
 fn base(title: &str, kind: &FileKind, current: &str) -> rfd::FileDialog {
     let mut dialog = rfd::FileDialog::new().set_title(title).add_filter(kind.name, kind.extensions);
     if let Some(dir) = start_dir(current) {
@@ -29,11 +36,13 @@ fn base(title: &str, kind: &FileKind, current: &str) -> rfd::FileDialog {
 }
 
 /// Asks for an existing file. `None` when the dialog is canceled.
+#[cfg(not(target_os = "android"))]
 pub fn pick_file(title: &str, kind: &FileKind, current: &str) -> Option<String> {
     base(title, kind, current).pick_file().map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Asks for a folder, starting near `current`.
+#[cfg(not(target_os = "android"))]
 pub fn pick_folder(title: &str, current: &str) -> Option<String> {
     let mut dialog = rfd::FileDialog::new().set_title(title);
     if let Some(dir) = start_dir(current) {
@@ -43,6 +52,7 @@ pub fn pick_folder(title: &str, current: &str) -> Option<String> {
 }
 
 /// Asks for a program.
+#[cfg(not(target_os = "android"))]
 pub fn pick_program(title: &str, current: &str) -> Option<String> {
     if cfg!(windows) {
         return pick_file(title, &FileKind { name: "program", extensions: &["exe"] }, current);
@@ -55,12 +65,87 @@ pub fn pick_program(title: &str, current: &str) -> Option<String> {
 }
 
 /// Asks where to save. `None` when the dialog is canceled.
+#[cfg(not(target_os = "android"))]
 pub fn save_file(title: &str, kind: &FileKind, current: &str) -> Option<String> {
     let mut dialog = base(title, kind, current);
     if let Some(name) = Path::new(current.trim()).file_name() {
         dialog = dialog.set_file_name(name.to_string_lossy());
     }
     dialog.save_file().map(|p| p.to_string_lossy().into_owned())
+}
+
+#[cfg(target_os = "android")]
+pub fn pick_file(_: &str, _: &FileKind, _: &str) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "android")]
+pub fn pick_folder(_: &str, _: &str) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "android")]
+pub fn pick_program(_: &str, _: &str) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "android")]
+pub fn save_file(_: &str, _: &FileKind, _: &str) -> Option<String> {
+    None
+}
+
+// ------------------------------------------------- dialogs that answer later
+
+#[cfg(not(target_os = "android"))]
+static PICKED: std::sync::Mutex<Vec<(&'static str, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Asks for an existing file; the answer comes from `picked(key)`.
+#[cfg_attr(target_os = "android", allow(unused_variables))]
+pub fn ask_file(key: &'static str, title: &str, kind: &FileKind, current: &str) {
+    #[cfg(target_os = "android")]
+    crate::android::ask_file(key);
+    #[cfg(not(target_os = "android"))]
+    if let Some(path) = pick_file(title, kind, current) {
+        PICKED.lock().unwrap_or_else(|e| e.into_inner()).push((key, path));
+    }
+}
+
+/// The file chosen for `key`, once. On a phone it's a copy the app can read.
+pub fn picked(key: &str) -> Option<Result<String, String>> {
+    #[cfg(target_os = "android")]
+    return crate::android::picked(key);
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut all = PICKED.lock().unwrap_or_else(|e| e.into_inner());
+        let n = all.iter().position(|(k, _)| *k == key)?;
+        Some(Ok(all.remove(n).1))
+    }
+}
+
+/// A place for a file on its way out of the app.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn outgoing(name: &str) -> std::path::PathBuf {
+    let dir = crate::platform::config_dir().unwrap_or_else(std::env::temp_dir).join("outgoing");
+    // only the last one is kept
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join(name)
+}
+
+/// Lets them choose where a file the app wrote goes. On a computer it's
+/// already where they said.
+#[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+pub fn hand_over(path: &Path, mime: &str) {
+    #[cfg(target_os = "android")]
+    crate::android::save_out(&path.to_string_lossy(), mime);
+}
+
+/// How the last `hand_over` went, once.
+pub fn handed_over() -> Option<String> {
+    #[cfg(target_os = "android")]
+    return crate::android::saved();
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 #[cfg(test)]

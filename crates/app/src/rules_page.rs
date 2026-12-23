@@ -100,7 +100,7 @@ impl RulesPage {
             return;
         }
         let mut ask = None;
-        if settings.rules_detached {
+        if settings.rules_detached && !crate::platform::phone() {
             let builder = egui::ViewportBuilder::default()
                 .with_title("Fallout 2d20 - rules")
                 .with_inner_size([520.0, 800.0])
@@ -144,6 +144,11 @@ impl RulesPage {
 
     fn floating(&mut self, ctx: &egui::Context, settings: &mut Settings, ready: bool, ask: &mut Option<Ask>) {
         let screen = ctx.available_rect();
+        if crate::platform::phone() {
+            // over the whole page: there's no room beside it
+            egui::Window::new("rules").title_bar(false).fixed_rect(screen.shrink(8.0)).show(ctx, |ui| self.contents(ui, settings, ready, ask));
+            return;
+        }
         egui::Window::new("rules")
             .default_width(px_ctx(ctx, PANEL_DEFAULT).min(screen.width() * 0.8))
             .default_height(screen.height() * 0.8)
@@ -196,7 +201,7 @@ impl RulesPage {
                     settings.rules_open = false;
                 }
                 let label = if settings.rules_detached { "dock" } else { "pop-out" };
-                if ui.button(label).clicked() {
+                if !crate::platform::phone() && ui.button(label).clicked() {
                     settings.rules_detached = !settings.rules_detached;
                 }
             });
@@ -458,6 +463,7 @@ pub fn section_view(section: Section, search: &str, house: &[HouseRule], extra: 
     out
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_rules.rs"]
 pub(crate) mod tui;
 

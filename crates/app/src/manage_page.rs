@@ -79,10 +79,27 @@ impl ManagePage {
         }
 
         egui::ScrollArea::vertical()
-            .max_height((ui.available_height() - 90.0).max(120.0))
+            .max_height((ui.available_height() - px(ui, if crate::layout::narrow(ui) { 130.0 } else { 90.0 })).max(120.0))
             .show(ui, |ui| {
                 if self.list.is_empty() {
                     ui.label("no characters yet");
+                }
+                if crate::platform::phone() || crate::layout::narrow(ui) {
+                    for c in &self.list {
+                        let name = if c.name.trim().is_empty() { "(unnamed)" } else { c.name.trim() };
+                        let state = if c.accepted { format!("level {}", c.level) } else { "unfinished".to_string() };
+                        let text = format!("{name}\n{state}, {}, {}", c.origin, c.player);
+                        let on = self.selected.as_deref() == Some(c.id.as_str());
+                        let button = egui::Button::new(text).selected(on).wrap().min_size(egui::vec2(ui.available_width(), 0.0));
+                        if ui.add(button).clicked() {
+                            // a second tap opens it
+                            if on {
+                                action = ManageAction::Open(c.id.clone());
+                            }
+                            self.selected = Some(c.id.clone());
+                        }
+                    }
+                    return;
                 }
                 egui::Grid::new("manage_characters").num_columns(6).striped(true).show(ui, |ui| {
                     for head in ["name", "player", "party", "origin", "level", "status"] {
@@ -111,7 +128,7 @@ impl ManagePage {
             .clone()
             .and_then(|id| self.list.iter().find(|c| c.id == id).cloned());
         let mut reload = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.add(crate::widgets::inverted(ui, "back")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 action = ManageAction::Back;
             }
@@ -161,7 +178,8 @@ impl ManagePage {
                 }
             }
             let ready = selected.as_ref().is_some_and(|c| c.accepted);
-            if ui.add_enabled(ready, egui::Button::new("make an npc")).on_hover_text("a copy in the npc builder; the character stays as it is").clicked() {
+            // (for the GM's tools, which a phone doesn't have)
+            if !crate::platform::phone() && ui.add_enabled(ready, egui::Button::new("make an npc")).on_hover_text("a copy in the npc builder; the character stays as it is").clicked() {
                 if let Some(c) = &selected {
                     action = ManageAction::Npc(c.id.clone());
                 }
@@ -170,9 +188,7 @@ impl ManagePage {
                 self.confirm_delete = selected.as_ref().map(|c| c.id.clone());
             }
             if ui.button("import").clicked() {
-                let dir = dirs::document_dir()
-                    .or_else(dirs::home_dir)
-                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let dir = crate::platform::documents_dir();
                 self.import = Some(ImportDialog {
                     path: dir.join("character.json").to_string_lossy().into_owned(),
                     message: None,
@@ -284,11 +300,14 @@ impl ManagePage {
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ui.ctx(), |ui| {
                     ui.label("path of the character JSON file:");
-                    ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
+                    ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(crate::layout::dialog_width(ui, 520.0)));
                     if ui.button("browse...").clicked() {
-                        if let Some(path) = crate::files::pick_file("choose a character file", &crate::files::JSON, &dialog.path) {
-                            dialog.path = path;
-                        }
+                        crate::files::ask_file("character", "choose a character file", &crate::files::JSON, &dialog.path);
+                    }
+                    match crate::files::picked("character") {
+                        Some(Ok(path)) => dialog.path = path,
+                        Some(Err(e)) => dialog.message = Some(e),
+                        None => {}
                     }
                     if let Some(message) = &dialog.message {
                         ui.label(message.as_str());

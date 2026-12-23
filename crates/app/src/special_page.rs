@@ -285,6 +285,7 @@ impl SpecialPage {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_special.rs"]
 pub(crate) mod tui;
 

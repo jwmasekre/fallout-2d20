@@ -493,6 +493,7 @@ impl CraftingPage {
         let all = self.characters.as_deref().unwrap_or_default();
         let id = self.who.as_ref().map(|w| w.record.id.as_str());
         let current = all.iter().find(|c| Some(c.id.as_str()) == id).map(label).unwrap_or_else(|| "nobody (guide only)".into());
+        crate::widgets::wrap_combo(ui, 240.0);
         egui::ComboBox::from_id_salt("craft_who").selected_text(current).width(px(ui, 240.0)).show_ui(ui, |ui| {
             if ui.selectable_label(id.is_none(), "nobody (guide only)").clicked() {
                 *ask = Some(Ask::Who(None));
@@ -661,6 +662,7 @@ impl CraftingPage {
             ui.horizontal_wrapped(|ui| {
                 ui.label("made for");
                 let current = self.target.map(|t| self.target_name(&r, t)).unwrap_or_default();
+                crate::widgets::wrap_combo(ui, 240.0);
                 egui::ComboBox::from_id_salt("craft_target").selected_text(current).width(px(ui, 240.0)).show_ui(ui, |ui| {
                     for (i, item) in items.iter().enumerate() {
                         if i == owned && owned > 0 {

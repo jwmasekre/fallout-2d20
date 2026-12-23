@@ -266,7 +266,7 @@ pub fn show(ctx: &egui::Context, view: &ModsView, state: &mut ModsState, action:
         .id(egui::Id::new("item_mods_window"))
         .collapsible(false)
         .resizable(true)
-        .default_width(crate::scale::px_ctx(ctx, 640.0))
+        .default_width(crate::layout::window_width(ctx, 640.0))
         .max_height(screen * 0.8)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
@@ -412,6 +412,7 @@ pub fn apparel_mods_tooltip(details: &ItemDetails, mod_ids: &[i64]) -> String {
         .join("\n")
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_mods.rs"]
 pub(crate) mod tui;
 

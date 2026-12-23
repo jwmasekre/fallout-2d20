@@ -156,9 +156,7 @@ fn file_stem(name: &str) -> String {
 }
 
 fn default_export_path(name: &str) -> String {
-    let dir = dirs::document_dir()
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let dir = crate::platform::documents_dir();
     dir.join(format!("{}.json", file_stem(name))).to_string_lossy().into_owned()
 }
 
@@ -391,6 +389,41 @@ impl Creation {
             Stage::Page(page) => self.pages_ui(ui, runtime, db, page, &mut exit),
         }
         exit
+    }
+
+    /// A phone's back gesture: closes the window on top, or else goes back a
+    /// page. Windows where something half done would be lost stay open; they
+    /// have a cancel button.
+    pub fn back(&mut self) -> Exit {
+        if self.pending.is_some()
+            || self.level_flow.is_some()
+            || self.addiction_prompt.is_some()
+            || self.sort_junk.is_some()
+            || matches!(self.sheet_dialog, Some(SheetDialog::Notes(_)))
+        {
+            return Exit::Stay;
+        }
+        let closed = [
+            self.export.take().is_some(),
+            self.sheet_dialog.take().is_some(),
+            self.legendary_window.take().is_some(),
+            self.mods_window.take().is_some(),
+            self.frame_window.take().is_some(),
+            self.items_window.take().is_some(),
+            self.conditions_window.take().is_some(),
+            self.allies_window.take().is_some(),
+            std::mem::take(&mut self.show_npc),
+        ];
+        if closed.contains(&true) {
+            return Exit::Stay;
+        }
+        if !self.accepted {
+            if let Stage::Page(page) = self.stage {
+                self.stage = page.prev().map_or(Stage::Setup, Stage::Page);
+                return Exit::Stay;
+            }
+        }
+        Exit::MainMenu
     }
 
     // ------------------------------------------------------------ helpers
@@ -848,6 +881,21 @@ impl Creation {
                 if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
                     *exit = Exit::MainMenu;
                 }
+                // seven tabs would fill a third of a phone
+                if crate::layout::narrow(ui) {
+                    let at = Page::ALL.iter().position(|p| *p == page).unwrap_or(0);
+                    egui::ComboBox::from_id_salt("creation_page")
+                        .selected_text(format!("{} of {}: {}", at + 1, Page::ALL.len(), page.label()))
+                        .show_ui(ui, |ui| {
+                            for p in Page::ALL {
+                                let enabled = self.page_enabled(p) || p == page;
+                                if ui.add_enabled(enabled, egui::SelectableLabel::new(p == page, p.label())).clicked() {
+                                    self.stage = Stage::Page(p);
+                                }
+                            }
+                        });
+                    return;
+                }
                 ui.separator();
                 for p in Page::ALL {
                     let enabled = self.page_enabled(p) || p == page;
@@ -878,8 +926,10 @@ impl Creation {
 
         egui::TopBottomPanel::bottom("creation_nav").show_inside(ui, |ui| {
             ui.add_space(px(ui, 4.0));
+            let short = crate::layout::narrow(ui);
             ui.horizontal(|ui| {
                 let back_label = match page.prev() {
+                    _ if short => "< back".to_string(),
                     Some(prev) => format!("< back: {}", prev.label()),
                     None => "< back: player and party".to_string(),
                 };
@@ -909,7 +959,7 @@ impl Creation {
                             _ => self.page_enabled(next),
                         };
                         let clicked = ui
-                            .add_enabled(ready, crate::widgets::inverted(ui, format!("next: {} >", next.label())))
+                            .add_enabled(ready, crate::widgets::inverted(ui, if short { "next >".to_string() } else { format!("next: {} >", next.label()) }))
                             .clicked();
                         if clicked {
                             let proceed = match page {
@@ -2014,18 +2064,34 @@ impl Creation {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ui.ctx(), |ui| {
-                    ui.label("save the character as a JSON file at:");
-                    ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(px(ui, 520.0)));
-                    if ui.button("browse...").clicked() {
-                        if let Some(path) = crate::files::save_file("save the character", &crate::files::JSON, &dialog.path) {
-                            dialog.path = path;
+                    if crate::platform::phone() {
+                        ui.label("save the character as a JSON file.");
+                        if let Some(message) = crate::files::handed_over() {
+                            dialog.message = Some(message);
+                        }
+                    } else {
+                        ui.label("save the character as a JSON file at:");
+                        ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(crate::layout::dialog_width(ui, 520.0)));
+                        if ui.button("browse...").clicked() {
+                            if let Some(path) = crate::files::save_file("save the character", &crate::files::JSON, &dialog.path) {
+                                dialog.path = path;
+                            }
                         }
                     }
                     if let Some(message) = &dialog.message {
                         ui.label(message.as_str());
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("save").clicked() {
+                        if crate::platform::phone() {
+                            if ui.button("choose where...").clicked() {
+                                let name = std::path::Path::new(&dialog.path).file_name().unwrap_or("character.json".as_ref());
+                                let path = crate::files::outgoing(&name.to_string_lossy());
+                                match std::fs::write(&path, export_character(record, player, party)) {
+                                    Ok(()) => crate::files::hand_over(&path, "application/json"),
+                                    Err(e) => dialog.message = Some(format!("could not save: {e}")),
+                                }
+                            }
+                        } else if ui.button("save").clicked() {
                             let path = dialog.path.trim().to_string();
                             let exists = std::path::Path::new(&path).exists();
                             if exists && dialog.confirmed.as_deref() != Some(path.as_str()) {
@@ -2838,10 +2904,15 @@ impl Creation {
         let shown = egui::Window::new("companion and allies")
             .open(&mut open)
             .collapsible(false)
-            .default_size([screen.width() * 0.7, screen.height() * 0.7])
+            .default_size([(screen.width() * 0.7).max(screen.width().min(500.0) - 24.0), screen.height() * 0.7])
             .show(ctx, |ui| {
                 ui.label(
-                    egui::RichText::new("the whole party's NPCs, and editing them, are on the manage campaign page").weak(),
+                    egui::RichText::new(if crate::platform::phone() {
+                        "the GM edits them, and the rest of the party's NPCs, on their computer"
+                    } else {
+                        "the whole party's NPCs, and editing them, are on the manage campaign page"
+                    })
+                    .weak(),
                 );
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     roster.show(ui, runtime, db);
@@ -2936,7 +3007,11 @@ impl Creation {
                 SheetDialog::Notes(text) => {
                     // twice the old 10 rows by 480, but never wider than the screen
                     let width = px(ui, 960.0).min(ui.ctx().screen_rect().width() * 0.85);
-                    ui.add(egui::TextEdit::multiline(text).desired_rows(20).desired_width(width));
+                    // long notes scroll, so the buttons stay on the screen
+                    let room = (ui.ctx().screen_rect().height() - px(ui, 140.0)).max(px(ui, 60.0));
+                    egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+                        ui.add(egui::TextEdit::multiline(text).desired_rows(20).desired_width(width));
+                    });
                     ui.horizontal(|ui| {
                         if ui.button("save").clicked() {
                             match runtime.block_on(db.set_notes(&id, text)) {
@@ -3195,5 +3270,6 @@ fn health_box(
     });
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_creation.rs"]
 pub(crate) mod tui;

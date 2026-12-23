@@ -290,7 +290,7 @@ pub fn show(ctx: &egui::Context, fctx: &FlowCtx, flow: &mut LevelFlow) -> FlowRe
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .min_width(crate::scale::px_ctx(ctx, 720.0))
+        .min_width(crate::scale::px_ctx(ctx, 720.0).min(ctx.screen_rect().width() - 32.0))
         .show(ctx, |ui| {
             let count = flow.perk_count(record);
             let perks_needed = count > 0;
@@ -727,5 +727,6 @@ fn perk_cards(
     });
 }
 
+#[cfg(not(target_os = "android"))]
 #[path = "tui/page_levelup.rs"]
 pub(crate) mod tui;

@@ -1,9 +1,13 @@
 [package]
 name = "fallout_app"
-version = "6.4.1"
+version = "7.0.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "egui front end for the 2d20 Fallout character creator"
+
+# the program and the Android app both start from the library
+[lib]
+name = "fallout_app"
 
 [[bin]]
 name = "fallout_2d20"
@@ -13,18 +17,25 @@ path = "src/main.rs"
 fallout_core = { path = "../core" }
 fallout_db = { path = "../db" }
 fallout_net = { path = "../net" }
-# glow backend required: the CRT pass uses an egui_glow paint callback.
-# Match the version your other egui projects use if they differ.
-eframe = { version = "0.31", features = ["glow"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-dirs = "5"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+# glow backend required: the CRT pass uses an egui_glow paint callback.
+# Match the version your other egui projects use if they differ.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.31", features = ["glow"] }
+dirs = "5"
 # native open/save dialogs (system dialogs on Windows, the desktop portal on Linux)
 rfd = "0.15"
 # the terminal version (2.7.x): an easter egg, `--tui`
 ratatui = "0.29"
 crossterm = "0.28"
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+winit = { version = "0.30", default-features = false }
+jni = "0.21"
 
 # the icon (build.rs)
 [build-dependencies]

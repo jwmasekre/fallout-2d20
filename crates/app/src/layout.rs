@@ -28,6 +28,25 @@ pub fn columns_that_fit(ui: &egui::Ui, min_px: f32, max: usize) -> usize {
     column_count_for(ui.available_width(), body, min_px, max)
 }
 
+/// Room for one thing at a time: a phone held upright, or a very narrow
+/// window (7.0.0).
+pub fn narrow(ui: &egui::Ui) -> bool {
+    ui.available_width() < crate::scale::px(ui, 640.0)
+}
+
+/// The width a window opens at: `wanted` layout pixels, or what the screen
+/// has.
+pub fn window_width(ctx: &egui::Context, wanted: f32) -> f32 {
+    crate::scale::px_ctx(ctx, wanted).min(ctx.screen_rect().width() - 32.0)
+}
+
+/// The width for a dialog's text and boxes: `wanted` layout pixels, or what
+/// the screen has.
+pub fn dialog_width(ui: &egui::Ui, wanted: f32) -> f32 {
+    use crate::scale::px;
+    px(ui, wanted).min(ui.ctx().screen_rect().width() - px(ui, 48.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

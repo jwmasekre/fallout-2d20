@@ -2,7 +2,8 @@
 
 A desktop character creator and manager for Modiphius' **Fallout: The
 Roleplaying Game** (2d20 system), with tools for the GM. Written in Rust with
-[egui](https://github.com/emilk/egui), for Windows and Linux.
+[egui](https://github.com/emilk/egui), for Windows and Linux, with the
+player's side also on Android phones.
 
 > Unofficial fan project. Not affiliated with or endorsed by Modiphius
 > Entertainment or Bethesda. No rulebook content is included in this
@@ -182,6 +183,14 @@ shows the details.
 On Linux the file dialogs use the desktop portal, so a portal implementation
 (for example `xdg-desktop-portal-gtk` or `-kde`) should be installed.
 
+### Android
+
+GitHub builds the Android app on every push to main (Actions, "android",
+Artifacts). It has the player's side: creation, the sheet, level up, dice,
+rules and joining a game. It needs Android 8 or later and a copy of the
+database, chosen once on the phone. [docs/android.md](docs/android.md) has the
+steps, and the key to make first so updates install over each other.
+
 ## Running
 
 The app needs two things that are **not** in this repository:
@@ -227,6 +236,7 @@ FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -- --ignored
 | `crates/db` | SQLite access (sqlx): loading the catalog, saving characters, players and parties, the content editor. |
 | `crates/db/migrations` | Schema changes and data entry for new sourcebooks, applied in order. |
 | `crates/app` | The egui application. |
+| `tools/android` | Building and trying out the Android app. |
 | `docs/` | Design notes per crate, and `git-history.md`, a log of every git command run on this repository. |
 | `application.md` | The original specification and roadmap. |
 | `perk_effects.md` | The perk effects the app applies. |

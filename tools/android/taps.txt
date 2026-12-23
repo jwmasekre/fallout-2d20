@@ -1,0 +1,36 @@
+# what try.py does once the app has data; screen pixels at 1080x2400
+idle menu
+tap 540 730          # new character
+tap 350 515          # the new player's name
+wait 6               # the emulator's keyboard is slow the first time
+shot 4-keyboard
+tap 160 1715         # on the keyboard: w, e, backspace
+tap 265 1715
+tap 1010 2025
+type Josh            # as a keyboard with real keys would
+shot 5-typed
+tap 860 515          # create player
+wait 3
+shot 6-created
+key 4                # back to the menu
+shot 7-menu
+tap 445 170          # settings
+tap 83 500           # crt
+wait 2
+tap 445 170
+shot 8-crt
+tap 445 170
+tap 83 500
+tap 230 705          # save a copy
+wait 4
+shot 9-save
+tap 925 2275         # save, in Android's own page
+wait 4
+shot 9-saved
+home-and-back
+turn 1
+shot 10-sideways
+turn 0
+idle page
+key 4                # and out of the app
+shot 11-home
