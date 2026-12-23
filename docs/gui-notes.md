@@ -674,8 +674,10 @@ what you see.
     cargo run -p fallout_campaign --release      # binary: fallout_campaign
     FALLOUT_DB=/path/to/fallout_2d20.db cargo test -p fallout_campaign -- --include-ignored
 
-- It borrows the main program's look: `fallout_app` is a library whose `shell` (connection, style, window size, CRT), `topbar::titlebar`, `settings`, `theme`, `widgets`, `scale`, `files` and `books` are public. Its icon comes from `crates/app/build.rs` too.
-- It reads `settings.json` and never writes it; its own things are in `campaign_builder.json` beside it. When its window gets the focus back it reads the settings and characters again.
+- It borrows the main program's look: `fallout_app` is a library whose `shell` (connection, style, window size, CRT), `topbar::titlebar` and `look`, `settings`, `settings_ui`, `theme`, `widgets`, `scale`, `files` and `books` are public. Its icon comes from `crates/app/build.rs` too.
+- It has the main program's settings: the same bar, settings window and palette editor, on the same `settings.json`. Only the campaign and page it was on are its own, in `campaign_builder.json` beside it.
+- `settings::SettingsFile` lets several programs change one file. `save` writes only what was changed since the file was last read, on top of what it says now, and `refresh` takes in the others' changes without losing one that isn't saved yet. Both programs refresh when their window gets the focus back (`Shell::came_back`). When the other one chose a different database, the builder connects to it by itself; the main program says so in the settings and waits for "connect", since a sheet may be open.
+- A sourcebook the settings don't have yet is looked for in the folder of one they do, and added when it's there. One that was cleared stays that way.
 - The pages change `Open::o` freely. `Open::settle`, once a frame, works the levels out again when something differs and saves it when they pause. A new page needs nothing more than that.
 - The ignored tests run the whole program without a window: they look for text on the screen and click it.
-- The Starter Set's adventure booklet is book 101 in `books::BOOKS`. A book whose PDF isn't in the settings is looked for in the folder of one that is.
+- The Starter Set's adventure booklet is book 101 in `books::BOOKS`.

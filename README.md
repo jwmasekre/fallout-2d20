@@ -213,8 +213,9 @@ The app needs two things that are **not** in this repository:
   none chosen, egui's built-in font is used.
 
 The campaign builder (`fallout_campaign`) uses the same database and the same
-settings, which it only reads: keep both programs in one folder. When a new
-version has to update the database, close one before starting the other.
+settings: keep both programs in one folder, and change the settings in either.
+When a new version has to update the database, close one before starting the
+other.
 
 Settings are saved in your configuration folder under
 `fallout_2d20/settings.json` (`%APPDATA%` on Windows, `~/.config` on Linux).

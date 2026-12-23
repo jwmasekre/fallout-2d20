@@ -65,6 +65,43 @@ fn phone(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarState) 
     });
 }
 
+/// The theme, the CRT effect and the title bar.
+pub fn look(ui: &mut egui::Ui, settings: &mut Settings, palette_open: &mut bool) {
+    ui.label("theme:");
+    let mut chosen = settings.theme;
+    if ui.available_width() >= crate::scale::px(ui, RADIO_MIN_WIDTH) {
+        for theme in ThemeId::ALL {
+            if theme == ThemeId::Custom {
+                // the label is a button that opens the palette editor
+                ui.radio_value(&mut chosen, ThemeId::Custom, "");
+                if ui.button("custom").clicked() {
+                    chosen = ThemeId::Custom;
+                    *palette_open = true;
+                }
+            } else {
+                ui.radio_value(&mut chosen, theme, theme.label());
+            }
+        }
+    } else {
+        egui::ComboBox::from_id_salt("theme_combo")
+            .selected_text(settings.theme.label())
+            .show_ui(ui, |ui| {
+                for theme in ThemeId::ALL {
+                    ui.selectable_value(&mut chosen, theme, theme.label());
+                }
+            });
+        if settings.theme == ThemeId::Custom && ui.button("edit palette").clicked() {
+            *palette_open = true;
+        }
+    }
+    settings.select_theme(chosen);
+
+    ui.separator();
+    ui.checkbox(&mut settings.crt_enabled, "crt");
+    ui.checkbox(&mut settings.native_titlebar, "title bar")
+        .on_hover_text("system title bar: on, the operating system draws the title bar and window edges");
+}
+
 pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarState) {
     if crate::platform::phone() {
         return phone(ctx, settings, state);
@@ -74,39 +111,7 @@ pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarStat
     }
     egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label("theme:");
-            let mut chosen = settings.theme;
-            if ui.available_width() >= crate::scale::px(ui, RADIO_MIN_WIDTH) {
-                for theme in ThemeId::ALL {
-                    if theme == ThemeId::Custom {
-                        // the label is a button that opens the palette editor
-                        ui.radio_value(&mut chosen, ThemeId::Custom, "");
-                        if ui.button("custom").clicked() {
-                            chosen = ThemeId::Custom;
-                            state.palette_open = true;
-                        }
-                    } else {
-                        ui.radio_value(&mut chosen, theme, theme.label());
-                    }
-                }
-            } else {
-                egui::ComboBox::from_id_salt("theme_combo")
-                    .selected_text(settings.theme.label())
-                    .show_ui(ui, |ui| {
-                        for theme in ThemeId::ALL {
-                            ui.selectable_value(&mut chosen, theme, theme.label());
-                        }
-                    });
-                if settings.theme == ThemeId::Custom && ui.button("edit palette").clicked() {
-                    state.palette_open = true;
-                }
-            }
-            settings.select_theme(chosen);
-
-            ui.separator();
-            ui.checkbox(&mut settings.crt_enabled, "crt");
-            ui.checkbox(&mut settings.native_titlebar, "title bar")
-                .on_hover_text("system title bar: on, the operating system draws the title bar and window edges");
+            look(ui, settings, &mut state.palette_open);
             ui.separator();
             if ui
                 .add(egui::Button::new("rules").selected(settings.rules_open))

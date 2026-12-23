@@ -115,6 +115,7 @@ pub struct Shell {
     applied_native_titlebar: Option<bool>,
     /// Set once the window has been checked against the monitor.
     window_fitted: bool,
+    away: bool,
     /// Why their font isn't the one showing.
     pub font_note: Option<String>,
 }
@@ -128,6 +129,7 @@ impl Default for Shell {
             applied_font_size: None,
             applied_native_titlebar: None,
             window_fitted: false,
+            away: false,
             font_note: None,
         }
     }
@@ -136,6 +138,13 @@ impl Default for Shell {
 impl Shell {
     pub fn crt_status(&self) -> String {
         crt::status(&self.crt_gl)
+    }
+
+    /// True once each time they come back from another window. The other
+    /// program may have changed things meanwhile.
+    pub fn came_back(&mut self, ctx: &egui::Context) -> bool {
+        let away = !ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        std::mem::replace(&mut self.away, away) && !away
     }
 
     /// Another file can have the same name.

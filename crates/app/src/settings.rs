@@ -1,9 +1,11 @@
 //! Everything that persists between runs: theme, custom palettes, CRT
 //! parameters, paths and font. Stored as JSON in the OS config directory.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::crt::CrtParams;
 use crate::theme::{NamedPalette, Palette, ThemeId};
@@ -103,22 +105,33 @@ impl Settings {
 
     /// Missing or unreadable files give the defaults.
     pub fn load() -> Settings {
-        Settings::config_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        Settings::config_path().and_then(|p| Settings::read(&p)).unwrap_or_default()
+    }
+
+    fn read(path: &Path) -> Option<Settings> {
+        serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let Some(path) = Settings::config_path() else {
-            return Ok(());
-        };
+        Settings::config_path().map_or(Ok(()), |p| self.write(&p))
+    }
+
+    /// Put in place whole, so another program never reads half of it.
+    fn write(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let json = serde_json::to_string_pretty(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
-        std::fs::write(path, json)
+        // (a link stays a link)
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let new = path.with_extension(format!("{}.new", std::process::id()));
+        let done = std::fs::write(&new, &json).and_then(|_| std::fs::rename(&new, &path));
+        if done.is_err() {
+            let _ = std::fs::remove_file(&new);
+            return std::fs::write(path, json);
+        }
+        done
     }
 
     /// The palette the UI is using right now.
@@ -139,9 +152,142 @@ impl Settings {
     }
 }
 
+/// The settings file, which the main program, its terminal version and the
+/// campaign builder all change, maybe at the same time (7.4.0). Each writes
+/// only what was changed in it, and takes in what the others wrote.
+pub struct SettingsFile {
+    /// `None` keeps nothing.
+    path: Option<PathBuf>,
+    /// What the file said when it was last read or written.
+    known: Settings,
+    time: Option<SystemTime>,
+}
+
+/// Does to `onto` what was done to `before` to get `now`.
+fn redo(before: &Value, now: &Value, onto: &mut Value) {
+    let (Value::Object(b), Value::Object(n), Value::Object(o)) = (before, now, &mut *onto) else {
+        *onto = now.clone();
+        return;
+    };
+    for key in b.keys().filter(|k| !n.contains_key(*k)) {
+        o.remove(key);
+    }
+    for (key, value) in n {
+        match (b.get(key), o.get_mut(key)) {
+            (Some(was), _) if was == value => {}
+            (Some(was), Some(there)) => redo(was, value, there),
+            _ => {
+                o.insert(key.clone(), value.clone());
+            }
+        }
+    }
+}
+
+impl SettingsFile {
+    /// The file and what it says; the defaults when it's missing or can't be
+    /// read.
+    pub fn open(path: Option<PathBuf>) -> (SettingsFile, Settings) {
+        let mut file = SettingsFile { path, known: Settings::default(), time: None };
+        file.time = file.time_now();
+        file.known = file.path.as_deref().and_then(Settings::read).unwrap_or_default();
+        let settings = file.known.clone();
+        (file, settings)
+    }
+
+    fn time_now(&self) -> Option<SystemTime> {
+        std::fs::metadata(self.path.as_ref()?).ok()?.modified().ok()
+    }
+
+    /// Takes in what another program wrote since. What was changed here and
+    /// isn't saved yet stays.
+    pub fn refresh(&mut self, settings: &mut Settings) {
+        let time = self.time_now();
+        if time.is_none() || time == self.time {
+            return;
+        }
+        let Some(theirs) = self.path.as_deref().and_then(Settings::read) else { return };
+        self.time = time;
+        let values = (serde_json::to_value(&self.known), serde_json::to_value(&*settings), serde_json::to_value(&theirs));
+        if let (Ok(before), Ok(now), Ok(mut onto)) = values {
+            redo(&before, &now, &mut onto);
+            if let Ok(both) = serde_json::from_value(onto) {
+                *settings = both;
+            }
+        }
+        self.known = theirs;
+    }
+
+    /// Writes what was changed, if anything was.
+    pub fn save(&mut self, settings: &mut Settings) -> std::io::Result<()> {
+        if self.path.is_none() || *settings == self.known {
+            return Ok(());
+        }
+        self.refresh(settings);
+        if let Some(path) = &self.path {
+            settings.write(path)?;
+        }
+        self.known = settings.clone();
+        self.time = self.time_now();
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_programs_keep_each_others_changes() {
+        let dir = std::env::temp_dir().join(format!("fallout_settings_{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        let open = || SettingsFile::open(Some(path.clone()));
+        // so that the second write has a later time, however coarse the clock
+        let wait = || std::thread::sleep(std::time::Duration::from_millis(30));
+        let (mut one, mut a) = open();
+        assert_eq!(a, Settings::default());
+        one.save(&mut a).unwrap();
+        assert!(!path.exists(), "nothing was changed, so nothing is written");
+        a.font_size = 20.0;
+        a.books.links.insert(1, crate::books::BookLink { path: "core.pdf".into(), offset: 2 });
+        one.save(&mut a).unwrap();
+
+        let (mut two, mut b) = open();
+        assert_eq!(a, b);
+        b.theme = ThemeId::Mojave;
+        b.crt.distortion = 0.3;
+        b.books.links.insert(5, crate::books::BookLink { path: "winter.pdf".into(), offset: 2 });
+        wait();
+        two.save(&mut b).unwrap();
+        // the first doesn't know yet, and changes something else
+        a.letter_spacing = 5.0;
+        a.crt.roll_speed = 0.7;
+        a.books.links.remove(&1);
+        wait();
+        one.save(&mut a).unwrap();
+        for s in [&a, &open().1] {
+            assert_eq!((s.theme, s.font_size, s.letter_spacing), (ThemeId::Mojave, 20.0, 5.0));
+            assert_eq!((s.crt.distortion, s.crt.roll_speed), (0.3, 0.7));
+            assert_eq!(s.books.links.keys().copied().collect::<Vec<_>>(), [5]);
+        }
+        // the second takes that in, and keeps what it hasn't saved
+        b.crt_enabled = false;
+        two.refresh(&mut b);
+        assert_eq!((b.letter_spacing, b.crt_enabled, open().1.crt_enabled), (5.0, false, true));
+        two.save(&mut b).unwrap();
+        assert!(!open().1.crt_enabled);
+        // half a file changes nothing
+        wait();
+        std::fs::write(&path, "{\"theme\":").unwrap();
+        let before = b.clone();
+        two.refresh(&mut b);
+        assert_eq!(b, before);
+        b.font_size = 12.0;
+        two.save(&mut b).unwrap();
+        assert_eq!(open().1, b);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing is left beside it");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn round_trip_and_partial_files() {

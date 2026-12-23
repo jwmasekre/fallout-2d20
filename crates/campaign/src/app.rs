@@ -2,14 +2,14 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use eframe::egui;
 use fallout_app::books;
 use fallout_app::scale::px;
-use fallout_app::settings::Settings;
+use fallout_app::settings::{Settings, SettingsFile};
+use fallout_app::settings_ui;
 use fallout_app::shell::{self, connect_db, migrate_db, DbState, Shell};
-use fallout_app::topbar::titlebar;
+use fallout_app::topbar;
 use fallout_db::PageRefs;
 use serde::{Deserialize, Serialize};
 
@@ -41,15 +41,12 @@ impl Page {
     ];
 }
 
-/// The builder's own settings. The rest are the main program's, and only
-/// read, so that the two can't undo each other's changes.
+/// Where they were. The settings are the main program's.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Config {
     campaign: Option<String>,
     page: Page,
-    /// Instead of the main program's choice.
-    crt: Option<bool>,
 }
 
 impl Config {
@@ -83,7 +80,10 @@ struct Pages {
 
 pub struct BuilderApp {
     settings: Settings,
-    settings_time: Option<SystemTime>,
+    settings_file: SettingsFile,
+    settings_open: bool,
+    palette_open: bool,
+    palette_name: String,
     config: Config,
     last_config: Config,
     /// `None` keeps nothing (the tests).
@@ -95,49 +95,40 @@ pub struct BuilderApp {
     page: Page,
     pages: Pages,
     open: Option<Open>,
-    focused: bool,
     trouble: Option<String>,
 }
 
-fn settings_time() -> Option<SystemTime> {
-    Settings::config_path().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
-}
-
-/// The main program's settings, as they apply here. A book it doesn't have
-/// yet may be in the same folder as the others.
-fn read_settings(config: &Config) -> Settings {
-    let mut s = Settings::load();
-    if let Some(crt) = config.crt {
-        s.crt_enabled = crt;
-    }
+/// A book the settings don't know yet may be in the same folder as the
+/// others. One they've cleared stays that way.
+fn add_books(s: &mut Settings) {
     let folder = s.books.links.values().map(|l| l.path.trim()).find(|p| !p.is_empty()).and_then(|p| Path::new(p).parent()).map(Path::to_path_buf);
     if let Some(folder) = folder {
         for (id, path) in books::find_in(&folder) {
             if let Some(b) = books::book(id) {
-                let link = s.books.link_mut(b);
-                if link.path.trim().is_empty() {
-                    link.path = path;
-                }
+                s.books.links.entry(id).or_insert(books::BookLink { path, offset: b.offset });
             }
         }
     }
-    s
 }
 
 impl BuilderApp {
     pub fn new() -> BuilderApp {
         let path = Config::path();
         let config = Config::load(path.as_deref());
-        let settings = read_settings(&config);
-        BuilderApp::with(settings, config, path)
+        let (file, mut settings) = SettingsFile::open(Settings::config_path());
+        add_books(&mut settings);
+        BuilderApp::with(settings, file, config, path)
     }
 
-    fn with(settings: Settings, config: Config, config_path: Option<PathBuf>) -> BuilderApp {
+    fn with(settings: Settings, settings_file: SettingsFile, config: Config, config_path: Option<PathBuf>) -> BuilderApp {
         let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
         let db = connect_db(&runtime, settings.db_file());
         let mut app = BuilderApp {
             settings,
-            settings_time: settings_time(),
+            settings_file,
+            settings_open: false,
+            palette_open: false,
+            palette_name: String::new(),
             last_config: config.clone(),
             page: Page::Campaigns,
             config,
@@ -148,7 +139,6 @@ impl BuilderApp {
             refs: Default::default(),
             pages: Default::default(),
             open: None,
-            focused: true,
             trouble: None,
         };
         app.connected();
@@ -169,26 +159,30 @@ impl BuilderApp {
         self.page = if self.open.is_some() { self.config.page } else { Page::Campaigns };
     }
 
-    /// Back from the main program: its settings and characters may differ.
-    fn came_back(&mut self, ctx: &egui::Context) {
-        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
-        let back = focused && !self.focused;
-        self.focused = focused;
-        if !back {
+    /// To the database in the settings.
+    fn connect(&mut self) {
+        self.save();
+        // the bar says it couldn't be saved; leaving would lose it
+        if self.open.as_ref().is_some_and(|o| o.failed) {
             return;
         }
-        let time = settings_time();
-        if time != self.settings_time {
-            self.settings_time = time;
-            let before = self.settings.db_file();
-            self.settings = read_settings(&self.config);
-            if self.settings.db_file() != before {
-                self.save();
-                self.db = connect_db(&self.runtime, self.settings.db_file());
-                self.open = None;
-                self.connected();
-                return;
-            }
+        self.open = None;
+        self.pages = Default::default();
+        self.trouble = None;
+        self.db = connect_db(&self.runtime, self.settings.db_file());
+        self.connected();
+    }
+
+    /// Back from the main program: the settings and characters may differ.
+    fn came_back(&mut self, ctx: &egui::Context) {
+        if !self.shell.came_back(ctx) {
+            return;
+        }
+        let before = self.settings.db_file();
+        self.settings_file.refresh(&mut self.settings);
+        add_books(&mut self.settings);
+        if self.settings.db_file() != before {
+            return self.connect();
         }
         if let DbState::Ready(db) = &self.db {
             let env = Env { runtime: &self.runtime, db };
@@ -207,8 +201,17 @@ impl BuilderApp {
 
     fn top(&mut self, ctx: &egui::Context) {
         if !self.settings.native_titlebar {
-            titlebar(ctx, "FALLOUT 2d20 CAMPAIGN BUILDER");
+            topbar::titlebar(ctx, "FALLOUT 2d20 CAMPAIGN BUILDER");
         }
+        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                topbar::look(ui, &mut self.settings, &mut self.palette_open);
+                ui.separator();
+                if ui.add(egui::Button::new("settings").selected(self.settings_open)).clicked() {
+                    self.settings_open = !self.settings_open;
+                }
+            });
+        });
         let DbState::Ready(db) = &self.db else { return };
         let env = Env { runtime: &self.runtime, db };
         egui::TopBottomPanel::top("pages").show(ctx, |ui| {
@@ -222,10 +225,6 @@ impl BuilderApp {
                             None => self.pages.campaigns.reload(&env),
                         }
                     }
-                }
-                ui.separator();
-                if ui.checkbox(&mut self.settings.crt_enabled, "crt").changed() {
-                    self.config.crt = Some(self.settings.crt_enabled);
                 }
                 if let Some(open) = &mut self.open {
                     ui.separator();
@@ -260,12 +259,40 @@ impl BuilderApp {
     fn no_database(&mut self, ui: &mut egui::Ui) {
         ui.heading("campaign builder");
         ui.label(self.db.describe());
-        ui.label("The builder uses the same database as the main program. Keep both programs in one folder, or choose the database in the main program's settings.");
+        ui.label("The builder uses the same database as the main program. Keep both programs in one folder, or choose the database in the settings.");
         ui.add_space(px(ui, 8.0));
-        if ui.button("try again").clicked() {
-            self.settings = read_settings(&self.config);
-            self.db = connect_db(&self.runtime, self.settings.db_file());
-            self.connected();
+        ui.horizontal(|ui| {
+            if ui.button("try again").clicked() {
+                self.connect();
+            }
+            if ui.button("open the settings").clicked() {
+                self.settings_open = true;
+            }
+        });
+    }
+
+    /// The main program's own settings windows.
+    fn settings_windows(&mut self, ctx: &egui::Context) {
+        if self.settings_open {
+            let wants = settings_ui::show(
+                ctx,
+                &mut self.settings_open,
+                &mut self.settings,
+                &self.db.describe(),
+                &self.shell.crt_status(),
+                self.shell.font_note.as_deref(),
+            );
+            // (the others are a phone's)
+            if wants == settings_ui::Wants::Connect {
+                self.connect();
+            }
+        }
+        if self.palette_open {
+            settings_ui::palette_window(ctx, &mut self.palette_open, &mut self.settings, &mut self.palette_name);
+        }
+        // not while a slider is being dragged
+        if !ctx.input(|i| i.pointer.any_down()) {
+            let _ = self.settings_file.save(&mut self.settings);
         }
     }
 
@@ -340,6 +367,7 @@ impl eframe::App for BuilderApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save();
+        let _ = self.settings_file.save(&mut self.settings);
     }
 }
 
@@ -352,6 +380,7 @@ impl BuilderApp {
         self.top(ctx);
         egui::CentralPanel::default().show(ctx, |ui| self.page_ui(ui));
         books::notice_ui(ctx);
+        self.settings_windows(ctx);
         if let DbState::NeedsMigration(path) = &self.db {
             let path = path.clone();
             let note = "Close the main program first, if it's open.";
@@ -392,6 +421,8 @@ mod tests {
         /// Every piece of text on the screen, and where.
         text: Vec<(String, Rect)>,
         db: PathBuf,
+        settings: PathBuf,
+        focused: bool,
     }
 
     fn texts(shape: &egui::Shape, clip: Rect, out: &mut Vec<(String, Rect)>) {
@@ -415,9 +446,12 @@ mod tests {
                 let _ = std::fs::remove_file(format!("{}{side}", db.display()));
             }
             std::fs::copy(from, &db).unwrap();
+            let kept = db.with_extension("json");
+            let _ = std::fs::remove_file(&kept);
+            let (file, _) = SettingsFile::open(Some(kept.clone()));
             let settings = Settings { db_path: db.to_string_lossy().into_owned(), crt_enabled: false, ..Default::default() };
-            let app = BuilderApp::with(settings, Config::default(), None);
-            let mut u = User { ctx: egui::Context::default(), app, time: 0.0, text: Vec::new(), db };
+            let app = BuilderApp::with(settings, file, Config::default(), None);
+            let mut u = User { ctx: egui::Context::default(), app, time: 0.0, text: Vec::new(), db, settings: kept, focused: true };
             u.frames(3);
             u
         }
@@ -425,7 +459,8 @@ mod tests {
         fn frame(&mut self, events: Vec<Event>) {
             self.time += 0.05;
             let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(1366.0, 2400.0));
-            let input = egui::RawInput { screen_rect: Some(screen), time: Some(self.time), events, ..Default::default() };
+            let mut input = egui::RawInput { screen_rect: Some(screen), time: Some(self.time), events, ..Default::default() };
+            input.viewports.entry(egui::ViewportId::ROOT).or_default().focused = Some(self.focused);
             let app = &mut self.app;
             let out = self.ctx.run(input, |ctx| app.draw(ctx));
             self.text.clear();
@@ -492,6 +527,7 @@ mod tests {
                 self.app.runtime.block_on(db.close());
             }
             let _ = std::fs::remove_file(&self.db);
+            let _ = std::fs::remove_file(&self.settings);
             // and the backup made before updating it
             let backup = format!("{}.bak-", self.db.file_name().unwrap().to_string_lossy());
             for f in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
@@ -500,6 +536,68 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    #[ignore]
+    fn the_settings_are_the_main_programs() {
+        use fallout_app::theme::ThemeId;
+        let mut u = User::new("settings");
+        if u.sees("needs updating") {
+            u.click("update");
+        }
+        u.write("name", egui::vec2(260.0, 0.0), "Settings");
+        u.click("tales");
+        u.click("start");
+        u.click("levels");
+        let kept = |u: &User| SettingsFile::open(Some(u.settings.clone())).1;
+        // the bar
+        u.click("mojave");
+        assert_eq!(kept(&u).theme, ThemeId::Mojave);
+        u.click("crt");
+        assert!(kept(&u).crt_enabled);
+        u.click("crt");
+        assert!(!kept(&u).crt_enabled && u.sees("FALLOUT 2d20 CAMPAIGN BUILDER"));
+        u.click("title bar");
+        assert!(kept(&u).native_titlebar && !u.sees("FALLOUT 2d20 CAMPAIGN BUILDER"));
+        u.click("custom");
+        assert!(u.sees("crt phosphor tint") && u.sees("save as"));
+        assert_eq!(kept(&u).theme, ThemeId::Custom);
+        // the window, with everything the main program has in it
+        assert!(!u.sees("database file"));
+        u.click("settings");
+        for part in ["database file", "database ready", "font file", "letter spacing", "rule hints", "sourcebook PDFs", "crt shader", "screen distortion"] {
+            assert!(u.sees(part), "{part}");
+        }
+        u.click("sourcebook PDFs");
+        u.frames(20);
+        assert!(u.sees("find them in a folder...") && u.sees("Core Rulebook"));
+        assert!(kept(&u).books.links.is_empty(), "only looked at");
+        u.click("rule hints (character sheet and weapons)");
+        assert!(!kept(&u).rule_hints);
+
+        // the main program, open beside it, changes something of its own
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let (mut main, mut theirs) = SettingsFile::open(Some(u.settings.clone()));
+        theirs.font_size = 20.0;
+        main.save(&mut theirs).unwrap();
+        u.focused = false;
+        u.frames(2);
+        assert_eq!(u.app.settings.font_size, 16.0);
+        u.focused = true;
+        u.frames(2);
+        assert_eq!((u.app.settings.font_size, u.app.settings.rule_hints), (20.0, false));
+
+        // another database, and back to the same campaign and page
+        let id = u.open().o.campaign.id.clone();
+        u.app.settings.db_path = u.db.with_extension("missing").to_string_lossy().into_owned();
+        u.frames(2);
+        assert!(u.app.open.is_some(), "not before they say so");
+        u.click("connect");
+        assert!(u.app.open.is_none() && u.sees("database not found") && u.sees("open the settings"));
+        u.app.settings.db_path = u.db.to_string_lossy().into_owned();
+        u.click("connect");
+        assert_eq!((u.open().o.campaign.id.as_str(), u.app.page), (id.as_str(), Page::Levels));
     }
 
     #[test]

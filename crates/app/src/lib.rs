@@ -47,7 +47,7 @@ mod review_page;
 pub mod settings;
 pub mod shell;
 mod sheet_page;
-mod settings_ui;
+pub mod settings_ui;
 mod skills_page;
 mod special_page;
 mod store_page;

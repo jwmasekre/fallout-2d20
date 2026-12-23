@@ -479,7 +479,9 @@ pub fn settings_ui(ui: &mut egui::Ui, settings: &mut BookSettings) {
     for b in &BOOKS {
         ui.add_space(px(ui, 4.0));
         ui.label(b.title);
-        let link = settings.link_mut(b);
+        // (looking at the list doesn't put a book in the settings)
+        let mut link = settings.links.get(&b.id).cloned().unwrap_or(BookLink { path: String::new(), offset: b.offset });
+        let before = link.clone();
         ui.add(egui::TextEdit::singleline(&mut link.path).id_salt(("book_path", b.id)).hint_text("no PDF").desired_width(f32::INFINITY));
         ui.horizontal(|ui| {
             if ui.button("browse...").clicked() {
@@ -499,6 +501,9 @@ pub fn settings_ui(ui: &mut egui::Ui, settings: &mut BookSettings) {
                 test = Some(b.id);
             }
         });
+        if link != before {
+            settings.links.insert(b.id, link);
+        }
     }
     ui.add_space(px(ui, 6.0));
     ui.label("PDF viewer (empty = automatic)");

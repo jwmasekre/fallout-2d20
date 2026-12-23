@@ -936,3 +936,8 @@ $ git push origin main
 $ git switch -c campaign-builder
 $ git add -A -- . ":!icon.png" ":!icon.psd"
 $ git commit -m "7.4.0: the campaign builder"
+
+## 2026-12-23: settings in the campaign builder
+
+$ git add -A -- . ":!icon.png" ":!icon.psd"
+$ git commit -m "7.4.0: the settings in the campaign builder"

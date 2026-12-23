@@ -9,7 +9,7 @@ use crate::scale::px;
 use crate::creation::{self, Creation};
 use crate::manage_page::{ManageAction, ManagePage};
 use crate::menu::{self, MenuAction};
-use crate::settings::Settings;
+use crate::settings::{Settings, SettingsFile};
 use crate::settings_ui;
 use crate::shell::{self, connect_db, migrate_db, DbState, Shell};
 use crate::topbar::{self, TopbarState};
@@ -69,7 +69,7 @@ fn put_in_place(from: &std::path::Path, to: &std::path::Path) -> std::io::Result
 
 pub struct App {
     settings: Settings,
-    last_saved: String,
+    settings_file: SettingsFile,
     screen: Screen,
     /// The open sheet came from manage campaign.
     sheet_from_gm: bool,
@@ -110,13 +110,12 @@ pub struct App {
 
 impl App {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> App {
-        let settings = Settings::load();
+        let (settings_file, settings) = SettingsFile::open(Settings::config_path());
         let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
         let db = connect_db(&runtime, settings.db_file());
-        let last_saved = serde_json::to_string(&settings).unwrap_or_default();
         App {
             settings,
-            last_saved,
+            settings_file,
             screen: Screen::MainMenu,
             sheet_from_gm: false,
             shell: Shell::default(),
@@ -726,6 +725,7 @@ impl App {
                 settings_ui::Wants::Nothing => {}
                 settings_ui::Wants::Connect => {
                     self.forget_data(ctx);
+                    self.data_note = None;
                     self.db = connect_db(&self.runtime, self.settings.db_file());
                 }
                 settings_ui::Wants::OtherData => self.ask_data(),
@@ -767,10 +767,19 @@ impl App {
         if ctx.input(|i| i.pointer.any_down()) {
             return;
         }
-        let json = serde_json::to_string(&self.settings).unwrap_or_default();
-        if json != self.last_saved {
-            let _ = self.settings.save();
-            self.last_saved = json;
+        let _ = self.settings_file.save(&mut self.settings);
+    }
+
+    /// Takes in what was changed in the campaign builder's settings. Another
+    /// database waits for them: a page may be in the middle of something.
+    fn settings_elsewhere(&mut self, ctx: &egui::Context) {
+        if !self.shell.came_back(ctx) {
+            return;
+        }
+        let before = self.settings.db_file();
+        self.settings_file.refresh(&mut self.settings);
+        if self.settings.db_file() != before {
+            self.data_note = Some("the campaign builder uses another database now: connect to use it here too".into());
         }
     }
 }
@@ -793,6 +802,7 @@ impl eframe::App for App {
         if self.host_page.host.is_some() || self.join_page.session.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
+        self.settings_elsewhere(ctx);
         self.shell.fit_window(ctx);
         self.shell.apply_style(ctx, &self.settings);
         topbar::show(ctx, &mut self.settings, &mut self.topbar);
