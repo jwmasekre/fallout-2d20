@@ -647,3 +647,11 @@ what you see.
 - Campaign cards show the maximum without rads in dim text ("10/10 of 15"); on the sheet it's in the health hover.
 - Radiation damage that leaves 0 HP starts dying, like any other damage. With a maximum of 0 the tracker says they can't be stabilized yet.
 - Using a consumable keeps its place in the list, so clicking `use` twice uses the same thing twice.
+
+## The phone version (7.0.0)
+
+- `docs/android.md` has how the app gets onto a phone and what's different there. On a computer, `--phone` shows it in a phone-sized window.
+- The app is a library now (`lib.rs`); `main.rs` only starts it. New modules: `platform` (computer or phone) and `android` (only compiled there).
+- The top bar's theme, crt and about are in the settings window on a phone; the menu has new character, characters and join a game.
+- `settings_ui::show` returns `Wants`, what the settings can't do by themselves (connect, other game data, save a copy, palette, about).
+- Long notes scroll in their window (they used to push the save button off a small screen).

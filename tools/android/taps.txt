@@ -24,7 +24,7 @@ tap 83 500
 tap 230 705          # save a copy
 wait 4
 shot 9-save
-tap 900 2200         # save, in Android's own page
+tap 925 2275         # save, in Android's own page
 wait 4
 shot 9-saved
 home-and-back

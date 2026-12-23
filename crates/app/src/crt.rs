@@ -172,6 +172,10 @@ pub struct GlObjects {
     vao: glow::NativeVertexArray,
     texture: glow::NativeTexture,
     loc: Locations,
+    /// A phone's OpenGL ES.
+    embedded: bool,
+    /// Copying the picture has worked once.
+    copies: bool,
 }
 
 /// Shared between the app and the paint callback.
@@ -248,23 +252,44 @@ unsafe fn init(gl: &glow::Context) -> Result<GlObjects, String> {
         chroma: loc("u_chroma"),
         tint: loc("u_tint"),
     };
-    Ok(GlObjects { program, vao, texture, loc })
+    Ok(GlObjects { program, vao, texture, loc, embedded: gl.version().is_embedded, copies: false })
 }
 
-unsafe fn draw(gl: &glow::Context, o: &GlObjects, viewport: (i32, i32, i32, i32), u: &Uniforms) {
+unsafe fn draw(gl: &glow::Context, o: &mut GlObjects, viewport: (i32, i32, i32, i32), u: &Uniforms) -> Result<(), String> {
     let (x, y, w, h) = viewport;
     if w <= 0 || h <= 0 {
-        return;
+        return Ok(());
     }
     // copy what egui has drawn so far, then replace it with the processed copy
     gl.active_texture(glow::TEXTURE0);
     gl.bind_texture(glow::TEXTURE_2D, Some(o.texture));
-    gl.copy_tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8, x, y, w, h, 0);
+    if !o.copies {
+        // somebody else's errors
+        for _ in 0..16 {
+            if gl.get_error() == glow::NO_ERROR {
+                break;
+            }
+        }
+    }
+    // OpenGL ES copies only into what the window itself has, and a phone's
+    // window may have no alpha
+    let format = if o.embedded { glow::RGB } else { glow::RGBA8 };
+    gl.copy_tex_image_2d(glow::TEXTURE_2D, 0, format, x, y, w, h, 0);
+    if !o.copies {
+        // without a copy this would paint the whole app black
+        let error = gl.get_error();
+        if error != glow::NO_ERROR {
+            return Err(format!("the picture can't be copied (OpenGL error {error:#x})"));
+        }
+        o.copies = true;
+    }
 
     gl.disable(glow::SCISSOR_TEST);
     gl.disable(glow::BLEND);
     gl.disable(glow::DEPTH_TEST);
-    gl.disable(glow::FRAMEBUFFER_SRGB);
+    if !o.embedded {
+        gl.disable(glow::FRAMEBUFFER_SRGB);
+    }
     gl.clear_color(0.0, 0.0, 0.0, 1.0);
     gl.clear(glow::COLOR_BUFFER_BIT);
 
@@ -285,6 +310,7 @@ unsafe fn draw(gl: &glow::Context, o: &GlObjects, viewport: (i32, i32, i32, i32)
     gl.uniform_3_f32(l.tint.as_ref(), u.tint[0], u.tint[1], u.tint[2]);
     gl.draw_arrays(glow::TRIANGLES, 0, 3);
     gl.bind_vertex_array(None);
+    Ok(())
 }
 
 /// Called from the paint callback. Creates the GL objects on first use; if
@@ -299,8 +325,10 @@ pub fn paint(state: &Mutex<GlState>, gl: &glow::Context, viewport: (i32, i32, i3
             Err(msg) => GlState::Failed(msg),
         };
     }
-    if let GlState::Ready(objects) = &*guard {
-        unsafe { draw(gl, objects, viewport, u) };
+    if let GlState::Ready(objects) = &mut *guard {
+        if let Err(msg) = unsafe { draw(gl, objects, viewport, u) } {
+            *guard = GlState::Failed(msg);
+        }
     }
 }
 

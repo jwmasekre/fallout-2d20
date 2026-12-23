@@ -863,3 +863,19 @@ $ git add -A
 $ git commit -m "6.4.1: rads lower maximum hp"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-23: 7.0.0 the player's side on Android (made in Claude's workspace)
+
+The Android build only runs on GitHub, so it was worked out on a branch of its
+own, and put on main as one commit once it worked.
+
+$ git checkout -b android
+$ git commit -m "android: ..."      (several, each pushed to try it)
+$ git push origin android
+$ git checkout main
+$ git merge --squash android        (all of the branch's changes, as one)
+$ git commit -m "7.0.0: the player's side on android"
+$ git push origin main
+$ git branch -D android
+$ git push origin --delete android  (its changes are all in the commit above)
+(brought to your folder with a bundle)
