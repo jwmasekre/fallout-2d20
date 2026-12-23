@@ -29,9 +29,12 @@ pub fn columns_that_fit(ui: &egui::Ui, min_px: f32, max: usize) -> usize {
 }
 
 /// Room for one thing at a time: a phone held upright, or a very narrow
-/// window (7.0.0).
+/// window (7.0.0). A phone's buttons are bigger, so there it takes more room
+/// not to be (7.3.1: a small font used to bring the computer's layout, which
+/// ran off the right edge).
 pub fn narrow(ui: &egui::Ui) -> bool {
-    ui.available_width() < crate::scale::px(ui, 640.0)
+    let wide = if crate::platform::phone() { 960.0 } else { 640.0 };
+    ui.available_width() < crate::scale::px(ui, wide)
 }
 
 /// The width a window opens at: `wanted` layout pixels, or what the screen

@@ -3,7 +3,7 @@ name: android
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.*", "tools/android/**", ".github/workflows/android.yml"]
+    paths: ["crates/**", "vendor/**", "Cargo.*", "tools/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 permissions:
   contents: read

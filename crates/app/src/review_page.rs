@@ -612,21 +612,29 @@ pub fn weapons_table(
                 }
             });
             ui.horizontal_wrapped(|ui| {
+                // each part stays in one piece, with a line before it unless
+                // it starts a row
+                let part = |ui: &mut egui::Ui, text: String| {
+                    let gap = ui.spacing().item_spacing.x;
+                    let needed = crate::widgets::char_width(ui) * text.chars().count() as f32 + gap * 2.0 + 8.0;
+                    if ui.available_size_before_wrap().x < needed {
+                        ui.end_row();
+                    } else {
+                        ui.separator();
+                    }
+                    ui.add(egui::Label::new(text).extend())
+                };
                 let tagged = if row.tagged { " (tagged)" } else { "" };
                 hint(ui.label(format!("{}: TN {}{tagged}", row.skill, row.tn)), attack_rules(row));
-                ui.separator();
-                let damage = ui.label(format!("damage {} {}", row.damage_marked(), row.type_marked()));
+                let damage = part(ui, format!("damage {} {}", row.damage_marked(), row.type_marked()));
                 let damage = match row.against_text() {
                     Some(text) => damage.on_hover_text(text),
                     None => damage,
                 };
                 hint(damage, weapon_rules("damage"));
-                ui.separator();
-                hint(ui.label(format!("rate {}", row.rate)), weapon_rules("rate"));
-                ui.separator();
-                hint(ui.label(format!("range {}", range_name(&row.range))), weapon_rules("range"));
-                ui.separator();
-                ui.label(format!("weight {}", row.weight));
+                hint(part(ui, format!("rate {}", row.rate)), weapon_rules("rate"));
+                hint(part(ui, format!("range {}", range_name(&row.range))), weapon_rules("range"));
+                part(ui, format!("weight {}", row.weight));
             });
             if !row.effects.is_empty() {
                 ui.horizontal_wrapped(|ui| {

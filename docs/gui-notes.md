@@ -655,3 +655,9 @@ what you see.
 - The top bar's theme, crt and about are in the settings window on a phone; the menu has new character, characters and join a game.
 - `settings_ui::show` returns `Wants`, what the settings can't do by themselves (connect, other game data, save a copy, palette, about).
 - Long notes scroll in their window (they used to push the save button off a small screen).
+
+## The sheet's sections and pinned lines (7.3.1)
+
+- Weapons and inventory open and close like "what can I do?" (`sheet_page::fold`), open at first.
+- `sheet_page::pinned` draws the name, level and SPECIAL over the top of the page once the real SPECIAL line has scrolled under it. It's drawn after the scroll area, in the same layer, and takes the clicks that would go through.
+- In one column, the buttons for xp, companions and notes are beside the name.

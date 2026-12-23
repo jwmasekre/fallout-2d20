@@ -260,6 +260,9 @@ pub struct Creation {
     frame_window: Option<usize>,
     /// The sheet's scroll last frame: (at the bottom, content height).
     sheet_scroll: Option<(bool, f32)>,
+    /// The sheet is still moving after a flick, and a tap is stopping it.
+    sheet_rolling: bool,
+    sheet_caught: bool,
     /// Scroll the sheet to this offset (its new bottom) this frame.
     sheet_follow_bottom: Option<f32>,
     /// Why the last change in the frame window didn't happen.
@@ -367,6 +370,8 @@ impl Creation {
             party_ap_read: None,
             frame_window: None,
             sheet_scroll: None,
+            sheet_rolling: false,
+            sheet_caught: false,
             sheet_follow_bottom: None,
             frame_note: None,
             legendary_window: None,
@@ -2022,6 +2027,13 @@ impl Creation {
             area = area.vertical_scroll_offset(offset);
         }
         let output = area.show(ui, |ui| sheet_page::show(ui, &view));
+        sheet_page::pinned(ui, &view, output.inner_rect);
+        // a tap that stops a rolling page doesn't press what's under it
+        let (pressed, released) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.any_released()));
+        self.sheet_caught |= pressed && self.sheet_rolling;
+        let caught = self.sheet_caught;
+        self.sheet_caught &= !released;
+        self.sheet_rolling = output.state.velocity().y.abs() > 40.0;
         let max_offset = (output.content_size.y - output.inner_rect.height()).max(0.0);
         let at_bottom = max_offset > 0.0 && output.state.offset.y >= max_offset - 2.0;
         let mut following = false;
@@ -2035,7 +2047,7 @@ impl Creation {
             }
         }
         self.sheet_scroll = Some((at_bottom || following, output.content_size.y));
-        let action = output.inner;
+        let action = if caught { SheetAction::None } else { output.inner };
         let mut todo: Option<SheetAction> = None;
         match action {
             SheetAction::Close => {

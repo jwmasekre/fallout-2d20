@@ -1,8 +1,13 @@
 [workspace]
 members = ["crates/core", "crates/db", "crates/net", "crates/app"]
 resolver = "2"
+exclude = ["vendor"]
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# egui's OpenGL painter with one change, for phones: see vendor/egui_glow/README.md
+[patch.crates-io]
+egui_glow = { path = "vendor/egui_glow" }

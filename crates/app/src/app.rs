@@ -130,6 +130,8 @@ pub struct App {
     window_fitted: bool,
     /// Frames still to draw after a tap (a phone).
     settle: u8,
+    /// See `platform::keep_momentum`.
+    lifted: bool,
     /// Game data chosen on a phone that already has some: replace it?
     replacing: Option<PathBuf>,
     /// What came of choosing or saving the game data on a phone.
@@ -178,6 +180,7 @@ impl App {
             applied_font_size: None,
             window_fitted: false,
             settle: 0,
+            lifted: false,
             replacing: None,
             data_note: None,
             npcs: crate::npc_page::NpcPage::new(),
@@ -930,6 +933,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         #[cfg(target_os = "android")]
         crate::android::feed(_ctx, raw_input);
+        if crate::platform::phone() && crate::platform::keep_momentum(&mut self.lifted, &mut raw_input.events) {
+            _ctx.request_repaint();
+        }
         // the rules window is not drawn through the shader
         if raw_input.viewport_id != egui::ViewportId::ROOT {
             return;

@@ -117,6 +117,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 7.1.0 - the five npc packs (hollywood heroes, rust devils, enclave remnants, reilly's rangers, mariposa military base): npcs, gear, places, encounter tables and hazards
     * 7.2.0 - the quest books (astoundingly awesome tales 1-5, into the abyss, one last visit): npcs, gear, places, encounter tables, hazards and the rules for being under water
     * 7.3.0 - the poster map packs (vault, wasteland locales): npcs, places, tables and hazards, a link from a place to its map in the pdf, and loot whose quantity is rolled when it's found
+    * 7.3.1 - from trying it on a phone: clean text, nothing off the right edge at small fonts, pages that roll on after a flick; on the sheet, weapons and inventory close, and the name and special stay at the top
 
 ## app flow
 
