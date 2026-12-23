@@ -664,7 +664,7 @@ what you see.
 
 ## Letter spacing and the scroll bar (7.3.2)
 
-- egui can only space out single pieces of text, so `letter_spacing::spread` changes the font's own table of widths (`hmtx`) as it's loaded, in every font the app uses. Everything that measures text follows by itself.
+- egui can only space out single pieces of text, so `font::spread` changes the font's own table of widths (`hmtx`) as it's loaded, in every font the app uses. Everything that measures text follows by itself.
 - `scale::px` and `layout` count a font with wider letters than the built-in one as a bigger font, so tables turn into cards in time.
 - The scroll bar has 10 points of its own (`floating_allocated_width`), everywhere.
 - Encounters are renamed in the list or on their own page. "remove" in the turn order asks first; it used to be under a combatant's details.

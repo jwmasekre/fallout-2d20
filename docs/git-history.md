@@ -923,3 +923,10 @@ $ git add -A
 $ git commit -m "7.3.2: rename encounters, remove from the turn order, letter spacing"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-23: 7.3.3 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "7.3.3: choose a font on the phone"
+$ git push origin main
+(brought to your folder with a bundle)

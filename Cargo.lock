@@ -1278,8 +1278,9 @@ dependencies = [
 
 [[package]]
 name = "fallout_app"
-version = "7.3.2"
+version = "7.3.3"
 dependencies = [
+ "ab_glyph",
  "crossterm",
  "dirs",
  "eframe",
@@ -1299,14 +1300,14 @@ dependencies = [
 
 [[package]]
 name = "fallout_core"
-version = "7.3.2"
+version = "7.3.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "fallout_db"
-version = "7.3.2"
+version = "7.3.3"
 dependencies = [
  "fallout_core",
  "serde",
@@ -1318,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_net"
-version = "7.3.2"
+version = "7.3.3"
 dependencies = [
  "fallout_core",
  "fallout_db",

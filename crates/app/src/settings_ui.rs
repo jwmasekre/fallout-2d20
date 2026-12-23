@@ -57,12 +57,28 @@ fn phone_ui(ui: &mut egui::Ui, settings: &mut Settings, db_status: &str) -> Want
     wants
 }
 
+/// The font on a phone, which has no paths to type (7.3.3).
+fn phone_font_ui(ui: &mut egui::Ui, settings: &mut Settings) {
+    let own = settings.font_path.trim();
+    let name = std::path::Path::new(own).file_name().map(|n| n.to_string_lossy().into_owned());
+    ui.label(name.unwrap_or_else(|| "the built-in font".into()));
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("choose a font...").clicked() {
+            crate::files::ask_file("font", "choose a font", &crate::files::FONT, &settings.font_path);
+        }
+        if ui.add_enabled(!settings.font_path.is_empty(), egui::Button::new("use built in")).clicked() {
+            settings.font_path.clear();
+        }
+    });
+}
+
 pub fn show(
     ctx: &egui::Context,
     open: &mut bool,
     settings: &mut Settings,
     db_status: &str,
     crt_status: &str,
+    font_note: Option<&str>,
 ) -> Wants {
     let mut wants = Wants::Nothing;
     let phone = crate::platform::phone();
@@ -107,6 +123,12 @@ pub fn show(
             egui::CollapsingHeader::new("font")
                 .default_open(true)
                 .show(ui, |ui| {
+                    if phone {
+                        phone_font_ui(ui, settings);
+                    }
+                    if let Some(note) = font_note {
+                        ui.colored_label(egui::Color32::from_rgb(255, 190, 80), note);
+                    }
                     ui.add(egui::Slider::new(&mut settings.font_size, 10.0..=32.0).text("size"));
                     ui.add(egui::Slider::new(&mut settings.letter_spacing, -10.0..=40.0).step_by(1.0).suffix("%").text("letter spacing"))
                         .on_hover_text("room between the letters, for a font that's packed too tightly (or too loosely); 0 is the font's own");

@@ -1,6 +1,6 @@
 [package]
 name = "fallout_app"
-version = "7.3.2"
+version = "7.3.3"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "egui front end for the 2d20 Fallout character creator"
@@ -20,6 +20,8 @@ fallout_net = { path = "../net" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+# what egui reads fonts with: to check one before egui panics over it
+ab_glyph = "0.2"
 
 # glow backend required: the CRT pass uses an egui_glow paint callback.
 # Match the version your other egui projects use if they differ.

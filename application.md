@@ -119,6 +119,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 7.3.0 - the poster map packs (vault, wasteland locales): npcs, places, tables and hazards, a link from a place to its map in the pdf, and loot whose quantity is rolled when it's found
     * 7.3.1 - from trying it on a phone: clean text, nothing off the right edge at small fonts, pages that roll on after a flick; on the sheet, weapons and inventory close, and the name and special stay at the top
     * 7.3.2 - encounters can be renamed, anyone in the turn order removed, room for the scroll bar, and a letter spacing setting
+    * 7.3.3 - choose a font on the phone
 
 ## app flow
 

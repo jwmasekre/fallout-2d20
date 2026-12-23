@@ -137,6 +137,8 @@ pub struct App {
     replacing: Option<PathBuf>,
     /// What came of choosing or saving the game data on a phone.
     data_note: Option<String>,
+    /// Why their font isn't the one showing.
+    font_note: Option<String>,
     npcs: crate::npc_page::NpcPage,
     loot: crate::loot_page::LootPage,
     vehicles: crate::vehicles_page::VehiclesPage,
@@ -184,6 +186,7 @@ impl App {
             lifted: false,
             replacing: None,
             data_note: None,
+            font_note: None,
             npcs: crate::npc_page::NpcPage::new(),
             loot: Default::default(),
             vehicles: Default::default(),
@@ -214,7 +217,7 @@ impl App {
         }
         let font = (self.settings.font_path.clone(), self.settings.letter_spacing);
         if self.applied_font.as_ref() != Some(&font) {
-            apply_font_file(ctx, &font.0, font.1);
+            self.font_note = apply_font_file(ctx, &font.0, font.1);
             self.applied_font = Some(font);
             // new fonts reset the text styles' sizes
             self.applied_font_size = None;
@@ -659,6 +662,29 @@ impl App {
         crate::files::ask_file("database", "choose the game data", &crate::files::DATABASE, &self.settings.db_path);
     }
 
+    /// A phone's answer to "choose a font" (7.3.3).
+    fn picked_font(&mut self) {
+        let Some(answer) = crate::files::picked("font") else { return };
+        let kept = answer.and_then(|path| {
+            // trying the phone version on a computer: use the file where it is
+            if cfg!(not(target_os = "android")) {
+                return Ok(path);
+            }
+            let home = crate::platform::config_dir().ok_or("the app has no folder of its own")?;
+            let kept = crate::font::keep(std::path::Path::new(&path), &home);
+            let _ = std::fs::remove_file(&path);
+            kept
+        });
+        match kept {
+            Ok(path) => {
+                self.settings.font_path = path;
+                // another file can have the same name
+                self.applied_font = None;
+            }
+            Err(e) => self.font_note = Some(e),
+        }
+    }
+
     /// Drops what the pages read from the old database.
     fn forget_data(&mut self, ctx: &egui::Context) {
         self.rules.forget();
@@ -780,6 +806,7 @@ impl App {
                 &mut self.settings,
                 &db_status,
                 &crt_status,
+                self.font_note.as_deref(),
             );
             match wants {
                 settings_ui::Wants::Nothing => {}
@@ -970,6 +997,7 @@ impl eframe::App for App {
         topbar::show(ctx, &mut self.settings, &mut self.topbar);
         if crate::platform::phone() {
             self.data_ui(ctx);
+            self.picked_font();
             self.phone_back(ctx);
             // a window finds its size over a few frames; no mouse moves on a
             // phone to draw them
@@ -991,12 +1019,17 @@ impl eframe::App for App {
     }
 }
 
-/// Installs the user's font (if any) ahead of egui's built-in ones.
-fn apply_font_file(ctx: &egui::Context, path: &str, letter_spacing: f32) {
+/// Installs the user's font (if any) ahead of egui's built-in ones. Says why
+/// when it can't be used.
+fn apply_font_file(ctx: &egui::Context, path: &str, letter_spacing: f32) -> Option<String> {
+    let mut note = None;
     let mut fonts = egui::FontDefinitions::default();
     if !path.trim().is_empty() {
         // a relative font path is found like the database (next to the program first)
-        if let Ok(bytes) = std::fs::read(crate::settings::resolve(path)) {
+        let bytes = std::fs::read(crate::settings::resolve(path)).map_err(|e| format!("that font can't be read: {e}"));
+        let bytes = bytes.and_then(|b| if crate::font::usable(&b) { Ok(b) } else { Err("that file isn't a font the app can use".into()) });
+        note = bytes.as_ref().err().cloned();
+        if let Ok(bytes) = bytes {
             fonts
                 .font_data
                 .insert("user_font".to_owned(), egui::FontData::from_owned(bytes).into());
@@ -1011,12 +1044,13 @@ fn apply_font_file(ctx: &egui::Context, path: &str, letter_spacing: f32) {
     }
     if letter_spacing != 0.0 {
         for data in fonts.font_data.values_mut() {
-            if let Some(wider) = crate::letter_spacing::spread(&data.font, letter_spacing / 100.0) {
+            if let Some(wider) = crate::font::spread(&data.font, letter_spacing / 100.0) {
                 std::sync::Arc::make_mut(data).font = wider.into();
             }
         }
     }
     ctx.set_fonts(fonts);
+    note
 }
 
 /// Everything uses the monospace family for the terminal look.

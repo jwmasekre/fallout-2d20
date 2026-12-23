@@ -70,3 +70,7 @@ What the emulator can't show, because its graphics have full precision and nobod
 - **Letters with slivers of their neighbors.** egui's shader asked for 16-bit precision, which a phone's graphics chip takes literally. `vendor/egui_glow` is egui's painter with that one word changed; its README says when it can go. It can be seen on a computer by rounding `v_tc` in the fragment shader to 11 significant bits.
 - **Pages that stopped dead.** `platform::keep_momentum` holds back "the pointer is gone" for a frame, since egui forgets the finger's speed at that. A tap that stops a rolling sheet doesn't press what's under it.
 - **Off the right edge.** `layout::narrow` takes 960 layout pixels on a phone, where buttons are bigger (640 on a computer).
+
+## A font of your own (7.3.3)
+
+Settings, font, "choose a font...": the app checks the file and keeps its own copy in `fonts/`, one at a time. egui panics over a file that isn't a font, so `font::usable` looks at it first, on a computer too.
