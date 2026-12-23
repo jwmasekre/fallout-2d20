@@ -17,6 +17,7 @@ mod gear_windows;
 mod crt;
 mod items_window;
 mod layout;
+mod letter_spacing;
 mod levelup_flow;
 mod loot_page;
 mod manage_page;

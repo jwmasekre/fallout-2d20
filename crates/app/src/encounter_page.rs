@@ -72,6 +72,8 @@ pub struct EncounterTab {
     list: Vec<Encounter>,
     new_name: String,
     confirm_delete: Option<String>,
+    /// The encounter being renamed, and its new name so far.
+    renaming: Option<(String, String)>,
     tracker: Option<Tracker>,
     message: Option<(bool, String)>,
 }
@@ -84,6 +86,7 @@ impl EncounterTab {
             list: Vec::new(),
             new_name: String::new(),
             confirm_delete: None,
+            renaming: None,
             tracker: None,
             message: None,
         }
@@ -187,9 +190,16 @@ impl EncounterTab {
         }
         let mut open = None;
         let mut delete = None;
-        egui::Grid::new("encounter_list").num_columns(4).spacing([px(ui, 12.0), px(ui, 4.0)]).show(ui, |ui| {
+        let mut renamed = None;
+        egui::Grid::new("encounter_list").num_columns(5).spacing([px(ui, 12.0), px(ui, 4.0)]).show(ui, |ui| {
             for e in &self.list {
-                if ui.link(egui::RichText::new(e.name.as_str()).strong()).clicked() {
+                if let Some((_, text)) = self.renaming.as_mut().filter(|(id, _)| *id == e.id) {
+                    match rename_ui(ui, text) {
+                        Some(true) => renamed = Some(Encounter { name: text.trim().to_string(), ..e.clone() }),
+                        Some(false) => renamed = Some(e.clone()),
+                        None => {}
+                    }
+                } else if ui.link(egui::RichText::new(e.name.as_str()).strong()).clicked() {
                     open = Some(e.clone());
                 }
                 let state = if e.ended {
@@ -203,6 +213,9 @@ impl EncounterTab {
                 };
                 ui.label(state);
                 ui.label(egui::RichText::new(e.created.as_str()).weak());
+                if ui.button("rename").clicked() {
+                    self.renaming = Some((e.id.clone(), e.name.clone()));
+                }
                 if self.confirm_delete.as_deref() == Some(e.id.as_str()) {
                     ui.horizontal(|ui| {
                         if ui.button("yes, delete").clicked() {
@@ -221,6 +234,13 @@ impl EncounterTab {
         if let Some(e) = open {
             self.tracker = Some(Tracker::open(runtime, db, e));
         }
+        if let Some(e) = renamed {
+            self.renaming = None;
+            if let Err(e) = runtime.block_on(db.save_encounter(&e)) {
+                self.message = Some((false, e.to_string()));
+            }
+            self.reload(runtime, db);
+        }
         if let Some(id) = delete {
             self.confirm_delete = None;
             if let Err(e) = runtime.block_on(db.delete_encounter(&id)) {
@@ -229,6 +249,33 @@ impl EncounterTab {
             self.reload(runtime, db);
         }
     }
+}
+
+/// A box for an encounter's new name: `Some(true)` to keep it, `Some(false)`
+/// to leave the old one.
+fn rename_ui(ui: &mut egui::Ui, text: &mut String) -> Option<bool> {
+    let mut done = None;
+    ui.horizontal(|ui| {
+        let id = ui.make_persistent_id("encounter_rename");
+        let first = !ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+        let edit = ui.add(egui::TextEdit::singleline(text).id(id.with("text")).desired_width(px(ui, 220.0)));
+        if first {
+            edit.request_focus();
+            ui.data_mut(|d| d.insert_temp(id, true));
+        }
+        let usable = !text.trim().is_empty();
+        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if (ui.add_enabled(usable, egui::Button::new("save")).clicked() || enter) && usable {
+            done = Some(true);
+        }
+        if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            done = Some(false);
+        }
+        if done.is_some() {
+            ui.data_mut(|d| d.remove::<bool>(id));
+        }
+    });
+    done
 }
 
 /// How a combatant is right now.
@@ -270,6 +317,7 @@ enum Op {
     Zone(String, Option<String>),
     HitTable(String, Option<String>),
     Remove(String),
+    Rename(String),
     Dying(String, bool),
     Dead(String, bool),
     Ammo(String, i64, i64),
@@ -311,6 +359,10 @@ pub struct Tracker {
     builder: Option<Builder>,
     expanded: HashSet<String>,
     initiator_pick: Option<String>,
+    /// The encounter's new name, while it's being typed.
+    renaming: Option<String>,
+    /// Who's about to be removed, once that's confirmed.
+    removing: Option<String>,
     dmg: DamageForm,
     zone_name: String,
     injury_pick: HashMap<String, String>,
@@ -356,6 +408,8 @@ impl Tracker {
             builder: None,
             expanded: HashSet::new(),
             initiator_pick: None,
+            renaming: None,
+            removing: None,
             dmg: DamageForm::default(),
             zone_name: String::new(),
             injury_pick: HashMap::new(),
@@ -671,7 +725,18 @@ impl Tracker {
             if ui.add(crate::widgets::inverted(ui, "< encounters")).clicked() {
                 *back = true;
             }
-            ui.label(egui::RichText::new(self.enc.name.as_str()).heading());
+            if let Some(text) = self.renaming.as_mut() {
+                match rename_ui(ui, text) {
+                    Some(true) => ops.push(Op::Rename(self.renaming.take().unwrap_or_default())),
+                    Some(false) => self.renaming = None,
+                    None => {}
+                }
+            } else {
+                ui.label(egui::RichText::new(self.enc.name.as_str()).heading());
+                if ui.small_button("rename").clicked() {
+                    self.renaming = Some(self.enc.name.clone());
+                }
+            }
             ui.separator();
             if self.enc.ended {
                 ui.label("ended");
@@ -1062,6 +1127,7 @@ impl Tracker {
                     if let Some(text) = self.aboard_text(&c.id) {
                         ui.weak(text);
                     }
+                    self.remove_ui(ui, &c.id, ops);
                 });
                 // attributes, for ties
                 if let Some(text) = self.attributes(&c, ctx) {
@@ -1171,12 +1237,27 @@ impl Tracker {
                                 ops.push(Op::Group(std::iter::once(c.id.clone()).chain(others.into_iter().take(n)).collect()));
                             }
                         }
-                        if ui.small_button("remove from the fight").clicked() {
-                            ops.push(Op::Remove(c.id.clone()));
-                        }
                     });
                 }
             });
+        }
+    }
+
+    /// Takes someone out of the fight, after asking (7.3.2).
+    fn remove_ui(&mut self, ui: &mut egui::Ui, id: &str, ops: &mut Vec<Op>) {
+        if self.removing.as_deref() != Some(id) {
+            if ui.small_button("remove").on_hover_text("take them out of the fight").clicked() {
+                self.removing = Some(id.to_string());
+            }
+            return;
+        }
+        ui.colored_label(WARN, "remove?");
+        if ui.small_button("yes").clicked() {
+            self.removing = None;
+            ops.push(Op::Remove(id.to_string()));
+        }
+        if ui.small_button("no").clicked() {
+            self.removing = None;
         }
     }
 
@@ -1829,6 +1910,10 @@ impl Tracker {
                     }
                     self.reload(runtime, db);
                     r
+                }
+                Op::Rename(name) => {
+                    self.enc.name = name.trim().to_string();
+                    runtime.block_on(db.save_encounter(&self.enc))
                 }
                 Op::Ammo(id, ammo, d) => {
                     let Some(Source::Character(cid)) = self.combatant(&id).map(|c| c.source.clone()) else { continue };

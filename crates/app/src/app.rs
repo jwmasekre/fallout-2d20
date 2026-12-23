@@ -124,7 +124,8 @@ pub struct App {
     topbar: TopbarState,
     palette_name: String,
     applied_palette: Option<theme::Palette>,
-    applied_font_path: Option<String>,
+    /// The font file and the letter spacing.
+    applied_font: Option<(String, f32)>,
     applied_font_size: Option<f32>,
     /// Set once the window has been checked against the monitor.
     window_fitted: bool,
@@ -176,7 +177,7 @@ impl App {
             topbar: TopbarState::default(),
             palette_name: String::new(),
             applied_palette: None,
-            applied_font_path: None,
+            applied_font: None,
             applied_font_size: None,
             window_fitted: false,
             settle: 0,
@@ -211,9 +212,10 @@ impl App {
             ctx.set_visuals(theme::visuals(&palette));
             self.applied_palette = Some(palette);
         }
-        if self.applied_font_path.as_deref() != Some(self.settings.font_path.as_str()) {
-            apply_font_file(ctx, &self.settings.font_path);
-            self.applied_font_path = Some(self.settings.font_path.clone());
+        let font = (self.settings.font_path.clone(), self.settings.letter_spacing);
+        if self.applied_font.as_ref() != Some(&font) {
+            apply_font_file(ctx, &font.0, font.1);
+            self.applied_font = Some(font);
             // new fonts reset the text styles' sizes
             self.applied_font_size = None;
         }
@@ -990,7 +992,7 @@ impl eframe::App for App {
 }
 
 /// Installs the user's font (if any) ahead of egui's built-in ones.
-fn apply_font_file(ctx: &egui::Context, path: &str) {
+fn apply_font_file(ctx: &egui::Context, path: &str, letter_spacing: f32) {
     let mut fonts = egui::FontDefinitions::default();
     if !path.trim().is_empty() {
         // a relative font path is found like the database (next to the program first)
@@ -1004,6 +1006,13 @@ fn apply_font_file(ctx: &egui::Context, path: &str) {
                     .entry(family)
                     .or_default()
                     .insert(0, "user_font".to_owned());
+            }
+        }
+    }
+    if letter_spacing != 0.0 {
+        for data in fonts.font_data.values_mut() {
+            if let Some(wider) = crate::letter_spacing::spread(&data.font, letter_spacing / 100.0) {
+                std::sync::Arc::make_mut(data).font = wider.into();
             }
         }
     }

@@ -916,3 +916,10 @@ $ git add -A
 $ git commit -m "7.3.1: clean text, momentum and a better sheet on phones"
 $ git push origin main
 (brought to your folder with a bundle)
+
+## 2026-12-23: 7.3.2 (made in Claude's workspace)
+
+$ git add -A
+$ git commit -m "7.3.2: rename encounters, remove from the turn order, letter spacing"
+$ git push origin main
+(brought to your folder with a bundle)

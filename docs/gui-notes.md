@@ -661,3 +661,10 @@ what you see.
 - Weapons and inventory open and close like "what can I do?" (`sheet_page::fold`), open at first.
 - `sheet_page::pinned` draws the name, level and SPECIAL over the top of the page once the real SPECIAL line has scrolled under it. It's drawn after the scroll area, in the same layer, and takes the clicks that would go through.
 - In one column, the buttons for xp, companions and notes are beside the name.
+
+## Letter spacing and the scroll bar (7.3.2)
+
+- egui can only space out single pieces of text, so `letter_spacing::spread` changes the font's own table of widths (`hmtx`) as it's loaded, in every font the app uses. Everything that measures text follows by itself.
+- `scale::px` and `layout` count a font with wider letters than the built-in one as a bigger font, so tables turn into cards in time.
+- The scroll bar has 10 points of its own (`floating_allocated_width`), everywhere.
+- Encounters are renamed in the list or on their own page. "remove" in the turn order asks first; it used to be under a combatant's details.

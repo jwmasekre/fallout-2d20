@@ -19,12 +19,8 @@ pub fn column_count_for(available: f32, body_size: f32, min_px: f32, max: usize)
 
 /// The same for the space left in `ui`.
 pub fn columns_that_fit(ui: &egui::Ui, min_px: f32, max: usize) -> usize {
-    let body = ui
-        .style()
-        .text_styles
-        .get(&egui::TextStyle::Body)
-        .map(|f| f.size)
-        .unwrap_or(REFERENCE_FONT);
+    // (as one body size: a wide font counts as a bigger one)
+    let body = REFERENCE_FONT * crate::scale::factor(ui);
     column_count_for(ui.available_width(), body, min_px, max)
 }
 

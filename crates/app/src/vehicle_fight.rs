@@ -149,6 +149,7 @@ impl Tracker {
             if d.stuck {
                 ui.colored_label(WARN, "stuck");
             }
+            self.remove_ui(ui, &c.id, ops);
         });
         ui.horizontal_wrapped(|ui| {
             ui.label("HP");
@@ -222,9 +223,6 @@ impl Tracker {
             ui.horizontal_wrapped(|ui| {
                 if ui.small_button(if c.dead { "not destroyed" } else { "destroyed" }).clicked() {
                     ops.push(Op::Dead(c.id.clone(), !c.dead));
-                }
-                if ui.small_button("remove from the fight").clicked() {
-                    ops.push(Op::Remove(c.id.clone()));
                 }
             });
         }

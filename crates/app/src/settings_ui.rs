@@ -108,6 +108,8 @@ pub fn show(
                 .default_open(true)
                 .show(ui, |ui| {
                     ui.add(egui::Slider::new(&mut settings.font_size, 10.0..=32.0).text("size"));
+                    ui.add(egui::Slider::new(&mut settings.letter_spacing, -10.0..=40.0).step_by(1.0).suffix("%").text("letter spacing"))
+                        .on_hover_text("room between the letters, for a font that's packed too tightly (or too loosely); 0 is the font's own");
                 });
 
             egui::CollapsingHeader::new("rules")

@@ -24,6 +24,8 @@ pub struct Settings {
     /// Empty = use egui's built-in monospace font.
     pub font_path: String,
     pub font_size: f32,
+    /// Added after every letter, in hundredths of the font size (7.3.2).
+    pub letter_spacing: f32,
     /// Use the operating system's title bar instead of the app's own.
     pub native_titlebar: bool,
     /// The terminal version uses the terminal's own colors instead of the
@@ -52,6 +54,7 @@ impl Default for Settings {
             db_path: "fallout_2d20.db".to_string(),
             font_path: String::new(),
             font_size: if crate::platform::phone() { 14.0 } else { 16.0 },
+            letter_spacing: 0.0,
             native_titlebar: false,
             tui_terminal_colors: false,
             rules_open: false,

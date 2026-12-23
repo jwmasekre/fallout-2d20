@@ -22,14 +22,34 @@ fn body_size(style: &egui::Style) -> f32 {
         .unwrap_or(REFERENCE_FONT)
 }
 
-/// A layout number scaled to the current font size.
+/// The built-in font's letters are this wide, in font sizes.
+const REFERENCE_WIDTH: f32 = 0.602;
+
+/// How much wider than the built-in font's the letters are: a wide font, or
+/// letters spaced out in the settings (7.3.2). Never less than 1.
+pub fn wideness(letter: f32, body_size: f32) -> f32 {
+    (letter / (body_size * REFERENCE_WIDTH).max(1.0)).clamp(1.0, 2.0)
+}
+
+fn letters(ctx: &egui::Context, style: &egui::Style) -> f32 {
+    let font = egui::TextStyle::Body.resolve(style);
+    wideness(ctx.fonts(|f| f.glyph_width(&font, '0')), font.size)
+}
+
+/// The body font's factor, with its letters' width.
+pub fn factor(ui: &egui::Ui) -> f32 {
+    factor_of(body_size(ui.style())) * letters(ui.ctx(), ui.style())
+}
+
+/// A layout number scaled to the current font.
 pub fn px(ui: &egui::Ui, value: f32) -> f32 {
-    value * factor_of(body_size(ui.style()))
+    value * factor(ui)
 }
 
 /// The same, where only the context is at hand (window builders).
 pub fn px_ctx(ctx: &egui::Context, value: f32) -> f32 {
-    value * factor_of(body_size(&ctx.style()))
+    let style = ctx.style();
+    value * factor_of(body_size(&style)) * letters(ctx, &style)
 }
 
 /// egui's own spacing (padding, item gaps, widget heights) scaled from its
@@ -50,6 +70,10 @@ pub fn scale_spacing(style: &mut egui::Style, body: f32) {
     s.icon_width_inner = base.icon_width_inner * k;
     s.icon_spacing = base.icon_spacing * k;
     s.combo_width = base.combo_width * k;
+    // room of its own for the scroll bar, which otherwise lies over the right
+    // edge of the page (7.3.2)
+    s.scroll.bar_width = 8.0;
+    s.scroll.floating_allocated_width = 10.0;
     if crate::platform::phone() {
         // fingers need more than a mouse does
         s.interact_size.y = base.interact_size.y.max(18.0) * k * 1.8;
@@ -72,6 +96,14 @@ mod tests {
         assert_eq!(factor_of(16.0), 1.0);
         assert_eq!(factor_of(32.0), 2.0);
         assert_eq!(factor_of(8.0), 0.5);
+    }
+
+    #[test]
+    fn wide_letters_need_more_room_and_narrow_ones_no_less() {
+        assert_eq!(wideness(16.0 * REFERENCE_WIDTH, 16.0), 1.0);
+        assert_eq!(wideness(5.0, 16.0), 1.0);
+        assert!((wideness(12.04, 16.0) - 1.25).abs() < 0.01);
+        assert_eq!(wideness(100.0, 16.0), 2.0);
     }
 
     #[test]
