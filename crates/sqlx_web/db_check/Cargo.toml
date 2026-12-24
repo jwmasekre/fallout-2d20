@@ -1,0 +1,21 @@
+# fallout_db and its tests, built on the stand-in instead of sqlx: both have to
+# give the same results. On its own, because it is named like the real one.
+#   FALLOUT_DB=/path/to/updated/copy.db cargo test -- --ignored
+[package]
+name = "fallout_db"
+version = "7.4.0"
+edition = "2021"
+[lib]
+path = "../../db/src/lib.rs"
+[[test]]
+name = "real_db"
+path = "../../db/tests/real_db.rs"
+[dependencies]
+fallout_core = { path = "../../core", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v7"] }
+sqlx = { package = "fallout_sqlx_web", path = ".." }
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+[workspace]

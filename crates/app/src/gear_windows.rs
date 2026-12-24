@@ -334,6 +334,6 @@ pub fn legendary_window(ctx: &egui::Context, view: &GearView, w: &mut LegendaryW
     open
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 #[path = "tui/page_gear.rs"]
 pub(crate) mod tui;

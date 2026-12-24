@@ -1,0 +1,35 @@
+# Put this file and a file named .env in a folder on the server, then:
+#   docker compose up -d
+#   docker compose logs web      (the link for the first GM account)
+# What goes in .env, and the rest: docs/web.md
+services:
+  web:
+    image: ghcr.io/jwmasekre/fallout-2d20:latest
+    restart: unless-stopped
+    environment:
+      FALLOUT_URL: ${FALLOUT_URL:?the address of the site, such as https://fallout.example.org}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      FALLOUT_IP_HEADER: ${FALLOUT_IP_HEADER:-}
+    volumes:
+      # on the server's own disk: SQLite databases break on a network share
+      - data:/data
+    ports:
+      # only for this computer: the tunnel or proxy adds https
+      - "127.0.0.1:8420:8420"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Cloudflare Tunnel: docker compose --profile tunnel up -d
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [web]
+
+volumes:
+  data:

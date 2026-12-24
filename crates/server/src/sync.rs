@@ -1,0 +1,197 @@
+//! The GM's desktop app: it sends the game data, players and parties, and
+//! keeps the characters the same on both sides. It signs in with a key, never
+//! with a cookie.
+
+use std::collections::HashSet;
+
+use axum::body::Bytes;
+use axum::extract::{FromRequestParts, Path, State};
+use axum::http::request::Parts;
+use axum::http::{header, StatusCode};
+use axum::Json;
+use fallout_db::{record_from_sync, sync_text, Db, NIL_ID};
+use fallout_net::web::{CharacterDoc, Owners, Placed, Save, Saved, ServerInfo, SyncLine, SyncList};
+use serde_json::{json, Value};
+use sqlx::Row;
+
+use crate::store::now;
+use crate::{bad, characters, merge, secrets, store, Answer, App, Error, Shared};
+
+/// How the GM's changes from the desktop are signed.
+const AUTHOR: &str = "the GM's app";
+
+pub struct Key;
+
+impl FromRequestParts<Shared> for Key {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Key, Error> {
+        let sent = parts.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+        let known = match sent {
+            Some(key) => {
+                sqlx::query("UPDATE sync_keys SET last_used = ?1 WHERE key_hash = ?2")
+                    .bind(now())
+                    .bind(secrets::hash(key.trim()))
+                    .execute(&app.accounts)
+                    .await?
+                    .rows_affected()
+                    > 0
+            }
+            None => false,
+        };
+        known.then_some(Key).ok_or_else(|| Error(StatusCode::UNAUTHORIZED, "the server doesn't know that key".into()))
+    }
+}
+
+pub async fn info(State(app): State<Shared>, _: Key) -> Answer<Json<ServerInfo>> {
+    let game = app.game.read().await.clone();
+    let (db_version, game_rev) = match game {
+        Some(db) => (db.version().await?, Some(db.game_data_rev().await?)),
+        None => (fallout_db::latest_version(), None),
+    };
+    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev }))
+}
+
+/// The game data, made by `Db::game_data`. The first becomes the server's
+/// database.
+pub async fn game(State(app): State<Shared>, _: Key, body: Bytes) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let file = app.config.data.join("incoming.db");
+    tokio::fs::write(&file, &body).await.map_err(crate::broken)?;
+    let done = take(&app, &file).await;
+    let _ = tokio::fs::remove_file(&file).await;
+    done?;
+    app.game_data.lock().await.take();
+    Ok(Json(json!({})))
+}
+
+async fn take(app: &App, file: &std::path::Path) -> Answer<()> {
+    let incoming = Db::open(file).await.map_err(|_| bad("that isn't a game database"))?;
+    let sound: Result<String, _> = sqlx::query_scalar("PRAGMA quick_check").fetch_one(incoming.pool()).await;
+    let version = incoming.version().await.unwrap_or(0);
+    // one file again, without a log beside it
+    let _ = sqlx::query("PRAGMA journal_mode = DELETE").execute(incoming.pool()).await;
+    let characters = incoming.list_characters().await.map(|c| c.len()).unwrap_or(1);
+    incoming.close().await;
+    if sound.map_err(|_| bad("that isn't a game database"))? != "ok" || characters > 0 {
+        return Err(bad("that isn't the game data by itself"));
+    }
+    if version != fallout_db::latest_version() {
+        return Err(bad("your app and the server aren't the same version"));
+    }
+    let mut game = app.game.write().await;
+    match game.as_ref() {
+        Some(db) => db.take_game_data(file).await?,
+        None => {
+            let path = store::game_path(&app.config.data);
+            tokio::fs::rename(file, &path).await.map_err(crate::broken)?;
+            // (no need to update it: it's the same version)
+            *game = Some(Db::open(path).await?);
+        }
+    }
+    Ok(())
+}
+
+pub async fn owners(State(app): State<Shared>, _: Key, Json(o): Json<Owners>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let accounts: HashSet<String> = sqlx::query_scalar("SELECT player_id FROM users WHERE player_id IS NOT NULL").fetch_all(&app.accounts).await?.into_iter().collect();
+    for p in o.players.iter().filter(|p| p.id != NIL_ID) {
+        db.put_player(&p.id, &p.name).await?;
+    }
+    for p in o.parties.iter().filter(|p| p.id != NIL_ID) {
+        db.put_party(&p.id, &p.name, &p.sourcebooks, p.specific_junk, p.parched).await?;
+    }
+    let mut tx = db.pool().begin().await?;
+    // the ones that are gone, once nothing uses them
+    let used: Vec<(String, String)> = sqlx::query_as("SELECT player_id, party_id FROM characters").fetch_all(&mut *tx).await?;
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM players").fetch_all(&mut *tx).await?;
+    for id in ids {
+        if id != NIL_ID && !o.players.iter().any(|p| p.id == id) && !used.iter().any(|(p, _)| *p == id) && !accounts.contains(&id) {
+            sqlx::query("DELETE FROM players WHERE id = ?1").bind(id).execute(&mut *tx).await?;
+        }
+    }
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM parties").fetch_all(&mut *tx).await?;
+    for id in ids {
+        if id != NIL_ID && !o.parties.iter().any(|p| p.id == id) && !used.iter().any(|(_, p)| *p == id) {
+            sqlx::query("DELETE FROM party_sourcebooks WHERE party_id = ?1").bind(&id).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM parties WHERE id = ?1").bind(&id).execute(&mut *tx).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(Json(json!({})))
+}
+
+async fn seen(app: &App, id: &str) -> Answer<()> {
+    sqlx::query("INSERT OR IGNORE INTO seen_characters (character_id) VALUES (?1)").bind(id).execute(&app.accounts).await?;
+    Ok(())
+}
+
+pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let known: HashSet<String> = sqlx::query_scalar("SELECT character_id FROM seen_characters").fetch_all(&app.accounts).await?.into_iter().collect();
+    let mut out = SyncList::default();
+    for c in db.list_characters().await? {
+        // the version on top is what's stored, as long as every change goes
+        // through `characters`
+        let top: Option<String> = sqlx::query_scalar("SELECT rev FROM character_revisions WHERE character_id = ?1 ORDER BY id DESC LIMIT 1")
+            .bind(&c.id)
+            .fetch_optional(&app.accounts)
+            .await?;
+        let rev = match top {
+            Some(rev) => rev,
+            None => characters::note_version(&app, &c.id, &sync_text(&db.load_character(&c.id).await?), "the server", true).await?,
+        };
+        out.characters.push(SyncLine { seen: known.contains(&c.id), id: c.id, name: c.name, player_id: c.player_id, party_id: c.party_id, rev });
+    }
+    for r in sqlx::query("SELECT character_id, author FROM deleted_characters").fetch_all(&app.accounts).await? {
+        out.deleted.push((r.try_get("character_id")?, r.try_get("author")?));
+    }
+    Ok(Json(out))
+}
+
+pub async fn read(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<CharacterDoc>> {
+    let r = app.game().await?.load_character(&id).await?;
+    let text = sync_text(&r);
+    seen(&app, &id).await?;
+    Ok(Json(CharacterDoc { id, player_id: r.player_id, party_id: r.party_id, rev: merge::rev(&text), text }))
+}
+
+pub async fn save(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<Save>) -> Answer<Json<Saved>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let current = db.load_character(&id).await?;
+    let saved = characters::store(&app, &db, &current, &s.text, &s.base_rev, AUTHOR, true).await?;
+    seen(&app, &id).await?;
+    Ok(Json(saved))
+}
+
+/// A new character (also one that was deleted here before), or a move.
+pub async fn place(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(p): Json<Placed>) -> Answer<Json<Saved>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let there = db.list_characters().await?.into_iter().any(|c| c.id == id);
+    match (there, &p.text) {
+        (true, None) => db.set_character_owner(&id, &p.player_id, &p.party_id).await?,
+        (false, Some(text)) => {
+            let record = record_from_sync(text, &id, &p.player_id, &p.party_id)?;
+            characters::write(db.insert_character(&record).await)?;
+            sqlx::query("DELETE FROM deleted_characters WHERE character_id = ?1").bind(&id).execute(&app.accounts).await?;
+        }
+        (true, Some(_)) => return Err(Error(StatusCode::CONFLICT, "the server has that character already".into())),
+        (false, None) => return Err(crate::not_found()),
+    }
+    let after = sync_text(&db.load_character(&id).await?);
+    let rev = characters::note_version(&app, &id, &after, AUTHOR, true).await?;
+    seen(&app, &id).await?;
+    Ok(Json(Saved { text: p.text.filter(|t| merge::rev(t) != rev).map(|_| after), rev, kept_theirs: Vec::new() }))
+}
+
+pub async fn remove(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let r = db.load_character(&id).await?;
+    characters::delete(&app, &db, &r, AUTHOR).await?;
+    Ok(Json(json!({})))
+}

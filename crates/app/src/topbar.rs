@@ -98,6 +98,9 @@ pub fn look(ui: &mut egui::Ui, settings: &mut Settings, palette_open: &mut bool)
 
     ui.separator();
     ui.checkbox(&mut settings.crt_enabled, "crt");
+    if crate::platform::web() {
+        return;
+    }
     ui.checkbox(&mut settings.native_titlebar, "title bar")
         .on_hover_text("system title bar: on, the operating system draws the title bar and window edges");
 }
@@ -106,7 +109,7 @@ pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarStat
     if crate::platform::phone() {
         return phone(ctx, settings, state);
     }
-    if !settings.native_titlebar {
+    if !settings.native_titlebar && !crate::platform::web() {
         titlebar(ctx, "FALLOUT 2d20");
     }
     egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {

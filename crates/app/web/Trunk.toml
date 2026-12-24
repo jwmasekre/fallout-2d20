@@ -1,0 +1,5 @@
+# the app in a browser: `trunk build` in this folder
+[build]
+target = "index.html"
+dist = "../../../target/web"
+public_url = "./"

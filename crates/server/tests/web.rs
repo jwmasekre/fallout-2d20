@@ -1,0 +1,579 @@
+//! The whole server, on a copy of the real database:
+//! `FALLOUT_DB=path cargo test -p fallout_server -- --ignored`.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use fallout_db::{Db, NIL_ID};
+use fallout_server::config::{Config, Google};
+use fallout_server::{accounts, router, store, App, Shared};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const SITE: &str = "https://fallout.test";
+const PASSWORD: &str = "war never changes";
+
+struct Site {
+    app: Shared,
+    router: Router,
+    db: Db,
+    dir: PathBuf,
+}
+
+/// One browser: it keeps its cookies.
+#[derive(Clone, Default)]
+struct Browser(Arc<Mutex<Vec<(String, String)>>>);
+
+impl Site {
+    async fn new(name: &str, google: Option<Google>) -> Site {
+        let source = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB to the path of fallout_2d20.db");
+        let dir = std::env::temp_dir().join(format!("fallout_server_test_{name}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(source, store::game_path(&dir)).unwrap();
+        let config = Config {
+            data: dir.clone(),
+            web: dir.join("web"),
+            listen: String::new(),
+            public_url: SITE.parse().unwrap(),
+            google,
+            ip_header: Some("x-test-ip".into()),
+            source_url: "https://example.org/source".into(),
+        };
+        let accounts = store::open_accounts(&dir).await.unwrap();
+        let db = store::open_game(&dir).await.unwrap().unwrap();
+        let app = Arc::new(App {
+            config,
+            accounts,
+            game: Some(db.clone()).into(),
+            game_data: Default::default(),
+            throttle: Default::default(),
+            http: reqwest::Client::new(),
+            writing: Default::default(),
+        });
+        Site { router: router(app.clone()), app, db, dir }
+    }
+
+    async fn send(&self, who: &Browser, request: axum::http::request::Builder, body: Option<Value>) -> (StatusCode, Value, axum::http::HeaderMap) {
+        let cookies: Vec<String> = who.0.lock().unwrap().iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let request = request.header(header::COOKIE, cookies.join("; ")).header(header::CONTENT_TYPE, "application/json");
+        let body = body.map(|b| Body::from(b.to_string())).unwrap_or_default();
+        let answer = self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap();
+        for c in answer.headers().get_all(header::SET_COOKIE) {
+            let text = c.to_str().unwrap();
+            assert!(text.contains("HttpOnly") && text.contains("Secure") && text.contains("SameSite=Lax"), "{text}");
+            let (name, value) = text.split(';').next().unwrap().split_once('=').unwrap();
+            assert!(name.starts_with("__Host-"));
+            let mut mine = who.0.lock().unwrap();
+            mine.retain(|(k, _)| k != name);
+            if !value.is_empty() {
+                mine.push((name.into(), value.into()));
+            }
+        }
+        let (status, headers) = (answer.status(), answer.headers().clone());
+        let bytes = answer.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null), headers)
+    }
+
+    async fn ask(&self, who: &Browser, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        let request = Request::builder().method(method).uri(path).header(header::ORIGIN, SITE);
+        let (status, value, _) = self.send(who, request, (!body.is_null()).then_some(body)).await;
+        (status, value)
+    }
+
+    async fn ok(&self, who: &Browser, method: &str, path: &str, body: Value) -> Value {
+        let (status, value) = self.ask(who, method, path, body).await;
+        assert_eq!(status, 200, "{method} {path}: {value}");
+        value
+    }
+
+    async fn accept(&self, url: &str, username: &str) -> Browser {
+        let who = Browser::default();
+        self.ok(&who, "POST", "/api/invite/accept", json!({"token": token(url), "username": username, "password": PASSWORD})).await;
+        who
+    }
+
+    async fn first_gm(&self) -> Browser {
+        let link = accounts::first_gm_link(&self.app).await.unwrap().unwrap();
+        self.accept(&link, "overseer").await
+    }
+
+    /// Two players who have characters: (their ids, one character of each).
+    async fn two_players(&self) -> [(String, String); 2] {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for c in self.db.list_characters().await.unwrap() {
+            if c.player_id != NIL_ID && c.accepted && !out.iter().any(|(p, _)| *p == c.player_id) {
+                out.push((c.player_id, c.id));
+            }
+        }
+        out.truncate(2);
+        out.try_into().expect("two players with characters")
+    }
+
+    async fn player(&self, gm: &Browser, player_id: &str, username: &str) -> Browser {
+        let url = self.ok(gm, "POST", "/api/gm/invites", json!({"player_id": player_id})).await;
+        self.accept(url["url"].as_str().unwrap(), username).await
+    }
+}
+
+fn token(url: &str) -> String {
+    let (site, token) = url.split_once("/invite#").unwrap();
+    assert_eq!(site, SITE);
+    token.to_string()
+}
+
+fn change(text: &Value, change: impl FnOnce(&mut Value)) -> String {
+    let mut doc: Value = serde_json::from_str(text.as_str().unwrap()).unwrap();
+    change(&mut doc["character"]);
+    doc.to_string()
+}
+
+#[tokio::test]
+#[ignore]
+async fn every_route_refuses_whoever_it_should() {
+    let s = Site::new("routes", None).await;
+    let gm = s.first_gm().await;
+    let [(a, his), (b, _)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let other = s.player(&gm, &b, "other").await;
+    let nobody = Browser::default();
+    let doc = s.ok(&owner, "GET", &format!("/api/characters/{his}"), Value::Null).await;
+    let save = json!({"text": doc["text"], "base_rev": doc["rev"]});
+    let new = json!({"id": NIL_ID, "party_id": NIL_ID, "text": ""});
+    let account = json!({"gm": true, "disabled": false, "player_id": null, "parties": []});
+    let c = format!("/api/characters/{his}");
+    // method, path, body, then what nobody, another player, the owner and a GM get
+    let table: Vec<(&str, String, Value, [u16; 4])> = vec![
+        ("GET", "/api/me".into(), Value::Null, [200; 4]),
+        ("GET", "/api/characters".into(), Value::Null, [401, 200, 200, 200]),
+        ("GET", "/api/parties".into(), Value::Null, [401, 200, 200, 200]),
+        ("GET", "/api/app".into(), Value::Null, [401, 200, 200, 200]),
+        ("GET", "/api/game-data".into(), Value::Null, [401, 200, 200, 200]),
+        ("GET", c.clone(), Value::Null, [401, 404, 200, 200]),
+        ("PUT", c.clone(), save, [401, 404, 200, 200]),
+        ("GET", format!("{c}/revisions"), Value::Null, [401, 404, 200, 200]),
+        ("POST", format!("{c}/revisions/999999/restore"), Value::Null, [401, 404, 404, 404]),
+        ("POST", "/api/characters".into(), new, [401, 400, 400, 400]),
+        ("GET", "/api/gm/accounts".into(), Value::Null, [401, 403, 403, 200]),
+        ("PUT", "/api/gm/accounts/none".into(), account, [401, 403, 403, 404]),
+        ("DELETE", "/api/gm/accounts/none".into(), Value::Null, [401, 403, 403, 404]),
+        ("POST", "/api/gm/accounts/none/reset".into(), Value::Null, [401, 403, 403, 404]),
+        ("POST", "/api/gm/invites".into(), json!({"gm": true}), [401, 403, 403, 200]),
+        ("DELETE", "/api/gm/invites/none".into(), Value::Null, [401, 403, 403, 200]),
+        ("POST", "/api/gm/keys".into(), json!({"name": "pc"}), [401, 403, 403, 200]),
+        ("DELETE", "/api/gm/keys/none".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", "/api/gm/deleted".into(), Value::Null, [401, 403, 403, 200]),
+        ("POST", "/api/gm/deleted/none/restore".into(), Value::Null, [401, 403, 403, 404]),
+        ("DELETE", "/api/account/sessions".into(), Value::Null, [401, 200, 200, 200]),
+        ("DELETE", "/api/account/google".into(), Value::Null, [401, 200, 200, 200]),
+        ("POST", "/api/account/password".into(), json!({"new": "x"}), [401, 403, 403, 403]),
+        ("GET", "/api/unknown".into(), Value::Null, [404; 4]),
+        // last: the owner may
+        ("DELETE", c.clone(), Value::Null, [401, 404, 200, 404]),
+        ("POST", "/api/logout".into(), Value::Null, [401, 200, 200, 200]),
+    ];
+    for (method, path, body, want) in &table {
+        for (name, who, want) in [("nobody", &nobody, want[0]), ("other", &other, want[1]), ("owner", &owner, want[2]), ("gm", &gm, want[3])] {
+            let (status, value) = s.ask(who, method, path, body.clone()).await;
+            assert_eq!(status.as_u16(), want, "{method} {path} as {name}: {value}");
+            assert!(status != 401 || value["error"] == "sign in first");
+        }
+        // and nothing that changes something goes without the site's Origin
+        if *method != "GET" {
+            for origin in [None, Some("https://evil.example"), Some("null"), Some("https://fallout.test.evil.example")] {
+                let mut request = Request::builder().method(*method).uri(path.as_str());
+                if let Some(o) = origin {
+                    request = request.header(header::ORIGIN, o);
+                }
+                assert_eq!(s.send(&gm, request, Some(body.clone())).await.0, 403, "{method} {path} from {origin:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_page_of_someone_else_gets_nothing() {
+    let s = Site::new("someone_else", None).await;
+    let gm = s.first_gm().await;
+    let me = s.ok(&gm, "GET", "/api/me", Value::Null).await["user"]["id"].as_str().unwrap().to_string();
+    for (id, want) in [(me.as_str(), 200), ("another", 401)] {
+        for path in ["/api/app", "/api/characters/none", "/api/game-data"] {
+            let request = Request::builder().uri(path).header("x-account", id);
+            let want = if want == 200 && path.ends_with("none") { 404 } else { want };
+            assert_eq!(s.send(&gm, request, None).await.0, want, "{path} {id}");
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_player_sees_only_their_own() {
+    let s = Site::new("own", None).await;
+    let gm = s.first_gm().await;
+    let [(a, _), _] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let all = s.db.list_characters().await.unwrap();
+    let mine = s.ok(&owner, "GET", "/api/characters", Value::Null).await;
+    let mine = mine.as_array().unwrap();
+    assert_eq!(mine.len(), all.iter().filter(|c| c.player_id == a).count());
+    assert!(mine.iter().all(|c| c["player"]["id"] == a.as_str()));
+    assert_eq!(s.ok(&gm, "GET", "/api/characters", Value::Null).await.as_array().unwrap().len(), all.len());
+    // a player without a player: nothing, not everyone's "no player"
+    let me = s.ok(&owner, "GET", "/api/me", Value::Null).await;
+    let id = me["user"]["id"].as_str().unwrap();
+    s.ok(&gm, "PUT", &format!("/api/gm/accounts/{id}"), json!({"gm": false, "disabled": false, "player_id": null, "parties": []})).await;
+    assert_eq!(s.ok(&owner, "GET", "/api/characters", Value::Null).await, json!([]));
+    let nil = json!({"gm": false, "disabled": false, "player_id": NIL_ID, "parties": []});
+    assert_eq!(s.ask(&gm, "PUT", &format!("/api/gm/accounts/{id}"), nil).await.0, 400);
+}
+
+#[tokio::test]
+#[ignore]
+async fn links_work_once_and_not_for_long() {
+    let s = Site::new("links", None).await;
+    let first = accounts::first_gm_link(&s.app).await.unwrap().unwrap();
+    // restarted before it was used: only the newer one works
+    let link = accounts::first_gm_link(&s.app).await.unwrap().unwrap();
+    let anyone = Browser::default();
+    assert_eq!(s.ask(&anyone, "POST", "/api/invite", json!({"token": token(&first)})).await.0, 404);
+    let gm = s.accept(&link, "overseer").await;
+    assert!(accounts::first_gm_link(&s.app).await.unwrap().is_none());
+    assert_eq!(s.ask(&anyone, "POST", "/api/invite/accept", json!({"token": token(&link), "username": "two", "password": PASSWORD})).await.0, 404);
+
+    let [(a, _), (b, _)] = s.two_players().await;
+    let url = s.ok(&gm, "POST", "/api/gm/invites", json!({"player_id": a})).await;
+    let t = token(url["url"].as_str().unwrap());
+    // a problem with the form doesn't use it up
+    for (username, password) in [("x", PASSWORD), ("own er", PASSWORD), ("owner", "short"), ("OVERSEER", PASSWORD)] {
+        let (status, _) = s.ask(&anyone, "POST", "/api/invite/accept", json!({"token": t, "username": username, "password": password})).await;
+        assert!(status == 400 || status == 409, "{username}: {status}");
+    }
+    let accept = |name: &str| json!({"token": t, "username": name, "password": PASSWORD});
+    // two at once: one gets it
+    let (x, y) = (Browser::default(), Browser::default());
+    let (x, y) = tokio::join!(s.ask(&x, "POST", "/api/invite/accept", accept("one")), s.ask(&y, "POST", "/api/invite/accept", accept("two")));
+    let mut both = [x.0.as_u16(), y.0.as_u16()];
+    both.sort();
+    assert_eq!(both, [200, 404]);
+    assert_eq!(s.ask(&gm, "POST", "/api/gm/invites", json!({"player_id": a})).await.0, 409);
+
+    let url = s.ok(&gm, "POST", "/api/gm/invites", json!({"player_id": b})).await;
+    sqlx::query("UPDATE invites SET expires = 1").execute(&s.app.accounts).await.unwrap();
+    assert_eq!(s.ask(&anyone, "POST", "/api/invite", json!({"token": token(url["url"].as_str().unwrap())})).await.0, 404);
+    // what's kept can't be used as a link
+    let kept: Vec<String> = sqlx::query_scalar("SELECT token_hash FROM invites").fetch_all(&s.app.accounts).await.unwrap();
+    assert!(kept.iter().all(|k| !url["url"].as_str().unwrap().contains(k)));
+}
+
+#[tokio::test]
+#[ignore]
+async fn passwords_sessions_and_guessing() {
+    let s = Site::new("passwords", None).await;
+    let gm = s.first_gm().await;
+    let [(a, _), _] = s.two_players().await;
+    let phone = s.player(&gm, &a, "Owner").await;
+    let login = |username: &str, password: &str| json!({"username": username, "password": password});
+    let from = |ip: &str| Request::builder().method("POST").uri("/api/login").header(header::ORIGIN, SITE).header("x-test-ip", ip);
+    let pc = Browser::default();
+    s.ok(&pc, "POST", "/api/login", login("owner", PASSWORD)).await;
+
+    // a changed password signs the other devices out
+    assert_eq!(s.ask(&pc, "POST", "/api/account/password", json!({"current": "wrong", "new": "patrolling the mojave"})).await.0, 403);
+    s.ok(&pc, "POST", "/api/account/password", json!({"current": PASSWORD, "new": "patrolling the mojave"})).await;
+    assert_eq!(s.ask(&phone, "GET", "/api/characters", Value::Null).await.0, 401);
+    assert_eq!(s.ask(&pc, "GET", "/api/characters", Value::Null).await.0, 200);
+
+    // the GM's reset link does too
+    let id = s.ok(&pc, "GET", "/api/me", Value::Null).await["user"]["id"].as_str().unwrap().to_string();
+    let url = s.ok(&gm, "POST", &format!("/api/gm/accounts/{id}/reset"), Value::Null).await;
+    s.accept(url["url"].as_str().unwrap(), "").await;
+    assert_eq!(s.ask(&pc, "GET", "/api/characters", Value::Null).await.0, 401);
+
+    // signed out means the cookie is no good to anyone who kept it
+    s.ok(&pc, "POST", "/api/login", login("owner", PASSWORD)).await;
+    let copy = Browser(Arc::new(Mutex::new(pc.0.lock().unwrap().clone())));
+    s.ok(&pc, "POST", "/api/logout", Value::Null).await;
+    assert_eq!(s.ask(&copy, "GET", "/api/characters", Value::Null).await.0, 401);
+
+    // wrong tries run out, for that address
+    let thief = Browser::default();
+    for _ in 0..6 {
+        assert_eq!(s.send(&thief, from("203.0.113.9"), Some(login("owner", "a wrong password"))).await.0, 401);
+    }
+    assert_eq!(s.send(&thief, from("203.0.113.9"), Some(login("owner", PASSWORD))).await.0, 429);
+    assert_eq!(s.send(&pc, from("203.0.113.10"), Some(login("owner", PASSWORD))).await.0, 200);
+    // the same answer for a name that doesn't exist
+    let (status, answer, _) = s.send(&thief, from("203.0.113.11"), Some(login("nobody", "a wrong password"))).await;
+    assert_eq!((status.as_u16(), answer["error"].as_str().unwrap()), (401, "wrong username or password"));
+
+    // disabled: out at once, and not back in
+    s.ok(&gm, "PUT", &format!("/api/gm/accounts/{id}"), json!({"gm": false, "disabled": true, "player_id": a, "parties": []})).await;
+    assert_eq!(s.ask(&pc, "GET", "/api/characters", Value::Null).await.0, 401);
+    assert_eq!(s.ask(&pc, "POST", "/api/login", login("owner", PASSWORD)).await.0, 401);
+    // the last GM stays one
+    let me = s.ok(&gm, "GET", "/api/me", Value::Null).await["user"]["id"].as_str().unwrap().to_string();
+    assert_eq!(s.ask(&gm, "PUT", &format!("/api/gm/accounts/{me}"), json!({"gm": false, "disabled": false, "player_id": null, "parties": []})).await.0, 400);
+    assert_eq!(s.ask(&gm, "DELETE", &format!("/api/gm/accounts/{me}"), Value::Null).await.0, 400);
+    s.ok(&gm, "GET", "/api/gm/accounts", Value::Null).await;
+
+    // an old session ends by itself
+    sqlx::query("UPDATE sessions SET last_seen = last_seen - 31 * 86400").execute(&s.app.accounts).await.unwrap();
+    assert_eq!(s.ask(&gm, "GET", "/api/characters", Value::Null).await.0, 401);
+}
+
+#[tokio::test]
+#[ignore]
+async fn saving_merging_and_going_back() {
+    let s = Site::new("saving", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), (_, others)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let path = format!("/api/characters/{id}");
+    let start = s.ok(&owner, "GET", &path, Value::Null).await;
+    let caps = |text: &Value| serde_json::from_str::<Value>(text.as_str().unwrap()).unwrap()["character"]["caps"].clone();
+
+    // nothing changed: the same revision, no new version
+    let same = s.ok(&owner, "PUT", &path, json!({"text": start["text"], "base_rev": start["rev"]})).await;
+    assert_eq!((&same["rev"], &same["text"]), (&start["rev"], &Value::Null));
+
+    // the GM gives caps while the player writes a note
+    let text = change(&start["text"], |c| c["caps"] = json!(1234));
+    let by_gm = s.ok(&gm, "PUT", &path, json!({"text": text, "base_rev": start["rev"]})).await;
+    let text = change(&start["text"], |c| c["notes"] = json!("owes Moe"));
+    let merged = s.ok(&owner, "PUT", &path, json!({"text": text, "base_rev": start["rev"]})).await;
+    assert_eq!(caps(&merged["text"]), 1234);
+    assert_eq!(merged["kept_theirs"], json!([]));
+    let now = s.ok(&gm, "GET", &path, Value::Null).await;
+    assert_eq!(now["rev"], merged["rev"]);
+    assert_ne!(now["rev"], by_gm["rev"]);
+    assert!(now["text"].as_str().unwrap().contains("owes Moe"));
+
+    // both change the caps: the GM's
+    let text = change(&start["text"], |c| c["caps"] = json!(5));
+    let lost = s.ok(&owner, "PUT", &path, json!({"text": text, "base_rev": start["rev"]})).await;
+    assert_eq!((caps(&lost["text"]), &lost["kept_theirs"]), (json!(1234), &json!(["caps"])));
+
+    // from a version nobody knows
+    let odd = json!({"text": start["text"], "base_rev": "something"});
+    assert_eq!(s.ask(&owner, "PUT", &path, odd).await.0, 409);
+
+    // back to the start: as a new version
+    let versions = s.ok(&owner, "GET", &format!("{path}/revisions"), Value::Null).await;
+    let versions = versions.as_array().unwrap();
+    assert!(versions.len() >= 3);
+    assert!(versions.iter().any(|v| v["author"] == "overseer") && versions.iter().any(|v| v["author"] == "owner"));
+    let first = versions.last().unwrap()["id"].as_i64().unwrap();
+    let back = s.ok(&owner, "POST", &format!("{path}/revisions/{first}/restore"), Value::Null).await;
+    assert_eq!(back["rev"], start["rev"]);
+    // another character's version isn't this one's
+    s.ok(&gm, "GET", &format!("/api/characters/{others}"), Value::Null).await;
+    let text = s.ok(&gm, "GET", &format!("/api/characters/{others}"), Value::Null).await;
+    s.ok(&gm, "PUT", &format!("/api/characters/{others}"), json!({"text": text["text"], "base_rev": text["rev"]})).await;
+    let foreign: i64 = sqlx::query_scalar("SELECT id FROM character_revisions WHERE character_id = ?1").bind(&others).fetch_one(&s.app.accounts).await.unwrap();
+    assert_eq!(s.ask(&owner, "POST", &format!("{path}/revisions/{foreign}/restore"), Value::Null).await.0, 404);
+
+    // what this game doesn't have, and what isn't a character
+    let now = s.ok(&owner, "GET", &path, Value::Null).await;
+    let text = change(&now["text"], |c| c["gear"] = json!([[987654, 1]]));
+    let (status, said) = s.ask(&owner, "PUT", &path, json!({"text": text, "base_rev": now["rev"]})).await;
+    assert_eq!(status, 400, "{said}");
+    assert_eq!(s.ask(&owner, "PUT", &path, json!({"text": "{}", "base_rev": now["rev"]})).await.0, 400);
+    assert_eq!(s.ok(&owner, "GET", &path, Value::Null).await["rev"], now["rev"]);
+    let big = "x".repeat(2 * 1024 * 1024);
+    assert_eq!(s.ask(&owner, "PUT", &path, json!({"text": big, "base_rev": ""})).await.0, 413);
+}
+
+#[tokio::test]
+#[ignore]
+async fn making_deleting_and_bringing_back() {
+    let s = Site::new("making", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), (_, others)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let text = s.ok(&owner, "GET", &format!("/api/characters/{id}"), Value::Null).await["text"].clone();
+    let new = fallout_db::new_id();
+    let mine = s.ok(&owner, "GET", "/api/parties", Value::Null).await;
+    let foreign = s.db.load_parties().await.unwrap().into_iter().find(|p| !mine.as_array().unwrap().iter().any(|m| m["id"] == p.id.as_str()));
+    let make = |id: &str, party: &str| json!({"id": id, "party_id": party, "text": text});
+    if let Some(p) = foreign {
+        assert_eq!(s.ask(&owner, "POST", "/api/characters", make(&new, &p.id)).await.0, 400);
+        // until the GM lets them in
+        let me = s.ok(&owner, "GET", "/api/me", Value::Null).await["user"]["id"].as_str().unwrap().to_string();
+        s.ok(&gm, "PUT", &format!("/api/gm/accounts/{me}"), json!({"gm": false, "disabled": false, "player_id": a, "parties": [p.id]})).await;
+        assert!(s.ok(&owner, "GET", "/api/parties", Value::Null).await.to_string().contains(&p.id));
+    }
+    let made = s.ok(&owner, "POST", "/api/characters", make(&new, NIL_ID)).await;
+    // the answer got lost, so it's sent again
+    assert_eq!(s.ok(&owner, "POST", "/api/characters", make(&new, NIL_ID)).await["rev"], made["rev"]);
+    assert_eq!(s.db.load_character(&new).await.unwrap().player_id, a);
+    // not over someone else's
+    assert_eq!(s.ask(&owner, "POST", "/api/characters", make(&others, NIL_ID)).await.0, 409);
+
+    s.ok(&owner, "DELETE", &format!("/api/characters/{new}"), Value::Null).await;
+    assert_eq!(s.ask(&owner, "GET", &format!("/api/characters/{new}"), Value::Null).await.0, 404);
+    // a phone that still had it doesn't bring it back
+    assert_eq!(s.ask(&owner, "POST", "/api/characters", make(&new, NIL_ID)).await.0, 410);
+    assert_eq!(s.ok(&gm, "GET", "/api/gm/deleted", Value::Null).await[0]["id"], new.as_str());
+    s.ok(&gm, "POST", &format!("/api/gm/deleted/{new}/restore"), Value::Null).await;
+    assert_eq!(s.ok(&owner, "GET", &format!("/api/characters/{new}"), Value::Null).await["rev"], made["rev"]);
+}
+
+#[tokio::test]
+#[ignore]
+async fn backups_are_whole_and_don_t_pile_up() {
+    let s = Site::new("backups", None).await;
+    s.first_gm().await;
+    let dir = s.dir.join("backups");
+    std::fs::create_dir_all(&dir).unwrap();
+    for day in 1..=20 {
+        std::fs::write(dir.join(format!("game-2020-01-{day:02}.db")), "old").unwrap();
+    }
+    std::fs::write(dir.join("game-mine.db"), "kept by hand").unwrap();
+    store::back_up(&s.app).await.unwrap();
+    store::back_up(&s.app).await.unwrap();
+    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(names.iter().filter(|n| n.starts_with("game-2")).count(), 14);
+    assert!(names.contains(&"game-mine.db".to_string()));
+    let newest = names.iter().filter(|n| n.starts_with("game-2")).max().unwrap();
+    let copy = Db::open(dir.join(newest)).await.unwrap();
+    assert_eq!(copy.list_characters().await.unwrap().len(), s.db.list_characters().await.unwrap().len());
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_backup_comes_back_whole() {
+    let s = Site::new("restore", None).await;
+    s.first_gm().await;
+    store::back_up(&s.app).await.unwrap();
+    let c = s.db.list_characters().await.unwrap().remove(0).id;
+    let before = s.db.load_character(&c).await.unwrap().caps;
+    s.db.set_caps(&c, before + 100).await.unwrap();
+    let today: String = sqlx::query_scalar("SELECT date('now')").fetch_one(&s.app.accounts).await.unwrap();
+    assert!(store::restore(&s.dir, "../../etc").await.unwrap_err().contains(&today));
+    // not under a running server
+    assert!(store::restore(&s.dir, &today).await.unwrap_err().contains("still running"));
+    assert_eq!(s.db.load_character(&c).await.unwrap().caps, before + 100);
+    s.app.accounts.close().await;
+    s.db.close().await;
+    store::restore(&s.dir, &today).await.unwrap();
+    let db = store::open_game(&s.dir).await.unwrap().unwrap();
+    assert_eq!(db.load_character(&c).await.unwrap().caps, before);
+    let accounts = store::open_accounts(&s.dir).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users").fetch_one(&accounts).await.unwrap(), 1);
+    let replaced = Db::open(s.dir.join("game.db.replaced")).await.unwrap();
+    assert_eq!(replaced.load_character(&c).await.unwrap().caps, before + 100);
+}
+
+// ------------------------------------------------------------------- Google
+
+/// Stands in for Google: answers with whatever claims it's given, and
+/// remembers what it was asked.
+async fn fake_google() -> (Google, Arc<Mutex<Value>>, Arc<Mutex<String>>) {
+    let claims = Arc::new(Mutex::new(Value::Null));
+    let asked = Arc::new(Mutex::new(String::new()));
+    let (c, a) = (claims.clone(), asked.clone());
+    let answer = move |body: String| {
+        *a.lock().unwrap() = body;
+        let token = format!("e30.{}.sig", URL_SAFE_NO_PAD.encode(c.lock().unwrap().to_string()));
+        async move { axum::Json(json!({ "id_token": token })) }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, Router::new().route("/token", axum::routing::post(answer))).await });
+    let google = Google {
+        client_id: "client".into(),
+        client_secret: "secret".into(),
+        auth_url: "https://accounts.google.test/auth".into(),
+        token_url: format!("http://{address}/token"),
+    };
+    (google, claims, asked)
+}
+
+#[tokio::test]
+#[ignore]
+async fn google_signs_in_only_whom_it_should() {
+    let (google, claims, asked) = fake_google().await;
+    let s = Site::new("google", Some(google)).await;
+    let gm = s.first_gm().await;
+    let [(a, _), (b, _)] = s.two_players().await;
+
+    // goes to Google and comes back as `sub`; where that leads
+    let trip = |who: Browser, body: Value, sub: &'static str, meddle: fn(&mut String, &mut Value)| {
+        let (s, claims) = (&s, &claims);
+        async move {
+            let url: url::Url = s.ok(&who, "POST", "/api/google/start", body).await["url"].as_str().unwrap().parse().unwrap();
+            let get = |k: &str| url.query_pairs().find(|(n, _)| n == k).unwrap().1.into_owned();
+            assert_eq!((get("redirect_uri").as_str(), get("code_challenge_method").as_str()), ("https://fallout.test/auth/google/callback", "S256"));
+            let mut state = get("state");
+            let mut said = json!({"iss": "https://accounts.google.com", "aud": "client", "exp": store::now() + 60, "nonce": get("nonce"), "sub": sub, "email": "someone@example.org"});
+            meddle(&mut state, &mut said);
+            *claims.lock().unwrap() = said;
+            let back = Request::builder().uri(format!("/auth/google/callback?state={state}&code=abc"));
+            let (status, _, headers) = s.send(&who, back, None).await;
+            assert_eq!(status, 303);
+            (headers[header::LOCATION].to_str().unwrap().to_string(), state, get("code_challenge"))
+        }
+    };
+    let fine: fn(&mut String, &mut Value) = |_, _| {};
+
+    // an account nobody invited, though its address is known
+    let stranger = Browser::default();
+    assert_eq!(trip(stranger.clone(), json!({}), "1", fine).await.0, "/signin?problem=unknown");
+    assert_eq!(s.ask(&stranger, "GET", "/api/characters", Value::Null).await.0, 401);
+
+    // accepting an invite with it, then signing in with it elsewhere
+    let url = s.ok(&gm, "POST", "/api/gm/invites", json!({"player_id": a})).await;
+    let invite = json!({"invite": token(url["url"].as_str().unwrap())});
+    let phone = Browser::default();
+    let (to, state, challenge) = trip(phone.clone(), invite, "1", fine).await;
+    assert_eq!(to, "/");
+    assert_eq!(s.ok(&phone, "GET", "/api/me", Value::Null).await["user"]["player_id"], a.as_str());
+    let form = asked.lock().unwrap().clone();
+    let verifier = form.split('&').find_map(|p| p.strip_prefix("code_verifier=")).unwrap().to_string();
+    assert_eq!(fallout_server::secrets::hash(&verifier), challenge);
+    let pc = Browser::default();
+    assert_eq!(trip(pc.clone(), json!({}), "1", fine).await.0, "/");
+    assert_eq!(s.ask(&pc, "GET", "/api/characters", Value::Null).await.0, 200);
+
+    // the same answer a second time, and in another browser
+    let again = Request::builder().uri(format!("/auth/google/callback?state={state}&code=abc"));
+    assert_eq!(s.send(&phone, again, None).await.2[header::LOCATION], "/signin?problem=google");
+    let url: url::Url = s.ok(&phone, "POST", "/api/google/start", json!({})).await["url"].as_str().unwrap().parse().unwrap();
+    let state = url.query_pairs().find(|(n, _)| n == "state").unwrap().1.into_owned();
+    let elsewhere = Browser::default();
+    let back = Request::builder().uri(format!("/auth/google/callback?state={state}&code=abc"));
+    assert_eq!(s.send(&elsewhere, back, None).await.2[header::LOCATION], "/signin?problem=google");
+
+    let wrong: [fn(&mut String, &mut Value); 5] = [
+        |state, _| *state = "x".into(),
+        |_, c| c["nonce"] = json!("x"),
+        |_, c| c["aud"] = json!("another site"),
+        |_, c| c["iss"] = json!("https://evil.example"),
+        |_, c| c["exp"] = json!(1),
+    ];
+    for meddle in wrong {
+        let who = Browser::default();
+        assert_eq!(trip(who.clone(), json!({}), "1", meddle).await.0, "/signin?problem=google");
+        assert_eq!(s.ask(&who, "GET", "/api/characters", Value::Null).await.0, 401);
+    }
+
+    // it can't be used by two accounts; added to one, it signs in to that one
+    let other = s.player(&gm, &b, "other").await;
+    assert_eq!(trip(other.clone(), json!({"add": true}), "1", fine).await.0, "/signin?problem=taken");
+    assert_eq!(trip(other.clone(), json!({"add": true}), "2", fine).await.0, "/account");
+    let tablet = Browser::default();
+    assert_eq!(trip(tablet.clone(), json!({}), "2", fine).await.0, "/");
+    assert_eq!(s.ok(&tablet, "GET", "/api/me", Value::Null).await["user"]["player_id"], b.as_str());
+
+    // without a password, Google is the only way in, so it stays
+    assert_eq!(s.ask(&phone, "DELETE", "/api/account/google", Value::Null).await.0, 400);
+    s.ok(&phone, "POST", "/api/account/password", json!({"username": "owner", "new": PASSWORD})).await;
+    s.ok(&phone, "DELETE", "/api/account/google", Value::Null).await;
+    assert_eq!(trip(Browser::default(), json!({}), "1", fine).await.0, "/signin?problem=unknown");
+}

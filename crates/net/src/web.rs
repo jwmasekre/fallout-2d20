@@ -1,0 +1,155 @@
+//! What the web server and its clients (the browser app, the GM's desktop app)
+//! say to each other (8.0.0). JSON over https.
+
+use serde::{Deserialize, Serialize};
+
+/// Who is signed in, and what the front page has to know before that.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Me {
+    pub user: Option<Account>,
+    /// Signing in with Google is set up.
+    pub google: bool,
+    /// The game data has arrived from the GM's app.
+    pub ready: bool,
+    pub version: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Account {
+    pub id: String,
+    /// Their username, or their Google address without one.
+    pub name: String,
+    pub username: Option<String>,
+    pub google: Option<String>,
+    pub password: bool,
+    pub gm: bool,
+    pub player_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterLine {
+    pub id: String,
+    pub name: String,
+    pub origin: String,
+    pub level: u32,
+    pub ready: bool,
+    pub player: Named,
+    pub party: Named,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterDoc {
+    pub id: String,
+    pub player_id: String,
+    pub party_id: String,
+    /// The character file format (`fallout_db::sync_text`).
+    pub text: String,
+    pub rev: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Save {
+    pub text: String,
+    /// The revision these changes were made on.
+    pub base_rev: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewCharacter {
+    pub id: String,
+    pub party_id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    pub rev: String,
+    /// The character as it is now, when that isn't what was sent.
+    pub text: Option<String>,
+    /// What was changed on both sides, where the other's was kept.
+    pub kept_theirs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+    pub error: String,
+}
+
+/// All that the browser app shows, besides the game data.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AppState {
+    /// Of all this: ask with it, and the answer is `null` until something
+    /// changed.
+    pub rev: String,
+    pub account: Account,
+    /// Whoever the characters belong to, and the person's own player.
+    pub players: Vec<Named>,
+    pub parties: Vec<PartyInfo>,
+    pub characters: Vec<CharacterDoc>,
+}
+
+// ---------------------------------------------- the GM's desktop app (a key)
+
+/// What the server has.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ServerInfo {
+    /// The app version it was built from.
+    pub version: String,
+    /// `Db::version` of its game database; both sides need the same. Without
+    /// one yet, the version it would make.
+    pub db_version: i64,
+    /// `Db::game_data_rev`, once it has a game.
+    pub game_rev: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartyInfo {
+    pub id: String,
+    pub name: String,
+    pub sourcebooks: Vec<i64>,
+    pub specific_junk: bool,
+    pub parched: bool,
+}
+
+/// The GM's players, and the parties they put online. Replaces what the server
+/// had, except where characters or accounts still use it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Owners {
+    pub players: Vec<Named>,
+    pub parties: Vec<PartyInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncLine {
+    pub id: String,
+    pub name: String,
+    pub player_id: String,
+    pub party_id: String,
+    pub rev: String,
+    /// The GM's app has had it before.
+    pub seen: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SyncList {
+    pub characters: Vec<SyncLine>,
+    /// Deleted on the web: (id, by whom).
+    pub deleted: Vec<(String, String)>,
+}
+
+/// A character from the GM's app: new to the server, or moved to another
+/// player or party.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Placed {
+    pub player_id: String,
+    pub party_id: String,
+    /// Only for a new one.
+    pub text: Option<String>,
+}

@@ -6,7 +6,7 @@
 //! default "no player" and "no party" until moved.
 
 use fallout_core::{
-    Attribute, CarriedMod, CharacterRecord, OwnedApparel, OwnedModule, Skill, SkillSet, SkilledChoice, Special,
+    Attribute, CarriedMod, CharacterRecord, NewEffect, OwnedApparel, OwnedModule, Skill, SkillSet, SkilledChoice, Special,
     TagSource, WeaponItem, INJURY_SLOTS,
 };
 use serde_json::{json, Map, Value};
@@ -57,7 +57,7 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             SkilledChoice::Two(a, b) => json!([a.id(), b.id()]),
         })
         .collect();
-    let doc = json!({
+    let mut doc = json!({
         "format": FORMAT_NAME,
         "format_version": FORMAT_VERSION,
         "app_version": env!("CARGO_PKG_VERSION"),
@@ -105,6 +105,12 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "dehydration": r.needs.symptoms,
         }
     });
+    if let Some(effects) = &r.effects {
+        doc["character"]["effects"] = effects
+            .iter()
+            .map(|e| json!({"consumable": e.consumable_id, "name": e.name, "effects": e.effects, "duration": e.duration}))
+            .collect();
+    }
     serde_json::to_string_pretty(&doc).unwrap_or_default()
 }
 
@@ -303,6 +309,21 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     // found recipes arrived in 3.5.0
     r.recipes = if c.get("recipes").is_some() { ints(c, "recipes")? } else { Vec::new() };
 
+    // active effects arrived in 8.0.0; older files don't say
+    if c.get("effects").is_some() {
+        let mut effects = Vec::new();
+        for e in list(c, "effects")? {
+            let text = |key: &str| e.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+            effects.push(NewEffect {
+                consumable_id: e.get("consumable").and_then(Value::as_i64).unwrap_or(0),
+                name: text("name"),
+                effects: list(e, "effects")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+                duration: text("duration"),
+            });
+        }
+        r.effects = Some(effects);
+    }
+
     r.caps = int(field(c, "caps")?, "caps")?;
     r.misc = list(c, "misc")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
     r.junk = fixed::<3>(c, "junk")?;
@@ -381,6 +402,7 @@ mod tests {
         r.consumables = vec![(4, 3)];
         r.gear = vec![(8, 1)];
         r.ammo = vec![(2, 12)];
+        r.effects = Some(vec![NewEffect { consumable_id: 9, name: "Buffout".into(), effects: vec!["+2 HP".into()], duration: "S".into() }]);
         r.caps = 77;
         r.misc = vec!["a note".into()];
         r.junk = [1, 2, 3];
@@ -418,6 +440,13 @@ mod tests {
         let back = import_character(&doc.to_string()).unwrap();
         assert!(back.weapon_mods.is_empty() && back.apparel_mods.is_empty());
         assert_eq!(back.weapons.len(), 1);
+    }
+
+    #[test]
+    fn files_from_before_effects_say_nothing_about_them() {
+        let mut doc: Value = serde_json::from_str(&export_character(&sample(), "", "")).unwrap();
+        doc["character"].as_object_mut().unwrap().remove("effects");
+        assert_eq!(import_character(&doc.to_string()).unwrap().effects, None);
     }
 
     #[test]

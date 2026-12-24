@@ -255,7 +255,7 @@ pub struct Creation {
     /// The party's action points, and when they were read: the GM (here or
     /// hosting) changes them while the sheet is open.
     party_ap: Option<i64>,
-    party_ap_read: Option<std::time::Instant>,
+    party_ap_read: Option<web_time::Instant>,
     /// The frame window, for this power armor frame (apparel index).
     frame_window: Option<usize>,
     /// The sheet's scroll last frame: (at the bottom, content height).
@@ -381,6 +381,16 @@ impl Creation {
             npc: None,
             show_npc: false,
         })
+    }
+
+    /// Whose the new character is. It starts in a party of theirs: without one
+    /// there are no sourcebooks to choose from.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn set_player(&mut self, id: &str) {
+        self.player_id = id.to_string();
+        if let Some(p) = self.parties.iter().find(|p| p.id != NIL_ID) {
+            self.party_id = p.id.clone();
+        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> Exit {
@@ -775,37 +785,10 @@ impl Creation {
                 });
                 ui.add_space(px(ui, 8.0));
 
-                // ---- player
-                ui.label(egui::RichText::new("player").strong());
-                let player_text = self
-                    .players
-                    .iter()
-                    .find(|p| p.id == self.player_id)
-                    .map(|p| p.username.clone())
-                    .unwrap_or_else(|| "no player".to_string());
-                egui::ComboBox::from_id_salt("player_combo")
-                    .selected_text(player_text)
-                    .width(px(ui, 280.0))
-                    .show_ui(ui, |ui| {
-                        for p in &self.players {
-                            ui.selectable_value(&mut self.player_id, p.id.clone(), p.username.as_str());
-                        }
-                    });
-                ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut self.new_player);
-                    if ui.button("create player").clicked() && !self.new_player.trim().is_empty() {
-                        match runtime.block_on(db.create_player(&self.new_player)) {
-                            Ok(id) => {
-                                self.player_id = id;
-                                self.new_player.clear();
-                                self.reload_people(runtime, db);
-                            }
-                            Err(e) => self.error = Some(e.to_string()),
-                        }
-                    }
-                });
-
-                ui.add_space(px(ui, 14.0));
+                // (on the web it's whoever signed in)
+                if !crate::platform::web() {
+                    self.setup_player_ui(ui, runtime, db);
+                }
 
                 // ---- party
                 ui.label(egui::RichText::new("party").strong());
@@ -824,40 +807,79 @@ impl Creation {
                 let books = self.party_books();
                 ui.label(format!("sourcebooks available: {}", self.book_names(&books)));
 
-                ui.add_space(px(ui, 8.0));
-                ui.label("or create a new party:");
-                ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut self.new_party);
-                });
-                for book in &self.catalog.sourcebooks {
-                    let mut on = self.new_party_books.contains(&book.id);
-                    if ui.checkbox(&mut on, book.name.as_str()).changed() {
-                        if on {
-                            self.new_party_books.push(book.id);
-                        } else {
-                            self.new_party_books.retain(|b| *b != book.id);
-                        }
-                    }
+                if !crate::platform::web() {
+                    self.setup_new_party_ui(ui, runtime, db);
                 }
-                let can_create = !self.new_party.trim().is_empty() && !self.new_party_books.is_empty();
-                if ui
-                    .add_enabled(can_create, egui::Button::new("create party"))
-                    .clicked()
-                {
-                    match runtime.block_on(db.create_party(&self.new_party, &self.new_party_books)) {
-                        Ok(id) => {
-                            self.party_id = id;
-                            self.new_party.clear();
-                            self.reload_people(runtime, db);
-                        }
-                        Err(e) => self.error = Some(e.to_string()),
-                    }
-                }
-
                 ui.add_space(px(ui, 10.0));
                 self.show_error(ui);
             });
         });
+    }
+
+    fn setup_player_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        // ---- player
+        ui.label(egui::RichText::new("player").strong());
+        let player_text = self
+            .players
+            .iter()
+            .find(|p| p.id == self.player_id)
+            .map(|p| p.username.clone())
+            .unwrap_or_else(|| "no player".to_string());
+        egui::ComboBox::from_id_salt("player_combo")
+            .selected_text(player_text)
+            .width(px(ui, 280.0))
+            .show_ui(ui, |ui| {
+                for p in &self.players {
+                    ui.selectable_value(&mut self.player_id, p.id.clone(), p.username.as_str());
+                }
+            });
+        ui.horizontal(|ui| {
+            ui.text_edit_singleline(&mut self.new_player);
+            if ui.button("create player").clicked() && !self.new_player.trim().is_empty() {
+                match runtime.block_on(db.create_player(&self.new_player)) {
+                    Ok(id) => {
+                        self.player_id = id;
+                        self.new_player.clear();
+                        self.reload_people(runtime, db);
+                    }
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
+        });
+
+        ui.add_space(px(ui, 14.0));
+    }
+
+    fn setup_new_party_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        ui.add_space(px(ui, 8.0));
+        ui.label("or create a new party:");
+        ui.horizontal(|ui| {
+            ui.text_edit_singleline(&mut self.new_party);
+        });
+        for book in &self.catalog.sourcebooks {
+            let mut on = self.new_party_books.contains(&book.id);
+            if ui.checkbox(&mut on, book.name.as_str()).changed() {
+                if on {
+                    self.new_party_books.push(book.id);
+                } else {
+                    self.new_party_books.retain(|b| *b != book.id);
+                }
+            }
+        }
+        let can_create = !self.new_party.trim().is_empty() && !self.new_party_books.is_empty();
+        if ui
+            .add_enabled(can_create, egui::Button::new("create party"))
+            .clicked()
+        {
+            match runtime.block_on(db.create_party(&self.new_party, &self.new_party_books)) {
+                Ok(id) => {
+                    self.party_id = id;
+                    self.new_party.clear();
+                    self.reload_people(runtime, db);
+                }
+                Err(e) => self.error = Some(e.to_string()),
+            }
+        }
     }
 
     // -------------------------------------------------------------- pages
@@ -1864,8 +1886,10 @@ impl Creation {
             }
         }
         if self.party_ap_read.is_none_or(|t| t.elapsed().as_secs_f32() > 1.0) {
-            self.party_ap_read = Some(std::time::Instant::now());
+            self.party_ap_read = Some(web_time::Instant::now());
             let party = self.sheet.as_ref().map(|r| r.party_id.clone()).filter(|p| p != NIL_ID);
+            // (a browser doesn't hear about them yet)
+            let party = party.filter(|_| !crate::platform::web());
             self.party_ap = party.and_then(|p| runtime.block_on(db.load_party_ap(&p)).ok()).map(|(ap, _)| ap);
         }
         // active effects (and the consumable details) for this character
@@ -2076,7 +2100,7 @@ impl Creation {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ui.ctx(), |ui| {
-                    if crate::platform::phone() {
+                    if crate::platform::player_only() {
                         ui.label("save the character as a JSON file.");
                         if let Some(message) = crate::files::handed_over() {
                             dialog.message = Some(message);
@@ -2094,13 +2118,11 @@ impl Creation {
                         ui.label(message.as_str());
                     }
                     ui.horizontal(|ui| {
-                        if crate::platform::phone() {
-                            if ui.button("choose where...").clicked() {
+                        if crate::platform::player_only() {
+                            if ui.button(if crate::platform::web() { "download" } else { "choose where..." }).clicked() {
                                 let name = std::path::Path::new(&dialog.path).file_name().unwrap_or("character.json".as_ref());
-                                let path = crate::files::outgoing(&name.to_string_lossy());
-                                match std::fs::write(&path, export_character(record, player, party)) {
-                                    Ok(()) => crate::files::hand_over(&path, "application/json"),
-                                    Err(e) => dialog.message = Some(format!("could not save: {e}")),
+                                if let Err(e) = crate::files::give(&name.to_string_lossy(), &export_character(record, player, party)) {
+                                    dialog.message = Some(e);
                                 }
                             }
                         } else if ui.button("save").clicked() {
@@ -3282,6 +3304,6 @@ fn health_box(
     });
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 #[path = "tui/page_creation.rs"]
 pub(crate) mod tui;

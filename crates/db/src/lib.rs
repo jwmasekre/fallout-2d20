@@ -10,6 +10,10 @@
 // the character export is one large `json!` literal
 #![recursion_limit = "256"]
 
+// sqlx itself doesn't run in a browser
+#[cfg(target_arch = "wasm32")]
+extern crate fallout_sqlx_web as sqlx;
+
 mod campaigns;
 mod catalog;
 mod clinic;
@@ -21,6 +25,7 @@ mod extended_tests;
 mod owners;
 mod error;
 mod crafting;
+mod game_data;
 mod gifts;
 mod stores;
 mod house_rules;
@@ -59,6 +64,7 @@ pub use npcs::{damage_type_name, dr_cell, dr_text, LocationDr, NamedText, NpcAtt
 pub use effects::ActiveEffect;
 pub use error::DbError;
 pub use page_refs::PageRefs;
+pub use game_data::{KEPT, SENT};
 pub use gifts::Gift;
 pub use stores::{keeper_ref, quote, Deal, Store};
 pub use house_rules::{ExtraRule, HouseRule};
@@ -68,6 +74,8 @@ pub use clinic::Treatment;
 pub use encounters::{ties, group_of, turn_order, Combatant, Encounter, RangeMode, Ranges, Source, Zone};
 pub use records::{INJURY_COLUMNS, CharacterSummary, ModKind, StackKind, ModChange};
 pub use transfer::{export_character, import_character, FORMAT_NAME};
+#[cfg(not(target_arch = "wasm32"))]
+pub use migrate::latest_version;
 pub use migrate::{backup, migrate, needs_migration};
 pub use repo::BackgroundItems;
 pub use sync::{fingerprint, fingerprint_text, record_from_sync, sync_text, RemoteLink};
@@ -112,6 +120,12 @@ impl Db {
     pub async fn copy_to(&self, path: impl AsRef<Path>) -> Result<(), DbError> {
         sqlx::query("VACUUM INTO ?1").bind(path.as_ref().to_string_lossy().into_owned()).execute(&self.pool).await?;
         Ok(())
+    }
+
+    /// A browser's database: the bytes of an up-to-date file, kept in memory.
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_bytes(bytes: &[u8]) -> Result<Db, DbError> {
+        Ok(Db { pool: SqlitePool::from_bytes(bytes)? })
     }
 
     pub fn pool(&self) -> &SqlitePool {

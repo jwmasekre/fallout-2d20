@@ -3,7 +3,8 @@
 A desktop character creator and manager for Modiphius' **Fallout: The
 Roleplaying Game** (2d20 system), with tools for the GM. Written in Rust with
 [egui](https://github.com/emilk/egui), for Windows and Linux, with the
-player's side also on Android phones.
+player's side also on Android phones and, from a server of your own, in a
+browser.
 
 > Unofficial fan project. Not affiliated with or endorsed by Modiphius
 > Entertainment or Bethesda. No rulebook content is included in this
@@ -154,6 +155,11 @@ level up in a terminal
 (`--tui`, or a hidden key in the GUI), in the theme's colors or the
 terminal's own.
 
+**In a browser** (8.0.0): run the web server at home, invite your players, and
+they open their characters on any phone or computer with a username and password
+or Google. Your desktop app keeps its own database and keeps the two the same.
+[docs/web.md](docs/web.md) has the steps.
+
 ## Building
 
 You need a stable [Rust toolchain](https://rustup.rs/).
@@ -240,7 +246,7 @@ Tests that need a real database are marked `#[ignore]`. Run them against a
 **copy** of the database:
 
 ```sh
-FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -p fallout_campaign -- --ignored
+FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -p fallout_campaign -p fallout_server -- --ignored
 ```
 
 ## Layout
@@ -252,6 +258,10 @@ FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -p fallout_campaign -- --ig
 | `crates/db/migrations` | Schema changes and data entry for new sourcebooks, applied in order. |
 | `crates/app` | The egui application. |
 | `crates/campaign` | The campaign builder, a second program on the same database. |
+| `crates/net` | Playing over the network, and syncing with the web server. |
+| `crates/server`, `web` | The web server and its pages. |
+| `crates/sqlx_web` | What `crates/db` uses in a browser, where sqlx doesn't run. |
+| `tools/web` | The web server's Docker image. |
 | `tools/android` | Building and trying out the Android app. |
 | `docs/` | Design notes per crate, and `git-history.md`, a log of every git command run on this repository. |
 | `application.md` | The original specification and roadmap. |

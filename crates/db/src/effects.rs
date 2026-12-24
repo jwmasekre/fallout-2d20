@@ -20,6 +20,13 @@ pub struct ActiveEffect {
     pub duration: String,
 }
 
+impl ActiveEffect {
+    /// Without its id, as a character's record holds it.
+    pub(crate) fn kept(self) -> NewEffect {
+        NewEffect { consumable_id: self.consumable_id.unwrap_or(0), name: self.name, effects: self.effects, duration: self.duration }
+    }
+}
+
 impl Db {
     /// Every consumable's healing, radiation, effects and duration.
     pub async fn load_consumables(&self) -> Result<HashMap<i64, ConsumableInfo>, DbError> {

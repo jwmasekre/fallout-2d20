@@ -14,6 +14,12 @@ use crate::hints::hint;
 use crate::review_page::{carried_weight, weapon_rows};
 use crate::scale::px;
 
+/// The characters table's injury slots, by location.
+pub const INJURY_SLOT_NAMES: [&str; fallout_core::INJURY_SLOTS] = [
+    "Head", "Left Arm", "Right Arm", "Torso", "Left Leg", "Right Leg", "Optics", "Body", "Arm 1", "Arm 2", "Arm 3",
+    "Thruster", "Left Track", "Right Track", "Wheel",
+];
+
 /// Everything carried, junk and loose mods included.
 pub fn total_weight(record: &CharacterRecord, facts: &CharacterFacts, details: &ItemDetails) -> i64 {
     carried_weight(&crate::sheet_page::record_inventory(record), details)
@@ -85,7 +91,7 @@ pub fn situation(w: &Who) -> Situation {
         .collect();
     perks.sort();
     let mut injuries = Vec::new();
-    for (slot, name) in crate::encounter_page::INJURY_SLOT_NAMES.iter().enumerate() {
+    for (slot, name) in INJURY_SLOT_NAMES.iter().enumerate() {
         for _ in 0..r.injuries[slot].max(0) {
             injuries.push(InjuryKind::of(name));
         }

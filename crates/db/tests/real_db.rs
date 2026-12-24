@@ -499,6 +499,24 @@ async fn using_a_consumable_takes_one_and_keeps_its_effect_until_ended() {
     assert_eq!(effects.len(), 1);
     assert_eq!(effects[0].name, "Buffout");
 
+    // syncing keeps it, by the same id when nothing changed (8.0.0)
+    let text = fallout_db::sync_text(&record);
+    let mut same = fallout_db::record_from_sync(&text, &record.id, &record.player_id, &record.party_id).unwrap();
+    db.replace_character(&same).await.unwrap();
+    assert_eq!(db.load_effects(&character).await.unwrap(), effects);
+    // a file from before then doesn't say, so it changes nothing
+    let kept = same.effects.take();
+    db.replace_character(&same).await.unwrap();
+    assert_eq!(db.load_effects(&character).await.unwrap(), effects);
+    // ended on the other side, and back
+    same.effects = Some(Vec::new());
+    db.replace_character(&same).await.unwrap();
+    assert!(db.load_effects(&character).await.unwrap().is_empty());
+    same.effects = kept;
+    db.replace_character(&same).await.unwrap();
+    let effects = db.load_effects(&character).await.unwrap();
+    assert_eq!((effects.len(), effects[0].name.as_str()), (1, "Buffout"));
+
     db.end_effect(&character, effects[0].id).await.unwrap();
     assert!(db.load_effects(&character).await.unwrap().is_empty());
 
@@ -2583,4 +2601,20 @@ async fn fights_are_staged_for_a_party() {
     assert_eq!(db.encounters(&party).await.unwrap().len(), 1);
     db.close().await;
     let _ = std::fs::remove_file(&path);
+}
+
+/// A new table has to be put in one of the two lists by hand (8.0.0).
+#[tokio::test]
+#[ignore]
+async fn every_table_is_sorted() {
+    let path = temp_copy("game_data_lists");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    for table in db.tables().await.unwrap() {
+        let table = table.as_str();
+        assert!(
+            fallout_db::SENT.contains(&table) || fallout_db::KEPT.contains(&table),
+            "{table} is new: may players' browsers have it? Put it in SENT or KEPT (db/src/game_data.rs)"
+        );
+    }
 }

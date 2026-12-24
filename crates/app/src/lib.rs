@@ -1,12 +1,22 @@
 //! The egui front end. A library, so that the program (`main.rs`) and the
 //! Android app (`android.rs`) can both start it.
 
+// a browser has only the player's pages, so parts of the shared ones are unused
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+#[cfg(computer)]
+mod web_page;
 mod about;
 mod background_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod app;
+#[cfg(not(target_arch = "wasm32"))]
 mod campaign_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod clinic_window;
 mod conditions_window;
 mod crafting_page;
@@ -21,18 +31,24 @@ mod layout;
 mod levelup_flow;
 mod loot_page;
 mod manage_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod menu;
 mod mods_window;
 mod automatron;
 mod dice_window;
+#[cfg(not(target_arch = "wasm32"))]
 mod encounter_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod encounter_tables_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod extended_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod lan_page;
 mod npc_builder;
 mod party_roster;
 mod npc_page;
 mod options_panel;
+#[cfg(not(target_arch = "wasm32"))]
 mod owners_page;
 mod perk_page;
 mod platform;
@@ -40,8 +56,11 @@ pub mod books;
 mod hints;
 mod rules_page;
 pub mod scale;
+#[cfg(not(target_arch = "wasm32"))]
 mod scavenging_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod faction_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod settlement_page;
 mod review_page;
 pub mod settings;
@@ -50,27 +69,34 @@ mod sheet_page;
 pub mod settings_ui;
 mod skills_page;
 mod special_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod store_page;
 mod stats_page;
 mod table_editor;
 pub mod theme;
 pub mod topbar;
+#[cfg(not(target_arch = "wasm32"))]
 mod trade_ui;
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 mod tui;
+#[cfg(not(target_arch = "wasm32"))]
 mod garage_page;
 mod junk_ui;
+#[cfg(not(target_arch = "wasm32"))]
 mod gambling_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod hazards_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod travel_page;
+#[cfg(not(target_arch = "wasm32"))]
 mod vehicles_page;
 pub mod widgets;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 use eframe::egui;
 
 /// crates/app/assets/icon.png, when there is one (see build.rs)
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 pub fn with_icon(viewport: egui::ViewportBuilder) -> egui::ViewportBuilder {
     #[cfg(app_icon)]
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icon.png"))) {
@@ -80,7 +106,7 @@ pub fn with_icon(viewport: egui::ViewportBuilder) -> egui::ViewportBuilder {
 }
 
 /// Starts the app on a computer.
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 pub fn run() -> eframe::Result {
     // the terminal version (2.7.0)
     if std::env::args().skip(1).any(|a| a == tui::FLAG) {

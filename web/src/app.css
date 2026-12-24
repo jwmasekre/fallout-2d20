@@ -1,0 +1,46 @@
+:root {
+	--back: #010b02;
+	--panel: #021a04;
+	--line: #147a1c;
+	--dim: #23a62b;
+	--text: #33ff33;
+	--bad: #ffbe50;
+	color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+	margin: 0;
+	background: var(--back);
+	color: var(--text);
+	font: 1rem/1.5 ui-monospace, 'DejaVu Sans Mono', Consolas, Menlo, monospace;
+}
+a { color: inherit; }
+h1 { font-size: 1.4rem; font-weight: normal; margin: 0 0 1rem; }
+h2 { font-size: 1.1rem; font-weight: normal; margin: 2rem 0 0.5rem; border-bottom: 1px solid var(--line); }
+p { margin: 0.5rem 0; }
+button, .button, input, select {
+	font: inherit;
+	color: inherit;
+	background: var(--panel);
+	border: 1px solid var(--line);
+	border-radius: 3px;
+	padding: 0.5rem 0.8rem;
+	min-height: 2.75rem;
+}
+button, .button { cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+button:hover:enabled, .button:hover, .main { background: var(--text); color: var(--back); }
+button:disabled { opacity: 0.5; cursor: default; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* 16px at least, or iPhones zoom in on it */
+input, select { width: 100%; font-size: 1rem; }
+input[type='checkbox'] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--text); }
+label { display: block; margin: 0.8rem 0; }
+form { max-width: 26rem; }
+.dim { color: var(--dim); }
+.bad { color: var(--bad); }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.push { margin-left: auto; }
+.card { border: 1px solid var(--line); border-radius: 3px; background: var(--panel); padding: 0.8rem; margin: 0.6rem 0; }
+.check { display: flex; gap: 0.6rem; align-items: center; margin: 0.3rem 0; }
+.code { overflow-wrap: anywhere; user-select: all; }
+ul { list-style: none; padding: 0; margin: 0; }

@@ -45,11 +45,7 @@ use vehicle_fight::{Pending, VehicleOp};
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 
-/// The characters table's injury slots, by location.
-pub const INJURY_SLOT_NAMES: [&str; fallout_core::INJURY_SLOTS] = [
-    "Head", "Left Arm", "Right Arm", "Torso", "Left Leg", "Right Leg", "Optics", "Body", "Arm 1", "Arm 2", "Arm 3",
-    "Thruster", "Left Track", "Right Track", "Wheel",
-];
+pub use crate::options_panel::INJURY_SLOT_NAMES;
 
 const DAMAGE_TYPES: [(&str, &str); 4] = [("Ph", "Physical"), ("En", "Energy"), ("Rad", "Radiation"), ("Poi", "Poison")];
 

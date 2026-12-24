@@ -1,0 +1,17 @@
+[package]
+name = "fallout_sqlx_web"
+version = "7.4.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "The part of sqlx that fallout_db uses, for browsers, where sqlx doesn't run"
+
+# SQLite's C API, the same on both; native is only for the tests
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sqlite-wasm-rs = { version = "0.7", features = ["wasm-bindgen"] }
+
+# the version sqlx has: only one can be linked
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libsqlite3-sys = { version = "0.30.1", features = ["bundled"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }

@@ -52,6 +52,12 @@ pub async fn needs_migration(path: impl AsRef<Path>) -> Result<bool, DbError> {
     Ok(applied < wanted)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+/// The `Db::version` a database has once this build has updated it.
+pub fn latest_version() -> i64 {
+    sqlx::migrate!("./migrations").iter().map(|m| m.version).max().unwrap_or(0)
+}
+
 /// Copies the database next to itself as `<name>.bak-<unix seconds>` and
 /// returns the new path. Call before [`migrate`] on a file nobody has open.
 pub fn backup(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {

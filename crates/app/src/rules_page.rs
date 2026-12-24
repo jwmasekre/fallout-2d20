@@ -94,13 +94,15 @@ impl RulesPage {
             self.go_to(id);
         }
         self.load(runtime, db);
+        // house rules are the GM's to write, and a browser has only one window
+        let ready = db.is_some() && !crate::platform::web();
         books::publish(ctx, &self.refs, &settings.books);
         hints::publish(ctx, settings.rule_hints.then(|| self.notes.clone()));
         if !settings.rules_open {
             return;
         }
         let mut ask = None;
-        if settings.rules_detached && !crate::platform::phone() {
+        if settings.rules_detached && !crate::platform::player_only() {
             let builder = egui::ViewportBuilder::default()
                 .with_title("Fallout 2d20 - rules")
                 .with_inner_size([520.0, 800.0])
@@ -108,10 +110,10 @@ impl RulesPage {
             ctx.show_viewport_immediate(viewport_id(), builder, |ctx, class| {
                 if class == egui::ViewportClass::Embedded {
                     // no second window here: float over the page
-                    self.floating(ctx, settings, db.is_some(), &mut ask);
+                    self.floating(ctx, settings, ready, &mut ask);
                     return;
                 }
-                egui::CentralPanel::default().show(ctx, |ui| self.contents(ui, settings, db.is_some(), &mut ask));
+                egui::CentralPanel::default().show(ctx, |ui| self.contents(ui, settings, ready, &mut ask));
                 if ctx.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::F1)) {
                     settings.rules_open = false;
                 }
@@ -124,9 +126,9 @@ impl RulesPage {
                     .resizable(true)
                     .default_width(px_ctx(ctx, PANEL_DEFAULT).min(room))
                     .width_range(min..=room)
-                    .show(ctx, |ui| self.contents(ui, settings, db.is_some(), &mut ask));
+                    .show(ctx, |ui| self.contents(ui, settings, ready, &mut ask));
             } else {
-                self.floating(ctx, settings, db.is_some(), &mut ask);
+                self.floating(ctx, settings, ready, &mut ask);
             }
         }
         if let (Some(ask), Some(db)) = (ask, db) {
@@ -201,7 +203,7 @@ impl RulesPage {
                     settings.rules_open = false;
                 }
                 let label = if settings.rules_detached { "dock" } else { "pop-out" };
-                if !crate::platform::phone() && ui.button(label).clicked() {
+                if !crate::platform::player_only() && ui.button(label).clicked() {
                     settings.rules_detached = !settings.rules_detached;
                 }
             });
@@ -463,7 +465,7 @@ pub fn section_view(section: Section, search: &str, house: &[HouseRule], extra: 
     out
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 #[path = "tui/page_rules.rs"]
 pub(crate) mod tui;
 

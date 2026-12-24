@@ -41,6 +41,25 @@ pub struct Settings {
     pub rule_hints: bool,
     /// The player's sourcebook PDFs (3.2.0).
     pub books: crate::books::BookSettings,
+    /// The GM's web server (8.0.0).
+    pub web: WebSettings,
+}
+
+/// Kept here and not in the database, which gets copied to other devices.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebSettings {
+    pub on: bool,
+    pub address: String,
+    pub key: String,
+    /// The ids of the parties that are online.
+    pub parties: Vec<String>,
+}
+
+impl std::fmt::Debug for WebSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "WebSettings {{ on: {}, address: {:?}, parties: {:?} }}", self.on, self.address, self.parties)
+    }
 }
 
 impl Default for Settings {
@@ -63,6 +82,7 @@ impl Default for Settings {
             rules_detached: false,
             rule_hints: true,
             books: Default::default(),
+            web: Default::default(),
         }
     }
 }

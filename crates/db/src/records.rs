@@ -9,7 +9,7 @@ use fallout_core::{
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
 
-use crate::{new_id, Db, DbError, PerkStep};
+use crate::{new_id, ActiveEffect, Db, DbError, PerkStep};
 
 pub const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
     "head_inj", "la_inj", "ra_inj", "torso_inj", "ll_inj", "rl_inj", "optic_inj", "body_inj",
@@ -400,7 +400,9 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         record.condition_texts = said.into_iter().flatten().collect();
-        record.condition_texts.extend(self.load_effects(id).await?.into_iter().flat_map(|e| e.effects));
+        let effects = self.load_effects(id).await?;
+        record.condition_texts.extend(effects.iter().flat_map(|e| e.effects.clone()));
+        record.effects = Some(effects.into_iter().map(ActiveEffect::kept).collect());
         let mut tx = self.pool.begin().await?;
         record.materials = Self::materials_in(&mut tx, id).await?;
         tx.commit().await?;
@@ -450,6 +452,15 @@ impl Db {
             let sets: Vec<String> = columns.iter().skip(1).map(|c| format!("{c} = excluded.{c}")).collect();
             sql.push_str(&format!(" ON CONFLICT (id) DO UPDATE SET {}", sets.join(", ")));
         }
+        // (left alone when they're the same: an open sheet knows them by id)
+        let effects = match &record.effects {
+            Some(new) if !replace => Some(new),
+            Some(new) => {
+                let old: Vec<_> = self.load_effects(id).await?.into_iter().map(ActiveEffect::kept).collect();
+                (old != *new).then_some(new)
+            }
+            None => None,
+        };
         let misc = serde_json::to_string(&record.misc).unwrap_or_else(|_| "[]".to_string());
 
         let mut tx = self.pool.begin().await?;
@@ -725,6 +736,22 @@ impl Db {
                 .bind(*recipe)
                 .execute(&mut *tx)
                 .await?;
+        }
+        if let Some(effects) = effects {
+            sqlx::query("DELETE FROM character_effects WHERE character_id = ?1").bind(id).execute(&mut *tx).await?;
+            for e in effects {
+                sqlx::query(
+                    "INSERT INTO character_effects (character_id, consumable_id, name, effects, duration) \
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                )
+                .bind(id)
+                .bind((e.consumable_id != 0).then_some(e.consumable_id))
+                .bind(&e.name)
+                .bind(serde_json::to_string(&e.effects).unwrap_or_else(|_| "[]".to_string()))
+                .bind(&e.duration)
+                .execute(&mut *tx)
+                .await?;
+            }
         }
         Self::save_materials(&mut tx, id, &record.materials).await?;
         tx.commit().await?;

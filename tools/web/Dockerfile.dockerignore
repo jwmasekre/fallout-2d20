@@ -1,0 +1,15 @@
+# only what the build reads: no databases, no .git
+*
+!Cargo.toml
+!Cargo.lock
+!.cargo
+!crates
+!vendor
+!web
+**/target
+**/node_modules
+**/.svelte-kit
+web/build
+**/*.db
+**/*.db-*
+**/*.db.*

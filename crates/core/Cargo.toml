@@ -13,3 +13,7 @@ serde = ["dep:serde"]
 # core is pure rules logic so every frontend (GUI, TUI) and the db layer can
 # share it: nothing but serde's derives, and only for who asks for them.
 serde = { version = "1", features = ["derive"], optional = true }
+
+# std's clock panics in a browser
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1"

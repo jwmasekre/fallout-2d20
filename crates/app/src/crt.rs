@@ -153,24 +153,24 @@ void main() {
 "#;
 
 struct Locations {
-    tex: Option<glow::NativeUniformLocation>,
-    res: Option<glow::NativeUniformLocation>,
-    px: Option<glow::NativeUniformLocation>,
-    time: Option<glow::NativeUniformLocation>,
-    distortion: Option<glow::NativeUniformLocation>,
-    scanline: Option<glow::NativeUniformLocation>,
-    vig_size: Option<glow::NativeUniformLocation>,
-    vig_strength: Option<glow::NativeUniformLocation>,
-    roll: Option<glow::NativeUniformLocation>,
-    tint_strength: Option<glow::NativeUniformLocation>,
-    chroma: Option<glow::NativeUniformLocation>,
-    tint: Option<glow::NativeUniformLocation>,
+    tex: Option<glow::UniformLocation>,
+    res: Option<glow::UniformLocation>,
+    px: Option<glow::UniformLocation>,
+    time: Option<glow::UniformLocation>,
+    distortion: Option<glow::UniformLocation>,
+    scanline: Option<glow::UniformLocation>,
+    vig_size: Option<glow::UniformLocation>,
+    vig_strength: Option<glow::UniformLocation>,
+    roll: Option<glow::UniformLocation>,
+    tint_strength: Option<glow::UniformLocation>,
+    chroma: Option<glow::UniformLocation>,
+    tint: Option<glow::UniformLocation>,
 }
 
 pub struct GlObjects {
-    program: glow::NativeProgram,
-    vao: glow::NativeVertexArray,
-    texture: glow::NativeTexture,
+    program: glow::Program,
+    vao: glow::VertexArray,
+    texture: glow::Texture,
     loc: Locations,
     /// A phone's OpenGL ES.
     embedded: bool,
@@ -196,7 +196,7 @@ pub fn status(state: &Mutex<GlState>) -> String {
     }
 }
 
-unsafe fn compile(gl: &glow::Context, kind: u32, source: &str) -> Result<glow::NativeShader, String> {
+unsafe fn compile(gl: &glow::Context, kind: u32, source: &str) -> Result<glow::Shader, String> {
     let shader = gl.create_shader(kind)?;
     // phones have OpenGL ES, which names its versions differently
     if gl.version().is_embedded {

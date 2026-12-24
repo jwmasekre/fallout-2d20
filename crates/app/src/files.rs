@@ -20,14 +20,14 @@ pub const PDF: FileKind = FileKind { name: "PDF", extensions: &["pdf"] };
 pub const MARKDOWN: FileKind = FileKind { name: "Markdown", extensions: &["md"] };
 pub const FONT: FileKind = FileKind { name: "font", extensions: &["ttf", "otf"] };
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
+#[cfg_attr(not(computer), allow(dead_code))]
 fn start_dir(current: &str) -> Option<std::path::PathBuf> {
     let path = Path::new(current.trim());
     let dir = if path.is_dir() { Some(path) } else { path.parent() };
     dir.filter(|d| !d.as_os_str().is_empty() && d.is_dir()).map(|d| d.to_path_buf())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 fn base(title: &str, kind: &FileKind, current: &str) -> rfd::FileDialog {
     let mut dialog = rfd::FileDialog::new().set_title(title).add_filter(kind.name, kind.extensions);
     if let Some(dir) = start_dir(current) {
@@ -37,13 +37,13 @@ fn base(title: &str, kind: &FileKind, current: &str) -> rfd::FileDialog {
 }
 
 /// Asks for an existing file. `None` when the dialog is canceled.
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 pub fn pick_file(title: &str, kind: &FileKind, current: &str) -> Option<String> {
     base(title, kind, current).pick_file().map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Asks for a folder, starting near `current`.
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 pub fn pick_folder(title: &str, current: &str) -> Option<String> {
     let mut dialog = rfd::FileDialog::new().set_title(title);
     if let Some(dir) = start_dir(current) {
@@ -53,7 +53,7 @@ pub fn pick_folder(title: &str, current: &str) -> Option<String> {
 }
 
 /// Asks for a program.
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 pub fn pick_program(title: &str, current: &str) -> Option<String> {
     if cfg!(windows) {
         return pick_file(title, &FileKind { name: "program", extensions: &["exe"] }, current);
@@ -66,7 +66,7 @@ pub fn pick_program(title: &str, current: &str) -> Option<String> {
 }
 
 /// Asks where to save. `None` when the dialog is canceled.
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 pub fn save_file(title: &str, kind: &FileKind, current: &str) -> Option<String> {
     let mut dialog = base(title, kind, current);
     if let Some(name) = Path::new(current.trim()).file_name() {
@@ -75,37 +75,39 @@ pub fn save_file(title: &str, kind: &FileKind, current: &str) -> Option<String> 
     dialog.save_file().map(|p| p.to_string_lossy().into_owned())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(not(computer))]
 pub fn pick_file(_: &str, _: &FileKind, _: &str) -> Option<String> {
     None
 }
 
-#[cfg(target_os = "android")]
+#[cfg(not(computer))]
 pub fn pick_folder(_: &str, _: &str) -> Option<String> {
     None
 }
 
-#[cfg(target_os = "android")]
+#[cfg(not(computer))]
 pub fn pick_program(_: &str, _: &str) -> Option<String> {
     None
 }
 
-#[cfg(target_os = "android")]
+#[cfg(not(computer))]
 pub fn save_file(_: &str, _: &FileKind, _: &str) -> Option<String> {
     None
 }
 
 // ------------------------------------------------- dialogs that answer later
 
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 static PICKED: std::sync::Mutex<Vec<(&'static str, String)>> = std::sync::Mutex::new(Vec::new());
 
 /// Asks for an existing file; the answer comes from `picked(key)`.
-#[cfg_attr(target_os = "android", allow(unused_variables))]
+#[cfg_attr(not(computer), allow(unused_variables))]
 pub fn ask_file(key: &'static str, title: &str, kind: &FileKind, current: &str) {
     #[cfg(target_os = "android")]
     crate::android::ask_file(key);
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_arch = "wasm32")]
+    crate::web::ask_file(key, kind.extensions);
+    #[cfg(computer)]
     if let Some(path) = pick_file(title, kind, current) {
         PICKED.lock().unwrap_or_else(|e| e.into_inner()).push((key, path));
     }
@@ -115,7 +117,15 @@ pub fn ask_file(key: &'static str, title: &str, kind: &FileKind, current: &str) 
 pub fn picked(key: &str) -> Option<Result<String, String>> {
     #[cfg(target_os = "android")]
     return crate::android::picked(key);
-    #[cfg(not(target_os = "android"))]
+    // a browser gives the contents, not a path: `read_text` has them
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::chosen(key).map(|f| {
+        f.map(|(name, text)| {
+            READ.with_borrow_mut(|r| *r = Some((name.clone(), text)));
+            name
+        })
+    });
+    #[cfg(computer)]
     {
         let mut all = PICKED.lock().unwrap_or_else(|e| e.into_inner());
         let n = all.iter().position(|(k, _)| *k == key)?;
@@ -123,8 +133,36 @@ pub fn picked(key: &str) -> Option<Result<String, String>> {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// The last file they chose: (name, contents).
+    static READ: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The text in a file they chose.
+pub fn read_text(path: &str) -> Result<String, String> {
+    #[cfg(target_arch = "wasm32")]
+    return READ.with_borrow(|r| r.as_ref().filter(|(name, _)| name == path).map(|(_, text)| text.clone())).ok_or("choose a file first".into());
+    #[cfg(not(target_arch = "wasm32"))]
+    std::fs::read_to_string(path).map_err(|e| format!("could not read the file: {e}"))
+}
+
+/// Gives them a file with `text` in it, without asking for a path: a phone lets
+/// them choose where, a browser downloads it.
+pub fn give(name: &str, text: &str) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::download(name, text);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = outgoing(name);
+        std::fs::write(&path, text).map_err(|e| format!("could not save: {e}"))?;
+        hand_over(&path, "application/json");
+        Ok(())
+    }
+}
+
 /// A place for a file on its way out of the app.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[cfg_attr(computer, allow(dead_code))]
 pub fn outgoing(name: &str) -> std::path::PathBuf {
     let dir = crate::platform::config_dir().unwrap_or_else(std::env::temp_dir).join("outgoing");
     // only the last one is kept

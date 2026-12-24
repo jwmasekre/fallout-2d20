@@ -941,3 +941,10 @@ $ git commit -m "7.4.0: the campaign builder"
 
 $ git add -A -- . ":!icon.png" ":!icon.psd"
 $ git commit -m "7.4.0: the settings in the campaign builder"
+
+## 2026-12-23: the web version, in a folder of its own
+
+$ git worktree add -b web ../fallout_2d20_web 6f9eec8
+$ git add -A
+$ git commit -m "8.0.0 (not released yet): the player's side in a browser"
+$ git push -u origin web

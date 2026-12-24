@@ -1,0 +1,348 @@
+//! The GM's desktop app and a server that starts empty, over a real connection:
+//! `FALLOUT_DB=path cargo test -p fallout_server -- --ignored`.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use fallout_core::CharacterRecord;
+use fallout_db::{Db, StackKind, NIL_ID};
+use fallout_net::web::{Save, Saved};
+use fallout_net::web_sync::{Missing, WebSync};
+use fallout_server::config::Config;
+use fallout_server::{accounts, router, store, App, Shared};
+use serde_json::{json, Value};
+use tokio::runtime::Runtime;
+
+struct Pair {
+    rt: Runtime,
+    /// The GM's own database.
+    desk: Db,
+    app: Shared,
+    sync: Option<WebSync>,
+    address: String,
+    key: String,
+    party: String,
+    player: String,
+    /// The GM's session on the web.
+    cookie: String,
+    http: reqwest::Client,
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fallout_sync_test_{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+impl Pair {
+    fn new(name: &str) -> Pair {
+        let rt = Runtime::new().unwrap();
+        let dir = folder(name);
+        let desk_file = dir.join("desk.db");
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB to the path of fallout_2d20.db"), &desk_file).unwrap();
+        let (desk, app, address) = rt.block_on(async {
+            let desk = Db::open_and_migrate(&desk_file).await.unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+            let config = Config {
+                data: dir.join("server"),
+                web: dir.join("web"),
+                listen: String::new(),
+                public_url: address.parse().unwrap(),
+                google: None,
+                ip_header: None,
+                source_url: String::new(),
+            };
+            let app = Arc::new(App {
+                accounts: store::open_accounts(&config.data).await.unwrap(),
+                game: store::open_game(&config.data).await.unwrap().into(),
+                config,
+                game_data: Default::default(),
+                throttle: Default::default(),
+                http: reqwest::Client::new(),
+                writing: Default::default(),
+            });
+            let service = router(app.clone());
+            tokio::spawn(async move { axum::serve(listener, service).await });
+            (desk, app, address)
+        });
+        let chars = rt.block_on(desk.list_characters()).unwrap();
+        let c = chars.iter().find(|c| c.party_id != NIL_ID && c.player_id != NIL_ID && c.accepted).expect("a character with a player and a party");
+        let (party, player) = (c.party_id.clone(), c.player_id.clone());
+        let http = reqwest::Client::new();
+        let (cookie, key) = rt.block_on(async {
+            let link = accounts::first_gm_link(&app).await.unwrap().unwrap();
+            let accept = json!({"token": link.split_once('#').unwrap().1, "username": "overseer", "password": "war never changes"});
+            let answer = http.post(format!("{address}/api/invite/accept")).header("origin", &address).json(&accept).send().await.unwrap();
+            let cookie = answer.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+            let made: Value = http.post(format!("{address}/api/gm/keys")).header("origin", &address).header("cookie", &cookie).json(&json!({"name": "pc"})).send().await.unwrap().json().await.unwrap();
+            (cookie, made["key"].as_str().unwrap().to_string())
+        });
+        let mut pair = Pair { rt, desk, app, sync: None, address, key, party, player, cookie, http };
+        pair.connect();
+        pair.until("the first round", |p| p.settled());
+        pair
+    }
+
+    fn connect(&mut self) {
+        let parties = HashSet::from([self.party.clone()]);
+        self.sync = Some(WebSync::start(&self.rt, self.desk.clone(), &self.address, &self.key, parties, Duration::from_millis(60)).unwrap());
+    }
+
+    /// The server's database.
+    fn web(&self) -> Db {
+        self.rt.block_on(self.app.game()).unwrap()
+    }
+
+    fn until(&self, what: &str, done: impl Fn(&Pair) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            assert!(start.elapsed() < Duration::from_secs(15), "{what}: {:?}", self.sync.as_ref().map(|s| s.state()));
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    fn online(&self, db: &Db) -> Vec<CharacterRecord> {
+        let list = self.rt.block_on(db.list_characters()).unwrap();
+        list.iter().filter(|c| c.party_id == self.party).map(|c| self.rt.block_on(db.load_character(&c.id)).unwrap()).collect()
+    }
+
+    /// Connected, and both sides the same.
+    fn settled(&self) -> bool {
+        self.sync.as_ref().unwrap().state().connected && self.rt.block_on(self.app.game()).is_ok() && {
+            // what's in the sheet and whose it is, not which version wrote it
+            let read = |db| self.online(db).iter().map(|r| (r.id.clone(), r.player_id.clone(), fallout_db::sync_text(r))).collect::<Vec<_>>();
+            let (a, b) = (read(&self.desk), read(&self.web()));
+            !a.is_empty() && a == b
+        }
+    }
+
+    fn log(&self) -> String {
+        self.sync.as_ref().unwrap().state().log.join("\n")
+    }
+
+    fn one(&self) -> CharacterRecord {
+        self.online(&self.desk).into_iter().find(|c| c.player_id == self.player).unwrap()
+    }
+
+    fn here(&self, id: &str) -> CharacterRecord {
+        self.rt.block_on(self.desk.load_character(id)).unwrap()
+    }
+
+    fn there(&self, id: &str) -> CharacterRecord {
+        self.rt.block_on(self.web().load_character(id)).unwrap()
+    }
+
+    /// As from a browser, signed in as the GM.
+    fn ask(&self, method: &str, path: &str, body: Value) -> Value {
+        self.rt.block_on(async {
+            let request = self.http.request(method.parse().unwrap(), format!("{}{path}", self.address));
+            let answer = request.header("origin", &self.address).header("cookie", &self.cookie).json(&body).send().await.unwrap();
+            let status = answer.status();
+            let value: Value = answer.json().await.unwrap();
+            assert_eq!(status, 200, "{method} {path}: {value}");
+            value
+        })
+    }
+
+    /// Changed by a player on the web.
+    fn change(&self, id: &str, change: impl FnOnce(&mut CharacterRecord)) -> Saved {
+        self.rt.block_on(async {
+            let _writing = self.app.writing.lock().await;
+            let db = self.app.game().await.unwrap();
+            let current = db.load_character(id).await.unwrap();
+            let text = fallout_db::sync_text(&current);
+            let mut r = current.clone();
+            change(&mut r);
+            let save = Save { text: fallout_db::sync_text(&r), base_rev: fallout_server::merge::rev(&text) };
+            fallout_server::characters::store(&self.app, &db, &current, &save.text, &save.base_rev, "owner", false).await.unwrap()
+        })
+    }
+}
+
+#[test]
+#[ignore]
+fn first_connection_and_both_ways() {
+    let p = Pair::new("first_connection_and_both_ways");
+    // everything of the party that's online, and nothing else
+    let all = p.rt.block_on(p.web().list_characters()).unwrap();
+    assert!(all.iter().all(|c| c.party_id == p.party));
+    assert_eq!(p.rt.block_on(p.web().load_parties()).unwrap().len(), 2);
+    assert_eq!(p.rt.block_on(p.web().load_players()).unwrap().len(), p.rt.block_on(p.desk.load_players()).unwrap().len());
+    assert_eq!(p.rt.block_on(p.web().list_npcs()).unwrap().len(), 0);
+
+    let c = p.one();
+    p.rt.block_on(p.desk.set_caps(&c.id, 4321)).unwrap();
+    p.until("caps to the web", |p| p.there(&c.id).caps == 4321);
+    p.change(&c.id, |r| r.notes = "from the phone".into());
+    p.until("notes from the web", |p| p.here(&c.id).notes == "from the phone");
+    assert!(fallout_net::changed_after(&c.id, 0));
+    p.until("the same", |p| p.settled());
+
+    // it stays quiet when nothing changes
+    let count = |p: &Pair| p.rt.block_on(async { sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM character_revisions").fetch_one(&p.app.accounts).await.unwrap() });
+    let versions = count(&p);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(count(&p), versions);
+
+    // a new item of the GM's arrives before the character that has it
+    p.rt.block_on(async { sqlx::query("INSERT INTO gear (id, name) VALUES (900002, 'Snow globe')").execute(p.desk.pool()).await }).unwrap();
+    p.rt.block_on(p.desk.set_stack(&c.id, StackKind::Gear, 900002, 1)).unwrap();
+    p.until("the snow globe", |p| p.there(&c.id).gear.contains(&(900002, 1)) && p.settled());
+}
+
+#[test]
+#[ignore]
+fn changes_while_disconnected_are_put_together() {
+    let mut p = Pair::new("changes_while_disconnected_are_put_together");
+    let c = p.one();
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(300));
+    p.rt.block_on(p.desk.set_xp(&c.id, 777)).unwrap();
+    p.rt.block_on(p.desk.set_caps(&c.id, 10)).unwrap();
+    p.change(&c.id, |r| {
+        r.caps = 99;
+        r.notes = "written on the train".into();
+    });
+    p.connect();
+    p.until("both", |p| p.settled() && p.here(&c.id).xp == 777);
+    let r = p.here(&c.id);
+    // the GM's caps, and the player's notes
+    assert_eq!((r.caps, r.notes.as_str()), (10, "written on the train"));
+}
+
+#[test]
+#[ignore]
+fn new_moved_and_deleted_characters() {
+    let p = Pair::new("new_moved_and_deleted_characters");
+    let c = p.one();
+    let sheet = p.ask("GET", &format!("/api/characters/{}", c.id), Value::Null)["text"].clone();
+
+    // made on the web, in the party and in none: both come here and stay in step
+    for party in [p.party.as_str(), NIL_ID] {
+        let id = fallout_db::new_id();
+        p.ask("POST", "/api/characters", json!({"id": id, "party_id": party, "text": sheet}));
+        p.until("a new one from the web", |p| p.rt.block_on(p.desk.load_character(&id)).is_ok());
+        p.rt.block_on(p.desk.set_caps(&id, 5)).unwrap();
+        p.until("its caps", |p| p.there(&id).caps == 5);
+
+        // deleted there: kept here, out of the party
+        p.ask("DELETE", &format!("/api/characters/{id}"), Value::Null);
+        p.until("the word of it", |p| p.log().contains("was deleted on the web by overseer") && p.here(&id).party_id == NIL_ID);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(p.rt.block_on(p.web().load_character(&id)).is_err());
+        // back in the party, it's online again
+        if party != NIL_ID {
+            p.rt.block_on(p.desk.set_character_owner(&id, &p.player, &p.party)).unwrap();
+            p.until("back online", |p| p.rt.block_on(p.web().load_character(&id)).is_ok() && p.settled());
+        }
+    }
+
+    // another player here: also there
+    p.rt.block_on(p.desk.set_character_owner(&c.id, NIL_ID, &p.party)).unwrap();
+    p.until("the move", |p| p.there(&c.id).player_id == NIL_ID);
+
+    // out of the party that's online: off the web, still here
+    let other = p.rt.block_on(p.desk.add_party("Somewhere else", &[])).unwrap();
+    p.rt.block_on(p.desk.set_character_owner(&c.id, NIL_ID, &other)).unwrap();
+    p.until("taken offline", |p| p.rt.block_on(p.web().load_character(&c.id)).is_err());
+    assert_eq!(p.here(&c.id).party_id, other);
+}
+
+#[test]
+#[ignore]
+fn the_database_remembers_which_parties_are_online() {
+    let mut p = Pair::new("the_database_remembers_which_parties_are_online");
+    let c = p.one();
+    let remembered = |p: &Pair| fallout_net::web_sync::remembered_parties(&p.rt, &p.desk, &p.address);
+    assert_eq!(remembered(&p), HashSet::from([p.party.clone()]));
+    assert!(fallout_net::web_sync::remembered_parties(&p.rt, &p.desk, "https://other.example").is_empty());
+    // moved away while disconnected: that doesn't put the other party online
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(300));
+    let other = p.rt.block_on(p.desk.add_party("Somewhere else", &[])).unwrap();
+    p.rt.block_on(p.desk.set_character_owner(&c.id, &c.player_id, &other)).unwrap();
+    assert_eq!(remembered(&p), HashSet::from([p.party.clone()]));
+    p.connect();
+    p.until("taken offline", |p| p.rt.block_on(p.web().load_character(&c.id)).is_err() && p.settled());
+    assert_eq!(remembered(&p), HashSet::from([p.party.clone()]));
+}
+
+#[test]
+#[ignore]
+fn deleted_here_asks_first() {
+    let p = Pair::new("deleted_here_asks_first");
+    let c = p.one();
+    for (what, left) in [(Missing::GetBack, true), (Missing::DeleteThere, false)] {
+        p.rt.block_on(p.desk.delete_character(&c.id)).unwrap();
+        p.until("the question", |p| p.sync.as_ref().unwrap().state().missing.iter().any(|(id, _)| *id == c.id));
+        assert!(p.rt.block_on(p.web().load_character(&c.id)).is_ok());
+        p.sync.as_ref().unwrap().decide(&c.id, what);
+        p.until("the answer", |p| {
+            p.rt.block_on(p.web().load_character(&c.id)).is_ok() == left && p.rt.block_on(p.desk.load_character(&c.id)).is_ok() == left
+        });
+    }
+}
+
+#[test]
+#[ignore]
+fn an_older_copy_of_the_database_loses_nothing() {
+    let mut p = Pair::new("an_older_copy_of_the_database_loses_nothing");
+    let c = p.one();
+    // a copy from before the first connection: no links
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(300));
+    p.change(&c.id, |r| r.notes = "newer, on the web".into());
+    p.rt.block_on(p.desk.remove_remote_link(&c.id)).unwrap();
+    p.rt.block_on(p.desk.set_notes(&c.id, "older, here")).unwrap();
+    p.connect();
+    p.until("the web's", |p| p.settled() && p.here(&c.id).notes == "newer, on the web");
+    let copies = p.rt.block_on(p.desk.list_characters()).unwrap();
+    let copy = copies.iter().find(|x| x.name.ends_with("(copy)") && x.party_id == NIL_ID).expect("the one from here is kept");
+    assert_eq!(p.here(&copy.id).notes, "older, here");
+}
+
+#[test]
+#[ignore]
+fn only_with_a_key_and_the_same_version() {
+    let mut p = Pair::new("only_with_a_key_and_the_same_version");
+    let status = |key: Option<&str>, method: &str, path: &str| {
+        p.rt.block_on(async {
+            let mut request = p.http.request(method.parse().unwrap(), format!("{}{path}", p.address)).json(&json!({}));
+            if let Some(k) = key {
+                request = request.bearer_auth(k);
+            }
+            request.send().await.unwrap().status().as_u16()
+        })
+    };
+    let paths = ["", "/characters", "/characters/x"].map(|x| ("GET", x));
+    let changes = [("PUT", "/game"), ("PUT", "/owners"), ("PUT", "/characters/x"), ("PUT", "/characters/x/place"), ("DELETE", "/characters/x")];
+    for (method, path) in paths.into_iter().chain(changes) {
+        for key in [None, Some(""), Some("wrong"), Some(&*p.cookie)] {
+            assert_eq!(status(key, method, &format!("/api/sync{path}")), 401, "{method} {path}");
+        }
+    }
+    // the key is for syncing only
+    assert_eq!(status(Some(&p.key), "GET", "/api/gm/accounts"), 401);
+    // not a game database, and one with characters in it
+    let send = |bytes: Vec<u8>| p.rt.block_on(async { p.http.put(format!("{}/api/sync/game", p.address)).bearer_auth(&p.key).body(bytes).send().await.unwrap().status().as_u16() });
+    assert_eq!(send(b"hello".to_vec()), 400);
+    let whole = std::env::temp_dir().join("fallout_sync_test_whole.db");
+    let _ = std::fs::remove_file(&whole);
+    p.rt.block_on(p.desk.copy_to(&whole)).unwrap();
+    assert_eq!(send(std::fs::read(&whole).unwrap()), 400);
+    assert!(p.settled());
+
+    // an app that's a version ahead is told so, and sends nothing
+    p.sync = None;
+    p.rt.block_on(async { sqlx::query("INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (9999, '', 1, x'00', 0)").execute(p.desk.pool()).await }).unwrap();
+    p.connect();
+    p.until("the version", |p| p.sync.as_ref().unwrap().state().error.is_some_and(|e| e.contains("update the server")));
+
+    // a deleted key ends it
+    p.rt.block_on(async { sqlx::query("DELETE FROM sync_keys").execute(&p.app.accounts).await }).unwrap();
+    p.until("the key", |p| p.sync.as_ref().unwrap().state().error.is_some_and(|e| e.contains("key")));
+}

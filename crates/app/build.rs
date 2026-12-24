@@ -9,6 +9,12 @@ use std::path::Path;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(app_icon)");
+    // a computer: not a phone app, and not a browser
+    println!("cargo:rustc-check-cfg=cfg(computer)");
+    let target = |name: &str| std::env::var(name).unwrap_or_default();
+    if target("CARGO_CFG_TARGET_OS") != "android" && target("CARGO_CFG_TARGET_ARCH") != "wasm32" {
+        println!("cargo:rustc-cfg=computer");
+    }
     println!("cargo:rerun-if-changed=../app/build.rs");
     println!("cargo:rerun-if-changed=../app/assets");
     let assets = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../app/assets");

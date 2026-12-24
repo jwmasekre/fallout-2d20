@@ -169,7 +169,7 @@ fn limb_block(ui: &mut egui::Ui, v: &SheetView, limb: Limb, line: bool) -> Optio
             }
         };
         ui.with_layout(layout, |ui| {
-            let slot = crate::encounter_page::INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name());
+            let slot = crate::options_panel::INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name());
             let r = defenses(v.facts, v.worn).limbs.get(&limb).copied().unwrap_or_default();
             let resists = |ui: &mut egui::Ui| {
                 hint(
@@ -586,8 +586,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     let mut notes_button = |ui: &mut egui::Ui| {
         notes_clicked |= ui.button("notes").on_hover_text("add or change notes").clicked();
     };
+    // (companions aren't on the web yet)
     let mut allies_button = |ui: &mut egui::Ui| {
-        allies_clicked |= ui.button("companion / allies").on_hover_text("this character's companion and allies").clicked();
+        allies_clicked |= !crate::platform::web() && ui.button("companion / allies").on_hover_text("this character's companion and allies").clicked();
     };
     // three columns only when the buttons in them fit side by side
     // (the middle one is wider with de-level)
@@ -618,7 +619,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
                 }
             });
             ui.allocate_ui_with_layout(egui::vec2(right, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
-                for (label, open) in labels {
+                for (label, open) in labels.into_iter().filter(|(_, a)| !(crate::platform::web() && matches!(a, SheetAction::Allies))) {
                     if ui.add_sized([right, ui.spacing().interact_size.y], egui::Button::new(label)).clicked() {
                         action = open;
                     }

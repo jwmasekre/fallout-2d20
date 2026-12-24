@@ -101,6 +101,8 @@ pub struct App {
     creation: Option<Creation>,
     manage: ManagePage,
     host_page: crate::lan_page::HostPage,
+    #[cfg(computer)]
+    web: crate::web_page::WebPage,
     join_page: crate::lan_page::JoinPage,
     trades: crate::trade_ui::TradeDesk,
     /// What happened when the terminal version was last opened.
@@ -141,6 +143,8 @@ impl App {
             creation: None,
             manage: ManagePage::new(),
             host_page: Default::default(),
+            #[cfg(computer)]
+            web: Default::default(),
             join_page: Default::default(),
             trades: Default::default(),
             tui_note: None,
@@ -156,7 +160,7 @@ impl App {
                 let typing = ui
                     .memory(|m| m.focused())
                     .is_some_and(|id| egui::TextEdit::load_state(ui.ctx(), id).is_some());
-                #[cfg(not(target_os = "android"))]
+                #[cfg(computer)]
                 if !typing && ui.input(|i| i.key_pressed(egui::Key::Backtick)) {
                     self.tui_note = Some(match crate::tui::launch() {
                         Ok(()) => "opened the terminal version".to_string(),
@@ -169,6 +173,10 @@ impl App {
                 }
                 for extra in [self.host_page.summary(), self.join_page.summary()].into_iter().flatten() {
                     status.push_str(&format!("  |  {extra}"));
+                }
+                #[cfg(computer)]
+                if let Some(web) = self.web.summary() {
+                    status.push_str(&format!("  |  {web}"));
                 }
                 if let Some(note) = &self.data_note {
                     status.push_str(&format!("  |  {note}"));
@@ -250,7 +258,20 @@ impl App {
             return;
         };
         let action = if self.screen == Screen::Host {
-            self.host_page.show(ui, &self.runtime, db)
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let action = self.host_page.show(ui, &self.runtime, db);
+                    #[cfg(computer)]
+                    {
+                        self.web.show(ui, &self.runtime, db, &mut self.settings.web);
+                        if matches!(action, LanAction::Back) {
+                            self.web.forget();
+                        }
+                    }
+                    action
+                })
+                .inner
         } else {
             self.join_page.show(ui, &self.runtime, db)
         };
@@ -580,7 +601,7 @@ impl App {
         let Some(answer) = crate::files::picked("font") else { return };
         let kept = answer.and_then(|path| {
             // trying the phone version on a computer: use the file where it is
-            if cfg!(not(target_os = "android")) {
+            if cfg!(computer) {
                 return Ok(path);
             }
             let home = crate::platform::config_dir().ok_or("the app has no folder of its own")?;
@@ -654,7 +675,7 @@ impl App {
 
     fn install_data(&mut self, ctx: &egui::Context, from: &std::path::Path) {
         // trying the phone version on a computer: use the file where it is
-        if cfg!(not(target_os = "android")) {
+        if cfg!(computer) {
             self.settings.db_path = from.to_string_lossy().into_owned();
             self.forget_data(ctx);
             self.db = connect_db(&self.runtime, self.settings.db_file());
@@ -801,6 +822,14 @@ impl eframe::App for App {
         // background, so look again every second
         if self.host_page.host.is_some() || self.join_page.session.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        #[cfg(computer)]
+        {
+            let db = match &self.db {
+                DbState::Ready(db) => Some((db, self.settings.db_file())),
+                _ => None,
+            };
+            self.web.keep(ctx, &self.runtime, db, &mut self.settings.web);
         }
         self.settings_elsewhere(ctx);
         self.shell.fit_window(ctx);

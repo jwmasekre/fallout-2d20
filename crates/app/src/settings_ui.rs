@@ -40,21 +40,27 @@ fn phone_ui(ui: &mut egui::Ui, settings: &mut Settings, db_status: &str) -> Want
     });
     ui.checkbox(&mut settings.crt_enabled, "crt effect (uses more battery)");
     ui.separator();
-    ui.label("game data");
-    ui.weak(db_status);
-    ui.horizontal_wrapped(|ui| {
-        if ui.button("save a copy...").clicked() {
-            wants = Wants::SaveData;
-        }
-        if ui.button("replace it...").clicked() {
-            wants = Wants::OtherData;
-        }
-    });
-    ui.separator();
+    if !crate::platform::web() {
+        phone_data_ui(ui, db_status, &mut wants);
+    }
     if ui.button("about").clicked() {
         wants = Wants::About;
     }
     wants
+}
+
+fn phone_data_ui(ui: &mut egui::Ui, db_status: &str, wants: &mut Wants) {
+    ui.label("game data");
+    ui.weak(db_status);
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("save a copy...").clicked() {
+            *wants = Wants::SaveData;
+        }
+        if ui.button("replace it...").clicked() {
+            *wants = Wants::OtherData;
+        }
+    });
+    ui.separator();
 }
 
 /// The font on a phone, which has no paths to type (7.3.3).
@@ -89,7 +95,7 @@ pub fn show(
         .show(ctx, |ui| {
             if phone {
                 wants = phone_ui(ui, settings, db_status);
-            } else {
+            } else if !crate::platform::web() {
                 egui::CollapsingHeader::new("paths").default_open(true).show(ui, |ui| {
                     ui.label("database file");
                     ui.text_edit_singleline(&mut settings.db_path);
@@ -123,7 +129,7 @@ pub fn show(
             egui::CollapsingHeader::new("font")
                 .default_open(true)
                 .show(ui, |ui| {
-                    if phone {
+                    if phone && !crate::platform::web() {
                         phone_font_ui(ui, settings);
                     }
                     if let Some(note) = font_note {
@@ -141,7 +147,7 @@ pub fn show(
                         .on_hover_text("hover a number for the rule behind it, click to open it in the rules (F1)");
                 });
 
-            if !phone {
+            if !crate::platform::player_only() {
                 egui::CollapsingHeader::new("sourcebook PDFs").show(ui, |ui| {
                     crate::books::settings_ui(ui, &mut settings.books);
                 });

@@ -4,16 +4,30 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// Shows a computer what the phone version looks like: `--phone`.
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 pub const PHONE_FLAG: &str = "--phone";
 
-/// The phone version: the player's side, one column, bigger things to tap.
+/// In a browser (8.0.0): no files, no other windows, and the GM's side is on
+/// their computer.
+pub const fn web() -> bool {
+    cfg!(target_arch = "wasm32")
+}
+
+/// Only the player's side, whatever it's shown on.
+pub fn player_only() -> bool {
+    web() || phone()
+}
+
+/// A touch screen: one column, bigger things to tap. In a browser it can be
+/// either.
 pub fn phone() -> bool {
     static PHONE: OnceLock<bool> = OnceLock::new();
     *PHONE.get_or_init(|| {
         #[cfg(target_os = "android")]
         return true;
-        #[cfg(not(target_os = "android"))]
+        #[cfg(target_arch = "wasm32")]
+        return crate::web::touch();
+        #[cfg(computer)]
         return std::env::args().skip(1).any(|a| a == PHONE_FLAG);
     })
 }
@@ -42,7 +56,9 @@ pub fn keep_momentum(held: &mut bool, events: &mut Vec<eframe::egui::Event>) -> 
 pub fn config_dir() -> Option<PathBuf> {
     #[cfg(target_os = "android")]
     return crate::android::files_dir();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_arch = "wasm32")]
+    return None;
+    #[cfg(computer)]
     return dirs::config_dir().map(|d| d.join("fallout_2d20"));
 }
 
@@ -50,7 +66,9 @@ pub fn config_dir() -> Option<PathBuf> {
 pub fn documents_dir() -> PathBuf {
     #[cfg(target_os = "android")]
     let dir = crate::android::files_dir();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_arch = "wasm32")]
+    let dir = None;
+    #[cfg(computer)]
     let dir = dirs::document_dir().or_else(dirs::home_dir);
     dir.unwrap_or_else(|| PathBuf::from("."))
 }

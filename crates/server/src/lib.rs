@@ -1,0 +1,183 @@
+//! `fallout_server` - the web version's server (8.0.0): accounts, and the
+//! players' characters.
+//!
+//! * `accounts.db` has the accounts, sessions and old versions of characters;
+//!   `game.db` is a game database like the desktop app's.
+//! * Every request that needs an account takes a [`session::User`] or
+//!   [`session::Gm`]; who may touch a character is decided in one place,
+//!   [`characters::may_touch`].
+//! * Changes have to come from the site's own pages (`Origin`).
+
+pub mod accounts;
+pub mod browser;
+pub mod characters;
+pub mod config;
+pub mod gm;
+pub mod google;
+pub mod pages;
+pub mod secrets;
+pub mod session;
+pub mod store;
+pub mod sync;
+
+use std::sync::Arc;
+
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+use fallout_db::{Db, DbError};
+pub use fallout_net::merge;
+use fallout_net::web::Problem;
+
+use config::Config;
+
+/// A character is a few KB.
+const BODY_LIMIT: usize = 1024 * 1024;
+/// The game data is about 3 MB.
+const GAME_LIMIT: usize = 64 * 1024 * 1024;
+
+pub struct App {
+    pub config: Config,
+    pub accounts: sqlx::SqlitePool,
+    /// None until the GM's app has sent it.
+    pub game: tokio::sync::RwLock<Option<Db>>,
+    /// The game data as it goes to browsers, with its revision.
+    pub game_data: tokio::sync::Mutex<Option<(String, axum::body::Bytes)>>,
+    pub throttle: secrets::Throttle,
+    pub http: reqwest::Client,
+    /// Held from reading a character to writing it.
+    pub writing: tokio::sync::Mutex<()>,
+}
+
+pub type Shared = Arc<App>;
+
+impl App {
+    pub async fn game(&self) -> Result<Db, Error> {
+        self.game
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| Error(StatusCode::SERVICE_UNAVAILABLE, "the GM hasn't connected their game yet".into()))
+    }
+}
+
+/// What went wrong, for the person using it.
+#[derive(Debug)]
+pub struct Error(pub StatusCode, pub String);
+
+pub type Answer<T> = Result<T, Error>;
+
+pub fn bad(text: impl Into<String>) -> Error {
+    Error(StatusCode::BAD_REQUEST, text.into())
+}
+
+pub fn not_found() -> Error {
+    Error(StatusCode::NOT_FOUND, "that doesn't exist, or it isn't yours".into())
+}
+
+fn broken(e: impl std::fmt::Display) -> Error {
+    eprintln!("error: {e}");
+    Error(StatusCode::INTERNAL_SERVER_ERROR, "something went wrong on the server".into())
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(e: sqlx::Error) -> Self {
+        broken(e)
+    }
+}
+
+impl From<DbError> for Error {
+    fn from(e: DbError) -> Self {
+        match e {
+            DbError::Invalid(what) => bad(what),
+            DbError::NotFound(_) => not_found(),
+            e => broken(e),
+        }
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        (self.0, Json(Problem { error: self.1 })).into_response()
+    }
+}
+
+/// A page on another site can make a browser send requests here with the
+/// person's cookie, but not with this site's `Origin`.
+async fn same_origin(State(app): State<Shared>, request: Request, next: Next) -> Response {
+    let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+    let origin = request.headers().get(header::ORIGIN).and_then(|o| o.to_str().ok());
+    if !reads && origin != Some(app.config.origin().as_str()) {
+        return Error(StatusCode::FORBIDDEN, "that request didn't come from this site".into()).into_response();
+    }
+    next.run(request).await
+}
+
+async fn headers(State(app): State<Shared>, request: Request, next: Next) -> Response {
+    let api = request.uri().path().starts_with("/api/") || request.uri().path().starts_with("/auth/");
+    let mut response = next.run(request).await;
+    let h = response.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    if api && !h.contains_key(header::CACHE_CONTROL) {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    if app.config.secure() {
+        h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
+    }
+    response
+}
+
+pub fn router(app: Shared) -> Router {
+    let api = Router::new()
+        .route("/api/me", get(accounts::me))
+        .route("/api/login", post(accounts::login))
+        .route("/api/logout", post(accounts::logout))
+        .route("/api/invite", post(accounts::look_at_invite))
+        .route("/api/invite/accept", post(accounts::accept_invite))
+        .route("/api/account/password", post(accounts::change_password))
+        .route("/api/account/google", delete(accounts::remove_google))
+        .route("/api/account/sessions", delete(accounts::sign_out_others))
+        .route("/api/google/start", post(google::start))
+        .route("/auth/google/callback", get(google::callback))
+        .route("/api/parties", get(characters::parties))
+        .route("/api/app", get(browser::state))
+        .route("/api/game-data", get(browser::game_data))
+        .route("/api/characters", get(characters::list).post(characters::create))
+        .route("/api/characters/{id}", get(characters::read).put(characters::save).delete(characters::remove))
+        .route("/api/characters/{id}/revisions", get(characters::revisions))
+        .route("/api/characters/{id}/revisions/{revision}/restore", post(characters::restore))
+        .route("/api/gm/accounts", get(gm::accounts))
+        .route("/api/gm/accounts/{id}", put(gm::change_account).delete(gm::delete_account))
+        .route("/api/gm/accounts/{id}/reset", post(gm::reset_link))
+        .route("/api/gm/invites", post(gm::invite))
+        .route("/api/gm/invites/{id}", delete(gm::cancel_invite))
+        .route("/api/gm/keys", post(gm::new_key))
+        .route("/api/gm/keys/{id}", delete(gm::delete_key))
+        .route("/api/gm/deleted", get(gm::deleted))
+        .route("/api/gm/deleted/{id}/restore", post(gm::restore_deleted))
+        .layer(middleware::from_fn_with_state(app.clone(), same_origin))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT));
+    // with a key, which a browser never sends by itself, so any Origin will do
+    let sync = Router::new()
+        .route("/api/sync", get(sync::info))
+        .route("/api/sync/game", put(sync::game).layer(DefaultBodyLimit::max(GAME_LIMIT)))
+        .route("/api/sync/owners", put(sync::owners))
+        .route("/api/sync/characters", get(sync::list))
+        .route("/api/sync/characters/{id}", get(sync::read).put(sync::save).delete(sync::remove))
+        .route("/api/sync/characters/{id}/place", put(sync::place))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT));
+    Router::new()
+        .merge(api)
+        .merge(sync)
+        .route("/api/health", get(|| async { "ok" }))
+        .route("/api/{*rest}", axum::routing::any(|| async { not_found() }))
+        .fallback_service(pages::service(&app.config))
+        .layer(tower_http::compression::CompressionLayer::new())
+        .layer(middleware::from_fn_with_state(app.clone(), headers))
+        .with_state(app)
+}

@@ -14,17 +14,31 @@
 //! * Both sides must run the same app version: characters refer to the
 //!   catalog (perks, items) by id.
 
+// a browser has no sockets
+#[cfg(not(target_arch = "wasm32"))]
 pub mod client;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod protocol;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod server;
+pub mod merge;
+pub mod player_sync;
+pub mod web;
+// the GM's app is on a computer
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+pub mod web_sync;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub use client::{ask_address, discover, trade_line, Found, Session};
+#[cfg(not(target_arch = "wasm32"))]
 pub use protocol::*;
+#[cfg(not(target_arch = "wasm32"))]
 pub use server::{settlement_view, shop_view, Host, HostState, OfferState, Trade, TradeState};
 
+#[cfg(not(target_arch = "wasm32"))]
 /// This computer's address on the local network, as players would type it
 /// (the one used to reach other networks; nothing is sent).
 pub fn local_address() -> Option<std::net::IpAddr> {

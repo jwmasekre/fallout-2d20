@@ -1,0 +1,165 @@
+# The web version (8.0.0)
+
+Players open a site, sign in, and use their characters in the browser of a phone
+or a computer. The site runs on your own server or NAS. Your desktop app keeps
+its own database and keeps the two the same, so a game goes on when the server
+or the internet doesn't.
+
+## What you need
+
+- A computer that is always on and runs Docker (amd64 or arm64), with some
+  hundred MB of room on **its own disk**. SQLite databases break on a network share.
+- An address with https. Passwords don't go over plain http, so the server
+  refuses to start without it (only `http://localhost` works, for trying it).
+- Optional: a Google OAuth client, for signing in with Google.
+
+## Setting it up
+
+1. Make a folder on the server with `tools/web/compose.yml` in it, and beside it
+   a file named `.env`:
+
+   ```
+   FALLOUT_URL=https://fallout.example.org
+   ```
+
+2. Give it https. One way that needs no open ports in your router is a
+   [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
+   make one in Cloudflare's dashboard, give it your address with the service
+   `http://web:8420`, and add to `.env`:
+
+   ```
+   TUNNEL_TOKEN=the token it shows
+   FALLOUT_IP_HEADER=CF-Connecting-IP
+   ```
+
+   Any other proxy with https (Caddy, nginx, the NAS's own) can send the address
+   to `127.0.0.1:8420` instead. Only set `FALLOUT_IP_HEADER` when every visitor
+   comes through a proxy that writes that header itself: it's how the server
+   tells visitors apart when it slows down someone guessing passwords.
+
+3. Start it (without `--profile tunnel` if you don't use the tunnel):
+
+   ```
+   docker compose --profile tunnel up -d
+   docker compose logs web
+   ```
+
+   The log has a link for the first GM account. It works once, for 2 days;
+   restarting the server makes a new one as long as there is no GM.
+
+4. On the site, open "accounts" and make a key. In the desktop app: gm tools,
+   "host a game", "web server". Enter the address and the key, connect, and tick
+   the parties to put online. The first connection sends the game data, so nothing
+   has to be copied to the server.
+
+5. Back on the accounts page, make a link for each player and send it to them.
+   They choose a password, or Google. A link works once, for 14 days.
+
+If Docker can't get the image, it's because GitHub keeps a new one private: on
+GitHub, open the package's settings and make it public, or sign in on the server
+with `docker login ghcr.io`.
+
+### Signing in with Google
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), make a
+   project, and under "Google Auth Platform" fill in the consent screen
+   (external; the only data used is who they are).
+2. Under "Clients", make one of the type "web application", with the authorized
+   redirect URI `https://fallout.example.org/auth/google/callback` (your address).
+3. Put both values in `.env` and run `docker compose up -d` again:
+
+   ```
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   ```
+
+While the consent screen is "in testing", only the test users you list can sign
+in; "publish app" lifts that.
+
+## Living with it
+
+- **Forgotten password**: make them a new link on the accounts page. There is no
+  mail.
+- **Both changed something**: changes to different things are both kept. When it
+  was the same thing, yours counts, and the player is told.
+- **A mistake**: "history" beside a character has its earlier versions. A deleted
+  character can be brought back from the accounts page.
+- **Deleting**: a character that's deleted on the web stays in your desktop app,
+  in no party. One you delete in the desktop app stays on the web until you say
+  what to do with it, under "web server".
+- **Taking a party offline** takes its characters off the server. They stay in
+  your app.
+- **Backups**: every night to `backups` in the data volume, 14 of them.
+  To copy them out: `docker compose cp web:/data/backups ./backups`.
+  Copy them to another disk now and then.
+- **Updating**: `docker compose pull && docker compose up -d`. The desktop app and
+  the server have to be of the same version of the database, and say so if not.
+  Update both.
+
+### Bringing back a backup
+
+```
+docker compose stop web
+docker compose run --rm web restore 2026-12-31
+docker compose start web
+```
+
+With a day there's no backup of, it lists the ones there are. What was there
+before is kept in the data volume, as `game.db.replaced` and
+`accounts.db.replaced`.
+
+## What isn't on the web yet
+
+Shops and trades, settlements, factions, vehicles, companions, the party's action
+points and your own PDFs. Hosting on your own network still has what it had.
+The GM's tools are in the desktop app.
+
+## What is where
+
+| Path | What it holds |
+|---|---|
+| `crates/server` | The server: accounts, characters, syncing with the desktop app. |
+| `web` | The site's pages (SvelteKit): signing in, characters, accounts. |
+| `crates/app/src/web.rs`, `crates/app/web` | The app in the browser, at `/app`. |
+| `crates/sqlx_web` | What `crates/db` uses there in place of sqlx. |
+| `crates/net/src/web_sync.rs`, `player_sync.rs`, `merge.rs` | Both clients' syncing, and putting two people's changes together. |
+| `tools/web` | The Docker image and the compose file. |
+
+- `game.db` is a database like the desktop app's. `accounts.db` has the accounts,
+  the sessions and the characters' earlier versions, and is never sent anywhere.
+- Players get the books' and your own items, perks and house rules, and their own
+  characters. `crates/db/src/game_data.rs` lists what's sent and what isn't; a
+  test fails when a new table is on neither list.
+- `characters::may_touch` is the one place that decides who may touch a character.
+- The app in the browser has its database in memory. Changes go to the server
+  within a second; what couldn't be sent is kept in the browser until the next
+  visit, and signing out removes it.
+
+## Settings
+
+| Variable | |
+|---|---|
+| `FALLOUT_URL` | The site's address. The only one that's needed. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For signing in with Google. |
+| `FALLOUT_IP_HEADER` | See above. |
+| `FALLOUT_SOURCE_URL` | The "source code" link. If you change the program, the license asks you to link to your version. |
+| `FALLOUT_DATA`, `FALLOUT_WEB`, `FALLOUT_LISTEN` | Set in the image: the databases' folder, the pages, and where to listen. |
+
+## Working on it
+
+The browser app needs `rustup target add wasm32-unknown-unknown`,
+[trunk](https://trunkrs.dev) and clang; the pages need Node.
+
+```sh
+(cd web && npm ci && npm run build)
+(cd crates/app/web && trunk build --dist ../../../web/build/app)
+FALLOUT_URL=http://localhost:8420 FALLOUT_WEB=web/build cargo run -p fallout_server
+```
+
+Tests, on a copy of the database (the second runs the database tests on what
+browsers use instead of sqlx):
+
+```sh
+FALLOUT_DB=/path/to/copy.db cargo test -p fallout_server -p fallout_db -- --include-ignored
+(cd crates/sqlx_web/db_check && FALLOUT_DB=/path/to/copy.db cargo test -- --include-ignored)
+```

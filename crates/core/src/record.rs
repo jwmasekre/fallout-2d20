@@ -6,6 +6,7 @@
 //! armor, publications read.
 
 use crate::attribute::{Attribute, Special};
+use crate::consumables::NewEffect;
 use crate::inventory::WeaponItem;
 use crate::mod_slots::CarriedMod;
 use crate::skill_plan::SkilledChoice;
@@ -95,6 +96,9 @@ pub struct CharacterRecord {
     pub specific_junk: bool,
     /// What their diseases and active effects say, read with the character.
     pub condition_texts: Vec<String>,
+    /// What they took that hasn't worn off. `None` in a file from before 8.0.0,
+    /// which says nothing about them: saving that leaves theirs alone.
+    pub effects: Option<Vec<NewEffect>>,
     pub notes: String,
 
     pub luck_points: i64,
@@ -148,6 +152,7 @@ impl CharacterRecord {
             materials: Default::default(),
             specific_junk: false,
             condition_texts: Vec::new(),
+            effects: None,
             notes: String::new(),
             luck_points: 0,
             current_health: 0,

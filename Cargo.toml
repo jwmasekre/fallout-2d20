@@ -1,12 +1,19 @@
 [workspace]
-members = ["crates/core", "crates/db", "crates/net", "crates/app", "crates/campaign"]
+members = ["crates/core", "crates/db", "crates/net", "crates/app", "crates/campaign", "crates/server", "crates/sqlx_web"]
 resolver = "2"
-exclude = ["vendor"]
+exclude = ["vendor", "crates/sqlx_web/db_check"]
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# the app in a browser: small before fast
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+panic = "abort"
 
 # egui's OpenGL painter with one change, for phones: see vendor/egui_glow/README.md
 [patch.crates-io]

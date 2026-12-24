@@ -732,6 +732,6 @@ fn mod_slots_page(
     });
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(computer)]
 #[path = "tui/page_items.rs"]
 pub(crate) mod tui;

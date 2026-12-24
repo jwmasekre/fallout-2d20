@@ -24,6 +24,8 @@ pub struct ManagePage {
     error: Option<String>,
     import: Option<ImportDialog>,
     assign: Option<AssignDialog>,
+    /// Whose the imported characters are (8.0.0).
+    player: Option<String>,
 }
 
 /// Choosing a new player and party for one character.
@@ -44,6 +46,18 @@ struct ImportDialog {
 impl ManagePage {
     pub fn new() -> ManagePage {
         ManagePage::default()
+    }
+
+    /// In a browser everything is one player's.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn for_player(id: &str) -> ManagePage {
+        ManagePage { player: Some(id.to_string()), ..Default::default() }
+    }
+
+    /// Reads the list again.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn forget(&mut self) {
+        self.loaded = false;
     }
 
     pub fn set_error(&mut self, message: String) {
@@ -153,7 +167,8 @@ impl ManagePage {
                     }
                 }
             }
-            if ui.add_enabled(has, egui::Button::new("player / party")).clicked() {
+            // (on the web that's up to the GM)
+            if !crate::platform::web() && ui.add_enabled(has, egui::Button::new("player / party")).clicked() {
                 if let Some(c) = &selected {
                     let loaded = runtime.block_on(async {
                         Ok::<_, fallout_db::DbError>((
@@ -178,8 +193,8 @@ impl ManagePage {
                 }
             }
             let ready = selected.as_ref().is_some_and(|c| c.accepted);
-            // (for the GM's tools, which a phone doesn't have)
-            if !crate::platform::phone() && ui.add_enabled(ready, egui::Button::new("make an npc")).on_hover_text("a copy in the npc builder; the character stays as it is").clicked() {
+            // (for the GM's tools, which a phone and a browser don't have)
+            if !crate::platform::player_only() && ui.add_enabled(ready, egui::Button::new("make an npc")).on_hover_text("a copy in the npc builder; the character stays as it is").clicked() {
                 if let Some(c) = &selected {
                     action = ManageAction::Npc(c.id.clone());
                 }
@@ -190,7 +205,7 @@ impl ManagePage {
             if ui.button("import").clicked() {
                 let dir = crate::platform::documents_dir();
                 self.import = Some(ImportDialog {
-                    path: dir.join("character.json").to_string_lossy().into_owned(),
+                    path: if crate::platform::web() { String::new() } else { dir.join("character.json").to_string_lossy().into_owned() },
                     message: None,
                 });
             }
@@ -299,8 +314,12 @@ impl ManagePage {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .show(ui.ctx(), |ui| {
-                    ui.label("path of the character JSON file:");
-                    ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(crate::layout::dialog_width(ui, 520.0)));
+                    if crate::platform::web() {
+                        ui.label(if dialog.path.is_empty() { "choose a character JSON file" } else { dialog.path.as_str() });
+                    } else {
+                        ui.label("path of the character JSON file:");
+                        ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(crate::layout::dialog_width(ui, 520.0)));
+                    }
                     if ui.button("browse...").clicked() {
                         crate::files::ask_file("character", "choose a character file", &crate::files::JSON, &dialog.path);
                     }
@@ -314,10 +333,12 @@ impl ManagePage {
                     }
                     ui.horizontal(|ui| {
                         if ui.button("import").clicked() {
-                            let result = std::fs::read_to_string(dialog.path.trim())
-                                .map_err(|e| format!("could not read the file: {e}"))
+                            let result = crate::files::read_text(dialog.path.trim())
                                 .and_then(|text| import_character(&text).map_err(|e| e.to_string()))
-                                .and_then(|record| {
+                                .and_then(|mut record| {
+                                    if let Some(player) = &self.player {
+                                        record.player_id = player.clone();
+                                    }
                                     let id = record.id.clone();
                                     runtime
                                         .block_on(db.insert_character(&record))
