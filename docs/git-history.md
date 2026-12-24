@@ -954,3 +954,9 @@ $ git push
 $ git add -A
 $ git commit -m "8.0.0: version numbers, and the Android app is built on web too"
 $ git push
+$ git add -A
+$ git commit -m "8.0.0: log the merge"
+$ git push
+$ cd ../fallout_2d20
+$ git merge --ff-only web
+$ git push origin main
