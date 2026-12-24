@@ -557,7 +557,7 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add_sized([close_w, ui.spacing().interact_size.y], crate::widgets::inverted(ui, "x"))
-                        .on_hover_text("back to the main menu")
+                        .on_hover_text("close the sheet")
                         .clicked()
                     {
                         action = SheetAction::Close;

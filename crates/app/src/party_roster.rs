@@ -94,6 +94,11 @@ pub struct Roster {
 }
 
 impl Roster {
+    /// Read everyone again at the next look.
+    pub fn refresh(&mut self) {
+        self.loaded = false;
+    }
+
     pub fn new(party_id: &str, owner: Option<String>) -> Roster {
         Roster {
             party_id: party_id.to_string(),

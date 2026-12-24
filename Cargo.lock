@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_app"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "ab_glyph",
  "crossterm",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_campaign"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "eframe",
  "fallout_app",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_core"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "serde",
  "web-time",
@@ -1468,7 +1468,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_db"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "fallout_core",
  "fallout_sqlx_web",
@@ -1481,7 +1481,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_net"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "base64 0.22.1",
  "fallout_core",
@@ -1496,7 +1496,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_server"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "argon2",
  "axum",
@@ -1520,7 +1520,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_sqlx_web"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "libsqlite3-sys",
  "sqlite-wasm-rs",

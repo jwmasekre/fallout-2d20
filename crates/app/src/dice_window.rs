@@ -142,6 +142,20 @@ pub(crate) fn test_dice(ui: &mut egui::Ui, test: &Test, dice: &[u32]) -> Option<
     dice_row(ui, faces.into_iter())
 }
 
+/// Combat dice, Effects filled. Returns the one clicked, to roll again.
+pub(crate) fn combat_dice_row(ui: &mut egui::Ui, faces: &[u32]) -> Option<usize> {
+    let (good, weak) = (ui.visuals().strong_text_color(), ui.visuals().weak_text_color());
+    let faces: Vec<_> = faces
+        .iter()
+        .map(|f| match f {
+            1 | 2 => (f.to_string(), good, false),
+            3 | 4 => ("-".to_string(), weak, false),
+            _ => ("1 E".to_string(), good, true),
+        })
+        .collect();
+    dice_row(ui, faces.into_iter())
+}
+
 impl DiceWindow {
     /// Another database: whoever lent their numbers may not be in it.
     pub fn forget(&mut self, ctx: &egui::Context) {
@@ -321,17 +335,7 @@ impl DiceWindow {
         if self.faces.is_empty() {
             return;
         }
-        let (good, weak) = (ui.visuals().strong_text_color(), ui.visuals().weak_text_color());
-        let faces: Vec<_> = self
-            .faces
-            .iter()
-            .map(|f| match f {
-                1 | 2 => (f.to_string(), good, false),
-                3 | 4 => ("-".to_string(), weak, false),
-                _ => ("1 E".to_string(), good, true),
-            })
-            .collect();
-        if let Some(i) = dice_row(ui, faces.into_iter()) {
+        if let Some(i) = combat_dice_row(ui, &self.faces) {
             self.faces[i] = combat_dice(&mut self.rng, 1)[0];
             self.log_combat("re-rolled: ");
         }

@@ -682,3 +682,11 @@ what you see.
 - The pages change `Open::o` freely. `Open::settle`, once a frame, works the levels out again when something differs and saves it when they pause. A new page needs nothing more than that.
 - The ignored tests run the whole program without a window: they look for text on the screen and click it.
 - The Starter Set's adventure booklet is book 101 in `books::BOOKS`.
+
+## Running a game (8.0.1)
+
+- `App::sheet_from` is the page a sheet was opened from (manage campaign, npc codex, manage parties, manage players); leaving goes back there, and `Creation::home` names it on the button. `CampaignPage::returned` reads the party again without losing the view, the open encounter or the ticks. From "manage characters" a sheet still leads to the main menu.
+- `Settings::campaign_party` is the party manage campaign opens on.
+- `CampaignPage::party_changed`: besides changes to a member, someone new in the party (or gone from it) reads it again. Newcomers are ticked for awards, the others keep their tick.
+- Attacks in the encounter tracker: `attack.rs` (a child module of `encounter_page.rs`) for the panel, `fallout_core::attack` for the numbers. Characters' weapons, NPCs' attacks and a manned vehicle gun all become an `Attack`. Rolling to hit takes the attack's own round (ten for Gatling, X for Ammo-Hungry), extra shots go with the damage, and damage rolled without a test takes both. An attack is rolled once; "new attack" starts the next. Damage with a target goes into the damage form with a random location and still has to be applied. NPCs' ammunition isn't tracked.
+- `app::tests::running_a_fight` (ignored, needs `FALLOUT_DB`) goes through all of it in the whole program, without a window.

@@ -123,6 +123,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 7.4.0 - the campaign builder, a program of its own (fallout_campaign) on the same database: templates and questions from how the quest books are built, the level the characters will be at every fight and quest with how hard it is and where more xp is needed, a quest map, ideas to roll, cast and places, session tracking, export to markdown, and sending fights and places to a party
 * 8.0 - web
     * 8.0.0 - the player's side in a browser, from a server at home (docs/web.md): accounts by invite (password or google), the desktop app and the server keep the parties that are online the same, earlier versions of characters, docker image from github; on the lan, players make a new character from "join a game", and ones made elsewhere show up there straight away; the sheet's inventory opens the stores of the game, and new characters keep to the hosted party's sourcebooks; the gm's top bar shows the join codes
+    * 8.0.1 - running a game: manage campaign opens on the last party, sheets lead back to the page they were opened from, whoever joins shows up in an open encounter, attacks are rolled in the encounter and use up ammo
     * 8.1.0 - the sheet for play as a page of its own (svelte): hp, luck, rads, ammo, caps, equipping, notes
     * 8.2.0 - inventory and mods
     * 8.3.0 - level up

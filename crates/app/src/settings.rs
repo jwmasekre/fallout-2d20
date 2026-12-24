@@ -43,6 +43,8 @@ pub struct Settings {
     pub books: crate::books::BookSettings,
     /// The GM's web server (8.0.0).
     pub web: WebSettings,
+    /// The party manage campaign was last on.
+    pub campaign_party: String,
 }
 
 /// Kept here and not in the database, which gets copied to other devices.
@@ -83,6 +85,7 @@ impl Default for Settings {
             rule_hints: true,
             books: Default::default(),
             web: Default::default(),
+            campaign_party: String::new(),
         }
     }
 }

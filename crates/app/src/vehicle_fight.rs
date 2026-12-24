@@ -67,7 +67,7 @@ impl Tracker {
     }
 
     /// The target number for a test, for anyone.
-    fn target_number(&self, c: &Combatant, ctx: &Ctx, attribute: Attribute, skill: Skill) -> Option<i64> {
+    pub(super) fn target_number(&self, c: &Combatant, ctx: &Ctx, attribute: Attribute, skill: Skill) -> Option<i64> {
         if let Some(m) = Self::member(ctx, c) {
             let eff = effective_facts(m.facts.as_ref()?);
             return Some(i64::from(eff.special[attribute] + m.plan.as_ref()?.effective(skill)));

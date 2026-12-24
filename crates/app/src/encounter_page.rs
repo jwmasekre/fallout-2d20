@@ -18,6 +18,8 @@
 
 #[path = "aftermath.rs"]
 mod aftermath;
+#[path = "attack.rs"]
+mod attack;
 #[path = "vehicle_fight.rs"]
 mod vehicle_fight;
 
@@ -361,6 +363,7 @@ pub struct Tracker {
     /// Who's about to be removed, once that's confirmed.
     removing: Option<String>,
     dmg: DamageForm,
+    swing: attack::Swing,
     zone_name: String,
     injury_pick: HashMap<String, String>,
     show_setup: bool,
@@ -408,6 +411,7 @@ impl Tracker {
             renaming: None,
             removing: None,
             dmg: DamageForm::default(),
+            swing: Default::default(),
             zone_name: String::new(),
             injury_pick: HashMap::new(),
             show_ranges: false,
@@ -1361,6 +1365,9 @@ impl Tracker {
         }
         self.group_ui(ui, &self.standing(&c, ctx));
         self.aboard_ui(ui, &c, ctx, ops);
+        if !c.dying && !c.dead {
+            self.attack_ui(ui, &c, ctx, ops);
+        }
         // the character's options (3.1.2)
         if let Some(m) = Self::member(ctx, &c) {
             if let (Some(facts), Some(plan)) = (&m.facts, &m.plan) {

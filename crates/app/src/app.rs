@@ -71,8 +71,8 @@ pub struct App {
     settings: Settings,
     settings_file: SettingsFile,
     screen: Screen,
-    /// The open sheet came from manage campaign.
-    sheet_from_gm: bool,
+    /// The page the open sheet came from: leaving goes back there.
+    sheet_from: Option<Screen>,
     /// The character being made is for the joined game: leaving goes back there.
     from_join: bool,
     /// ...and it still has to be brought in when it's finished.
@@ -117,13 +117,17 @@ pub struct App {
 impl App {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> App {
         let (settings_file, settings) = SettingsFile::open(Settings::config_path());
+        App::with(settings_file, settings)
+    }
+
+    fn with(settings_file: SettingsFile, settings: Settings) -> App {
         let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
         let db = connect_db(&runtime, settings.db_file());
         App {
             settings,
             settings_file,
             screen: Screen::MainMenu,
-            sheet_from_gm: false,
+            sheet_from: None,
             from_join: false,
             bring_in: false,
             shell: Shell::default(),
@@ -219,7 +223,7 @@ impl App {
                             self.vehicles = Default::default();
                         }
                         if screen == Screen::Campaign {
-                            self.campaign = crate::campaign_page::CampaignPage::new();
+                            self.campaign = crate::campaign_page::CampaignPage::on(&self.settings.campaign_party);
                         }
                         if screen == Screen::ManagePlayers {
                             self.players_page = crate::owners_page::OwnersPage::new(crate::owners_page::OwnerKind::Players);
@@ -339,7 +343,11 @@ impl App {
             }
             return;
         };
-        match self.campaign.show(ui, &self.runtime, db) {
+        let action = self.campaign.show(ui, &self.runtime, db);
+        if let Some(party) = self.campaign.party().filter(|p| *p != self.settings.campaign_party) {
+            self.settings.campaign_party = party.to_string();
+        }
+        match action {
             CampaignAction::None => {}
             CampaignAction::Back => {
                 self.screen = Screen::GmTools;
@@ -348,7 +356,7 @@ impl App {
             CampaignAction::FromNpc(draft, party) => match Creation::from_npc(&self.runtime, db, *draft, Some(party)) {
                 Ok(c) => {
                     self.creation = Some(c);
-                    self.sheet_from_gm = true;
+                    self.sheet_from = Some(self.screen);
                     self.screen = Screen::NewCharacter;
                 }
                 Err(e) => self.campaign.set_error(e.to_string()),
@@ -361,7 +369,7 @@ impl App {
                 match opened {
                     Ok(c) => {
                         self.creation = Some(c);
-                        self.sheet_from_gm = true;
+                        self.sheet_from = Some(self.screen);
                         self.screen = Screen::NewCharacter;
                     }
                     Err(e) => self.campaign.set_error(e.to_string()),
@@ -400,6 +408,7 @@ impl App {
                 match opened {
                     Ok(c) => {
                         self.creation = Some(c);
+                        self.sheet_from = Some(self.screen);
                         self.screen = Screen::NewCharacter;
                     }
                     Err(e) => match kind {
@@ -495,7 +504,7 @@ impl App {
             crate::npc_page::NpcAction::Character(draft) => match Creation::from_npc(&self.runtime, db, *draft, None) {
                 Ok(c) => {
                     self.creation = Some(c);
-                    self.sheet_from_gm = true;
+                    self.sheet_from = Some(self.screen);
                     self.screen = Screen::NewCharacter;
                 }
                 Err(e) => self.npcs.set_error(e.to_string()),
@@ -567,7 +576,15 @@ impl App {
         }
         let exit = match self.creation.as_mut() {
             Some(c) => {
-                c.stores = !self.sheet_from_gm;
+                c.stores = !matches!(self.sheet_from, Some(Screen::Campaign | Screen::Npcs));
+                c.home = match self.sheet_from {
+                    _ if self.from_join => "back to the game",
+                    Some(Screen::Campaign) => "manage campaign",
+                    Some(Screen::Npcs) => "npc codex",
+                    Some(Screen::ManageParties) => "manage parties",
+                    Some(Screen::ManagePlayers) => "manage players",
+                    _ => "main menu",
+                };
                 c.show(ui, &self.runtime, db)
             }
             None => creation::Exit::Stay,
@@ -602,15 +619,16 @@ impl App {
         self.join_page.sheet_stores = false;
         self.bring_in = false;
         let from_join = std::mem::take(&mut self.from_join);
-        let from_gm = std::mem::take(&mut self.sheet_from_gm);
-        self.screen = if from_join {
-            Screen::Join
-        } else if from_gm {
-            Screen::GmTools
-        } else {
-            Screen::MainMenu
-        };
-        self.focus_menu = true;
+        let from = self.sheet_from.take();
+        self.screen = if from_join { Screen::Join } else { from.unwrap_or(Screen::MainMenu) };
+        // the page is as they left it, but the character may not be
+        match (self.screen, &self.db) {
+            (Screen::Campaign, DbState::Ready(db)) => self.campaign.returned(&self.runtime, db),
+            (Screen::ManageParties, _) => self.parties_page.refresh(),
+            (Screen::ManagePlayers, _) => self.players_page.refresh(),
+            _ => {}
+        }
+        self.focus_menu = self.screen == Screen::MainMenu;
     }
 
     /// A phone's back gesture, where the page itself doesn't know Escape.
@@ -746,6 +764,7 @@ impl App {
             self.runtime.block_on(db.close());
         }
         self.creation = None;
+        self.sheet_from = None;
         self.from_join = false;
         self.bring_in = false;
         self.manage = ManagePage::new();
@@ -939,5 +958,183 @@ mod tests {
         assert_eq!(left, ["own.db", "own.db.previous"]);
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "new");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The program without a window.
+    struct User {
+        app: App,
+        ctx: egui::Context,
+        text: Vec<(String, egui::Pos2)>,
+    }
+
+    impl User {
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 1100.0))),
+                events,
+                ..Default::default()
+            };
+            let app = &mut self.app;
+            let out = self.ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.screen_ui(ui));
+            });
+            self.text = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.visual_bounding_rect().center())),
+                    _ => None,
+                })
+                .collect();
+        }
+
+        fn sees(&mut self, text: &str) -> bool {
+            self.frame(vec![]);
+            self.frame(vec![]);
+            self.text.iter().any(|(t, _)| t.contains(text))
+        }
+
+        /// Clicks the last text that starts like this.
+        fn click(&mut self, label: &str) {
+            self.frame(vec![]);
+            self.frame(vec![]);
+            let at = self.text.iter().rev().find(|(t, _)| t == label).or(self.text.iter().rev().find(|(t, _)| t.starts_with(label)));
+            let pos = at.unwrap_or_else(|| panic!("no {label:?} in {:?}", self.text)).1;
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![button(true)]);
+            self.frame(vec![button(false)]);
+            self.frame(vec![]);
+        }
+
+        fn db(&self) -> fallout_db::Db {
+            match &self.app.db {
+                DbState::Ready(db) => db.clone(),
+                other => panic!("{}", other.describe()),
+            }
+        }
+    }
+
+    /// A GM's evening on a copy of the database in FALLOUT_DB: the party is
+    /// remembered, sheets lead back to where they were opened, whoever joins
+    /// can be added to an open fight, and shooting uses ammunition.
+    #[test]
+    #[ignore]
+    fn running_a_fight() {
+        let path = std::env::temp_dir().join(format!("fallout_fight_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(fallout_db::migrate(&path)).unwrap();
+        let (file, mut settings) = SettingsFile::open(None);
+        settings.db_path = path.to_string_lossy().into_owned();
+        let mut u = User { app: App::with(file, settings), ctx: egui::Context::default(), text: Vec::new() };
+        let db = u.db();
+        let run = |u: &User, what: &str, id: &str| -> fallout_core::CharacterRecord {
+            u.app.runtime.block_on(db.load_character(id)).unwrap_or_else(|e| panic!("{what}: {e}"))
+        };
+        let parties: Vec<_> = u.app.runtime.block_on(db.load_parties()).unwrap().into_iter().filter(|p| p.id != fallout_db::NIL_ID).collect();
+        let sample = u.app.runtime.block_on(db.list_characters()).unwrap().into_iter().find(|c| c.accepted && c.party_id != fallout_db::NIL_ID).unwrap();
+        // not the one it opens on by itself
+        let other = parties.iter().find(|p| p.id != parties[0].id).expect("two parties").clone();
+        let mut hero = run(&u, "sample", &sample.id);
+        (hero.id, hero.name, hero.party_id) = ("33333333-3333-4333-8333-333333333333".into(), "First Hero".into(), other.id.clone());
+        hero.weapons = vec![fallout_core::WeaponItem { weapon_id: 2, ..Default::default() }];
+        hero.ammo = vec![(2, 20)];
+        hero.current_health = hero.current_health.max(1);
+        u.app.runtime.block_on(db.insert_character(&hero)).unwrap();
+
+        // the party they picked is the one it opens on the next time
+        u.app.screen = Screen::GmTools;
+        u.click("manage campaign");
+        assert_eq!(u.app.campaign.party(), Some(parties[0].id.as_str()));
+        u.click(&parties[0].name);
+        u.click(&other.name);
+        assert_eq!(u.app.settings.campaign_party, other.id);
+        u.click("< gm tools");
+        u.click("manage campaign");
+        assert_eq!(u.app.campaign.party(), Some(other.id.as_str()));
+
+        // a sheet, and back; the change made meanwhile shows
+        u.click("First Hero");
+        assert_eq!(u.app.screen, Screen::NewCharacter);
+        u.app.runtime.block_on(db.set_caps(&hero.id, 4321)).unwrap();
+        u.click("x");
+        assert_eq!(u.app.screen, Screen::Campaign);
+        assert!(u.sees("caps 4321"));
+        // from the parties page too
+        u.app.screen = Screen::ManageParties;
+        u.click(&other.name);
+        u.click("First Hero");
+        assert_eq!(u.app.screen, Screen::NewCharacter);
+        u.click("x");
+        assert_eq!(u.app.screen, Screen::ManageParties);
+        u.app.screen = Screen::Campaign;
+
+        // someone joins while the fight is open
+        u.click("encounters");
+        u.click("create");
+        assert!(u.sees("First Hero") && !u.sees("Late Comer"));
+        let mut late = hero.clone();
+        (late.id, late.name) = ("44444444-4444-4444-8444-444444444444".into(), "Late Comer".into());
+        u.app.runtime.block_on(db.insert_character(&late)).unwrap();
+        fallout_net::mark_changed(&late.id);
+        assert!(u.sees("Late Comer"));
+        // and an NPC with a gun
+        let (foe, gun) = u
+            .app
+            .runtime
+            .block_on(async {
+                for n in db.list_npcs().await? {
+                    let d = db.npc_draft(n.kind, &n.id).await?;
+                    if let Some(a) = d.attacks.iter().find(|a| a.range.is_some() && a.tn.is_some() && a.rate.unwrap_or(0) > 0).cloned() {
+                        return Ok::<_, fallout_db::DbError>(Some((d, a)));
+                    }
+                }
+                Ok(None)
+            })
+            .unwrap()
+            .unwrap();
+        let fight = u.app.runtime.block_on(db.encounters(&other.id)).unwrap().remove(0);
+        u.app.runtime.block_on(db.add_npcs(&fight.id, foe, "Test Foe", 1)).unwrap();
+        u.click("factions");
+        u.click("encounters");
+        u.click("Late Comer");
+        u.click("add characters");
+        u.click("nobody (straight to round 1)");
+        u.click("Late Comer");
+        u.click("start combat");
+        assert!(u.sees("LATE COMER'S TURN"));
+
+        // shooting: one round for the attack, more with the damage
+        let left = |u: &User| run(u, "late", &late.id).ammo.iter().find(|(a, _)| *a == 2).map_or(0, |(_, n)| *n);
+        u.click("[10mm Pistol]");
+        u.click("roll to hit");
+        assert_eq!(left(&u), 19);
+        u.click("roll to hit");
+        assert_eq!(left(&u), 19, "once an attack");
+        u.click("roll damage");
+        assert_eq!(left(&u), 19);
+        assert!(u.sees("1 round used"));
+        u.click("new attack");
+        // damage alone is a whole attack
+        u.click("roll damage");
+        assert_eq!(left(&u), 18);
+        u.click("new attack");
+        u.click("use up ammo");
+        u.click("roll to hit");
+        assert_eq!(left(&u), 18, "not when it's off");
+
+        // the NPC shoots back, and the damage is ready to apply
+        u.click("next turn >");
+        if !u.sees("TEST FOE'S TURN") {
+            u.click("next turn >");
+        }
+        u.click(&format!("[{}]", gun.name));
+        assert!(!u.sees("use up ammo"));
+        u.click("nobody picked");
+        u.click("Late Comer");
+        u.click("roll to hit");
+        u.click("roll damage");
+        assert!(u.sees("for Late Comer: check the location") && u.sees("hit location"));
+        let _ = std::fs::remove_file(path);
     }
 }

@@ -126,6 +126,8 @@ pub struct CampaignPage {
     details: ItemDetails,
     names: ItemNames,
     party_id: Option<String>,
+    /// The party to open on.
+    last: String,
     ap: (i64, i64),
     members: Vec<Member>,
     open: HashMap<String, HashSet<Panel>>,
@@ -157,8 +159,58 @@ pub struct CampaignPage {
 }
 
 impl CampaignPage {
+    /// Opens on this party, or on the first one if it's gone.
+    pub fn on(party: &str) -> CampaignPage {
+        CampaignPage { last: party.to_string(), ..CampaignPage::new() }
+    }
+
+    /// The party it's showing.
+    pub fn party(&self) -> Option<&str> {
+        self.party_id.as_deref()
+    }
+
+    /// Back from a character's sheet: they may have changed.
+    pub fn returned(&mut self, runtime: &Runtime, db: &Db) {
+        self.sync_generation = fallout_net::generation();
+        self.reread(runtime, db);
+        self.refresh_views(runtime, db);
+        if let Some(r) = &mut self.roster {
+            r.refresh();
+        }
+    }
+
+    /// Views that show the same things read them again.
+    fn refresh_views(&mut self, runtime: &Runtime, db: &Db) {
+        if let Some(t) = &mut self.tables {
+            t.refresh();
+        }
+        // a fight and the vehicles tab change the same ones
+        if let Some(g) = &mut self.garage {
+            g.refresh();
+        }
+        if let Some(t) = &mut self.travel {
+            t.refresh();
+        }
+        if let Some(e) = &mut self.encounters {
+            e.refresh(runtime, db);
+        }
+    }
+
+    /// Whether the other side changed one of the members since, or someone
+    /// joined or left the party.
+    fn party_changed(&self, runtime: &Runtime, db: &Db, since: u64) -> bool {
+        let Some(party) = &self.party_id else { return false };
+        if self.members.iter().any(|m| fallout_net::changed_after(&m.record.id, since)) {
+            return true;
+        }
+        let Ok(list) = runtime.block_on(db.list_characters()) else { return false };
+        let now: HashSet<&str> = list.iter().filter(|c| c.party_id == *party).map(|c| c.id.as_str()).collect();
+        now != self.members.iter().map(|m| m.record.id.as_str()).collect()
+    }
+
     pub fn new() -> CampaignPage {
         CampaignPage {
+            last: String::new(),
             loaded: false,
             parties: Vec::new(),
             players: Vec::new(),
@@ -223,7 +275,8 @@ impl CampaignPage {
                 self.details = details;
                 self.names = names;
                 if self.party_id.is_none() {
-                    if let Some(first) = self.parties.first().map(|p| p.id.clone()) {
+                    let last = self.parties.iter().find(|p| p.id == self.last);
+                    if let Some(first) = last.or(self.parties.first()).map(|p| p.id.clone()) {
                         self.choose_party(runtime, db, &first);
                     }
                 }
@@ -322,12 +375,14 @@ impl CampaignPage {
         }
     }
 
-    /// The members as they are now, with the same ones ticked.
+    /// The members as they are now, with the same ones ticked, and whoever
+    /// is new.
     fn reread(&mut self, runtime: &Runtime, db: &Db) {
-        let chosen = self.chosen.clone();
+        let unticked: HashSet<String> =
+            self.members.iter().map(|m| m.record.id.clone()).filter(|id| !self.chosen.contains(id)).collect();
         if let Some(id) = self.party_id.clone() {
             self.choose_party(runtime, db, &id);
-            self.chosen = chosen;
+            self.chosen.retain(|id| !unticked.contains(id));
         }
     }
 
@@ -430,15 +485,18 @@ impl CampaignPage {
         }
         let mut action = CampaignAction::None;
         let mut changes: Vec<Change> = Vec::new();
-        // a player in a hosted game changed one of these characters: reload
+        // a player in a hosted game changed one of these characters, or
+        // brought in another: reload
         let generation = fallout_net::generation();
         if generation != self.sync_generation {
             let since = self.sync_generation;
             self.sync_generation = generation;
-            if self.members.iter().any(|m| fallout_net::changed_after(&m.record.id, since)) {
-                if let Some(id) = self.party_id.clone() {
-                    self.choose_party(runtime, db, &id);
+            if self.party_changed(runtime, db, since) {
+                // a new player's name is wanted too
+                if let Ok(players) = runtime.block_on(db.load_players()) {
+                    self.players = players;
                 }
+                self.reread(runtime, db);
             }
         }
 
@@ -593,19 +651,7 @@ impl CampaignPage {
             ] {
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
-                    if let Some(t) = &mut self.tables {
-                        t.refresh();
-                    }
-                    // a fight and the vehicles tab change the same ones
-                    if let Some(g) = &mut self.garage {
-                        g.refresh();
-                    }
-                    if let Some(t) = &mut self.travel {
-                        t.refresh();
-                    }
-                    if let Some(e) = &mut self.encounters {
-                        e.refresh(runtime, db);
-                    }
+                    self.refresh_views(runtime, db);
                 }
             }
         });

@@ -4,6 +4,7 @@
 //! and hands plain values to these functions; the GUI/TUI call them to decide
 //! what is allowed, what the numbers are, and what a screen should show.
 
+pub mod attack;
 pub mod attribute;
 pub mod camp;
 pub mod campaign;

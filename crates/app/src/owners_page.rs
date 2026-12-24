@@ -92,6 +92,11 @@ impl OwnersPage {
         }
     }
 
+    /// Read everything again at the next look.
+    pub fn refresh(&mut self) {
+        self.loaded = false;
+    }
+
     pub fn set_error(&mut self, text: String) {
         self.say(false, text);
     }

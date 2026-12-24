@@ -960,3 +960,12 @@ $ git push
 $ cd ../fallout_2d20
 $ git merge --ff-only web
 $ git push origin main
+
+## 2026-12-23: 8.0.1, running a game
+
+$ git switch -c gm-tools
+$ git add -A
+$ git commit -m "8.0.1: running a game: last party, back from sheets, newcomers in a fight, weapon rolls"
+$ cd ../fallout_2d20
+$ git merge --ff-only gm-tools
+$ git push origin main

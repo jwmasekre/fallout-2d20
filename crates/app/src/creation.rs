@@ -235,6 +235,8 @@ pub struct Creation {
     junk_note: Option<String>,
     /// Whether the sheet has a button for the stores of a joined game.
     pub stores: bool,
+    /// Where leaving goes, for the button.
+    pub home: &'static str,
     /// Made for a joined game: whose it is and the party can't be changed.
     locked: bool,
     level_flow: Option<LevelFlow>,
@@ -360,6 +362,7 @@ impl Creation {
             junk_asked: false,
             junk_note: None,
             stores: false,
+            home: "main menu",
             locked: false,
             level_flow: None,
             items_window: None,
@@ -946,7 +949,7 @@ impl Creation {
             ui.horizontal_wrapped(|ui| {
                 // keep each tab on one line; the row wraps between tabs instead
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
+                if ui.add(crate::widgets::inverted(ui, self.home)).clicked() {
                     *exit = Exit::MainMenu;
                 }
                 // seven tabs would fill a third of a phone
@@ -2017,7 +2020,7 @@ impl Creation {
         let Some(record) = self.sheet.as_ref() else {
             ui.heading("character sheet");
             self.show_error(ui);
-            if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
+            if ui.add(crate::widgets::inverted(ui, self.home)).clicked() {
                 *exit = Exit::MainMenu;
             }
             return;
@@ -2028,7 +2031,7 @@ impl Creation {
         );
         let Some(special) = record.special else {
             ui.label("this character has no SPECIAL saved");
-            if ui.add(crate::widgets::inverted(ui, "main menu")).clicked() {
+            if ui.add(crate::widgets::inverted(ui, self.home)).clicked() {
                 *exit = Exit::MainMenu;
             }
             return;
