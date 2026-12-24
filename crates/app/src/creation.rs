@@ -43,6 +43,8 @@ pub enum Exit {
     MainMenu,
     /// The crafting page for the open character, then back.
     Craft,
+    /// The stores of the joined game, in a window over the sheet.
+    Stores,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,6 +233,10 @@ pub struct Creation {
     junk_asked: bool,
     /// What the last junk item broke down into.
     junk_note: Option<String>,
+    /// Whether the sheet has a button for the stores of a joined game.
+    pub stores: bool,
+    /// Made for a joined game: whose it is and the party can't be changed.
+    locked: bool,
     level_flow: Option<LevelFlow>,
     items_window: Option<ItemsState>,
     /// The mods window for one weapon on the sheet.
@@ -353,6 +359,8 @@ impl Creation {
             sort_junk: None,
             junk_asked: false,
             junk_note: None,
+            stores: false,
+            locked: false,
             level_flow: None,
             items_window: None,
             mods_window: None,
@@ -391,6 +399,28 @@ impl Creation {
         if let Some(p) = self.parties.iter().find(|p| p.id != NIL_ID) {
             self.party_id = p.id.clone();
         }
+    }
+
+    /// A new character for a joined game: whose it is and the party are
+    /// settled, so it starts at the origin.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn for_game(&mut self, player: String, party: String) {
+        self.player_id = player;
+        self.party_id = party;
+        self.stage = Stage::Page(Page::Origin);
+        self.lock();
+    }
+
+    /// Keeps whose it is and the party as they are.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn lock(&mut self) {
+        self.locked = true;
+    }
+
+    /// The character's id, once it's finished.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn finished(&self) -> Option<String> {
+        self.character_id.clone().filter(|_| self.accepted)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> Exit {
@@ -784,6 +814,17 @@ impl Creation {
                     None => "new character".to_string(),
                 });
                 ui.add_space(px(ui, 8.0));
+
+                if self.locked {
+                    let player = self.players.iter().find(|p| p.id == self.player_id).map(|p| p.username.as_str()).unwrap_or_default();
+                    let party = self.party().map(|p| p.name.as_str()).unwrap_or_default();
+                    ui.label(format!("for {player} in {party}, the game you joined"));
+                    ui.label(format!("sourcebooks available: {}", self.book_names(&self.party_books())));
+                    ui.weak("the GM chooses the party's sourcebooks");
+                    ui.add_space(px(ui, 10.0));
+                    self.show_error(ui);
+                    return;
+                }
 
                 // (on the web it's whoever signed in)
                 if !crate::platform::web() {
@@ -2037,6 +2078,7 @@ impl Creation {
             attributes: &self.catalog.special_info,
             note: self.sheet_note.as_deref(),
             junk_note: self.junk_note.as_deref(),
+            stores: self.stores,
             equip_note: self.equip_note.as_deref(),
             effects: &self.effects,
             consumables: &self.consumable_info,
@@ -2084,6 +2126,7 @@ impl Creation {
             }
             SheetAction::None => {}
             SheetAction::Craft => *exit = Exit::Craft,
+            SheetAction::Stores => *exit = Exit::Stores,
             SheetAction::Export => {
                 self.export = Some(ExportDialog {
                     path: default_export_path(&record.name),
@@ -2529,7 +2572,7 @@ impl Creation {
                 self.mods_window = Some(ModsState::new(ModKind::Apparel, i));
                 Ok(())
             }
-            SheetAction::None | SheetAction::Close | SheetAction::Export | SheetAction::Craft => Ok(()),
+            SheetAction::None | SheetAction::Close | SheetAction::Export | SheetAction::Craft | SheetAction::Stores => Ok(()),
         };
         if let Err(e) = outcome {
             self.sheet_note = Some(format!("could not save that: {e}"));

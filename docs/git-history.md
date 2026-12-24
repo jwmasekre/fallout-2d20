@@ -948,3 +948,6 @@ $ git worktree add -b web ../fallout_2d20_web 6f9eec8
 $ git add -A
 $ git commit -m "8.0.0 (not released yet): the player's side in a browser"
 $ git push -u origin web
+$ git add -A
+$ git commit -m "8.0.0 (not released yet): new characters, stores and join codes on the lan"
+$ git push

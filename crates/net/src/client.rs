@@ -509,6 +509,12 @@ pub async fn sync_once(db: &Db, state: &Arc<Mutex<ClientState>>, addr: SocketAdd
             crate::mark_changed(&c.id);
         }
     }
+    // and the sourcebooks new characters may use (of those this copy has)
+    let have = db.load_sourcebooks().await.map_err(|e| e.to_string())?;
+    let books: Vec<i64> = status.sourcebooks.iter().copied().filter(|b| have.iter().any(|h| h.id == *b)).collect();
+    if db.party_sourcebooks(&lparty).await.map_err(|e| e.to_string())? != books {
+        db.set_party_sourcebooks(&lparty, &books).await.map_err(|e| e.to_string())?;
+    }
     // characters that aren't this player's in this party any more
     for l in db.remote_links().await.map_err(|e| e.to_string())? {
         if l.host == host && l.remote_party_id == party_id && l.remote_player_id == player_id && !status.characters.iter().any(|c| c.id == l.character_id) {

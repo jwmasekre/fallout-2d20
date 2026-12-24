@@ -100,6 +100,14 @@ fn host_and_player_stay_in_step() {
     let mirrored = rt.block_on(pc.load_character(&id)).unwrap().party_id;
     assert_eq!(rt.block_on(pc.load_party_ap(&mirrored)).unwrap(), (4, 0));
 
+    // the party's sourcebooks are the GM's choice, on the player's copy too
+    let books = rt.block_on(gm.party_sourcebooks(&party.id)).unwrap();
+    assert_eq!(rt.block_on(pc.party_sourcebooks(&mirrored)).unwrap(), books);
+    rt.block_on(gm.set_party_sourcebooks(&party.id, &[1])).unwrap();
+    s.sync_now(&rt);
+    assert_eq!(rt.block_on(pc.party_sourcebooks(&mirrored)).unwrap(), [1]);
+    rt.block_on(gm.set_party_sourcebooks(&party.id, &books)).unwrap();
+
     // the GM changes something: it reaches the player
     let g = generation();
     rt.block_on(gm.set_current_health(&id, 1)).unwrap();

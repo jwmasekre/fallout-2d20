@@ -105,7 +105,8 @@ pub fn look(ui: &mut egui::Ui, settings: &mut Settings, palette_open: &mut bool)
         .on_hover_text("system title bar: on, the operating system draws the title bar and window edges");
 }
 
-pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarState) {
+/// `codes`: the hosted parties with their join codes.
+pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarState, codes: &[(String, String)]) {
     if crate::platform::phone() {
         return phone(ctx, settings, state);
     }
@@ -131,6 +132,13 @@ pub fn show(ctx: &egui::Context, settings: &mut Settings, state: &mut TopbarStat
             }
             if ui.button("about").clicked() {
                 state.about_open = !state.about_open;
+            }
+            if !codes.is_empty() {
+                ui.separator();
+            }
+            for (party, code) in codes {
+                let text = if codes.len() == 1 { format!("join code {code}") } else { format!("{party}: {code}") };
+                ui.label(egui::RichText::new(text).strong()).on_hover_text(format!("players join {party} with this code"));
             }
         });
     });

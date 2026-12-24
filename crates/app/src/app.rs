@@ -73,6 +73,10 @@ pub struct App {
     screen: Screen,
     /// The open sheet came from manage campaign.
     sheet_from_gm: bool,
+    /// The character being made is for the joined game: leaving goes back there.
+    from_join: bool,
+    /// ...and it still has to be brought in when it's finished.
+    bring_in: bool,
     shell: Shell,
     runtime: tokio::runtime::Runtime,
     db: DbState,
@@ -120,6 +124,8 @@ impl App {
             settings_file,
             screen: Screen::MainMenu,
             sheet_from_gm: false,
+            from_join: false,
+            bring_in: false,
             shell: Shell::default(),
             runtime,
             db,
@@ -291,6 +297,33 @@ impl App {
                     self.screen = Screen::NewCharacter;
                 }
             }
+            LanAction::Create { player, party } => {
+                let made = Creation::start(&self.runtime, db).map(|mut c| {
+                    c.for_game(player, party);
+                    c
+                });
+                self.make_for_game(made);
+            }
+            LanAction::Finish(id) => {
+                let opened = self
+                    .runtime
+                    .block_on(db.load_character(&id))
+                    .and_then(|record| Creation::from_record(&self.runtime, db, record));
+                self.make_for_game(opened);
+            }
+        }
+    }
+
+    fn make_for_game(&mut self, creation: Result<Creation, fallout_db::DbError>) {
+        match creation {
+            Ok(mut c) => {
+                c.lock();
+                self.creation = Some(c);
+                self.from_join = true;
+                self.bring_in = true;
+                self.screen = Screen::NewCharacter;
+            }
+            Err(e) => self.join_page.set_error(e.to_string()),
         }
     }
 
@@ -533,10 +566,26 @@ impl App {
             }
         }
         let exit = match self.creation.as_mut() {
-            Some(c) => c.show(ui, &self.runtime, db),
+            Some(c) => {
+                c.stores = !self.sheet_from_gm;
+                c.show(ui, &self.runtime, db)
+            }
             None => creation::Exit::Stay,
         };
+        if self.bring_in {
+            if let Some(id) = self.creation.as_ref().and_then(|c| c.finished()) {
+                self.bring_in = false;
+                self.join_page.bring(&self.runtime, &id);
+            }
+        }
+        if exit == creation::Exit::Stores {
+            self.join_page.open_stores();
+        }
+        if let Some(id) = self.creation.as_ref().and_then(|c| c.sheet_id()) {
+            self.join_page.stores_window(ui.ctx(), &self.runtime, db, &id);
+        }
         if exit == creation::Exit::Craft {
+            self.join_page.sheet_stores = false;
             if let Some(id) = self.creation.as_ref().and_then(|c| c.sheet_id()) {
                 self.crafting.open_for(&self.runtime, db, &id);
                 self.crafting_from_sheet = true;
@@ -550,7 +599,17 @@ impl App {
 
     fn leave_character(&mut self) {
         self.creation = None;
-        self.screen = if std::mem::take(&mut self.sheet_from_gm) { Screen::GmTools } else { Screen::MainMenu };
+        self.join_page.sheet_stores = false;
+        self.bring_in = false;
+        let from_join = std::mem::take(&mut self.from_join);
+        let from_gm = std::mem::take(&mut self.sheet_from_gm);
+        self.screen = if from_join {
+            Screen::Join
+        } else if from_gm {
+            Screen::GmTools
+        } else {
+            Screen::MainMenu
+        };
         self.focus_menu = true;
     }
 
@@ -563,6 +622,7 @@ impl App {
             &mut self.topbar.about_open,
             &mut self.topbar.settings_open,
             &mut self.topbar.dice_open,
+            &mut self.join_page.sheet_stores,
         ];
         // an open list closes by itself
         if ctx.memory(|m| m.any_popup_open()) {
@@ -686,6 +746,8 @@ impl App {
             self.runtime.block_on(db.close());
         }
         self.creation = None;
+        self.from_join = false;
+        self.bring_in = false;
         self.manage = ManagePage::new();
         self.join_page = Default::default();
         self.screen = Screen::MainMenu;
@@ -834,7 +896,7 @@ impl eframe::App for App {
         self.settings_elsewhere(ctx);
         self.shell.fit_window(ctx);
         self.shell.apply_style(ctx, &self.settings);
-        topbar::show(ctx, &mut self.settings, &mut self.topbar);
+        topbar::show(ctx, &mut self.settings, &mut self.topbar, &self.host_page.codes());
         if crate::platform::phone() {
             self.data_ui(ctx);
             self.picked_font();

@@ -210,6 +210,8 @@ pub struct Status {
     pub specific_junk: bool,
     /// The optional thirst rules (6.3.0).
     pub parched: bool,
+    /// The sourcebooks the party may use (8.0.0).
+    pub sourcebooks: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

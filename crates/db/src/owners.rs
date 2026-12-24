@@ -132,6 +132,11 @@ impl Db {
         Ok(moved)
     }
 
+    /// The sourcebooks a party may use, in order.
+    pub async fn party_sourcebooks(&self, id: &str) -> Result<Vec<i64>, DbError> {
+        Ok(sqlx::query_scalar("SELECT sourcebook_id FROM party_sourcebooks WHERE party_id = ?1 ORDER BY sourcebook_id").bind(id).fetch_all(&self.pool).await?)
+    }
+
     /// Replaces the sourcebooks a party may use.
     pub async fn set_party_sourcebooks(&self, id: &str, sourcebook_ids: &[i64]) -> Result<(), DbError> {
         let mut tx = self.pool.begin().await?;

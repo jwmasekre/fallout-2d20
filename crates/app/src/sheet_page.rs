@@ -39,6 +39,7 @@ pub struct SheetView<'a> {
     /// A message from the last thing the player tried (a refused equip).
     pub note: Option<&'a str>,
     pub junk_note: Option<&'a str>,
+    pub stores: bool,
     /// Why the last equip was refused; shown under the apparel.
     pub equip_note: Option<&'a str>,
     /// Consumable effects that last until ended.
@@ -64,9 +65,11 @@ pub enum SheetAction {
     Luck(i64),
     Health(i64),
     Rads(i64),
-    /// Junk slot (0 common, 1 uncommon, 2 rare) and +1 or -1.
     /// Open the crafting page for them.
     Craft,
+    /// Open the stores window.
+    Stores,
+    /// Junk slot (0 common, 1 uncommon, 2 rare) and +1 or -1.
     Junk(usize, i64),
     /// Specific junk (5.3.0): one more or less, what the generic is, and
     /// breaking down a junk item (which of misc, which way).
@@ -944,6 +947,9 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             ui.label(format!("caps {}", r.caps));
             if ui.button("add / remove caps").clicked() {
                 action = SheetAction::Caps;
+            }
+            if v.stores && ui.button("stores").on_hover_text("the stores the GM has opened in the game you joined").clicked() {
+                action = SheetAction::Stores;
             }
         });
         if r.specific_junk {

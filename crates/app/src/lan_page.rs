@@ -24,11 +24,17 @@ use fallout_net::{ask_address, discover, local_address, Found, Host, Session, TC
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 
+const NO_STORES: &str = "none open: the GM opens a store to players with \"open to players\" on the store's page";
+
 pub enum LanAction {
     None,
     Back,
     /// Open this (local) character's sheet.
     Open(String),
+    /// Make a character for the joined game, as this local player and party.
+    Create { player: String, party: String },
+    /// Go on with one that was started for it.
+    Finish(String),
 }
 
 fn machine_name() -> String {
@@ -61,6 +67,13 @@ impl Default for HostPage {
 }
 
 impl HostPage {
+    /// The hosted parties with their join codes, for the top bar.
+    pub fn codes(&self) -> Vec<(String, String)> {
+        let Some(h) = &self.host else { return Vec::new() };
+        let s = h.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.hosted.iter().map(|p| (p.name.clone(), p.code.clone())).collect()
+    }
+
     /// "hosting 2 parties, 3 players" for the main menu.
     pub fn summary(&self) -> Option<String> {
         let h = self.host.as_ref()?;
@@ -254,10 +267,16 @@ pub struct JoinPage {
     new_player: String,
     upload_pick: Option<String>,
     local: Vec<CharacterSummary>,
+    /// When `local` was read: characters are made and imported on other pages.
+    local_read: Option<std::time::Instant>,
     injury_pick: String,
     message: Option<(bool, String)>,
     /// The store being visited.
     visit: Option<Visit>,
+    /// The stores window on a character's sheet, with its own visit and message.
+    pub sheet_stores: bool,
+    sheet_visit: Option<Visit>,
+    sheet_message: Option<(bool, String)>,
     goods: Option<std::sync::Arc<fallout_core::store::Goods>>,
 }
 
@@ -272,6 +291,19 @@ struct Visit {
     read: Option<std::time::Instant>,
 }
 
+impl Visit {
+    fn new(store_id: &str, character_id: &str) -> Visit {
+        Visit {
+            store_id: store_id.into(),
+            character_id: character_id.into(),
+            basket: Basket::default(),
+            note: String::new(),
+            record: None,
+            read: None,
+        }
+    }
+}
+
 impl Default for JoinPage {
     fn default() -> Self {
         JoinPage {
@@ -284,9 +316,13 @@ impl Default for JoinPage {
             new_player: String::new(),
             upload_pick: None,
             local: Vec::new(),
+            local_read: None,
             injury_pick: "Head".into(),
             message: None,
             visit: None,
+            sheet_stores: false,
+            sheet_visit: None,
+            sheet_message: None,
             goods: None,
         }
     }
@@ -329,8 +365,8 @@ impl JoinPage {
             self.player_ui(ui, runtime);
             return action;
         }
-        if let Some(open) = self.game_ui(ui, runtime, db) {
-            action = LanAction::Open(open);
+        if let Some(a) = self.game_ui(ui, runtime, db) {
+            action = a;
         }
         action
     }
@@ -456,8 +492,22 @@ impl JoinPage {
         }
     }
 
-    /// Returns a character to open.
-    fn game_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> Option<String> {
+    pub fn set_error(&mut self, e: String) {
+        self.message = Some((false, e));
+    }
+
+    /// Brings a character that was just made for the joined game into it.
+    pub fn bring(&mut self, runtime: &Runtime, id: &str) {
+        self.local_read = None;
+        let Some(s) = &self.session else { return };
+        self.message = Some(match s.upload(runtime, id) {
+            Ok(()) => (true, "your new character is in the game".into()),
+            Err(e) => (false, format!("your new character is saved here, but isn't in the game yet ({e}): bring it in below")),
+        });
+    }
+
+    /// Returns a character to open, make or finish.
+    fn game_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> Option<LanAction> {
         let mut open = None;
         let mut leave = false;
         let s = self.session.as_ref()?;
@@ -486,23 +536,27 @@ impl JoinPage {
         });
         let status = st.status.clone();
         if let (Some(status), true) = (&status, self.visit.is_some()) {
-            self.visit_ui(ui, runtime, db, status, st.last_sync);
+            self.visit_ui(ui, runtime, db, status, st.last_sync, false);
             if leave {
                 self.leave(runtime);
             }
             return None;
+        }
+        if self.local_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.local = runtime.block_on(db.list_characters()).unwrap_or_default();
+            self.local_read = Some(std::time::Instant::now());
         }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.label(header(ui, "YOUR CHARACTERS"));
             if let Some(status) = &status {
                 ui.label(format!("party AP: {}", status.ap));
                 if status.characters.is_empty() {
-                    ui.label(egui::RichText::new("none in this party yet: bring one in below").weak());
+                    ui.label(egui::RichText::new("none in this party yet: make a new one, or bring one in below").weak());
                 }
                 for c in &status.characters {
                     ui.horizontal_wrapped(|ui| {
                         if ui.button(format!("open {}", c.name)).clicked() {
-                            open = Some(c.id.clone());
+                            open = Some(LanAction::Open(c.id.clone()));
                         }
                         ui.label(format!("level {}", c.level));
                         if let Some(o) = status.offers.iter().find(|o| o.character_id == c.id && o.state == "pending") {
@@ -511,6 +565,21 @@ impl JoinPage {
                         }
                     });
                 }
+            }
+            for c in self.local.iter().filter(|c| !c.accepted && c.player_id == st.local_player_id && c.party_id == st.local_party_id) {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(format!("finish {}", c.name)).clicked() {
+                        open = Some(LanAction::Finish(c.id.clone()));
+                    }
+                    ui.weak("not finished yet");
+                });
+            }
+            if ui
+                .add_enabled(st.connected, egui::Button::new("new character"))
+                .on_hover_text("it joins the game when you finish it")
+                .clicked()
+            {
+                open = Some(LanAction::Create { player: st.local_player_id.clone(), party: st.local_party_id.clone() });
             }
             ui.label(
                 egui::RichText::new(
@@ -522,22 +591,16 @@ impl JoinPage {
             );
 
             if let Some(status) = &status {
-                if !status.shops.is_empty() {
-                    ui.add_space(px(ui, 6.0));
-                    ui.label(header(ui, "STORES"));
+                ui.add_space(px(ui, 6.0));
+                ui.label(header(ui, "STORES"));
+                if status.shops.is_empty() {
+                    ui.weak(NO_STORES);
                 }
                 for shop in &status.shops {
                     ui.horizontal_wrapped(|ui| {
                         let can = !status.characters.is_empty();
                         if ui.add_enabled(can, egui::Button::new(format!("visit {}", shop.name))).clicked() {
-                            self.visit = Some(Visit {
-                                store_id: shop.id.clone(),
-                                character_id: String::new(),
-                                basket: Basket::default(),
-                                note: String::new(),
-                                record: None,
-                                read: None,
-                            });
+                            self.visit = Some(Visit::new(&shop.id, ""));
                         }
                         ui.weak(&shop.about);
                     });
@@ -552,9 +615,6 @@ impl JoinPage {
             // bring in a character from this computer or phone
             ui.add_space(px(ui, 6.0));
             ui.label(header(ui, "BRING IN A CHARACTER"));
-            if self.local.is_empty() {
-                self.local = runtime.block_on(db.list_characters()).unwrap_or_default();
-            }
             let links = runtime.block_on(db.remote_links()).unwrap_or_default();
             let free: Vec<CharacterSummary> = self
                 .local
@@ -580,12 +640,12 @@ impl JoinPage {
                             Ok(()) => self.message = Some((true, "brought into the game".into())),
                             Err(e) => self.message = Some((false, e)),
                         }
-                        self.local.clear();
+                        self.local_read = None;
                     }
                 }
             });
             ui.label(
-                egui::RichText::new("build a new one (or import a file) from the main menu first, then bring it in here; you keep your copy")
+                egui::RichText::new("one you already have on this device (import a file from the main menu first); you keep your copy")
                     .weak(),
             );
 
@@ -722,8 +782,85 @@ impl JoinPage {
         self.searched = false;
     }
 
+    /// Opens the stores window for a sheet.
+    pub fn open_stores(&mut self) {
+        self.sheet_stores = true;
+        self.sheet_visit = None;
+        self.sheet_message = None;
+    }
+
+    /// The joined game's stores, in a window over this character's sheet.
+    pub fn stores_window(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db, character_id: &str) {
+        if !self.sheet_stores {
+            return;
+        }
+        // what the GM opens, and what they say to a trade, shows up by itself
+        ctx.request_repaint_after(Duration::from_secs(1));
+        let screen = ctx.screen_rect().size();
+        let room = crate::scale::px_ctx(ctx, 780.0).min(screen.y - crate::scale::px_ctx(ctx, 70.0));
+        let mut close = false;
+        egui::Window::new("stores")
+            .id(egui::Id::new("sheet_stores"))
+            .collapsible(false)
+            .resizable(true)
+            .default_size([crate::scale::px_ctx(ctx, 960.0).min(screen.x - 40.0), room])
+            .max_height(room)
+            .max_width(screen.x - 40.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::bottom("stores_close").show_separator_line(false).frame(egui::Frame::NONE.inner_margin(4.0)).show_inside(ui, |ui| {
+                    close = ui.add(crate::widgets::inverted(ui, "close")).clicked();
+                });
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show_inside(ui, |ui| self.stores_ui(ui, runtime, db, character_id));
+            });
+        if close {
+            self.sheet_stores = false;
+        }
+    }
+
+    fn stores_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, character_id: &str) {
+        let st = self.session.as_ref().map(|s| s.lock().clone()).filter(|st| !st.ended && st.player.is_some());
+        let Some((status, synced)) = st.and_then(|st| st.status.map(|s| (s, st.last_sync))) else {
+            ui.label("stores are in the GM's game: use \"join a game\" on the main menu first, then come back here");
+            return;
+        };
+        if !status.characters.iter().any(|c| c.id == character_id) {
+            ui.label("this character isn't in the game you joined: bring them in on the \"join a game\" page first");
+            return;
+        }
+        if let Some((ok, t)) = &self.sheet_message {
+            ui.colored_label(if *ok { OK } else { WARN }, t.as_str());
+        }
+        if self.sheet_visit.is_some() {
+            // the same page as in the game, with this window's visit
+            std::mem::swap(&mut self.visit, &mut self.sheet_visit);
+            std::mem::swap(&mut self.message, &mut self.sheet_message);
+            self.visit_ui(ui, runtime, db, &status, synced, true);
+            std::mem::swap(&mut self.visit, &mut self.sheet_visit);
+            std::mem::swap(&mut self.message, &mut self.sheet_message);
+            return;
+        }
+        egui::ScrollArea::vertical().id_salt("sheet_stores").auto_shrink([false, false]).show(ui, |ui| {
+            if status.shops.is_empty() {
+                ui.weak(NO_STORES);
+            }
+            for shop in &status.shops {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(format!("visit {}", shop.name)).clicked() {
+                        self.sheet_visit = Some(Visit::new(&shop.id, character_id));
+                        self.sheet_message = None;
+                    }
+                    ui.weak(&shop.about);
+                });
+            }
+            if let Some(session) = &self.session {
+                trades_ui(ui, runtime, session, &status, None, &mut self.sheet_message);
+            }
+        });
+    }
+
     /// Shopping: pick goods and things to sell, then buy or ask the GM.
-    fn visit_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, status: &fallout_net::Status, synced: Option<std::time::Instant>) {
+    fn visit_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, status: &fallout_net::Status, synced: Option<std::time::Instant>, on_sheet: bool) {
         let goods = match &self.goods {
             Some(g) => g.clone(),
             None => {
@@ -751,17 +888,20 @@ impl JoinPage {
         let mut switch: Option<String> = None;
         let mut send = false;
         ui.horizontal_wrapped(|ui| {
-            back = ui.add(crate::widgets::inverted(ui, "< the game")).clicked();
-            ui.label("as");
-            let current = status.characters.iter().find(|c| c.id == visit.character_id).map(|c| c.name.as_str()).unwrap_or("");
-            crate::widgets::wrap_combo(ui, 200.0);
-            egui::ComboBox::from_id_salt("shop_as").selected_text(current).width(px(ui, 200.0)).show_ui(ui, |ui| {
-                for c in &status.characters {
-                    if ui.selectable_label(c.id == visit.character_id, c.name.as_str()).clicked() {
-                        switch = Some(c.id.clone());
+            back = ui.add(crate::widgets::inverted(ui, if on_sheet { "< stores" } else { "< the game" })).clicked();
+            // (on a sheet it's whose sheet it is)
+            if !on_sheet {
+                ui.label("as");
+                let current = status.characters.iter().find(|c| c.id == visit.character_id).map(|c| c.name.as_str()).unwrap_or("");
+                crate::widgets::wrap_combo(ui, 200.0);
+                egui::ComboBox::from_id_salt("shop_as").selected_text(current).width(px(ui, 200.0)).show_ui(ui, |ui| {
+                    for c in &status.characters {
+                        if ui.selectable_label(c.id == visit.character_id, c.name.as_str()).clicked() {
+                            switch = Some(c.id.clone());
+                        }
                     }
-                }
-            });
+                });
+            }
             ui.heading(&shop.name);
             ui.weak(&shop.about);
             if !shop.keeper.is_empty() {
@@ -985,4 +1125,186 @@ fn settlement_ui(ui: &mut egui::Ui, i: usize, p: &fallout_net::SettlementView) {
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    fn open(rt: &Runtime, name: &str) -> Db {
+        let from = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB");
+        let path = std::env::temp_dir().join(format!("fallout_join_{name}_{}.db", std::process::id()));
+        std::fs::copy(from, &path).unwrap();
+        rt.block_on(async {
+            fallout_db::migrate(&path).await.unwrap();
+            Db::open(&path).await.unwrap()
+        })
+    }
+
+    /// Draws the page; returns what it asked for and every text with its place.
+    fn frame(ctx: &egui::Context, page: &mut JoinPage, rt: &Runtime, db: &Db, events: Vec<egui::Event>) -> (LanAction, Vec<(String, egui::Pos2)>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 2000.0))),
+            events,
+            ..Default::default()
+        };
+        let mut action = LanAction::None;
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| action = page.show(ui, rt, db));
+        });
+        let texts = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.visual_bounding_rect().center())),
+                _ => None,
+            })
+            .collect();
+        (action, texts)
+    }
+
+    fn click(ctx: &egui::Context, page: &mut JoinPage, rt: &Runtime, db: &Db, label: &str) -> LanAction {
+        let (_, texts) = frame(ctx, page, rt, db, vec![]);
+        let pos = texts.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no {label:?} in {texts:?}")).1;
+        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(ctx, page, rt, db, vec![egui::Event::PointerMoved(pos)]);
+        frame(ctx, page, rt, db, vec![button(true)]);
+        frame(ctx, page, rt, db, vec![button(false)]).0
+    }
+
+    /// Joining as someone new: making a character from the page, and seeing
+    /// ones made elsewhere without restarting the app.
+    #[test]
+    #[ignore]
+    fn a_new_character_from_the_join_page() {
+        let rt = Runtime::new().unwrap();
+        let (gm, pc) = (open(&rt, "gm"), open(&rt, "pc"));
+        let sample = rt.block_on(gm.list_characters()).unwrap().into_iter().find(|c| c.accepted).expect("a finished character");
+        let mut sample = rt.block_on(gm.load_character(&sample.id)).unwrap();
+        let party = rt.block_on(gm.load_parties()).unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).expect("a party");
+        let host = Host::start(&rt, gm.clone(), "gm-pc", 0, 0).unwrap();
+        host.set_hosted(&party.id, &party.name, true);
+        let (code, port) = {
+            let s = host.state.lock().unwrap();
+            (s.hosted[0].code.clone(), s.port)
+        };
+        let mut session = Session::join(&rt, pc.clone(), SocketAddr::from((Ipv4Addr::LOCALHOST, port)), &party.id, &code).unwrap();
+        session.new_player(&rt, "Newcomer").unwrap();
+        let me = session.lock().players.iter().find(|p| p.name == "Newcomer").unwrap().id.clone();
+        session.choose(&rt, &me).unwrap();
+        let (lp, lparty) = {
+            let s = session.lock();
+            (s.local_player_id.clone(), s.local_party_id.clone())
+        };
+        let mut page = JoinPage { session: Some(session), ..Default::default() };
+        let ctx = egui::Context::default();
+
+        // the GM's bar has the code, and only while the party is hosted
+        let bar = |codes: &[(String, String)]| {
+            let (mut settings, mut state) = (crate::settings::Settings::default(), crate::topbar::TopbarState::default());
+            let input = || egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0))), ..Default::default() };
+            let ctx = egui::Context::default();
+            let _ = ctx.run(input(), |ctx| crate::topbar::show(ctx, &mut settings, &mut state, codes));
+            let out = ctx.run(input(), |ctx| crate::topbar::show(ctx, &mut settings, &mut state, codes));
+            out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_string()) } else { None }).collect::<Vec<_>>()
+        };
+        let hosting = HostPage { host: Some(host), ..Default::default() };
+        assert_eq!(hosting.codes(), [(party.name.clone(), code.clone())]);
+        assert!(bar(&hosting.codes()).contains(&format!("join code {code}")));
+        assert!(HostPage::default().codes().is_empty());
+        assert!(!bar(&[]).iter().any(|t| t.contains("join code")));
+
+        // "new character" is for them, in this party, past the setup page
+        let LanAction::Create { player, party: p } = click(&ctx, &mut page, &rt, &pc, "new character") else { panic!("no new character") };
+        assert_eq!((&player, &p), (&lp, &lparty));
+        let mut c = crate::creation::Creation::start(&rt, &pc).unwrap();
+        c.for_game(player, p);
+        assert!(c.finished().is_none());
+
+        // one that was started can be finished from here
+        sample.player_id = lp.clone();
+        sample.party_id = lparty.clone();
+        sample.id = "11111111-1111-4111-8111-111111111111".into();
+        sample.name = "Half Done".into();
+        sample.accepted = false;
+        rt.block_on(pc.insert_character(&sample)).unwrap();
+        // and one made on another page can be brought in, though the list was
+        // read before
+        sample.id = "22222222-2222-4222-8222-222222222222".into();
+        sample.name = "Made Elsewhere".into();
+        sample.accepted = true;
+        rt.block_on(pc.insert_character(&sample)).unwrap();
+        assert!(!page.local.iter().any(|c| c.name == "Made Elsewhere"));
+        std::thread::sleep(Duration::from_millis(1100));
+        let LanAction::Finish(id) = click(&ctx, &mut page, &rt, &pc, "finish Half Done") else { panic!("nothing to finish") };
+        assert_eq!(id, "11111111-1111-4111-8111-111111111111");
+        assert!(page.local.iter().any(|c| c.name == "Made Elsewhere"));
+
+        // finished: it's in the GM's game as theirs, and on the page
+        let record = rt.block_on(pc.load_character(&sample.id)).unwrap();
+        let c = crate::creation::Creation::from_record(&rt, &pc, record).unwrap();
+        page.bring(&rt, &c.finished().unwrap());
+        assert!(page.message.as_ref().unwrap().0, "{:?}", page.message);
+        let theirs = rt.block_on(gm.load_character(&sample.id)).unwrap();
+        assert_eq!((theirs.player_id, theirs.party_id), (me, party.id));
+        let (_, texts) = frame(&ctx, &mut page, &rt, &pc, vec![]);
+        assert!(texts.iter().any(|(t, _)| t == "open Made Elsewhere"), "{texts:?}");
+        // the stores window on their sheet: nothing, then a store the GM opens
+        let draw = |page: &mut JoinPage, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0))), events, ..Default::default() };
+            let out = ctx.run(input, |ctx| page.stores_window(ctx, &rt, &pc, &sample.id));
+            out.shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.visual_bounding_rect().center())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let press = |page: &mut JoinPage, label: &str| {
+            draw(page, vec![]);
+            let texts = draw(page, vec![]);
+            let pos = texts.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no {label:?} in {texts:?}")).1;
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            draw(page, vec![egui::Event::PointerMoved(pos)]);
+            draw(page, vec![button(true)]);
+            draw(page, vec![button(false)]);
+        };
+        let has = |page: &mut JoinPage, text: &str| {
+            draw(page, vec![]);
+            draw(page, vec![]).iter().any(|(t, _)| t.contains(text))
+        };
+        assert!(!has(&mut page, "none open"));
+        page.open_stores();
+        assert!(has(&mut page, "none open"));
+        let goods = rt.block_on(gm.load_goods()).unwrap();
+        let stimpak = goods.list.iter().find(|g| g.name == "Stimpak").unwrap();
+        let party_id = rt.block_on(gm.load_character(&sample.id)).unwrap().party_id;
+        let mut store = fallout_db::Store::new(&party_id, "Test Shop", fallout_core::store::StoreKind::Medical, fallout_core::store::StoreSize::Shop);
+        store.visible = true;
+        store.free = true;
+        store.stock = vec![fallout_core::store::Stock::of(stimpak, 5)];
+        store.rev = rt.block_on(gm.save_store(&store)).unwrap();
+        rt.block_on(gm.set_caps(&sample.id, 5000)).unwrap();
+        page.session.as_ref().unwrap().sync_now(&rt);
+        press(&mut page, "visit Test Shop");
+        assert!(has(&mut page, "you have 5000 caps"));
+        let stims = |db: &Db| rt.block_on(db.load_character(&sample.id)).unwrap().consumables.iter().filter(|(c, _)| *c == stimpak.id).map(|(_, n)| *n).sum::<u32>();
+        let before = stims(&gm);
+        page.sheet_visit.as_mut().unwrap().basket.buy.insert(store.stock[0].key(), 1);
+        press(&mut page, "buy");
+        assert!(page.sheet_message.as_ref().is_some_and(|m| m.0), "{:?}", page.sheet_message);
+        assert_eq!((stims(&gm), stims(&pc)), (before + 1, before + 1));
+        // the join page's own visit and message aren't touched
+        assert!(page.visit.is_none());
+        press(&mut page, "< stores");
+        press(&mut page, "close");
+        assert!(!page.sheet_stores);
+
+        // a second time isn't silent
+        page.bring(&rt, &sample.id);
+        assert!(!page.message.as_ref().unwrap().0);
+        hosting.host.unwrap().stop();
+    }
 }

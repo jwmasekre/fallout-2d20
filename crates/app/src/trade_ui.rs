@@ -49,7 +49,7 @@ pub fn owned(record: &CharacterRecord, goods: &Goods) -> Vec<Owned> {
 /// What's picked to buy and to sell, by `Stock::key`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Basket {
-    buy: BTreeMap<String, u32>,
+    pub(crate) buy: BTreeMap<String, u32>,
     sell: BTreeMap<String, u32>,
 }
 

@@ -560,7 +560,7 @@ impl WebApp {
                     }
                 }
                 Exit::MainMenu => self.list(),
-                Exit::Stay => {}
+                Exit::Stay | Exit::Stores => {}
             }
             return;
         }
@@ -656,7 +656,7 @@ impl eframe::App for WebApp {
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.shell.apply_style(ctx, &self.settings);
-        topbar::show(ctx, &mut self.settings, &mut self.topbar);
+        topbar::show(ctx, &mut self.settings, &mut self.topbar, &[]);
         self.status(ctx);
         self.rules.show(ctx, &mut self.settings, &self.runtime, Some(&self.db));
         egui::CentralPanel::default().show(ctx, |ui| self.page(ui));
