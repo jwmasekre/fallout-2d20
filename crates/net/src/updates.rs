@@ -16,9 +16,19 @@ pub struct Release {
     pub version: String,
     /// Its page on GitHub.
     pub page: String,
-    /// Names and addresses.
-    files: Vec<(String, String)>,
+    files: Vec<File>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct File {
+    name: String,
+    url: String,
+    /// GitHub's checksum, in hex.
+    sha256: Option<String>,
+}
+
+/// Bigger than a release will be.
+const LIMIT: usize = 200 * 1024 * 1024;
 
 /// GitHub's answer, as far as it's used here.
 #[derive(Deserialize)]
@@ -32,6 +42,8 @@ struct Answer {
 struct Asset {
     name: String,
     browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 impl Release {
@@ -43,7 +55,16 @@ impl Release {
         let page = page(&version).ok_or_else(odd)?;
         // only links to this project's own files get opened
         let own = format!("{SITE}/download/");
-        let files = answer.assets.into_iter().map(|a| (a.name, a.browser_download_url)).filter(|(_, url)| url.starts_with(&own)).collect();
+        let files = answer
+            .assets
+            .into_iter()
+            .filter(|a| a.browser_download_url.starts_with(&own))
+            .map(|a| File {
+                name: a.name,
+                url: a.browser_download_url,
+                sha256: a.digest.and_then(|d| d.strip_prefix("sha256:").map(str::to_lowercase)),
+            })
+            .collect();
         Ok(Release { version, page, files })
     }
 
@@ -53,7 +74,7 @@ impl Release {
 
     /// The address of the file whose name ends like this.
     pub fn file(&self, end: &str) -> Option<&str> {
-        self.files.iter().find(|(name, _)| name.ends_with(end)).map(|(_, url)| url.as_str())
+        self.files.iter().find(|f| f.name.ends_with(end)).map(|f| f.url.as_str())
     }
 }
 
@@ -62,6 +83,49 @@ impl Release {
 pub fn page(version: &str) -> Option<String> {
     let (a, b, c) = version_number(version)?;
     Some(format!("{SITE}/tag/v{a}.{b}.{c}"))
+}
+
+/// Where a version's file is, by the names releases have. It isn't looked up.
+pub fn file(version: &str, end: &str) -> Option<String> {
+    let (a, b, c) = version_number(version)?;
+    Some(format!("{SITE}/download/v{a}.{b}.{c}/fallout_2d20-{a}.{b}.{c}{end}"))
+}
+
+/// Downloads a release's file, and checks that it's the one GitHub has.
+/// `progress` gets percents.
+pub async fn fetch(release: &Release, end: &str, progress: impl Fn(u64)) -> Result<Vec<u8>, String> {
+    let file = release.files.iter().find(|f| f.name.ends_with(end)).ok_or("that version has no file for this device")?;
+    let sum = file.sha256.as_ref().ok_or("GitHub has no checksum for that file")?;
+    let lost = |_| "the download stopped: try again".to_string();
+    let http = reqwest::Client::builder()
+        .user_agent("fallout_2d20")
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut answer = http.get(&file.url).send().await.and_then(|a| a.error_for_status()).map_err(lost)?;
+    let size = answer.content_length().unwrap_or(0);
+    let (mut bytes, mut told) = (Vec::new(), None);
+    while let Some(part) = answer.chunk().await.map_err(lost)? {
+        if bytes.len() + part.len() > LIMIT {
+            return Err("the download is too big to be right".into());
+        }
+        bytes.extend_from_slice(&part);
+        let percent = (bytes.len() as u64 * 100).checked_div(size);
+        if percent != told {
+            told = percent;
+            progress(percent.unwrap_or(0).min(100));
+        }
+    }
+    check(&bytes, sum)?;
+    Ok(bytes)
+}
+
+fn check(bytes: &[u8], sum: &str) -> Result<(), String> {
+    use sha2::Digest;
+    let is: String = sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    if is == sum { Ok(()) } else { Err("the download is damaged: try again".into()) }
 }
 
 /// The newest release, or a certain version's.
@@ -110,6 +174,10 @@ mod tests {
         assert!(Release::read(r#"{"tag_name": "nightly"}"#).is_err());
         assert!(Release::read(r#"{"message": "Not Found"}"#).is_err());
         assert_eq!(page("8.0.2/../../evil"), None);
+        assert_eq!(file("8.0.2/../../evil", ".apk"), None);
+        assert_eq!(file("8.0.4", "-android.apk").unwrap(), "https://github.com/jwmasekre/fallout-2d20/releases/download/v8.0.4/fallout_2d20-8.0.4-android.apk");
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(check(b"abc", abc).is_ok() && check(b"abd", abc).is_err() && check(b"abc", "").is_err());
     }
 
     /// Asks GitHub.

@@ -25,6 +25,112 @@ pub struct Updates {
     started: bool,
     /// "not now" was clicked.
     hidden: bool,
+    pub upgrade: Upgrade,
+}
+
+#[derive(Debug, Clone, Default)]
+enum Step {
+    #[default]
+    Idle,
+    /// What it's doing.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Working(String),
+    /// The new program, and whether the app has seen that it's there.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Ready(std::path::PathBuf, bool),
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Failed(String),
+}
+
+/// Getting another version of the app (8.0.4). The menu and the join page
+/// share one.
+#[derive(Clone, Default)]
+pub struct Upgrade(Arc<Mutex<Step>>);
+
+impl Upgrade {
+    fn step(&self) -> Step {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    #[cfg(windows)]
+    fn start(&self, ctx: &egui::Context, runtime: &Runtime, version: &str) {
+        let (state, ctx, version) = (self.0.clone(), ctx.clone(), version.to_string());
+        let set = move |step| {
+            *state.lock().unwrap_or_else(|e| e.into_inner()) = step;
+            ctx.request_repaint();
+        };
+        set(Step::Working("looking on GitHub...".into()));
+        runtime.spawn(async move {
+            let done = crate::upgrade::upgrade(&version, |doing| set(Step::Working(doing))).await;
+            set(match done {
+                Ok(exe) => Step::Ready(exe, false),
+                Err(e) => Step::Failed(e),
+            });
+        });
+    }
+
+    /// The button for a newer version, and how it's going. False where this
+    /// device has no such button.
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    pub fn ui(&self, ui: &mut egui::Ui, runtime: &Runtime, version: &str) -> bool {
+        // (what it does is downloaded there, and opened by hand)
+        if crate::platform::phone() {
+            let Some(url) = fallout_net::updates::file(version, file_end()) else { return false };
+            if ui.button(format!("download version {version}")).on_hover_text("open the downloaded file to install it: your characters stay").clicked() {
+                open(ui, &url);
+            }
+            return true;
+        }
+        #[cfg(windows)]
+        {
+            let step = self.step();
+            match &step {
+                Step::Working(doing) => {
+                    ui.spinner();
+                    ui.label(doing.as_str());
+                }
+                Step::Ready(exe, _) => {
+                    ui.label("the new version is in place");
+                    if ui.button("restart").clicked() {
+                        restart(ui.ctx(), exe);
+                    }
+                }
+                Step::Idle | Step::Failed(_) => {
+                    if ui
+                        .button(format!("upgrade to version {version}"))
+                        .on_hover_text("downloads it from GitHub, puts it in this one's place and restarts: your characters stay")
+                        .clicked()
+                    {
+                        self.start(ui.ctx(), runtime, version);
+                    }
+                }
+            }
+            if let Step::Failed(e) = &step {
+                ui.colored_label(egui::Color32::from_rgb(255, 150, 90), format!("could not upgrade: {e}"));
+            }
+            return true;
+        }
+        #[allow(unreachable_code)]
+        false
+    }
+
+    /// Call every frame: restarts when it has just finished, unless there's
+    /// something to interrupt. Then there's a button.
+    pub fn keep(&self, ctx: &egui::Context, busy: bool) {
+        if let Step::Ready(exe, seen @ false) = &mut *self.0.lock().unwrap_or_else(|e| e.into_inner()) {
+            *seen = true;
+            if !busy {
+                restart(ctx, exe);
+            }
+        }
+    }
+}
+
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn restart(ctx: &egui::Context, exe: &std::path::Path) {
+    #[cfg(windows)]
+    crate::upgrade::restart_later(exe.to_path_buf());
+    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
 }
 
 /// How the name of this device's file ends.
@@ -71,10 +177,10 @@ impl Updates {
 
     /// Above the menu, when there's a newer version. Not being able to look
     /// isn't worth a word there.
-    pub fn notice(&mut self, ui: &mut egui::Ui) {
+    pub fn notice(&mut self, ui: &mut egui::Ui, runtime: &Runtime) {
         match self.found() {
             Found::Release(r) if !self.hidden && r.newer_than(app_version()) => {
-                release_ui(ui, &r);
+                release_ui(ui, runtime, &r, &self.upgrade);
                 if ui.button("not now").clicked() {
                     self.hidden = true;
                 }
@@ -97,7 +203,7 @@ impl Updates {
             Found::Looking => {
                 ui.label("looking...");
             }
-            Found::Release(r) if r.newer_than(app_version()) => release_ui(ui, r),
+            Found::Release(r) if r.newer_than(app_version()) => release_ui(ui, runtime, r, &self.upgrade),
             Found::Release(_) => {
                 ui.label("this is the newest version");
             }
@@ -109,15 +215,13 @@ impl Updates {
     }
 }
 
-fn release_ui(ui: &mut egui::Ui, r: &Release) {
+fn release_ui(ui: &mut egui::Ui, runtime: &Runtime, r: &Release, upgrade: &Upgrade) {
     let file = r.file(file_end());
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(format!("version {} is available", r.version)).strong());
         ui.label(format!("(you have {})", app_version()));
-        if let Some(url) = file {
-            if ui.button("download").clicked() {
-                open(ui, url);
-            }
+        if file.is_some() {
+            upgrade.ui(ui, runtime, &r.version);
         }
         if ui.button(if file.is_some() { "what's new" } else { "open its page" }).clicked() {
             open(ui, &r.page);
@@ -126,7 +230,7 @@ fn release_ui(ui: &mut egui::Ui, r: &Release) {
     let how = if crate::platform::phone() {
         "open the downloaded file to install it: your characters stay"
     } else if file.is_some() {
-        "close the app and unzip it into the app's folder: it has no database in it, so your characters stay"
+        "only the program is replaced, and it restarts: your characters stay"
     } else {
         "keep your own fallout_2d20.db when you replace the app: your characters are in it"
     };
@@ -146,9 +250,10 @@ mod tests {
 
     /// Draws the notice: its texts, and the addresses it opened.
     fn draw(ctx: &egui::Context, updates: &mut Updates, events: Vec<egui::Event>) -> (Vec<(String, egui::Pos2)>, Vec<String>) {
+        let rt = Runtime::new().unwrap();
         let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))), events, ..Default::default() };
         let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| updates.notice(ui));
+            egui::CentralPanel::default().show(ctx, |ui| updates.notice(ui, &rt));
         });
         let texts = out.shapes.iter().filter_map(|s| match &s.shape {
             egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.visual_bounding_rect().center())),
@@ -179,9 +284,34 @@ mod tests {
             draw(&ctx, &mut updates, vec![button(false)]).1
         };
         click("version 999.0.1 is available");
-        assert!(click("download")[0].ends_with(&format!("/download/v999.0.1/new{}", file_end())));
         assert_eq!(click("what's new"), ["https://github.com/jwmasekre/fallout-2d20/releases/tag/v999.0.1"]);
         assert!(click("not now").is_empty());
+        #[cfg(windows)]
+        {
+            updates.hidden = false;
+            let says = |updates: &mut Updates, text: &str| {
+                draw(&ctx, updates, vec![]);
+                draw(&ctx, updates, vec![]).0.iter().any(|(t, _)| t == text)
+            };
+            assert!(says(&mut updates, "upgrade to version 999.0.1"));
+            for (step, text) in [
+                (Step::Working("downloading... 40%".into()), "downloading... 40%"),
+                (Step::Failed("no".into()), "could not upgrade: no"),
+                (Step::Ready("x".into(), false), "restart"),
+            ] {
+                *updates.upgrade.0.lock().unwrap() = step;
+                assert!(says(&mut updates, text), "{text}");
+            }
+            // it restarts by itself once, and not in the middle of something
+            let closes = |updates: &Updates, busy| {
+                let out = ctx.run(Default::default(), |ctx| updates.upgrade.keep(ctx, busy));
+                out.viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Close))
+            };
+            assert!(!closes(&updates, true) && !closes(&updates, false));
+            *updates.upgrade.0.lock().unwrap() = Step::Ready("x".into(), false);
+            assert!(closes(&updates, false) && !closes(&updates, false));
+            updates.hidden = true;
+        }
         assert!(draw(&ctx, &mut updates, vec![]).0.is_empty());
     }
 }

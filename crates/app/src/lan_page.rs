@@ -269,6 +269,8 @@ pub struct JoinPage {
     address: String,
     new_player: String,
     upload_pick: Option<String>,
+    /// Getting the host's version: the app sets it.
+    pub upgrade: crate::updates::Upgrade,
     /// What the picked one has from books the party doesn't use.
     outside: Option<(String, Vec<String>)>,
     local: Vec<CharacterSummary>,
@@ -320,6 +322,7 @@ impl Default for JoinPage {
             address: String::new(),
             new_player: String::new(),
             upload_pick: None,
+            upgrade: Default::default(),
             outside: None,
             local: Vec::new(),
             local_read: None,
@@ -410,8 +413,10 @@ impl JoinPage {
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(WARN, why);
                     let newer = fallout_net::version_number(&f.announce.version) > fallout_net::version_number(mine);
+                    // (the host's, also when there's a newer one)
                     if let Some(page) = fallout_net::updates::page(&f.announce.version).filter(|_| newer) {
-                        if ui.button(format!("get version {}", f.announce.version)).on_hover_text("opens its page on GitHub").clicked() {
+                        self.upgrade.ui(ui, runtime, &f.announce.version);
+                        if ui.button("open its page").on_hover_text("on GitHub, to download it yourself").clicked() {
                             crate::updates::open(ui, &page);
                         }
                     }
@@ -1255,7 +1260,7 @@ mod tests {
         assert_eq!(count(&format!("the host has version 1.0.0, you have version {mine}: the GM has to update")), 1, "{texts:?}");
         assert_eq!(count("both need the same version"), 1);
         // only the newer one is something to get
-        assert_eq!((count("get version"), count("get version 999.0.0")), (1, 1));
+        assert_eq!((count("open its page"), count(if cfg!(windows) { "upgrade to version 999.0.0" } else { "open its page" })), (1, 1));
         assert_eq!(count("join code"), 2, "{texts:?}");
         // it's gone when the list changes under the pick
         page.found[1] = host(2, "999.0.0");

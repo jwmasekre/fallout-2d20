@@ -1,6 +1,6 @@
 [package]
 name = "fallout_app"
-version = "8.0.3"
+version = "8.0.4"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "egui front end for the 2d20 Fallout character creator"
@@ -56,6 +56,10 @@ web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlC
 # the icon (build.rs)
 [build-dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+
+[target.'cfg(windows)'.dependencies]
+# the update zip (upgrade.rs)
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

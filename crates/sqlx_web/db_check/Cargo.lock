@@ -26,7 +26,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "fallout_core"
-version = "8.0.3"
+version = "8.0.4"
 dependencies = [
  "serde",
  "web-time",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_db"
-version = "8.0.3"
+version = "8.0.4"
 dependencies = [
  "fallout_core",
  "fallout_sqlx_web",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "fallout_sqlx_web"
-version = "8.0.3"
+version = "8.0.4"
 dependencies = [
  "libsqlite3-sys",
  "sqlite-wasm-rs",

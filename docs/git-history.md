@@ -987,3 +987,12 @@ $ git commit -m "8.0.3: new versions of a character, origins beside names, a sou
 $ cd ../fallout_2d20
 $ git merge --ff-only small-fixes
 $ git push origin main
+
+## 2026-12-24: 8.0.4, one-click upgrade
+
+$ git switch -c one-click
+$ git add -A
+$ git commit -m "8.0.4: one-click upgrade, also to the host's version"
+$ cd ../fallout_2d20
+$ git merge --ff-only one-click
+$ git push origin main

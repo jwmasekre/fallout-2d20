@@ -707,3 +707,12 @@ what you see.
 - `Db::outside_books` lists a character's origin, background and perks from books a party doesn't use. It's shown when bringing one in and in "player / party", and the host's log has it. It never stops anything, and it doesn't look at items.
 - `CharacterSummary::title` is "Gwen (Nightkin)".
 - `creation::tests::a_new_version` (ignored) makes every character of a database again, as they are and as every other origin.
+
+## One-click upgrade (8.0.4)
+
+- `updates::Upgrade` is one button for the menu's notice, the about window and the join page. The join page asks for the host's version, which needn't be the newest. Only for newer versions: never back.
+- Only the version number comes from the host. The file is this project's own release on GitHub, over https, and has to match GitHub's checksum (`fallout_net::updates::fetch`).
+- Windows (`upgrade.rs`): the `-windows-update.zip` is unpacked in memory, and only the program, the campaign builder, readme.txt and LICENSE are taken from it; never a database. Everything is written as `.new` first; the old files are renamed to `.old` (a running program allows that) and removed at the next start. If one can't be replaced, all go back.
+- It restarts by itself from the menus and the join page, when nobody is hosting or playing and no character is open; else there's a "restart" button. The new one starts after the window has closed (`restart_now`), so settings are saved and the database is free.
+- Android doesn't let an app replace itself unasked: the button downloads the apk by its usual name (`fallout_2d20-<version>-android.apk`), and the player opens it. Elsewhere there's the release's page.
+- `upgrade::tests::a_real_release` (ignored) downloads 8.0.3 from GitHub.

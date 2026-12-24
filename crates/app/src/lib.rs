@@ -13,6 +13,8 @@ mod web_page;
 mod about;
 #[cfg(not(target_arch = "wasm32"))]
 mod updates;
+#[cfg(windows)]
+mod upgrade;
 mod background_page;
 #[cfg(not(target_arch = "wasm32"))]
 mod app;
@@ -118,6 +120,8 @@ pub fn run() -> eframe::Result {
         }
         return Ok(());
     }
+    #[cfg(windows)]
+    upgrade::tidy();
     let native_titlebar = settings::Settings::load().native_titlebar;
     let phone = platform::phone();
     let options = eframe::NativeOptions {
@@ -131,9 +135,12 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     let options = eframe::NativeOptions { viewport: with_icon(options.viewport), ..options };
-    eframe::run_native(
+    let ended = eframe::run_native(
         "fallout_2d20",
         options,
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
-    )
+    );
+    #[cfg(windows)]
+    upgrade::restart_now();
+    ended
 }

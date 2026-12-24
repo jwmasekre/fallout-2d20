@@ -212,7 +212,7 @@ impl App {
                     self.focus_menu = true;
                     return;
                 }
-                self.updates.notice(ui);
+                self.updates.notice(ui, &self.runtime);
                 match menu::show(ui, &mut self.focus_menu, &status, gm) {
                     MenuAction::None => {}
                     MenuAction::Go(screen) => {
@@ -286,6 +286,7 @@ impl App {
                 })
                 .inner
         } else {
+            self.join_page.upgrade = self.updates.upgrade.clone();
             self.join_page.show(ui, &self.runtime, db)
         };
         match action {
@@ -929,6 +930,10 @@ impl eframe::App for App {
             self.web.keep(ctx, &self.runtime, db, &mut self.settings.web);
         }
         self.updates.keep(ctx, &self.runtime, self.settings.check_updates);
+        // (nobody loses a game or a half-made character to a restart)
+        let resting = matches!(self.screen, Screen::MainMenu | Screen::GmTools | Screen::Join);
+        let playing = self.host_page.host.is_some() || self.join_page.session.is_some() || self.creation.is_some();
+        self.updates.upgrade.keep(ctx, !resting || playing);
         self.settings_elsewhere(ctx);
         self.shell.fit_window(ctx);
         self.shell.apply_style(ctx, &self.settings);

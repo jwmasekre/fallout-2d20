@@ -126,6 +126,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.0.1 - running a game: manage campaign opens on the last party, sheets lead back to the page they were opened from, whoever joins shows up in an open encounter, attacks are rolled in the encounter and use up ammo
     * 8.0.2 - updates: the app says when there's a newer version, joining and hosting say which version each side has and who has to update, and releases have a second zip without the database
     * 8.0.3 - new versions: a finished character can go back through creation as a second one (another origin, say); characters show their origin where you pick one for a game; a warning about sourcebooks the party doesn't use; sheets go back to manage characters
+    * 8.0.4 - one-click upgrade: on Windows the app gets a newer version, puts it in its own place and restarts; the join page does that with the host's version, also when there's a newer one. On a phone it downloads the right file
     * later: "upgrade to this version" when a host has a newer one, which gets that version and not the newest
     * 8.1.0 - the sheet for play as a page of its own (svelte): hp, luck, rads, ammo, caps, equipping, notes
     * 8.2.0 - inventory and mods
