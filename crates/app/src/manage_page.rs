@@ -11,6 +11,8 @@ pub enum ManageAction {
     None,
     Back,
     Open(String),
+    /// A second version of this character, in creation.
+    Again(String),
     /// Make an npc from this character.
     Npc(String),
 }
@@ -36,6 +38,10 @@ struct AssignDialog {
     parties: Vec<PartyRow>,
     player_id: String,
     party_id: String,
+    record: fallout_core::CharacterRecord,
+    /// What they have from books the party doesn't use, for the party it was
+    /// looked up for.
+    outside: Option<(String, Vec<String>)>,
 }
 
 struct ImportDialog {
@@ -55,7 +61,6 @@ impl ManagePage {
     }
 
     /// Reads the list again.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn forget(&mut self) {
         self.loaded = false;
     }
@@ -184,8 +189,10 @@ impl ManagePage {
                                 name: c.name.clone(),
                                 players,
                                 parties,
-                                player_id: record.player_id,
-                                party_id: record.party_id,
+                                player_id: record.player_id.clone(),
+                                party_id: record.party_id.clone(),
+                                record,
+                                outside: None,
                             });
                         }
                         Err(e) => self.error = Some(e.to_string()),
@@ -193,6 +200,15 @@ impl ManagePage {
                 }
             }
             let ready = selected.as_ref().is_some_and(|c| c.accepted);
+            if ui
+                .add_enabled(ready, egui::Button::new("new version"))
+                .on_hover_text("a copy in character creation, to change the origin or anything else; this one stays as it is")
+                .clicked()
+            {
+                if let Some(c) = &selected {
+                    action = ManageAction::Again(c.id.clone());
+                }
+            }
             // (for the GM's tools, which a phone and a browser don't have)
             if !crate::platform::player_only() && ui.add_enabled(ready, egui::Button::new("make an npc")).on_hover_text("a copy in the npc builder; the character stays as it is").clicked() {
                 if let Some(c) = &selected {
@@ -216,7 +232,7 @@ impl ManagePage {
                 .list
                 .iter()
                 .find(|c| c.id == id)
-                .map(|c| c.name.clone())
+                .map(|c| c.title())
                 .unwrap_or_default();
             let mut choice = None;
             egui::Window::new("delete character")
@@ -252,6 +268,10 @@ impl ManagePage {
         if let Some(dialog) = self.assign.as_mut() {
             let mut close = false;
             let mut save = false;
+            if dialog.outside.as_ref().is_none_or(|(party, _)| *party != dialog.party_id) {
+                let found = runtime.block_on(db.outside_books(&dialog.record, &dialog.party_id)).unwrap_or_default();
+                dialog.outside = Some((dialog.party_id.clone(), found));
+            }
             egui::Window::new("player and party")
                 .collapsible(false)
                 .resizable(false)
@@ -284,6 +304,9 @@ impl ManagePage {
                                 ui.selectable_value(&mut dialog.party_id, p.id.clone(), p.name.as_str());
                             }
                         });
+                    if let Some((_, outside)) = &dialog.outside {
+                        crate::widgets::outside_books(ui, outside);
+                    }
                     ui.horizontal(|ui| {
                         if ui.button("save").clicked() {
                             save = true;

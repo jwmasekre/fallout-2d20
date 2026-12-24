@@ -33,6 +33,8 @@ pub enum LanAction {
     Open(String),
     /// Make a character for the joined game, as this local player and party.
     Create { player: String, party: String },
+    /// A second version of one of theirs, for it.
+    Again(String),
     /// Go on with one that was started for it.
     Finish(String),
 }
@@ -267,6 +269,8 @@ pub struct JoinPage {
     address: String,
     new_player: String,
     upload_pick: Option<String>,
+    /// What the picked one has from books the party doesn't use.
+    outside: Option<(String, Vec<String>)>,
     local: Vec<CharacterSummary>,
     /// When `local` was read: characters are made and imported on other pages.
     local_read: Option<std::time::Instant>,
@@ -316,6 +320,7 @@ impl Default for JoinPage {
             address: String::new(),
             new_player: String::new(),
             upload_pick: None,
+            outside: None,
             local: Vec::new(),
             local_read: None,
             injury_pick: "Head".into(),
@@ -327,6 +332,12 @@ impl Default for JoinPage {
             goods: None,
         }
     }
+}
+
+/// Their name with the origin, which the party's list has.
+fn title(status: &fallout_net::Status, id: &str, name: &str) -> String {
+    let origin = status.cards.iter().find(|c| c.id == id).map(|c| c.origin.as_str()).unwrap_or_default();
+    fallout_db::titled(name, origin)
 }
 
 impl JoinPage {
@@ -571,7 +582,7 @@ impl JoinPage {
                 }
                 for c in &status.characters {
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button(format!("open {}", c.name)).clicked() {
+                        if ui.button(format!("open {}", title(status, &c.id, &c.name))).clicked() {
                             open = Some(LanAction::Open(c.id.clone()));
                         }
                         ui.label(format!("level {}", c.level));
@@ -579,12 +590,21 @@ impl JoinPage {
                             let _ = o;
                             ui.colored_label(WARN, "offline changes waiting for the GM");
                         }
+                        // (it's copied here with the first sync)
+                        let here = self.local.iter().any(|l| l.id == c.id && l.accepted);
+                        if ui
+                            .add_enabled(here && st.connected, egui::Button::new("new version").small())
+                            .on_hover_text("a copy in character creation, to change the origin or anything else; it joins the game when you finish it, and this one stays as it is")
+                            .clicked()
+                        {
+                            open = Some(LanAction::Again(c.id.clone()));
+                        }
                     });
                 }
             }
             for c in self.local.iter().filter(|c| !c.accepted && c.player_id == st.local_player_id && c.party_id == st.local_party_id) {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(format!("finish {}", c.name)).clicked() {
+                    if ui.button(format!("finish {}", c.title())).clicked() {
                         open = Some(LanAction::Finish(c.id.clone()));
                     }
                     ui.weak("not finished yet");
@@ -643,11 +663,11 @@ impl JoinPage {
                     .upload_pick
                     .as_deref()
                     .and_then(|id| free.iter().find(|c| c.id == id))
-                    .map(|c| format!("{} (level {})", c.name, c.level))
+                    .map(|c| format!("{}, level {}", c.title(), c.level))
                     .unwrap_or_else(|| "pick one of your characters".into());
                 egui::ComboBox::from_id_salt("lan_upload").selected_text(label).width(px(ui, 260.0)).show_ui(ui, |ui| {
                     for c in &free {
-                        ui.selectable_value(&mut self.upload_pick, Some(c.id.clone()), format!("{} (level {})", c.name, c.level));
+                        ui.selectable_value(&mut self.upload_pick, Some(c.id.clone()), format!("{}, level {}", c.title(), c.level));
                     }
                 });
                 if ui.add_enabled(self.upload_pick.is_some(), egui::Button::new("bring into the game")).clicked() {
@@ -660,6 +680,18 @@ impl JoinPage {
                     }
                 }
             });
+            if let Some(id) = &self.upload_pick {
+                if self.outside.as_ref().is_none_or(|(looked, _)| looked != id) {
+                    let found = runtime.block_on(async {
+                        let record = db.load_character(id).await?;
+                        db.outside_books(&record, &st.local_party_id).await
+                    });
+                    self.outside = Some((id.clone(), found.unwrap_or_default()));
+                }
+                if let Some((_, outside)) = &self.outside {
+                    crate::widgets::outside_books(ui, outside);
+                }
+            }
             ui.label(
                 egui::RichText::new("one you already have on this device (import a file from the main menu first); you keep your copy")
                     .weak(),
@@ -908,11 +940,11 @@ impl JoinPage {
             // (on a sheet it's whose sheet it is)
             if !on_sheet {
                 ui.label("as");
-                let current = status.characters.iter().find(|c| c.id == visit.character_id).map(|c| c.name.as_str()).unwrap_or("");
+                let current = status.characters.iter().find(|c| c.id == visit.character_id).map(|c| title(status, &c.id, &c.name)).unwrap_or_default();
                 crate::widgets::wrap_combo(ui, 200.0);
                 egui::ComboBox::from_id_salt("shop_as").selected_text(current).width(px(ui, 200.0)).show_ui(ui, |ui| {
                     for c in &status.characters {
-                        if ui.selectable_label(c.id == visit.character_id, c.name.as_str()).clicked() {
+                        if ui.selectable_label(c.id == visit.character_id, title(status, &c.id, &c.name)).clicked() {
                             switch = Some(c.id.clone());
                         }
                     }
@@ -1239,6 +1271,7 @@ mod tests {
         let rt = Runtime::new().unwrap();
         let (gm, pc) = (open(&rt, "gm"), open(&rt, "pc"));
         let sample = rt.block_on(gm.list_characters()).unwrap().into_iter().find(|c| c.accepted).expect("a finished character");
+        let origin = sample.origin.clone();
         let mut sample = rt.block_on(gm.load_character(&sample.id)).unwrap();
         let party = rt.block_on(gm.load_parties()).unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).expect("a party");
         let host = Host::start(&rt, gm.clone(), "gm-pc", 0, 0).unwrap();
@@ -1295,7 +1328,7 @@ mod tests {
         rt.block_on(pc.insert_character(&sample)).unwrap();
         assert!(!page.local.iter().any(|c| c.name == "Made Elsewhere"));
         std::thread::sleep(Duration::from_millis(1100));
-        let LanAction::Finish(id) = click(&ctx, &mut page, &rt, &pc, "finish Half Done") else { panic!("nothing to finish") };
+        let LanAction::Finish(id) = click(&ctx, &mut page, &rt, &pc, &format!("finish Half Done ({origin})")) else { panic!("nothing to finish") };
         assert_eq!(id, "11111111-1111-4111-8111-111111111111");
         assert!(page.local.iter().any(|c| c.name == "Made Elsewhere"));
 
@@ -1307,7 +1340,7 @@ mod tests {
         let theirs = rt.block_on(gm.load_character(&sample.id)).unwrap();
         assert_eq!((theirs.player_id, theirs.party_id), (me, party.id));
         let (_, texts) = frame(&ctx, &mut page, &rt, &pc, vec![]);
-        assert!(texts.iter().any(|(t, _)| t == "open Made Elsewhere"), "{texts:?}");
+        assert!(texts.iter().any(|(t, _)| *t == format!("open Made Elsewhere ({origin})")), "{texts:?}");
         // the stores window on their sheet: nothing, then a store the GM opens
         let draw = |page: &mut JoinPage, events: Vec<egui::Event>| {
             let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0))), events, ..Default::default() };

@@ -15,8 +15,9 @@ services:
       # on the server's own disk: SQLite databases break on a network share
       - data:/data
     ports:
-      # only for this computer: the tunnel or proxy adds https
-      - "127.0.0.1:8420:8420"
+      # only for this computer: the tunnel or proxy adds https. For a proxy on
+      # another one, set FALLOUT_BIND to this computer's address at home
+      - "${FALLOUT_BIND:-127.0.0.1}:8420:8420"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

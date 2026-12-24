@@ -44,6 +44,8 @@ pub struct SkillPlan {
     /// Ranks bought with points (the tag bonus is not included).
     ranks: SkillSet,
     points_total: i32,
+    /// Part of the total that isn't from Intelligence.
+    extra: i32,
     forbidden: Vec<Skill>,
     /// Extra tag slots from the Tag! perk.
     perk_tags: u32,
@@ -68,6 +70,7 @@ impl SkillPlan {
             tags,
             ranks: SkillSet::new(),
             points_total: skill_points_total(intelligence),
+            extra: 0,
             forbidden: forbidden_tags(trait_ids),
             perk_tags: 0,
             skilled: Vec::new(),
@@ -86,7 +89,19 @@ impl SkillPlan {
     /// pool resizes; if fewer points are left than are spent, remaining goes
     /// negative and the player must take ranks back.
     pub fn set_intelligence(&mut self, intelligence: i32) {
-        self.points_total = skill_points_total(intelligence);
+        self.points_total = skill_points_total(intelligence) + self.extra;
+    }
+
+    /// Ranks on top of the pool: a character who is made again keeps the ones
+    /// from going up in level (8.0.3).
+    pub fn set_extra(&mut self, extra: i32) {
+        self.points_total += extra - self.extra;
+        self.extra = extra;
+    }
+
+    /// Is the pool the one for this Intelligence?
+    pub fn pool_is_for(&self, intelligence: i32) -> bool {
+        self.points_total == skill_points_total(intelligence) + self.extra
     }
 
     // ---- tags

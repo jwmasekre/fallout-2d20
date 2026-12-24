@@ -32,8 +32,8 @@ or the internet doesn't.
    FALLOUT_IP_HEADER=CF-Connecting-IP
    ```
 
-   Any other proxy with https (Caddy, nginx, the NAS's own) can send the address
-   to `127.0.0.1:8420` instead. Only set `FALLOUT_IP_HEADER` when every visitor
+   Any other proxy with https (Caddy, the NAS's own, or nginx: see below) can send
+   the address to `127.0.0.1:8420` instead. Only set `FALLOUT_IP_HEADER` when every visitor
    comes through a proxy that writes that header itself: it's how the server
    tells visitors apart when it slows down someone guessing passwords.
 
@@ -58,6 +58,52 @@ or the internet doesn't.
 If Docker can't get the image, it's because GitHub keeps a new one private: on
 GitHub, open the package's settings and make it public, or sign in on the server
 with `docker login ghcr.io`.
+
+### Behind nginx
+
+The address's DNS entry points at your home network, and the router sends ports 80
+and 443 to the computer with nginx. The site, with your own address and certificate
+(for example from `certbot --nginx -d fallout.example.org`):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name fallout.example.org;
+    ssl_certificate     /etc/letsencrypt/live/fallout.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/fallout.example.org/privkey.pem;
+
+    # the desktop app's first connection sends the game data; nginx stops at 1 MB
+    client_max_body_size 64m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8420;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+
+server {
+    listen 80;
+    server_name fallout.example.org;
+    return 301 https://$host$request_uri;
+}
+```
+
+And in `.env`:
+
+```
+FALLOUT_URL=https://fallout.example.org
+FALLOUT_IP_HEADER=X-Real-IP
+```
+
+- **nginx on another computer**: add `FALLOUT_BIND=192.168.1.20` to `.env` (the
+  address at home of the computer with Docker), and use that in `proxy_pass`. Let
+  only the nginx computer reach that port in the firewall: anyone who gets to it
+  directly can claim any address in `X-Real-IP`.
+- **nginx in Docker**: `127.0.0.1` is the container itself there. Put both on one
+  Docker network and use `http://web:8420`.
+- **It works from outside but not at home**: some routers can't send you to your own
+  public address. Give the name the computer's home address in your home DNS.
 
 ### Signing in with Google
 
@@ -142,6 +188,7 @@ The GM's tools are in the desktop app.
 | `FALLOUT_URL` | The site's address. The only one that's needed. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For signing in with Google. |
 | `FALLOUT_IP_HEADER` | See above. |
+| `FALLOUT_BIND` | Where Docker listens, when the proxy is on another computer. `127.0.0.1` otherwise. |
 | `FALLOUT_SOURCE_URL` | The "source code" link. If you change the program, the license asks you to link to your version. |
 | `FALLOUT_DATA`, `FALLOUT_WEB`, `FALLOUT_LISTEN` | Set in the image: the databases' folder, the pages, and where to listen. |
 

@@ -240,6 +240,14 @@ pub fn header(ui: &egui::Ui, text: &str) -> egui::RichText {
         .background_color(visuals.strong_text_color())
 }
 
+/// A warning, not a rule: the GM decides whether it's fine.
+pub fn outside_books(ui: &mut egui::Ui, outside: &[String]) {
+    if !outside.is_empty() {
+        let text = format!("from sourcebooks this party doesn't use: {}. That's up to the GM; nothing stops you.", outside.join(", "));
+        ui.add(egui::Label::new(egui::RichText::new(text).color(egui::Color32::from_rgb(255, 150, 90))).wrap());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

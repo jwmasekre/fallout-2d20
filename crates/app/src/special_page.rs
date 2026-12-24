@@ -18,6 +18,7 @@ pub struct Snapshot {
     gifted: Vec<Attribute>,
 }
 
+#[derive(Clone)]
 pub struct SpecialPage {
     assignment: SpecialAssignment,
     gifted: Vec<Attribute>,
@@ -70,6 +71,23 @@ impl SpecialPage {
         page.gifted = gifted.to_vec();
         page.trained = trained.to_vec();
         Some(page)
+    }
+
+    /// The same assignment under another origin's limits, as near as they
+    /// allow. Training belongs to the perks.
+    pub fn carried(kind: OriginKind, has_gifted: bool, from: &SpecialPage) -> SpecialPage {
+        let mut page = SpecialPage::new(kind, has_gifted);
+        if let Some(base) = from.assignment.base_special() {
+            let mut wanted = base;
+            for a in Attribute::ALL {
+                wanted[a] += page.limits().bonus(a);
+            }
+            page.suggest(&wanted);
+        }
+        if has_gifted {
+            page.gifted = from.gifted.clone();
+        }
+        page
     }
 
     /// Starts from someone else's SPECIAL, as near as the rules allow.

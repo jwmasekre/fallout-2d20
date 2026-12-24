@@ -978,3 +978,12 @@ $ git commit -m "8.0.2: says when there is a newer version, and which version ea
 $ cd ../fallout_2d20
 $ git merge --ff-only updates
 $ git push origin main
+
+## 2026-12-24: 8.0.3, new versions of a character
+
+$ git switch -c small-fixes
+$ git add -A
+$ git commit -m "8.0.3: new versions of a character, origins beside names, a sourcebook warning, nginx"
+$ cd ../fallout_2d20
+$ git merge --ff-only small-fixes
+$ git push origin main

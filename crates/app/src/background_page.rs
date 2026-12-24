@@ -64,6 +64,8 @@ pub struct BackgroundPage {
     /// A saved character's inventory, when the choices that made it are
     /// not stored. Selecting a background again replaces it.
     restored: Option<Inventory>,
+    /// They keep this, whichever background they pick (8.0.3).
+    carried: Option<Inventory>,
 }
 
 fn name_of(map: &HashMap<i64, String>, id: i64, kind: &str) -> String {
@@ -191,7 +193,20 @@ impl BackgroundPage {
             rng: Rng::from_time(),
             error: None,
             restored: None,
+            carried: None,
         }
+    }
+
+    /// Whether they keep what they have instead of the background's equipment.
+    pub fn carry(&mut self, inventory: Option<Inventory>) {
+        self.data = None;
+        self.ammo_rolls.clear();
+        self.restored = inventory.clone().filter(|_| self.selected.is_some());
+        // (its choices are still to be made)
+        if inventory.is_none() {
+            self.selected = None;
+        }
+        self.carried = inventory;
     }
 
     /// A background that was already chosen and saved.
@@ -206,8 +221,18 @@ impl BackgroundPage {
         self.selected
     }
 
+    #[cfg(test)]
+    pub fn pick(&mut self, runtime: &Runtime, db: &Db, row: &BackgroundRow) {
+        self.select(runtime, db, row);
+    }
+
     /// Loads a background's items and builds its roll slots.
     fn select(&mut self, runtime: &Runtime, db: &Db, row: &BackgroundRow) {
+        if let Some(inventory) = &self.carried {
+            self.selected = Some(row.id);
+            self.restored = Some(inventory.clone());
+            return;
+        }
         let loaded = runtime.block_on(async {
             Ok::<_, DbError>((
                 db.load_background_choices(BackgroundItems::Weapons, row.id).await?,
@@ -453,7 +478,14 @@ impl BackgroundPage {
         }
 
         if self.data.is_none() {
-            if self.restored.is_some() {
+            if self.carried.is_some() {
+                let row = self.selected.and_then(|id| view.backgrounds.iter().find(|b| b.id == id));
+                if let Some(row) = row {
+                    ui.add_space(px(ui, 8.0));
+                    ui.label(row.description.as_str());
+                    crate::books::line(ui, "backgrounds", row.id);
+                }
+            } else if self.restored.is_some() {
                 ui.add_space(px(ui, 8.0));
                 ui.label("this background was chosen and saved earlier; pick it again from the list to redo its choices and rolls");
             }

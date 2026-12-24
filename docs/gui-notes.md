@@ -698,3 +698,12 @@ what you see.
 - The files are found by the end of their name: `-windows-update.zip` (no database) and `-android.apk`. Without one, the button opens the release's page.
 - `fallout_net::mismatch(host, player)` words what's said when versions differ. The host sends it to whoever is refused (so older apps show it too) and logs their version.
 - `updates::tests::github_has_the_releases` (ignored) asks the real GitHub.
+
+## New versions of a character (8.0.3)
+
+- "new version" on manage characters and beside "open" on the join page: `Creation::again`. The pages are filled in from the finished character (`Source` in `creation.rs`), and nothing is written until the review page is accepted; then all steps are saved at once, or none.
+- Another origin or level keeps what it can (`carry_over`): SPECIAL within the new limits, tags, ranks, and perks. Perks that don't qualify any more are marked on the perk page, as always. Ranks from going up in level are on top of the pool (`SkillPlan::set_extra`).
+- They keep what they carry unless "start over with the background's equipment" is picked (`Source::hand_over`), and their notes and recipes. They start healthy.
+- `Db::outside_books` lists a character's origin, background and perks from books a party doesn't use. It's shown when bringing one in and in "player / party", and the host's log has it. It never stops anything, and it doesn't look at items.
+- `CharacterSummary::title` is "Gwen (Nightkin)".
+- `creation::tests::a_new_version` (ignored) makes every character of a database again, as they are and as every other origin.

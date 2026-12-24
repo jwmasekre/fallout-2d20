@@ -46,6 +46,19 @@ pub struct CharacterSummary {
     pub accepted: bool,
 }
 
+impl CharacterSummary {
+    /// "Gwen (Nightkin)": two of the same name are told apart by it.
+    pub fn title(&self) -> String {
+        titled(&self.name, &self.origin)
+    }
+}
+
+/// A character's name with their origin, when it's known.
+pub fn titled(name: &str, origin: &str) -> String {
+    let name = if name.trim().is_empty() { "(unnamed)" } else { name.trim() };
+    if origin.is_empty() { name.to_string() } else { format!("{name} ({origin})") }
+}
+
 fn text(row: &SqliteRow, column: &str) -> Result<String, sqlx::Error> {
     Ok(row.try_get::<Option<String>, _>(column)?.unwrap_or_default())
 }
@@ -783,6 +796,34 @@ impl Db {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// What a character has from sourcebooks a party doesn't use: their
+    /// origin, background and perks, each with its book. Nothing for no
+    /// party. (Things they carry can come from anywhere.)
+    pub async fn outside_books(&self, record: &CharacterRecord, party_id: &str) -> Result<Vec<String>, DbError> {
+        if party_id.is_empty() || party_id == crate::NIL_ID {
+            return Ok(Vec::new());
+        }
+        let books = self.party_sourcebooks(party_id).await?;
+        let names = self.load_sourcebooks().await?;
+        let mut out = Vec::new();
+        let mut check = |name: &str, book: i64| {
+            if !books.contains(&book) {
+                let book = names.iter().find(|b| b.id == book).map(|b| b.name.as_str()).unwrap_or("another book");
+                out.push(format!("{name} ({book})"));
+            }
+        };
+        if let Some(o) = self.load_origins().await?.iter().find(|o| o.id == record.origin_id) {
+            check(&o.name, o.sourcebook_id);
+        }
+        if let Some(b) = self.load_backgrounds().await?.iter().find(|b| Some(b.id) == record.background_id) {
+            check(&b.name, b.sourcebook_id);
+        }
+        for p in self.load_perks().await?.iter().filter(|p| record.perks.iter().any(|(id, _)| *id == p.id)) {
+            check(&p.name, p.sourcebook_id);
+        }
+        Ok(out)
     }
 
     /// Moves a character to another player and party. Both must exist

@@ -569,6 +569,13 @@ impl WebApp {
         }
         match self.manage.show(ui, &self.runtime, &self.db) {
             ManageAction::Open(id) => self.open(&id),
+            ManageAction::Again(id) => {
+                let record = self.runtime.block_on(self.db.load_character(&id));
+                match record.and_then(|record| Creation::again(&self.runtime, &self.db, record)) {
+                    Ok(c) => self.creation = Some(c),
+                    Err(e) => self.manage.set_error(e.to_string()),
+                }
+            }
             ManageAction::Back => self.leaving = Some(Instant::now()),
             _ => {}
         }

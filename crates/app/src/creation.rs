@@ -283,6 +283,95 @@ pub struct Creation {
     /// block is showing.
     npc: Option<fallout_db::NpcDraft>,
     show_npc: bool,
+    /// The character this is a new version of.
+    source: Option<Source>,
+}
+
+/// The finished character a new version is made of (8.0.3). Nothing is written
+/// until that's accepted, so leaving halfway leaves nothing behind.
+struct Source {
+    record: CharacterRecord,
+    special: Option<SpecialPage>,
+    /// Skill ranks from going up in level, on top of a new character's.
+    extra: i32,
+    /// The new version has what they carry, not the background's equipment.
+    keep: bool,
+    /// It's accepted and being written.
+    writing: bool,
+}
+
+impl Source {
+    fn new(record: CharacterRecord) -> Source {
+        let ghoul = record.trait_ids.contains(&ids::traits::GHOUL);
+        let kind = OriginKind::from_origin(record.origin_id, ghoul);
+        let gifted = record.trait_ids.contains(&ids::traits::GIFTED);
+        let special = record.special.as_ref().and_then(|s| SpecialPage::restored(kind, gifted, s, &record.gifted, &record.trained));
+        let extra = match (&record.special, &record.skill_ranks) {
+            (Some(s), Some(ranks)) => (ranks.total() - skill_points_total(s[Attribute::Intelligence])).max(0),
+            _ => 0,
+        };
+        Source { record, special, extra, keep: true, writing: false }
+    }
+
+    /// Fewer when the new version is of a lower level.
+    fn extra_at(&self, level: u32) -> i32 {
+        let less = self.record.level.saturating_sub(level) as i32;
+        (self.extra - less).max(0)
+    }
+
+    fn kind(&self) -> OriginKind {
+        OriginKind::from_origin(self.record.origin_id, self.record.trait_ids.contains(&ids::traits::GHOUL))
+    }
+
+    /// Hands over what the pages of creation don't have.
+    fn hand_over(&self, new: &mut CharacterRecord) {
+        let old = &self.record;
+        new.notes = old.notes.clone();
+        new.recipes = old.recipes.clone();
+        if new.level == old.level {
+            new.xp = old.xp;
+        }
+        if !self.keep {
+            return;
+        }
+        new.weapons = old.weapons.clone();
+        new.weapon_mods = old.weapon_mods.clone();
+        new.apparel_mods = old.apparel_mods.clone();
+        new.consumables = old.consumables.clone();
+        new.gear = old.gear.clone();
+        new.ammo = old.ammo.clone();
+        new.caps = old.caps;
+        new.misc = old.misc.clone();
+        new.junk = old.junk;
+        new.materials = old.materials.clone();
+        let suggested = std::mem::replace(&mut new.apparel, old.apparel.clone());
+        new.modules = old.modules.clone();
+        // another kind of body wears other things: what the review page chose
+        if self.kind() != OriginKind::from_origin(new.origin_id, new.trait_ids.contains(&ids::traits::GHOUL)) {
+            new.apparel.iter_mut().for_each(|a| a.equipped = false);
+            new.modules.iter_mut().for_each(|m| m.equipped = false);
+            for worn in suggested.iter().filter(|a| a.equipped) {
+                if let Some(a) = new.apparel.iter_mut().find(|a| a.apparel_id == worn.apparel_id && !a.equipped && a.on_frame.is_none()) {
+                    a.equipped = true;
+                }
+            }
+        }
+    }
+}
+
+/// What a character carries, as far as the background page knows it.
+fn carried_by(record: &CharacterRecord) -> Inventory {
+    Inventory {
+        caps: record.caps.max(0) as u32,
+        misc: record.misc.clone(),
+        junk: record.junk[0].max(0) as u32,
+        weapons: record.weapons.clone(),
+        apparel: record.apparel.iter().map(|a| a.apparel_id).collect(),
+        robot_modules: record.modules.iter().map(|m| m.module_id).collect(),
+        consumables: record.consumables.iter().copied().collect(),
+        gear: record.gear.iter().copied().collect(),
+        ammo: record.ammo.iter().copied().collect(),
+    }
 }
 
 fn app_version() -> (i64, i64, i64) {
@@ -391,6 +480,7 @@ impl Creation {
             error: None,
             npc: None,
             show_npc: false,
+            source: None,
         })
     }
 
@@ -601,7 +691,10 @@ impl Creation {
             None => true,
         };
         if fresh {
-            let mut page = SpecialPage::new(kind, has_gifted);
+            let mut page = match self.source.as_ref().and_then(|s| s.special.as_ref()) {
+                Some(from) => SpecialPage::carried(kind, has_gifted, from),
+                None => SpecialPage::new(kind, has_gifted),
+            };
             if let Some(d) = self.npc.as_ref().filter(|d| !d.is_creature()) {
                 let mut wanted = fallout_core::Special::default();
                 Attribute::ALL.iter().zip(d.special).for_each(|(a, v)| wanted[*a] = v as i32);
@@ -655,12 +748,60 @@ impl Creation {
                 }
                 page.plan_mut().suggest(&ranks, &tags);
             }
+            if let Some(s) = &self.source {
+                page.plan_mut().set_extra(s.extra_at(level));
+            }
             self.skills = Some(page);
             self.saved_skills = None;
             self.reset_perks();
+            self.carry_over();
         } else if let Some(page) = self.skills.as_mut() {
             page.set_intelligence(intelligence);
         }
+    }
+
+    /// Skills and perks of the character this is a new version of, as far as
+    /// the new origin, traits and level allow.
+    fn carry_over(&mut self) {
+        let Some(source) = self.source.take() else { return };
+        let old = &source.record;
+        if let (Some(ranks), Some(special), Some(skills)) = (&old.skill_ranks, self.special.as_mut(), self.skills.as_mut()) {
+            let mut before = SkillPlan::new(old.level, &old.trait_ids, 0);
+            before.restore(ranks, &old.tags, &old.skilled);
+            let mut wanted = fallout_core::SkillSet::new();
+            Skill::ALL.into_iter().for_each(|s| wanted[s] = before.effective(s));
+            let (perk_tags, tags): (Vec<(Skill, _)>, Vec<(Skill, _)>) = old.tags.iter().cloned().partition(|(_, from)| matches!(from, fallout_core::skills::TagSource::Perk(_)));
+            let plan = skills.plan_mut();
+            plan.suggest(&fallout_core::SkillSet::new(), &tags.iter().map(|t| t.0).collect::<Vec<_>>());
+            for (id, rank) in &old.perks {
+                let taken = match perk_kind(*id) {
+                    PerkKind::Plain => *rank,
+                    PerkKind::IntenseTraining => old.trained.iter().filter(|a| special.add_training(**a)).count() as u32,
+                    PerkKind::Tag => perk_tags.iter().filter(|t| plan.add_perk_tag(t.0).is_ok()).count() as u32,
+                    PerkKind::Skilled => old.skilled.iter().filter(|c| plan.add_skilled((*c).clone()).is_ok()).count() as u32,
+                    PerkKind::Either(..) => match old.perk_choices.iter().find(|(p, _)| p == id) {
+                        Some((_, choice)) => {
+                            self.perk_choices.insert(*id, choice.clone());
+                            *rank
+                        }
+                        None => 0,
+                    },
+                };
+                if taken > 0 {
+                    self.perk_ranks.insert(*id, taken);
+                }
+            }
+            if let Some(s) = special.final_special() {
+                plan.set_intelligence(s[Attribute::Intelligence]);
+            }
+            plan.suggest(&wanted, &[]);
+        }
+        self.source = Some(source);
+    }
+
+    /// Nothing is written yet (see `Source`).
+    fn held(&self) -> bool {
+        self.source.as_ref().is_some_and(|s| !s.writing)
     }
 
     fn skills_complete(&self) -> bool {
@@ -672,7 +813,7 @@ impl Creation {
         match (&self.skills, &self.saved_skills, self.skill_inputs()) {
             (Some(page), Some(saved), Some((level, traits, intelligence))) => {
                 page.matches(level, &traits)
-                    && page.plan().points_total() == skill_points_total(intelligence)
+                    && page.plan().pool_is_for(intelligence)
                     && page.is_complete()
                     && page.snapshot() == *saved
             }
@@ -686,7 +827,8 @@ impl Creation {
         };
         let step = page.step(character_id);
         let snapshot = page.snapshot();
-        match runtime.block_on(db.save_skill_step(&step)) {
+        let written = if self.held() { Ok(()) } else { runtime.block_on(db.save_skill_step(&step)) };
+        match written {
             Ok(()) => {
                 self.saved_skills = Some(snapshot);
                 self.error = None;
@@ -712,7 +854,8 @@ impl Creation {
             gifted: page.gifted().to_vec(),
         };
         let snapshot = page.snapshot();
-        match runtime.block_on(db.save_special_step(&step)) {
+        let written = if self.held() { Ok(()) } else { runtime.block_on(db.save_special_step(&step)) };
+        match written {
             Ok(()) => {
                 self.saved_special = Some(snapshot);
                 self.error = None;
@@ -769,7 +912,8 @@ impl Creation {
             trait_ids,
             version: app_version(),
         };
-        match runtime.block_on(db.save_origin_step(&step)) {
+        let written = if self.held() { Ok(()) } else { runtime.block_on(db.save_origin_step(&step)) };
+        match written {
             Ok(()) => {
                 self.character_id = Some(character_id);
                 self.saved_draft = Some(self.draft.clone());
@@ -812,9 +956,10 @@ impl Creation {
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.heading(match &self.npc {
-                    Some(d) => format!("new character from {}", d.name),
-                    None => "new character".to_string(),
+                ui.heading(match (&self.npc, &self.source) {
+                    (Some(d), _) => format!("new character from {}", d.name),
+                    (_, Some(s)) => format!("a new version of {}", s.record.name.trim()),
+                    _ => "new character".to_string(),
                 });
                 ui.add_space(px(ui, 8.0));
 
@@ -976,6 +1121,13 @@ impl Creation {
                     }
                 }
             });
+            if let Some(s) = &self.source {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                ui.weak(format!(
+                    "a new version of {} (level {}): change what you like. Nothing is saved until you accept it on the last page, and {} stays as they are.",
+                    s.record.name.trim(), s.record.level, s.record.name.trim()
+                ));
+            }
             if let Some(d) = &self.npc {
                 ui.horizontal_wrapped(|ui| {
                     if ui.selectable_label(self.show_npc, "stat block").clicked() {
@@ -1297,7 +1449,8 @@ impl Creation {
             current_health: None,
             junk: 0,
             junk_pounds: None,
-            book_perks_unlocked: HashSet::new(),
+            // (whatever they have, they read the book for)
+            book_perks_unlocked: self.source.iter().flat_map(|s| s.record.perks.iter().map(|p| p.0)).collect(),
             conditions: Default::default(),
             rads: 0,
         })
@@ -1355,7 +1508,8 @@ impl Creation {
         };
         let skills_snapshot = skills.snapshot();
         let perk_snapshot = self.perk_snapshot();
-        match runtime.block_on(db.save_perk_step(&step)) {
+        let written = if self.held() { Ok(()) } else { runtime.block_on(db.save_perk_step(&step)) };
+        match written {
             Ok(()) => {
                 // the perk step writes the skills too
                 self.saved_skills = Some(skills_snapshot);
@@ -1739,6 +1893,7 @@ impl Creation {
     fn ensure_background(&mut self) {
         if self.background.selected().is_some() && !self.background_valid() {
             self.background = BackgroundPage::new();
+            self.background.carry(self.source.as_ref().filter(|s| s.keep).map(|s| carried_by(&s.record)));
             self.saved_background = None;
         }
     }
@@ -1763,7 +1918,8 @@ impl Creation {
             background_id,
             inventory,
         };
-        match runtime.block_on(db.save_background_step(&step)) {
+        let written = if self.held() { Ok(()) } else { runtime.block_on(db.save_background_step(&step)) };
+        match written {
             Ok(()) => {
                 self.saved_background = Some(self.background.snapshot());
                 self.error = None;
@@ -1790,6 +1946,16 @@ impl Creation {
             tables: &self.catalog.tables,
         };
         let trait_ids = self.final_trait_ids().unwrap_or_default();
+        if let Some(s) = &mut self.source {
+            let before = s.keep;
+            ui.radio_value(&mut s.keep, true, "keep what they carry (weapons, gear, caps, junk)");
+            ui.radio_value(&mut s.keep, false, "start over with the background's equipment");
+            ui.weak("notes and known recipes come along either way; injuries, radiation, addictions and diseases don't");
+            ui.add_space(px(ui, 6.0));
+            if s.keep != before {
+                self.background.carry(Some(carried_by(&s.record)).filter(|_| s.keep));
+            }
+        }
         self.background.show(ui, runtime, db, &view, origin_id, &trait_ids);
         self.show_error(ui);
     }
@@ -1868,6 +2034,41 @@ impl Creation {
     /// Wears the best apparel, sets starting health and luck, and marks the
     /// character as accepted.
     fn accept(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let Some(source) = &mut self.source else { return self.accept_steps(runtime, db) };
+        source.writing = true;
+        let done = self.save_origin(runtime, db)
+            && self.save_special(runtime, db)
+            && self.save_skills(runtime, db)
+            && self.save_perks(runtime, db)
+            && self.save_background(runtime, db)
+            && self.accept_steps(runtime, db);
+        let handed = match (&self.source, self.character_id.clone()) {
+            (Some(source), Some(id)) if done => runtime.block_on(async {
+                let mut new = db.load_character(&id).await?;
+                source.hand_over(&mut new);
+                db.replace_character(&new).await
+            }),
+            _ => Ok(()),
+        };
+        if let Err(e) = &handed {
+            self.error = Some(e.to_string());
+        }
+        if done && handed.is_ok() {
+            self.source = None;
+            return true;
+        }
+        // all of it or nothing
+        self.accepted = false;
+        if let Some(id) = &self.character_id {
+            let _ = runtime.block_on(db.delete_character(id));
+        }
+        if let Some(source) = &mut self.source {
+            source.writing = false;
+        }
+        false
+    }
+
+    fn accept_steps(&mut self, runtime: &Runtime, db: &Db) -> bool {
         let (Some(character_id), Some(facts), Some(cache)) = (
             self.character_id.clone(),
             self.perk_facts(),
@@ -3199,7 +3400,34 @@ impl Creation {
             c.sheet = Some(record);
             return Ok(c);
         }
+        c.fill(&record);
 
+        // the first page that is not saved
+        let target = [Page::Origin, Page::Special, Page::Skills, Page::Perks, Page::Background]
+            .into_iter()
+            .find(|p| !c.page_done(*p))
+            .unwrap_or(Page::Review);
+        c.stage = Stage::Page(target);
+        Ok(c)
+    }
+
+    /// A finished character back in creation, as a second one: the pages are
+    /// filled in, and changing the origin keeps what that allows (8.0.3).
+    pub fn again(runtime: &Runtime, db: &Db, record: CharacterRecord) -> Result<Creation, DbError> {
+        let mut c = Creation::start(runtime, db)?;
+        c.character_id = Some(new_id());
+        c.player_id = record.player_id.clone();
+        c.party_id = record.party_id.clone();
+        c.source = Some(Source::new(record.clone()));
+        c.fill(&record);
+        c.background.carry(Some(carried_by(&record)));
+        c.stage = Stage::Page(Page::Origin);
+        Ok(c)
+    }
+
+    /// The pages as the character has them.
+    fn fill(&mut self, record: &CharacterRecord) {
+        let c = self;
         // origin page
         c.draft.name = record.name.clone();
         c.draft.set_level(record.level);
@@ -3237,7 +3465,10 @@ impl Creation {
 
         // skills
         if let (Some(ranks), Some((level, traits, intelligence))) = (record.skill_ranks.as_ref(), c.skill_inputs()) {
-            let page = SkillsPage::restored(level, &traits, intelligence, ranks, &record.tags, &record.skilled);
+            let mut page = SkillsPage::restored(level, &traits, intelligence, ranks, &record.tags, &record.skilled);
+            if let Some(s) = &c.source {
+                page.plan_mut().set_extra(s.extra_at(level));
+            }
             c.saved_skills = Some(page.snapshot());
             c.skills = Some(page);
         }
@@ -3252,30 +3483,11 @@ impl Creation {
 
         // background
         if let Some(background_id) = record.background_id {
-            let inventory = Inventory {
-                caps: record.caps.max(0) as u32,
-                misc: record.misc.clone(),
-                junk: record.junk[0].max(0) as u32,
-                weapons: record.weapons.clone(),
-                apparel: record.apparel.iter().map(|a| a.apparel_id).collect(),
-                robot_modules: record.modules.iter().map(|m| m.module_id).collect(),
-                consumables: record.consumables.iter().copied().collect(),
-                gear: record.gear.iter().copied().collect(),
-                ammo: record.ammo.iter().copied().collect(),
-            };
-            c.background = BackgroundPage::restored(background_id, inventory);
+            c.background = BackgroundPage::restored(background_id, carried_by(record));
             if c.background_valid() {
                 c.saved_background = Some(c.background.snapshot());
             }
         }
-
-        // the first page that is not saved
-        let target = [Page::Origin, Page::Special, Page::Skills, Page::Perks, Page::Background]
-            .into_iter()
-            .find(|p| !c.page_done(*p))
-            .unwrap_or(Page::Review);
-        c.stage = Stage::Page(target);
-        Ok(c)
     }
 }
 
@@ -3353,3 +3565,187 @@ fn health_box(
 #[cfg(computer)]
 #[path = "tui/page_creation.rs"]
 pub(crate) mod tui;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Decides whatever is still open, any way the rules allow.
+    fn finish_pages(c: &mut Creation, rt: &Runtime, db: &Db) {
+        let options = c.origin_options().unwrap();
+        for id in options.options.clone() {
+            if !c.origin_complete() {
+                c.draft.toggle_pick(id, &options);
+            }
+        }
+        assert!(c.origin_complete() && c.save_origin(rt, db), "{:?}", c.error);
+        c.ensure_special();
+        if !c.special_complete() {
+            let mut most = fallout_core::Special::default();
+            Attribute::ALL.into_iter().for_each(|a| most[a] = 10);
+            c.special.as_mut().unwrap().suggest(&most);
+        }
+        assert!(c.special_complete() && c.save_special(rt, db));
+        c.ensure_skills();
+        let settle = |c: &mut Creation| {
+            let plan = c.skills.as_mut().unwrap().plan_mut();
+            for _ in 0..2 {
+                for slot in 0..plan.slots().len() {
+                    if plan.tag(slot).is_none() && !plan.slot_locked(slot) {
+                        let first = plan.slot_options(slot)[0];
+                        plan.set_tag(slot, Some(first)).unwrap();
+                    }
+                }
+            }
+            while let Some(s) = Skill::ALL.into_iter().find(|s| plan.can_increase(*s)) {
+                plan.increase(s);
+            }
+        };
+        settle(c);
+        assert!(c.skills_complete() && c.save_skills(rt, db), "{}", c.skills.as_ref().unwrap().plan().points_remaining());
+        c.sync_skills_int();
+        for _ in 0..200 {
+            if c.perks_complete() {
+                break;
+            }
+            let facts = c.perk_facts().unwrap();
+            let books = c.enabled_books();
+            let owed = perk_slots(facts.level, &facts.trait_ids);
+            if let Some((id, _)) = invalid_taken(&c.catalog.perks, &facts, &books).first() {
+                c.perk_ranks.remove(id);
+            } else if c.perk_ranks.values().sum::<u32>() > owed {
+                let id = *c.perk_ranks.keys().find(|id| perk_kind(**id) == PerkKind::Plain).unwrap();
+                c.bump_rank(id, false);
+            } else if c.perk_ranks.values().sum::<u32>() < owed {
+                let free = c.catalog.perks.iter().find(|p| perk_kind(p.id) == PerkKind::Plain && fallout_core::perks::check_take(p, &facts, &books).is_empty());
+                c.bump_rank(free.expect("a perk to take").id, true);
+            } else {
+                settle(c);
+            }
+        }
+        assert!(c.perks_complete() && c.save_perks(rt, db));
+        c.ensure_background();
+        if !c.background_valid() {
+            let (origin, traits, books) = (c.draft.origin_id().unwrap(), c.final_trait_ids().unwrap(), c.party_books());
+            let row = c.catalog.backgrounds.iter().find(|b| crate::background_page::offered(b, origin, &traits) && books.contains(&b.sourcebook_id)).unwrap().clone();
+            c.background.pick(rt, db, &row);
+        }
+        assert!(c.background_valid() && c.background.is_complete() && c.save_background(rt, db));
+        c.ensure_review_cache();
+        assert!(c.page_enabled(Page::Review));
+    }
+
+    /// New versions of the characters in a copy of the database in
+    /// FALLOUT_DB: as they are, and as every other origin.
+    #[test]
+    #[ignore]
+    fn a_new_version() {
+        let from = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB");
+        let path = std::env::temp_dir().join(format!("fallout_again_{}.db", std::process::id()));
+        std::fs::copy(from, &path).unwrap();
+        let rt = Runtime::new().unwrap();
+        rt.block_on(fallout_db::migrate(&path)).unwrap();
+        let db = rt.block_on(Db::open(&path)).unwrap();
+        let load = |id: &str| rt.block_on(db.load_character(id)).unwrap();
+        let count = || rt.block_on(db.list_characters()).unwrap().len();
+        let mut looked = 0;
+        for who in rt.block_on(db.list_characters()).unwrap().into_iter().filter(|c| c.accepted) {
+            let mut old = load(&who.id);
+            old.notes = "remember the well".into();
+            old.xp += 7;
+            old.junk = [5, 4, 3];
+            old.materials.clear();
+            old.rad_points = 2;
+            rt.block_on(db.replace_character(&old)).unwrap();
+            let old = load(&who.id);
+            let before = count();
+
+            // nothing changed: every page is done as it comes
+            let mut c = Creation::again(&rt, &db, old.clone()).unwrap();
+            if c.origin_complete() {
+                let open: Vec<_> = Page::ALL.iter().filter(|p| **p != Page::Review && !c.page_done(**p)).map(|p| p.label()).collect();
+                println!("{} level {}: still open {open:?}", old.name, old.level);
+                if open.is_empty() {
+                    looked += 1;
+                    c.ensure_review_cache();
+                    assert_eq!(count(), before, "nothing is written yet");
+                    assert!(c.accept(&rt, &db), "{:?}", c.error);
+                    let new = load(&c.finished().unwrap());
+                    assert_ne!(new.id, old.id);
+                    let mut same = new.clone();
+                    (same.id, same.version, same.prerelease) = (old.id.clone(), old.version, old.prerelease.clone());
+                    // they start healthy
+                    (same.current_health, same.luck_points, same.rad_points, same.injuries) = (old.current_health, old.luck_points, old.rad_points, old.injuries);
+                    (same.needs, same.diseases, same.addictions, same.effects) = (old.needs.clone(), old.diseases.clone(), old.addictions.clone(), old.effects.clone());
+                    same.condition_texts = old.condition_texts.clone();
+                    let sorted = |mut r: CharacterRecord| {
+                        r.trait_ids.sort();
+                        r.perks.sort();
+                        r.trained.sort_by_key(|a| a.id());
+                        r
+                    };
+                    assert_eq!(sorted(same), sorted(old.clone()));
+                    assert_eq!((new.rad_points, new.current_health > 0), (0, true));
+                    assert_eq!(load(&old.id), old, "the first one stays");
+                }
+            }
+
+            // another origin
+            if old.special.is_none() || old.party_id == NIL_ID && c.party_books().is_empty() {
+                continue;
+            }
+            for origin in c.catalog.origins.iter().map(|o| (o.id, o.sourcebook_id)).collect::<Vec<_>>() {
+                let mut c = Creation::again(&rt, &db, old.clone()).unwrap();
+                if origin.0 == old.origin_id || !c.party_books().contains(&origin.1) {
+                    continue;
+                }
+                let before = count();
+                c.draft.select_origin(origin.0);
+                finish_pages(&mut c, &rt, &db);
+                assert_eq!(count(), before);
+                assert!(c.accept(&rt, &db), "{:?}", c.error);
+                assert_eq!(count(), before + 1);
+                let new = load(&c.finished().unwrap());
+                assert_eq!((new.origin_id, new.level, new.xp, &new.notes), (origin.0, old.level, old.xp, &old.notes));
+                assert_eq!((&new.weapons, new.caps, new.junk, &new.ammo), (&old.weapons, old.caps, old.junk, &old.ammo));
+                assert_eq!(new.apparel.len(), old.apparel.len());
+                let total = |r: &CharacterRecord| r.skill_ranks.unwrap().total() - skill_points_total(r.special.unwrap()[Attribute::Intelligence]);
+                assert_eq!(total(&new), total(&old).max(0), "{}: ranks from levels", old.name);
+                rt.block_on(db.delete_character(&new.id)).unwrap();
+            }
+        }
+        assert!(looked > 0);
+
+        // starting equipment instead of theirs
+        let old = rt.block_on(db.list_characters()).unwrap().into_iter().find(|c| c.accepted && c.level == 1 && c.party_id != NIL_ID).unwrap();
+        let old = load(&old.id);
+        let mut c = Creation::again(&rt, &db, old.clone()).unwrap();
+        c.source.as_mut().unwrap().keep = false;
+        c.background.carry(None);
+        assert!(!c.background_valid(), "a background's choices are made again");
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Which of a character's things are from books a party doesn't use.
+    #[test]
+    #[ignore]
+    fn other_sourcebooks() {
+        let from = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB");
+        let path = std::env::temp_dir().join(format!("fallout_books_{}.db", std::process::id()));
+        std::fs::copy(from, &path).unwrap();
+        let rt = Runtime::new().unwrap();
+        rt.block_on(fallout_db::migrate(&path)).unwrap();
+        let db = rt.block_on(Db::open(&path)).unwrap();
+        let who = rt.block_on(db.list_characters()).unwrap().into_iter().find(|c| c.accepted && c.party_id != NIL_ID).unwrap();
+        let mut r = rt.block_on(db.load_character(&who.id)).unwrap();
+        r.origin_id = ids::origin::NIGHTKIN;
+        let party = rt.block_on(db.create_party("core only", &[1])).unwrap();
+        let found = rt.block_on(db.outside_books(&r, &party)).unwrap();
+        assert!(found[0].starts_with("Nightkin ("), "{found:?}");
+        assert!(rt.block_on(db.outside_books(&r, NIL_ID)).unwrap().is_empty());
+        let all: Vec<i64> = rt.block_on(db.load_sourcebooks()).unwrap().iter().map(|b| b.id).collect();
+        rt.block_on(db.set_party_sourcebooks(&party, &all)).unwrap();
+        assert!(rt.block_on(db.outside_books(&r, &party)).unwrap().is_empty());
+        let _ = std::fs::remove_file(path);
+    }
+}

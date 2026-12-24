@@ -611,7 +611,8 @@ mod tests {
         assert!(u.sees("none yet"));
         // a party to link it to
         let characters = u.app.runtime.block_on(u.db().list_characters()).unwrap();
-        let party = characters.iter().find(|c| c.accepted && c.party_id != fallout_db::NIL_ID).expect("a party with characters");
+        // (new characters: experienced ones are past what a campaign asks for)
+        let party = characters.iter().filter(|c| c.accepted && c.party_id != fallout_db::NIL_ID).min_by_key(|c| c.level).expect("a party with characters");
         let size = characters.iter().filter(|c| c.accepted && c.party_id == party.party_id).count() as i64;
 
         u.write("name", egui::vec2(260.0, 0.0), "The test");

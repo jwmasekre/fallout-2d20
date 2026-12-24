@@ -3,7 +3,7 @@
 #   FALLOUT_DB=/path/to/updated/copy.db cargo test -- --ignored
 [package]
 name = "fallout_db"
-version = "8.0.2"
+version = "8.0.3"
 edition = "2021"
 [lib]
 path = "../../db/src/lib.rs"

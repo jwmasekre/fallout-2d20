@@ -311,6 +311,13 @@ impl App {
                 });
                 self.make_for_game(made);
             }
+            LanAction::Again(id) => {
+                let made = self
+                    .runtime
+                    .block_on(db.load_character(&id))
+                    .and_then(|record| Creation::again(&self.runtime, db, record));
+                self.make_for_game(made);
+            }
             LanAction::Finish(id) => {
                 let opened = self
                     .runtime
@@ -526,7 +533,8 @@ impl App {
             }
             return;
         };
-        match self.manage.show(ui, &self.runtime, db) {
+        let action = self.manage.show(ui, &self.runtime, db);
+        match action {
             ManageAction::None => {}
             ManageAction::Back => {
                 self.screen = Screen::MainMenu;
@@ -537,13 +545,15 @@ impl App {
                 self.npcs.from_character(&self.runtime, db, &id);
                 self.screen = Screen::Npcs;
             }
-            ManageAction::Open(id) => {
-                let opened = self.runtime.block_on(db.load_character(&id)).and_then(|record| {
-                    Creation::from_record(&self.runtime, db, record)
+            ManageAction::Open(ref id) | ManageAction::Again(ref id) => {
+                let opened = self.runtime.block_on(db.load_character(id)).and_then(|record| match action {
+                    ManageAction::Again(_) => Creation::again(&self.runtime, db, record),
+                    _ => Creation::from_record(&self.runtime, db, record),
                 });
                 match opened {
                     Ok(c) => {
                         self.creation = Some(c);
+                        self.sheet_from = Some(self.screen);
                         self.screen = Screen::NewCharacter;
                     }
                     Err(e) => self.manage.set_error(e.to_string()),
@@ -586,6 +596,7 @@ impl App {
                     Some(Screen::Npcs) => "npc codex",
                     Some(Screen::ManageParties) => "manage parties",
                     Some(Screen::ManagePlayers) => "manage players",
+                    Some(Screen::ManageCharacters) => "manage characters",
                     _ => "main menu",
                 };
                 c.show(ui, &self.runtime, db)
@@ -629,6 +640,7 @@ impl App {
             (Screen::Campaign, DbState::Ready(db)) => self.campaign.returned(&self.runtime, db),
             (Screen::ManageParties, _) => self.parties_page.refresh(),
             (Screen::ManagePlayers, _) => self.players_page.refresh(),
+            (Screen::ManageCharacters, _) => self.manage.forget(),
             _ => {}
         }
         self.focus_menu = self.screen == Screen::MainMenu;

@@ -1682,7 +1682,9 @@ mod tests {
         rt.block_on(db.set_needs(&who.id, &after)).unwrap();
         assert_eq!(load().record.needs, after);
 
-        // a camp takes materials and gives some back
+        // a camp takes materials and gives some back (specific junk would have
+        // to be sorted first)
+        rt.block_on(db.set_specific_junk(&who.party_id, false)).unwrap();
         rt.block_on(db.give(&who.id, &[Gift::Junk(0, 4), Gift::Junk(1, 2)])).unwrap();
         let before = load().record.junk;
         t.payer = Some(who.id.clone());

@@ -700,10 +700,12 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
                 Ok(r) => r,
                 Err(e) => return db_err(e),
             };
-            state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .note(format!("{pname} brought {} into the party", saved.name));
+            let outside = db.outside_books(&saved, &party).await.unwrap_or_default();
+            let mut line = format!("{pname} brought {} into the party", saved.name);
+            if !outside.is_empty() {
+                line.push_str(&format!("; from sourcebooks the party doesn't use: {}", outside.join(", ")));
+            }
+            state.lock().unwrap_or_else(|e| e.into_inner()).note(line);
             crate::mark_changed(&character_id);
             Response::Uploaded { character_id, rev: fingerprint(&saved) }
         }
