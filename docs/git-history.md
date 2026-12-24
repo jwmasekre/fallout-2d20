@@ -951,3 +951,6 @@ $ git push -u origin web
 $ git add -A
 $ git commit -m "8.0.0 (not released yet): new characters, stores and join codes on the lan"
 $ git push
+$ git add -A
+$ git commit -m "8.0.0: version numbers, and the Android app is built on web too"
+$ git push

@@ -1,6 +1,6 @@
 [package]
 name = "fallout_app"
-version = "7.4.0"
+version = "8.0.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "egui front end for the 2d20 Fallout character creator"

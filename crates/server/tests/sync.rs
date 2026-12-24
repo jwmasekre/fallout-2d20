@@ -179,7 +179,8 @@ fn first_connection_and_both_ways() {
     p.until("caps to the web", |p| p.there(&c.id).caps == 4321);
     p.change(&c.id, |r| r.notes = "from the phone".into());
     p.until("notes from the web", |p| p.here(&c.id).notes == "from the phone");
-    assert!(fallout_net::changed_after(&c.id, 0));
+    // (open pages hear of it just after it is written)
+    p.until("word of the change", |_| fallout_net::changed_after(&c.id, 0));
     p.until("the same", |p| p.settled());
 
     // it stays quiet when nothing changes

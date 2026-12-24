@@ -2,7 +2,7 @@
 name: android
 on:
   push:
-    branches: [main]
+    branches: [main, web]
     paths: ["crates/**", "vendor/**", "Cargo.*", "tools/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 permissions:
