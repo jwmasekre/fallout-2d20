@@ -8,8 +8,12 @@
     releases folder and starts the first so you can try it (and so it migrates
     the database there), then, once you've closed it and said yes, creates the
     annotated tag v<Version>, pushes it, and zips the programs, database,
-    readme.txt and LICENSE into fallout_2d20-<Version>-windows.zip. Every git
-    or cargo command is printed before it runs.
+    readme.txt and LICENSE into fallout_2d20-<Version>-windows.zip. A second
+    zip, fallout_2d20-<Version>-windows-update.zip, is the same without the
+    database, for people who already have the app: unzipping it over the old
+    one keeps their characters. Attach both to the release on GitHub; the app
+    looks for the update zip by that name. Every git or cargo command is
+    printed before it runs.
 
     Checks, in order:
       - the version looks like 2.2.0
@@ -18,7 +22,7 @@
       - every crate's Cargo.toml at that commit says this version
       - the tag doesn't exist yet, locally or on GitHub
       - (packaging) the commit is the one checked out, the releases folder has
-        the database and readme.txt, and the zip doesn't exist yet
+        the database and readme.txt, and the zips don't exist yet
 
 .PARAMETER Version
     The version to release, without the v (for example "2.2.0").
@@ -153,7 +157,10 @@ if ($package) {
         if (-not (Test-Path (Join-Path $ReleasesDir $file))) { Fail "$ReleasesDir has no $file" }
     }
     $zip = Join-Path $ReleasesDir "fallout_2d20-$Version-windows.zip"
-    if (Test-Path $zip) { Fail "$zip already exists" }
+    $updateZip = Join-Path $ReleasesDir "fallout_2d20-$Version-windows-update.zip"
+    foreach ($file in @($zip, $updateZip)) {
+        if (Test-Path $file) { Fail "$file already exists" }
+    }
     $exe = Join-Path $ReleasesDir "fallout_2d20.exe"
     $db = Join-Path $ReleasesDir "fallout_2d20.db"
 }
@@ -186,9 +193,9 @@ Write-Host ""
 Write-Host "tag:     $tag"
 Write-Host "commit:  $short $subject"
 Write-Host "push:    $(if ($NoPush) { 'no' } else { 'yes, to origin' })"
-if ($package) { Write-Host "package: $zip" }
+if ($package) { Write-Host "package: $zip"; Write-Host "         $updateZip" }
 if (-not $Yes) {
-    $answer = Read-Host "create this tag$(if ($package) { ' and the zip' })? [y/N]"
+    $answer = Read-Host "create this tag$(if ($package) { ' and the zips' })? [y/N]"
     if ($answer -notmatch '^(y|yes)$') {
         Write-Host "nothing tagged$(if ($package) { '; the exe is still in the releases folder' })"
         exit 0
@@ -204,10 +211,15 @@ if (-not $NoPush) {
 }
 
 if ($package) {
-    $files = @("fallout_2d20.exe", "fallout_campaign.exe", "fallout_2d20.db", "readme.txt", "LICENSE") | ForEach-Object { Join-Path $ReleasesDir $_ }
-    Write-Host "> Compress-Archive -> $zip" -ForegroundColor DarkGray
-    Compress-Archive -Path $files -DestinationPath $zip -ErrorAction Stop
-    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-    Write-Host "packaged $zip" -ForegroundColor Green
-    Write-Host "sha256 $hash"
+    $update = @("fallout_2d20.exe", "fallout_campaign.exe", "readme.txt", "LICENSE")
+    foreach ($made in @(@($zip, ($update + "fallout_2d20.db")), @($updateZip, $update))) {
+        $path, $names = $made
+        $files = $names | ForEach-Object { Join-Path $ReleasesDir $_ }
+        Write-Host "> Compress-Archive -> $path" -ForegroundColor DarkGray
+        Compress-Archive -Path $files -DestinationPath $path -ErrorAction Stop
+        $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+        Write-Host "packaged $path" -ForegroundColor Green
+        Write-Host "sha256 $hash"
+    }
+    Write-Host "attach both zips to the release on GitHub"
 }

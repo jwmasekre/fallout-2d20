@@ -567,11 +567,11 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
     match req {
         Request::Hello => Response::Hello(announce(state)),
         Request::Join { version, party_id, code } => {
-            if version != crate::app_version() {
-                return error(format!(
-                    "the host runs version {}, you have {version}: both need the same version",
-                    crate::app_version()
-                ));
+            if let Some(why) = crate::mismatch(crate::app_version(), &version) {
+                let theirs: String = version.chars().filter(|c| !c.is_control()).take(20).collect();
+                let line = format!("{} couldn't join: they have version {theirs}, you have {}", addr.ip(), crate::app_version());
+                state.lock().unwrap_or_else(|e| e.into_inner()).note(line);
+                return error(why);
             }
             let (host, party) = {
                 let s = state.lock().unwrap_or_else(|e| e.into_inner());

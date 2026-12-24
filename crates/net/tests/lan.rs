@@ -68,6 +68,21 @@ fn host_and_player_stay_in_step() {
     assert_eq!(direct.addr, addr);
     assert!(fallout_net::ask_address(&rt, "127.0.0.1:1").is_err());
 
+    // another version is told which each side has, and so is the GM
+    {
+        use std::io::{BufRead, Write};
+        let mut old = std::net::TcpStream::connect(addr).unwrap();
+        let req = fallout_net::Request::Join { version: "1.2.3".into(), party_id: party.id.clone(), code: code.clone() };
+        writeln!(old, "{}", serde_json::to_string(&req).unwrap()).unwrap();
+        let mut answer = String::new();
+        std::io::BufReader::new(old).read_line(&mut answer).unwrap();
+        let now = fallout_net::app_version();
+        assert!(answer.contains(&format!("the host has version {now}, you have version 1.2.3: update this app to {now}")), "{answer}");
+        let s = host.state.lock().unwrap();
+        assert!(s.sessions.is_empty());
+        assert!(s.log.iter().any(|l| l.contains(&format!("127.0.0.1 couldn't join: they have version 1.2.3, you have {now}"))), "{:?}", s.log);
+    }
+
     // join: the code matters
     assert!(Session::join(&rt, pc.clone(), addr, &party.id, "WRONG1").is_err());
     let mut s = Session::join(&rt, pc.clone(), addr, &party.id, &code.to_lowercase()).unwrap();

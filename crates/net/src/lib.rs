@@ -23,6 +23,8 @@ pub mod protocol;
 pub mod server;
 pub mod merge;
 pub mod player_sync;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod updates;
 pub mod web;
 // the GM's app is on a computer
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -51,6 +53,31 @@ pub fn local_address() -> Option<std::net::IpAddr> {
 /// This app's version; host and players must match.
 pub fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+/// "8.0.2" as numbers, to see which of two is newer.
+pub fn version_number(text: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = text.split('.').map(|p| p.parse::<u32>().ok().filter(|_| p.bytes().all(|b| b.is_ascii_digit())));
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(a), Some(b), Some(c), None) => Some((a?, b?, c?)),
+        _ => None,
+    }
+}
+
+/// What a player is told when their version isn't the host's: which each has,
+/// and who has to update. `None` when they're the same.
+pub fn mismatch(host: &str, player: &str) -> Option<String> {
+    if host == player {
+        return None;
+    }
+    // the other side's can be any text
+    let short = |t: &str| t.chars().filter(|c| !c.is_control()).take(20).collect::<String>();
+    let has = format!("the host has version {}, you have version {}", short(host), short(player));
+    Some(match (version_number(host), version_number(player)) {
+        (Some(h), Some(p)) if h > p => format!("{has}: update this app to {host} to join"),
+        (Some(h), Some(p)) if h < p => format!("{has}: the GM has to update to {player} before you can join"),
+        _ => format!("{has}: both need the same version"),
+    })
 }
 
 // Characters changed by syncing, so open pages can reload them.
@@ -82,6 +109,17 @@ pub fn changed_after(id: &str, since: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_has_to_update() {
+        assert_eq!(mismatch("8.0.2", "8.0.2"), None);
+        assert_eq!(mismatch("8.0.10", "8.0.9").unwrap(), "the host has version 8.0.10, you have version 8.0.9: update this app to 8.0.10 to join");
+        assert_eq!(mismatch("8.0.1", "8.0.2").unwrap(), "the host has version 8.0.1, you have version 8.0.2: the GM has to update to 8.0.2 before you can join");
+        assert!(mismatch(&"9".repeat(500), "8.0.2").unwrap().len() < 120);
+        for odd in ["", "8.0", "8.0.2.1", "+8.0.2", "8.0.x", "v8.0.2"] {
+            assert_eq!(version_number(odd), None, "{odd}");
+        }
+    }
 
     #[test]
     fn change_marks() {

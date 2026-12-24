@@ -112,6 +112,7 @@ pub struct App {
     /// What happened when the terminal version was last opened.
     tui_note: Option<String>,
     rules: crate::rules_page::RulesPage,
+    updates: crate::updates::Updates,
 }
 
 impl App {
@@ -159,6 +160,7 @@ impl App {
             trades: Default::default(),
             tui_note: None,
             rules: Default::default(),
+            updates: Default::default(),
         }
     }
 
@@ -210,6 +212,7 @@ impl App {
                     self.focus_menu = true;
                     return;
                 }
+                self.updates.notice(ui);
                 match menu::show(ui, &mut self.focus_menu, &status, gm) {
                     MenuAction::None => {}
                     MenuAction::Go(screen) => {
@@ -807,7 +810,8 @@ impl App {
             self.trades.show(ctx, &self.runtime, db, host);
         }
         if self.topbar.about_open {
-            about::show(ctx, &mut self.topbar.about_open);
+            let (updates, runtime, on) = (&mut self.updates, &self.runtime, &mut self.settings.check_updates);
+            about::show(ctx, &mut self.topbar.about_open, |ui| updates.about(ui, runtime, on));
         }
         if self.topbar.settings_open {
             let crt_status = self.shell.crt_status();
@@ -912,6 +916,7 @@ impl eframe::App for App {
             };
             self.web.keep(ctx, &self.runtime, db, &mut self.settings.web);
         }
+        self.updates.keep(ctx, &self.runtime, self.settings.check_updates);
         self.settings_elsewhere(ctx);
         self.shell.fit_window(ctx);
         self.shell.apply_style(ctx, &self.settings);

@@ -969,3 +969,12 @@ $ git commit -m "8.0.1: running a game: last party, back from sheets, newcomers 
 $ cd ../fallout_2d20
 $ git merge --ff-only gm-tools
 $ git push origin main
+
+## 2026-12-24: 8.0.2, updates
+
+$ git switch -c updates
+$ git add -A
+$ git commit -m "8.0.2: says when there is a newer version, and which version each side of a lan game has"
+$ cd ../fallout_2d20
+$ git merge --ff-only updates
+$ git push origin main

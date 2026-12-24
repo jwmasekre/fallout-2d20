@@ -191,7 +191,9 @@ It checks the tree is clean, the commit is on `origin/main`, every
 programs (and LICENSE) into `..\fallout_2d20_releases`, starts it so you can try it
 (this also migrates the database there), and after you close it and confirm,
 creates `v2.2.0`, pushes it and zips the programs, database, `readme.txt` and LICENSE
-into `fallout_2d20-2.2.0-windows.zip`. Options: `-Commit <sha>` (default
+into `fallout_2d20-2.2.0-windows.zip`. `fallout_2d20-2.2.0-windows-update.zip` is the
+same without the database, for people who already have the app. Attach both to the
+release on GitHub: the app offers the update zip, by that name. Options: `-Commit <sha>` (default
 HEAD), `-NoPackage` (tag only), `-Build` (build without packaging),
 `-ReleasesDir <path>`, `-NoPush`, `-Yes` (no confirmation). `Get-Help .\tools\tag-release.ps1`
 shows the details.

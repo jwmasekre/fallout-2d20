@@ -690,3 +690,11 @@ what you see.
 - `CampaignPage::party_changed`: besides changes to a member, someone new in the party (or gone from it) reads it again. Newcomers are ticked for awards, the others keep their tick.
 - Attacks in the encounter tracker: `attack.rs` (a child module of `encounter_page.rs`) for the panel, `fallout_core::attack` for the numbers. Characters' weapons, NPCs' attacks and a manned vehicle gun all become an `Attack`. Rolling to hit takes the attack's own round (ten for Gatling, X for Ammo-Hungry), extra shots go with the damage, and damage rolled without a test takes both. An attack is rolled once; "new attack" starts the next. Damage with a target goes into the damage form with a random location and still has to be applied. NPCs' ammunition isn't tracked.
 - `app::tests::running_a_fight` (ignored, needs `FALLOUT_DB`) goes through all of it in the whole program, without a window.
+
+## Updates (8.0.2)
+
+- `fallout_net::updates` asks GitHub for the newest published release (`releases/latest`: no drafts or pre-releases), or a certain version's. Only addresses under this project's own downloads are kept. Nothing is installed: the app opens links in the browser.
+- `updates.rs` in the app looks once at the start (`Settings::check_updates`) and when asked in the about window. A newer version shows above the menus; failing to look only shows in the about window.
+- The files are found by the end of their name: `-windows-update.zip` (no database) and `-android.apk`. Without one, the button opens the release's page.
+- `fallout_net::mismatch(host, player)` words what's said when versions differ. The host sends it to whoever is refused (so older apps show it too) and logs their version.
+- `updates::tests::github_has_the_releases` (ignored) asks the real GitHub.

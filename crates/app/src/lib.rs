@@ -11,6 +11,8 @@ pub mod web;
 #[cfg(computer)]
 mod web_page;
 mod about;
+#[cfg(not(target_arch = "wasm32"))]
+mod updates;
 mod background_page;
 #[cfg(not(target_arch = "wasm32"))]
 mod app;

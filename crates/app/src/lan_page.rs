@@ -116,6 +116,7 @@ impl HostPage {
                 ui.label(" ");
             }
         }
+        ui.weak(format!("this app is version {}: players need the same version to join", fallout_net::app_version()));
         // keep the screen fresh while players come and go
         ui.ctx().request_repaint_after(Duration::from_secs(1));
         let Some(host) = &self.host else {
@@ -385,14 +386,26 @@ impl JoinPage {
             ui.label(egui::RichText::new("no hosts answered; the GM needs to be hosting, on the same network").weak());
         }
         let mine = fallout_net::app_version();
+        ui.weak(format!("this app is version {mine}; the host's has to be the same"));
         for (i, f) in self.found.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new(f.announce.host.as_str()).strong());
                 ui.label(egui::RichText::new(f.addr.ip().to_string()).weak());
-                if f.announce.version != mine {
-                    ui.colored_label(WARN, format!("runs version {} (you have {mine}): can't join", f.announce.version));
+                if f.announce.version == mine {
+                    ui.colored_label(OK, format!("version {mine}"));
                 }
             });
+            if let Some(why) = fallout_net::mismatch(&f.announce.version, mine) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(WARN, why);
+                    let newer = fallout_net::version_number(&f.announce.version) > fallout_net::version_number(mine);
+                    if let Some(page) = fallout_net::updates::page(&f.announce.version).filter(|_| newer) {
+                        if ui.button(format!("get version {}", f.announce.version)).on_hover_text("opens its page on GitHub").clicked() {
+                            crate::updates::open(ui, &page);
+                        }
+                    }
+                });
+            }
             if f.announce.parties.is_empty() {
                 ui.label(egui::RichText::new("   not hosting any parties yet").weak());
             }
@@ -400,7 +413,8 @@ impl JoinPage {
                 ui.horizontal(|ui| {
                     ui.add_space(px(ui, 18.0));
                     let on = self.pick.as_ref() == Some(&(i, p.id.clone()));
-                    if ui.selectable_label(on, p.name.as_str()).clicked() {
+                    let same = f.announce.version == mine;
+                    if ui.add_enabled(same, egui::SelectableLabel::new(on, p.name.as_str())).clicked() {
                         self.pick = Some((i, p.id.clone()));
                     }
                 });
@@ -424,7 +438,9 @@ impl JoinPage {
                 }
             }
         });
-        if let Some((i, party_id)) = self.pick.clone() {
+        // (one with another version can't be joined: it says why above)
+        let joinable = |i: &usize| self.found.get(*i).is_some_and(|f| f.announce.version == mine);
+        if let Some((i, party_id)) = self.pick.clone().filter(|(i, _)| joinable(i)) {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label("join code");
@@ -1171,6 +1187,48 @@ mod tests {
         frame(ctx, page, rt, db, vec![egui::Event::PointerMoved(pos)]);
         frame(ctx, page, rt, db, vec![button(true)]);
         frame(ctx, page, rt, db, vec![button(false)]).0
+    }
+
+    /// Which version each side has, and only a host with the same one can be
+    /// picked.
+    #[test]
+    #[ignore]
+    fn another_version_cant_be_joined() {
+        let rt = Runtime::new().unwrap();
+        let db = open(&rt, "versions");
+        let mine = fallout_net::app_version();
+        let host = |n: u8, version: &str| Found {
+            addr: SocketAddr::from(([10, 0, 0, n], 1)),
+            announce: fallout_net::Announce {
+                app: "fallout_2d20".into(),
+                version: version.into(),
+                host: format!("gm {n}"),
+                port: 1,
+                parties: vec![fallout_net::HostedInfo { id: format!("p{n}"), name: format!("party {n}") }],
+            },
+        };
+        let found = vec![host(1, "999.0.0"), host(2, mine), host(3, "1.0.0"), host(4, "../evil")];
+        let mut page = JoinPage { searched: true, found, ..Default::default() };
+        let ctx = egui::Context::default();
+        for n in [1, 3, 4] {
+            click(&ctx, &mut page, &rt, &db, &format!("party {n}"));
+            assert_eq!(page.pick, None);
+        }
+        click(&ctx, &mut page, &rt, &db, "party 2");
+        assert_eq!(page.pick, Some((1, "p2".to_string())));
+        let (_, texts) = frame(&ctx, &mut page, &rt, &db, vec![]);
+        let count = |what: &str| texts.iter().filter(|(t, _)| t.replace('\n', " ").contains(what)).count();
+        assert_eq!(count(&format!("this app is version {mine}")), 1, "{texts:?}");
+        assert_eq!(count(&format!("the host has version 999.0.0, you have version {mine}: update this app to 999.0.0")), 1, "{texts:?}");
+        assert_eq!(count(&format!("the host has version 1.0.0, you have version {mine}: the GM has to update")), 1, "{texts:?}");
+        assert_eq!(count("both need the same version"), 1);
+        // only the newer one is something to get
+        assert_eq!((count("get version"), count("get version 999.0.0")), (1, 1));
+        assert_eq!(count("join code"), 2, "{texts:?}");
+        // it's gone when the list changes under the pick
+        page.found[1] = host(2, "999.0.0");
+        let (_, texts) = frame(&ctx, &mut page, &rt, &db, vec![]);
+        assert!(!texts.iter().any(|(t, _)| t == "join"), "{texts:?}");
     }
 
     /// Joining as someone new: making a character from the page, and seeing

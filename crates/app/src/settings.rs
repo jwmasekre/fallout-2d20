@@ -45,6 +45,8 @@ pub struct Settings {
     pub web: WebSettings,
     /// The party manage campaign was last on.
     pub campaign_party: String,
+    /// Look for a newer version when the app starts (8.0.2).
+    pub check_updates: bool,
 }
 
 /// Kept here and not in the database, which gets copied to other devices.
@@ -86,6 +88,7 @@ impl Default for Settings {
             books: Default::default(),
             web: Default::default(),
             campaign_party: String::new(),
+            check_updates: true,
         }
     }
 }

@@ -2,8 +2,8 @@ use eframe::egui;
 
 use crate::scale::px;
 
-/// A small pop-up. The text is a placeholder until you fill it in.
-pub fn show(ctx: &egui::Context, open: &mut bool) {
+/// A small pop-up. `more` goes at the end.
+pub fn show(ctx: &egui::Context, open: &mut bool, more: impl FnOnce(&mut egui::Ui)) {
     let shown = egui::Window::new("about")
         .open(open)
         .collapsible(false)
@@ -15,6 +15,7 @@ pub fn show(ctx: &egui::Context, open: &mut bool) {
             ui.add_space(px(ui, 8.0));
             ui.label("A character creator and manager for the 2d20 Fallout tabletop RPG.");
             ui.label("overall design by josh, work by claude");
+            more(ui);
         });
     crate::widgets::invert_close(ctx, shown.as_ref());
 }

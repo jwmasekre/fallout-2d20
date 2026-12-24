@@ -1,6 +1,6 @@
 [package]
 name = "fallout_net"
-version = "8.0.1"
+version = "8.0.2"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "LAN hosting for the 2d20 Fallout character creator: a GM hosts parties, players join and sync their characters"
@@ -16,6 +16,4 @@ uuid = { version = "1", features = ["v4", "v7"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
-
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

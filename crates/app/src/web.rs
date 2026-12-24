@@ -625,7 +625,7 @@ impl WebApp {
     fn windows(&mut self, ctx: &egui::Context) {
         self.dice.show(ctx, &mut self.topbar.dice_open);
         if self.topbar.about_open {
-            crate::about::show(ctx, &mut self.topbar.about_open);
+            crate::about::show(ctx, &mut self.topbar.about_open, |_| {});
         }
         if self.topbar.settings_open {
             let crt = self.shell.crt_status();
