@@ -1005,3 +1005,12 @@ $ git commit -m "8.1.0: a sheet for play on the web"
 $ cd ../fallout_2d20
 $ git merge --ff-only play-sheet
 $ git push origin main
+
+## 2026-12-26: 8.2.0, inventory and mods on the web
+
+$ git switch -c inventory
+$ git add -A
+$ git commit -m "8.2.0: inventory and mods on the web"
+$ cd ../fallout_2d20
+$ git merge --ff-only inventory
+$ git push origin main

@@ -79,6 +79,11 @@ export class Play {
 		return sum;
 	}
 
+	/** An amount as it is with the taps that are on their way. */
+	now(value: number, c: Amount) {
+		return Math.max(0, value + this.more(c));
+	}
+
 	do(c: Change) {
 		this.error = '';
 		const last = this.queue.at(-1);

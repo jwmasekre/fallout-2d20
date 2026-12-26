@@ -155,6 +155,8 @@ pub fn router(app: Shared) -> Router {
         .route("/api/game-data", get(browser::game_data))
         .route("/api/characters", get(characters::list).post(characters::create))
         .route("/api/characters/{id}", get(characters::read).put(characters::save).delete(characters::remove))
+        .route("/api/items", get(sheet::items))
+        .route("/api/items/{kind}/{id}", get(sheet::fits))
         .route("/api/characters/{id}/sheet", get(sheet::read).post(sheet::play))
         .route("/api/characters/{id}/revisions", get(characters::revisions))
         .route("/api/characters/{id}/revisions/{revision}/restore", post(characters::restore))

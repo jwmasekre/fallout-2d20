@@ -44,5 +44,10 @@ form { max-width: 26rem; }
 .check { display: flex; gap: 0.6rem; align-items: center; margin: 0.3rem 0; }
 .code { overflow-wrap: anywhere; user-select: all; }
 ul { list-style: none; padding: 0; margin: 0; }
+.line { display: flex; gap: 0.6rem; align-items: center; min-height: 2.75rem; border-bottom: 1px solid var(--line-faint, rgb(127 127 127 / 0.2)); padding: 0.2rem 0; }
+.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+summary { cursor: pointer; min-height: 2rem; }
+/* a name that opens something */
+button.name { background: none; border-color: transparent; padding: 0; justify-content: flex-start; text-align: left; text-decoration: underline; text-underline-offset: 0.2em; }
 dialog { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; width: min(24rem, 92vw); }
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }

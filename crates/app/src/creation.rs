@@ -21,7 +21,7 @@ use fallout_db::{
     export_character, new_id, AcceptStep, BackgroundRow, BackgroundStep, Db, DbError, ItemDetails, ItemNames, OriginRow, OriginStep, PartyRow,
     PerkStep, PlayerRow, SkillRow, SourcebookRow, SpecialRow, SpecialStep, TraitRow, NIL_ID,
 };
-use fallout_db::play::{Change, Rules};
+use fallout_db::play::{Change, OwnedKind, Played, Rules};
 use tokio::runtime::Runtime;
 
 use crate::background_page::{BackgroundPage, BackgroundSnapshot, BackgroundView};
@@ -2564,8 +2564,10 @@ impl Creation {
         })
     }
 
-    fn play(&mut self, runtime: &Runtime, db: &Db, change: Change) {
-        let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) else { return };
+    /// Makes a change and reads the character back; what came of it, unless
+    /// it couldn't be made.
+    fn play(&mut self, runtime: &Runtime, db: &Db, change: Change) -> Option<Played> {
+        let id = self.sheet.as_ref().map(|r| r.id.clone())?;
         let rules = Rules {
             details: &self.catalog.details,
             names: &self.catalog.names,
@@ -2580,20 +2582,24 @@ impl Creation {
         match done {
             Ok((played, now)) => {
                 self.sheet = Some(now);
-                self.equip_note = played.refused;
+                self.equip_note = played.refused.clone();
                 if !played.notes.is_empty() {
                     self.sheet_note = Some(played.notes.join("; "));
                 }
                 if played.cure_one {
                     self.conditions_window = Some(ConditionsWindow::Addictions { pick: None });
                 }
-                if let Some(a) = played.addictive {
+                if let Some(a) = played.addictive.clone() {
                     self.addiction_prompt = Some(AddictionPrompt::new(a.id, a.name, a.rating, a.alcohol, a.rules));
                 }
                 // read the effects back on the next frame
                 self.effects_for = None;
+                Some(played)
             }
-            Err(e) => self.sheet_note = Some(format!("could not save that: {e}")),
+            Err(e) => {
+                self.sheet_note = Some(format!("could not save that: {e}"));
+                None
+            }
         }
     }
 
@@ -2619,49 +2625,52 @@ impl Creation {
 
     /// Writes an add / remove items change and reads the character back.
     fn apply_item_action(&mut self, runtime: &Runtime, db: &Db, action: ItemAction) {
-        let Some((id, misc)) = self.sheet.as_ref().map(|r| (r.id.clone(), r.misc.clone())) else {
-            return;
-        };
-        let result: Result<(), DbError> = runtime.block_on(async {
-            match action {
-                ItemAction::AddWeapon(w) => db.add_weapon(&id, w).await,
-                ItemAction::RemoveWeapon(i) => db.remove_weapon(&id, i).await,
-                ItemAction::AddApparel(a) => db.add_apparel(&id, a).await,
-                ItemAction::RemoveApparel(i) => db.remove_apparel(&id, i).await,
-                ItemAction::AddModule(m) => db.add_module(&id, m).await,
-                ItemAction::RemoveModule(i) => db.remove_module(&id, i).await,
-                ItemAction::SetStack(kind, item, quantity) => db.set_stack(&id, kind, item, quantity).await,
-                ItemAction::AmmoEffects(ammo, effects) => {
-                    db.set_ammo_effects(ammo, &effects).await?;
+        self.sheet_note = None;
+        if let ItemAction::AmmoEffects(ammo, effects) = action {
+            // (about the ammunition, not the character)
+            match runtime.block_on(db.set_ammo_effects(ammo, &effects)) {
+                Ok(()) => {
                     if let Some(a) = self.catalog.details.ammo.get_mut(&ammo) {
                         a.effects = effects;
                     }
-                    Ok(())
                 }
-                ItemAction::AddMisc(text) => {
-                    let mut list = misc.clone();
-                    list.push(text);
-                    db.set_misc(&id, &list).await
-                }
-                ItemAction::SetCarriedMod(kind, mod_id, for_id, quantity) => {
-                    db.set_carried_mod(&id, kind, mod_id, for_id, quantity).await
-                }
-                ItemAction::RemoveMisc(i) => {
-                    let mut list = misc.clone();
-                    if i < list.len() {
-                        list.remove(i);
-                    }
-                    db.set_misc(&id, &list).await
-                }
+                Err(e) => self.sheet_note = Some(format!("could not change the items: {e}")),
             }
-        });
-        match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
-            Ok(record) => {
-                self.sheet = Some(record);
-                self.sheet_note = None;
-            }
-            Err(e) => self.sheet_note = Some(format!("could not change the items: {e}")),
+            return;
         }
+        let Some(change) = self.item_change(action) else { return };
+        if let Some(refused) = self.play(runtime, db, change).and_then(|p| p.refused) {
+            self.sheet_note = Some(refused);
+        }
+    }
+
+    fn item_change(&self, action: ItemAction) -> Option<Change> {
+        let r = self.sheet.as_ref()?;
+        Some(match action {
+            ItemAction::AddWeapon(id) => Change::Add { kind: OwnedKind::Weapon, id },
+            ItemAction::AddApparel(id) => Change::Add { kind: OwnedKind::Apparel, id },
+            ItemAction::AddModule(id) => Change::Add { kind: OwnedKind::Module, id },
+            ItemAction::RemoveWeapon(at) => Change::Remove { kind: OwnedKind::Weapon, at, id: r.weapons.get(at)?.weapon_id },
+            ItemAction::RemoveApparel(at) => Change::Remove { kind: OwnedKind::Apparel, at, id: r.apparel.get(at)?.apparel_id },
+            ItemAction::RemoveModule(at) => Change::Remove { kind: OwnedKind::Module, at, id: r.modules.get(at)?.module_id },
+            ItemAction::SetStack(kind, id, to) => {
+                let list = match kind {
+                    fallout_db::StackKind::Ammo => &r.ammo,
+                    fallout_db::StackKind::Consumable => &r.consumables,
+                    fallout_db::StackKind::Gear => &r.gear,
+                };
+                let have: u32 = list.iter().filter(|(x, _)| *x == id).map(|(_, n)| *n).sum();
+                Change::Stack { kind, id, by: i64::from(to) - i64::from(have) }
+            }
+            ItemAction::SetCarriedMod(kind, id, for_id, to) => {
+                let list = if kind == ModKind::Weapon { &r.weapon_mods } else { &r.apparel_mods };
+                let have: u32 = list.iter().filter(|m| m.mod_id == id && m.for_id == for_id).map(|m| m.quantity).sum();
+                Change::CarriedMod { kind, id, for_id, by: i64::from(to) - i64::from(have) }
+            }
+            ItemAction::AddMisc(text) => Change::AddMisc { text },
+            ItemAction::RemoveMisc(at) => Change::RemoveMisc { at, text: r.misc.get(at)?.clone() },
+            ItemAction::AmmoEffects(..) => return None,
+        })
     }
 
     /// The mods window for a weapon. Each change is written, then the
@@ -2691,37 +2700,25 @@ impl Creation {
     /// Writes a mods window change (on the item the window is open for) and
     /// reads the character back.
     fn apply_mod_action(&mut self, runtime: &Runtime, db: &Db, action: ModAction) {
-        let Some((kind, mut index)) = self.mods_window.as_ref().map(|s| (s.kind, s.index)) else {
+        let Some((kind, at)) = self.mods_window.as_ref().map(|s| (s.kind, s.index)) else {
             return;
         };
-        let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) else {
-            return;
-        };
+        let item = self.sheet.as_ref().and_then(|r| match kind {
+            ModKind::Weapon => r.weapons.get(at).map(|w| w.weapon_id),
+            ModKind::Apparel => r.apparel.get(at).map(|a| a.apparel_id),
+        });
+        let Some(id) = item else { return };
+        self.sheet_note = None;
         let change = match action {
-            ModAction::Attach { mod_id, for_id } => fallout_db::ModChange::Attach { mod_id, for_id },
-            ModAction::Detach(mod_id) => fallout_db::ModChange::Detach(mod_id),
+            ModAction::Attach { mod_id, for_id } => Change::Attach { kind, at, id, mod_id, for_id },
+            ModAction::Detach(mod_id) => Change::Detach { kind, at, id, mod_id },
         };
-        let changed = match kind {
-            ModKind::Weapon => runtime.block_on(db.change_weapon_mod(&id, index, change, &self.catalog.details)),
-            ModKind::Apparel => runtime.block_on(db.change_apparel_mod(&id, index, change)),
-        };
-        let result: Result<(), DbError> =
-            match changed {
-                Ok(new_index) => {
-                    index = new_index;
-                    Ok(())
-                }
-                Err(e) => Err(e),
-            };
-        if let Some(state) = self.mods_window.as_mut() {
-            state.index = index;
+        let Some(played) = self.play(runtime, db, change) else { return };
+        if played.refused.is_some() {
+            self.sheet_note = played.refused;
         }
-        match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
-            Ok(record) => {
-                self.sheet = Some(record);
-                self.sheet_note = None;
-            }
-            Err(e) => self.sheet_note = Some(format!("could not change the mods: {e}")),
+        if let (Some(state), Some(at)) = (self.mods_window.as_mut(), played.at) {
+            state.index = at;
         }
     }
 
@@ -2823,72 +2820,35 @@ impl Creation {
         frame_action: Option<FrameAction>,
         legendary_action: gear_windows::LegendaryAction,
     ) {
-        let Some(record) = self.sheet.as_ref() else {
+        let Some(r) = self.sheet.as_ref() else {
             return;
         };
-        let id = record.id.clone();
-        // getting in checks the pieces can be worn by this character
-        let kind = OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL));
-        let blocked = match frame_action {
-            Some(FrameAction::SetIn(true)) => fallout_core::can_wear_power_armor(kind).err().map(|b| b.message()),
-            _ => None,
-        };
-        if let Some(message) = blocked {
-            self.frame_note = Some(message.clone());
-            self.equip_note = Some(message);
-            return;
-        }
-        if frame_action.is_some() {
-            self.frame_note = None;
-        }
-        let result: Option<Result<(), DbError>> = match (self.frame_window, frame_action) {
-            (Some(frame), Some(FrameAction::Attach { piece, replacing })) => {
-                Some(runtime.block_on(db.attach_to_frame(&id, piece, frame, replacing)))
-            }
-            (Some(_), Some(FrameAction::Detach(piece))) => Some(runtime.block_on(db.detach_from_frame(&id, piece))),
-            (Some(frame), Some(FrameAction::SetIn(inside))) => Some(runtime.block_on(db.set_in_frame(&id, frame, inside))),
-            (Some(_), Some(FrameAction::SetDamage { piece, lost })) => {
-                Some(runtime.block_on(db.set_apparel_damage(&id, piece, lost)))
+        let item = |at: usize| r.apparel.get(at).map(|a| a.apparel_id);
+        let change = match (self.frame_window, frame_action) {
+            (Some(frame), Some(FrameAction::Attach { piece: at, .. })) => item(at).map(|id| Change::OnFrame { at, id, frame }),
+            (Some(_), Some(FrameAction::Detach(at))) => item(at).map(|id| Change::OffFrame { at, id }),
+            (Some(at), Some(FrameAction::SetIn(on))) => item(at).map(|id| Change::Wear { at, id, on }),
+            (Some(_), Some(FrameAction::SetDamage { piece: at, lost })) => {
+                r.apparel.get(at).map(|a| Change::Piece { at, id: a.apparel_id, by: a.health_lost - lost })
             }
             (Some(_), Some(FrameAction::HealthBox(piece))) => {
-                let max = self
-                    .sheet
-                    .as_ref()
-                    .and_then(|r| r.apparel.get(piece))
-                    .map(|a| self.catalog.details.piece_health(a))
-                    .unwrap_or(0);
+                let max = r.apparel.get(piece).map(|a| self.catalog.details.piece_health(a)).unwrap_or(0);
                 self.sheet_dialog = Some(SheetDialog::PieceHealth { index: piece, amount: String::new(), max });
                 None
             }
-            (Some(frame), Some(FrameAction::RepairAll)) => {
-                let pieces: Vec<usize> = self
-                    .sheet
-                    .as_ref()
-                    .map(|r| r.apparel.iter().enumerate().filter(|(_, a)| a.on_frame == Some(frame) && a.health_lost > 0).map(|(i, _)| i).collect())
-                    .unwrap_or_default();
-                Some(runtime.block_on(async {
-                    for p in pieces {
-                        db.set_apparel_damage(&id, p, 0).await?;
-                    }
-                    Ok(())
-                }))
-            }
+            (Some(at), Some(FrameAction::RepairAll)) => item(at).map(|id| Change::RepairFrame { at, id }),
             _ => None,
         }
         .or_else(|| {
-            let w = self.legendary_window.as_ref()?;
-            let chosen = legendary_action?;
-            Some(runtime.block_on(db.set_legendary(w.kind, &id, w.index, chosen)))
+            let (w, legendary) = (self.legendary_window.as_ref()?, legendary_action?);
+            let (kind, at) = (w.kind, w.index);
+            let id = if kind == ModKind::Weapon { r.weapons.get(at)?.weapon_id } else { item(at)? };
+            Some(Change::Legendary { kind, at, id, legendary })
         });
-        let Some(result) = result else {
-            return;
-        };
-        match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
-            Ok(record) => {
-                self.sheet = Some(record);
-                self.sheet_note = None;
-            }
-            Err(e) => self.sheet_note = Some(format!("could not save that: {e}")),
+        let Some(change) = change else { return };
+        self.sheet_note = None;
+        if let Some(played) = self.play(runtime, db, change) {
+            self.frame_note = played.refused;
         }
     }
 

@@ -157,7 +157,7 @@ fn item_rows(out: &mut Vec<Item<Act>>, view: &ItemsView, state: &ItemsState, wid
             }
             for (group, title) in APPAREL_GROUPS.iter().enumerate() {
                 let owned: Vec<(usize, &fallout_core::OwnedApparel)> =
-                    r.apparel.iter().enumerate().filter(|(_, a)| apparel_group(view, a.apparel_id) == group).collect();
+                    r.apparel.iter().enumerate().filter(|(_, a)| apparel_group(view.details, a.apparel_id) == group).collect();
                 if owned.is_empty() {
                     continue;
                 }
@@ -172,7 +172,7 @@ fn item_rows(out: &mut Vec<Item<Act>>, view: &ItemsView, state: &ItemsState, wid
             out.push(search_row(state));
             for (group, title) in APPAREL_GROUPS.iter().enumerate() {
                 let rows: Vec<(i64, String)> =
-                    catalog(&view.names.apparel, &state.filter).into_iter().filter(|(id, _)| apparel_group(view, *id) == group).collect();
+                    catalog(&view.names.apparel, &state.filter).into_iter().filter(|(id, _)| apparel_group(view.details, *id) == group).collect();
                 if rows.is_empty() {
                     continue;
                 }
@@ -280,7 +280,7 @@ fn mods_rows(out: &mut Vec<Item<Act>>, view: &ItemsView, state: &ItemsState) {
     for (group, title) in APPAREL_GROUPS.iter().enumerate() {
         let rows: Vec<(i64, String)> = catalog(&view.names.apparel, &state.filter)
             .into_iter()
-            .filter(|(id, _)| d.apparel_mod_slots.contains_key(id) && apparel_group(view, *id) == group)
+            .filter(|(id, _)| d.apparel_mod_slots.contains_key(id) && apparel_group(view.details, *id) == group)
             .collect();
         if rows.is_empty() {
             continue;

@@ -2,11 +2,15 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { beforeNavigate } from '$app/navigation';
+	import Add from '#lib/Add.svelte';
 	import Count from '#lib/Count.svelte';
+	import Dialog from '#lib/Dialog.svelte';
+	import ItemWindow, { type Opened } from '#lib/Item.svelte';
 	import { Play } from '#lib/play.svelte.ts';
-	import type { Addictive, Amount, Change, Piece, Played, Rolled, Told, Worn } from '#lib/sheet.ts';
+	import { catalog, type Addictive, type Amount, type Carried, type Change, type Piece, type Played, type Rolled, type Stack, type Told, type Worn } from '#lib/sheet.ts';
 
 	const id = page.url.searchParams.get('id') ?? '';
+	const rarities = ['common', 'uncommon', 'rare'];
 	const tabs = ['fight', 'skills', 'things', 'about'] as const;
 	let tab = $state<(typeof tabs)[number]>('fight');
 
@@ -16,6 +20,12 @@
 	let doses = $state(1);
 	let rerolled = $state(false);
 
+	let adding = $state(false);
+	let opened = $state<Opened | null>(null);
+	let consumable = $state<number | null>(null);
+	/** What generic junk is, by rarity. */
+	let is = $state(['', '', '']);
+
 	const play = new Play(id, (p: Played, of: Change) => {
 		if (p.addictive) {
 			addictive = p.addictive;
@@ -23,6 +33,8 @@
 			rerolled = false;
 		}
 		if (p.rolled) rolled = p.rolled;
+		// the weapon has another place now
+		if (p.at !== null && 'mod_id' in of && opened?.kind === of.kind && opened.at === of.at) opened = { ...opened, at: p.at };
 		if (of.do === 'notes' && notes) {
 			// refused: what's written stays, to be saved over the new ones
 			if (p.refused) notes = { ...notes, was: play.sheet?.notes ?? '', clash: true };
@@ -30,6 +42,7 @@
 		}
 	});
 	const s = $derived(play.sheet);
+	const eaten = $derived(s?.consumables.find((c) => c.id === consumable));
 
 	onMount(() => {
 		play.start();
@@ -41,7 +54,7 @@
 	});
 
 	/** An amount as it is with the taps that are on their way. */
-	const now = (value: number, c: Amount) => value + play.more(c);
+	const now = (value: number, c: Amount) => play.now(value, c);
 	const by = (c: Amount) => (n: number) => play.do({ ...c, by: n });
 
 	const groups = $derived.by(() => {
@@ -71,13 +84,13 @@
 	<ul>
 		{#each list as a (a.at)}
 			<li class="line">
-				{#if a.text}
-					<details class="grow"><summary>{a.name}</summary><p class="text">{a.text}</p></details>
-				{:else}
-					<span class="grow">{a.name}</span>
-				{/if}
+				<button class="name grow" onclick={() => (opened = { kind: what === 'wear' ? 'apparel' : 'module', at: a.at, id: a.id })}>
+					{a.name}{a.slots.some((x) => x.on) || a.legendary ? ' *' : ''}
+				</button>
 				{#if a.fixed}
 					<span class="dim">on a frame</span>
+				{:else if a.power}
+					<span class="dim">goes on a frame</span>
 				{:else}
 					<button aria-pressed={a.on} class={{ main: a.on }} onclick={() => play.do({ do: what, at: a.at, id: a.id, on: !a.on })}>
 						{a.frame ? (a.on ? 'get out' : 'get in') : a.on ? 'worn' : 'wear'}
@@ -86,6 +99,20 @@
 			</li>
 		{/each}
 	</ul>
+{/snippet}
+
+{#snippet counted(title: string, list: (Stack | Carried)[], amount: (x: Stack | Carried) => Amount)}
+	{#if list.length}
+		<h2>{title}</h2>
+		<ul class="steps">
+			{#each list as x, i (i)}
+				<li class="line">
+					<span class="grow">{x.name} <span class="dim">{x.text}</span></span>
+					<Count label={x.name} show={false} value={now(x.have, amount(x))} change={by(amount(x))} />
+				</li>
+			{/each}
+		</ul>
+	{/if}
 {/snippet}
 
 {#snippet piece(p: Piece)}
@@ -220,7 +247,7 @@
 		{#each s.weapons as w (w.at)}
 			<div class="card">
 				<div class="row">
-					<b>{w.name}</b>
+					<button class="name" onclick={() => (opened = { kind: 'weapon', at: w.at, id: w.id })}><b>{w.name}</b></button>
 					<span class="push">{w.skill}{w.tagged ? '*' : ''} TN <b>{w.target}</b></span>
 				</div>
 				<p class="facts">
@@ -301,13 +328,8 @@
 				<span class="grow">caps</span>
 				<Count label="caps" show={false} value={now(s.caps, { do: 'caps', by: 0 })} change={by({ do: 'caps', by: 0 })} />
 			</li>
-			{#if s.specific_junk}
-				<li class="line">
-					<span class="grow">junk <span class="dim">{s.materials} (sort it in the full sheet)</span></span>
-					<span>{s.junk.join(' | ')}</span>
-				</li>
-			{:else}
-				{#each ['common', 'uncommon', 'rare'] as name, slot (name)}
+			{#if !s.specific_junk}
+				{#each rarities as name, slot (name)}
 					<li class="line">
 						<span class="grow">{name} junk</span>
 						<Count label="{name} junk" show={false} value={now(s.junk[slot], { do: 'junk', slot, by: 0 })} change={by({ do: 'junk', slot, by: 0 })} />
@@ -319,12 +341,50 @@
 				<span class={{ bad: s.weight > s.max_weight }}>{s.weight} / {s.max_weight}</span>
 			</li>
 		</ul>
+		<p><button class="main" onclick={() => (adding = true)}>add things</button></p>
+		{#if s.specific_junk}
+			<h2>junk</h2>
+			<ul class="steps">
+				{#each s.materials as m (m.name)}
+					<li class="line">
+						<span class="grow">{m.name} <span class="dim">{rarities[m.rarity]}</span></span>
+						<Count label={m.name} show={false} value={now(m.have, { do: 'material', name: m.name, by: 0 })} change={by({ do: 'material', name: m.name, by: 0 })} />
+					</li>
+				{/each}
+				{#each rarities as name, slot (name)}
+					{#if s.generic[slot] > 0}
+						<li class="line sort">
+							<span class="grow bad">{name}, unknown: {s.generic[slot]}</span>
+							{#await catalog() then c}
+								<select aria-label="what {name} junk is" bind:value={is[slot]}>
+									<option value="">one of it is...</option>
+									{#each c.materials.filter((m) => m.rarity === slot) as m (m.name)}<option>{m.name}</option>{/each}
+								</select>
+							{/await}
+							<button disabled={!is[slot] || play.unsent} onclick={() => play.do({ do: 'identify', name: is[slot], n: 1 })}>say so</button>
+							<button disabled={play.unsent} onclick={() => play.do({ do: 'guess', slot })}>all at random</button>
+						</li>
+					{/if}
+				{/each}
+			</ul>
+			{#if s.generic.some((n) => n > 0)}<p class="dim">Unknown junk can't be used until you say what it is.</p>{/if}
+		{/if}
+		{#if s.weapons.length}
+			<h2>weapons</h2>
+			<ul>
+				{#each s.weapons as w (w.at)}
+					<li class="line"><button class="name grow" onclick={() => (opened = { kind: 'weapon', at: w.at, id: w.id })}>{w.name}</button></li>
+				{/each}
+			</ul>
+		{/if}
 		{#if s.consumables.length}
 			<h2>consumables</h2>
 			<ul>
 				{#each s.consumables as c, i (i)}
 					<li class="line">
-						<span class="grow">{c.name}{c.have > 1 ? ` x${c.have}` : ''} <span class="dim">{c.text}</span></span>
+						<span class="grow">
+							<button class="name" onclick={() => (consumable = c.id)}>{c.name}{c.have > 1 ? ` x${c.have}` : ''}</button> <span class="dim">{c.text}</span>
+						</span>
 						<button disabled={c.have < 1 || play.unsent} onclick={() => play.do({ do: 'use', id: c.id })}>use</button>
 					</li>
 				{/each}
@@ -338,28 +398,24 @@
 			<h2>modules</h2>
 			{@render wearing(s.modules, 'module')}
 		{/if}
-		{#each [['ammo', s.ammo], ['gear', s.gear], ['mods', s.mods]] as const as [title, list] (title)}
-			{#if list.length}
-				<h2>{title}</h2>
-				<ul class="steps">
-					{#each list as x, i (i)}
-						<li class="line">
-							<span class="grow">{x.name}</span>
-							{#if title === 'ammo'}
-								<Count label={x.name} show={false} value={now(x.have, { do: 'ammo', id: x.id, by: 0 })} change={by({ do: 'ammo', id: x.id, by: 0 })} />
-							{:else}
-								<span>{x.have}</span>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		{/each}
+		{@render counted('ammo', s.ammo, (x) => ({ do: 'ammo', id: x.id, by: 0 }))}
+		{@render counted('gear', s.gear, (x) => ({ do: 'stack', kind: 'gear', id: x.id, by: 0 }))}
+		{@render counted('mods', s.mods, (x) => ({ do: 'carried_mod', kind: (x as Carried).kind, id: x.id, for_id: (x as Carried).for_id, by: 0 }))}
 		{#if s.misc.length}
 			<h2>misc</h2>
-			<ul>{#each s.misc as m, i (i)}<li>{m}</li>{/each}</ul>
+			{#each s.misc as m, i (i)}
+				<details>
+					<summary>{m.text}</summary>
+					<div class="row">
+						{#each m.ways as way, n (n)}
+							<button disabled={play.unsent} onclick={() => play.do({ do: 'break_down', at: i, text: m.text, way: n })}>break down: {way}</button>
+						{/each}
+						<button disabled={play.unsent} onclick={() => play.do({ do: 'remove_misc', at: i, text: m.text })}>remove</button>
+					</div>
+				</details>
+			{/each}
 		{/if}
-		<p class="dim">Adding things, mods and crafting are in the <a data-sveltekit-reload href="/app/#{s.id}">full sheet</a>.</p>
+		<p class="dim">Tap a name for its mods and more. Crafting is in the <a data-sveltekit-reload href="/app/#{s.id}">full sheet</a>.</p>
 	{:else}
 		<div class="row">
 			<Count label="xp" value={now(s.xp, { do: 'xp', by: 0 })} change={by({ do: 'xp', by: 0 })} />
@@ -391,6 +447,16 @@
 		<h2>perks</h2>
 		{@render told(s.perks)}
 	{/if}
+	{#if adding}<Add {play} close={() => (adding = false)} />{/if}
+	{#if opened}<ItemWindow {play} {opened} close={() => (opened = null)} />{/if}
+	{#if eaten}
+		<Dialog title={eaten.name} {play} close={() => (consumable = null)}>
+			<p>{eaten.text}</p>
+			<div class="row">
+				<Count label="how many" value={now(eaten.have, { do: 'stack', kind: 'consumable', id: eaten.id, by: 0 })} change={by({ do: 'stack', kind: 'consumable', id: eaten.id, by: 0 })} />
+			</div>
+		</Dialog>
+	{/if}
 {/if}
 
 <style>
@@ -405,11 +471,10 @@
 	.facts { display: flex; flex-wrap: wrap; gap: 0 1.2rem; }
 	.limbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 0.6rem; }
 	.limbs .card { margin: 0; }
-	.line { display: flex; gap: 0.6rem; align-items: center; min-height: 2.75rem; border-bottom: 1px solid var(--panel); padding: 0.2rem 0; }
 	.steps { --number: 5rem; }
-	.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 	.text { white-space: pre-wrap; overflow-wrap: anywhere; }
-	summary { cursor: pointer; min-height: 2rem; }
+	.sort { flex-wrap: wrap; }
+	.sort .grow { flex-basis: 100%; }
 	select { width: auto; max-width: 100%; flex: 1 1 10rem; }
 	table { width: 100%; border-collapse: collapse; }
 	th { text-align: left; font-weight: normal; color: var(--dim); }

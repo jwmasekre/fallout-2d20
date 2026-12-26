@@ -722,3 +722,10 @@ what you see.
 - The rules behind the sheet's buttons are in `fallout_db::play` (`Change`, `Db::play`), no longer in `Creation::apply_sheet_action`: the app, its terminal version and the website all use them. A change says by how much, not what it becomes, and names the item at a place in a list, so an old screen can't change the wrong thing. Buttons that only open a window stay in the app.
 - What the sheet and the review page print (weapon rows, carried mods, weight, mod names) is in `fallout_db::rows`.
 - `Rulebook::sheet` makes the whole sheet as plain values for the web page.
+
+## Inventory and mods on the web (8.2.0)
+
+- The add / remove windows, the mods window, the frame window and the legendary window make their changes with `Db::play` too (`Change::Add`, `Attach`, `OnFrame`, ...). The rules the windows only showed are now checked there as well: a mod has to fit the item, a closed slot stays closed, a legendary effect has to be one of the item's.
+- `Played::at` is where a weapon is after a mod change: taking a bayonet off removes a weapon, which can move the others.
+- `fallout_db::items`: the catalog for "add things", what fits an item, and the slots of an item they have. Groups (`apparel_group`, `ammo_groups`) are in `rows`.
+- What a custom kind of ammunition does is about the game, not a character, so players can't change it on the web.

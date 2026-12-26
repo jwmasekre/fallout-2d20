@@ -159,6 +159,8 @@ async fn every_route_refuses_whoever_it_should() {
         ("GET", c.clone(), Value::Null, [401, 404, 200, 200]),
         ("PUT", c.clone(), save, [401, 404, 200, 200]),
         ("GET", format!("{c}/revisions"), Value::Null, [401, 404, 200, 200]),
+        ("GET", "/api/items".into(), Value::Null, [401, 200, 200, 200]),
+        ("GET", "/api/items/weapon/1".into(), Value::Null, [401, 200, 200, 200]),
         ("GET", format!("{c}/sheet"), Value::Null, [401, 404, 200, 200]),
         ("POST", format!("{c}/sheet"), json!({"changes": [{"do": "caps", "by": 1}]}), [401, 404, 200, 200]),
         ("POST", format!("{c}/revisions/999999/restore"), Value::Null, [401, 404, 404, 404]),
@@ -668,4 +670,137 @@ async fn the_sheet_is_played_with() {
         let (status, value) = s.ask(&gm, "GET", &format!("/api/characters/{}/sheet", c.id), Value::Null).await;
         assert_eq!(status, if c.accepted { 200 } else { 400 }, "{}: {value}", c.name);
     }
+}
+
+/// Adding, removing, mods, legendary effects, power armor, own things.
+#[tokio::test]
+#[ignore]
+async fn the_inventory_is_changed() {
+    let s = Site::new("things", None).await;
+    let gm = s.first_gm().await;
+    let [(a, his), _] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let mut r = s.db.load_character(&his).await.unwrap();
+    (r.weapons, r.apparel, r.modules, r.weapon_mods, r.apparel_mods, r.gear, r.misc) = Default::default();
+    s.db.replace_character(&r).await.unwrap();
+    let d = s.db.load_item_details().await.unwrap();
+    let path = format!("/api/characters/{his}/sheet");
+    // every change is answered with the sheet; `ok` ones have no problem
+    let play = async |change: Value| s.ok(&owner, "POST", &path, json!({"changes": [change]})).await;
+    let fine = async |change: Value| {
+        let now = play(change.clone()).await;
+        assert_eq!((&now["problem"], &now["played"][0]["refused"]), (&Value::Null, &Value::Null), "{change}");
+        now
+    };
+    let fails = async |change: Value| {
+        let now = play(change.clone()).await;
+        assert!(now["problem"].is_string() || now["played"][0]["refused"].is_string(), "{change}");
+    };
+
+    // the catalog has everything, in groups
+    let all = s.ok(&owner, "GET", "/api/items", Value::Null).await;
+    let kinds: Vec<&str> = all["shelves"].as_array().unwrap().iter().map(|x| x["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["weapon", "apparel", "consumable", "ammo", "gear", "module"]);
+    let listed: usize = all["shelves"][0]["groups"].as_array().unwrap().iter().map(|g| g["items"].as_array().unwrap().len()).sum();
+    assert_eq!(listed, d.weapons.len());
+
+    // a weapon with a slot that another slot's mod opens
+    let mut guns: Vec<i64> = d.weapon_mod_slots.keys().copied().collect();
+    guns.sort();
+    let (gun, shut, muzzle, opener) = guns
+        .iter()
+        .find_map(|w| {
+            let slots = &d.weapon_mod_slots[w];
+            let shut = *fallout_db::rows::closed_weapon_slots(&d, *w, &[]).first()?;
+            let muzzle = *slots.iter().find(|s| s.slot_id == shut)?.mods.first()?;
+            let opener = slots.iter().flat_map(|s| &s.mods).find(|m| !fallout_db::rows::closed_weapon_slots(&d, *w, &[**m]).contains(&shut))?;
+            Some((*w, shut, muzzle, *opener))
+        })
+        .expect("a weapon with a closed slot");
+    let fits = s.ok(&owner, "GET", &format!("/api/items/weapon/{gun}"), Value::Null).await;
+    assert!(fits["slots"].as_array().unwrap().iter().any(|x| x["id"] == json!(shut) && x["needs"] != json!([])));
+    fine(json!({"do": "add", "kind": "weapon", "id": gun})).await;
+    let carry = |id: i64, by: i64| json!({"do": "carried_mod", "kind": "weapon", "id": id, "for_id": gun, "by": by});
+    fine(carry(muzzle, 1)).await;
+    fine(carry(opener, 2)).await;
+    fails(json!({"do": "carried_mod", "kind": "weapon", "id": muzzle, "for_id": -1, "by": 1})).await;
+    let attach = |id: i64| json!({"do": "attach", "kind": "weapon", "at": 0, "id": gun, "mod_id": id, "for_id": gun});
+    let slot = |now: &Value, id: i64| now["sheet"]["weapons"][0]["slots"].as_array().unwrap().iter().find(|x| x["id"] == json!(id)).unwrap().clone();
+    let now = play(attach(muzzle)).await;
+    assert!(now["played"][0]["refused"].as_str().unwrap().contains("closed") && slot(&now, shut)["closed"] == json!(true), "{now}");
+    let now = fine(attach(opener)).await;
+    assert_eq!((&slot(&now, shut)["closed"], &now["played"][0]["at"]), (&json!(false), &json!(0)));
+    let now = fine(attach(muzzle)).await;
+    assert_eq!(slot(&now, shut)["on"]["id"], json!(muzzle));
+    // taking the opener off takes the other along, back into the inventory
+    let now = fine(json!({"do": "detach", "kind": "weapon", "at": 0, "id": gun, "mod_id": opener})).await;
+    assert_eq!(slot(&now, shut)["on"], Value::Null);
+    let have = |now: &Value, id: i64| now["sheet"]["mods"].as_array().unwrap().iter().find(|m| m["id"] == json!(id)).map_or(0, |m| m["have"].as_i64().unwrap());
+    assert_eq!((have(&now, muzzle), have(&now, opener)), (1, 2));
+    // not one of this weapon's
+    let strange = *d.mods.keys().find(|m| !d.weapon_mod_slots[&gun].iter().any(|x| x.mods.contains(m))).unwrap();
+    fails(attach(strange)).await;
+
+    // legendary: only what fits
+    let fitting = d.legendary_options(true, gun);
+    let set = |l: Value| json!({"do": "legendary", "kind": "weapon", "at": 0, "id": gun, "legendary": l});
+    let now = fine(set(json!(fitting[0].id))).await;
+    assert_eq!(now["sheet"]["weapons"][0]["legendary"]["name"], json!(fitting[0].name));
+    fails(set(json!(-5))).await;
+    assert_eq!(fine(set(Value::Null)).await["sheet"]["weapons"][0]["legendary"], Value::Null);
+
+    // power armor: a piece goes on, another one takes its place
+    let frame = *d.frames.iter().min().unwrap();
+    let mut pieces: Vec<i64> = d.apparel.values().filter(|p| p.kind == fallout_core::ApparelKind::PowerArmor && !d.frames.contains(&p.id) && p.covers == [fallout_core::Limb::Torso]).map(|p| p.id).collect();
+    pieces.sort();
+    let (one, two) = (pieces[0], pieces[1]);
+    for id in [one, frame, two] {
+        fine(json!({"do": "add", "kind": "apparel", "id": id})).await;
+    }
+    let on = |at: usize, id: i64, frame: usize| json!({"do": "on_frame", "at": at, "id": id, "frame": frame});
+    fails(on(0, one, 2)).await;
+    fails(on(1, frame, 1)).await;
+    fine(on(0, one, 1)).await;
+    let now = fine(on(2, two, 1)).await;
+    let frames = |now: &Value| now["sheet"]["apparel"].as_array().unwrap().iter().map(|x| x["on_frame"].clone()).collect::<Vec<_>>();
+    assert_eq!(frames(&now), [Value::Null, Value::Null, json!(1)]);
+    let max = now["sheet"]["apparel"][2]["max"].as_i64().unwrap();
+    fine(json!({"do": "piece", "at": 2, "id": two, "by": -2})).await;
+    let now = fine(json!({"do": "repair_frame", "at": 1, "id": frame})).await;
+    assert_eq!(now["sheet"]["apparel"][2]["health"], json!(max));
+    // the frame goes, the pieces stay
+    let now = fine(json!({"do": "remove", "kind": "apparel", "at": 1, "id": frame})).await;
+    assert_eq!(frames(&now), [Value::Null, Value::Null]);
+    fails(json!({"do": "remove", "kind": "apparel", "at": 0, "id": two})).await;
+    fails(json!({"do": "add", "kind": "module", "id": -1})).await;
+
+    // stacks and their own things
+    let gear = *s.db.load_item_names().await.unwrap().gear.keys().min().unwrap();
+    fine(json!({"do": "stack", "kind": "gear", "id": gear, "by": 3})).await;
+    let now = fine(json!({"do": "stack", "kind": "gear", "id": gear, "by": -1})).await;
+    assert_eq!(now["sheet"]["gear"][0]["have"], json!(2));
+    fails(json!({"do": "stack", "kind": "gear", "id": -1, "by": 3})).await;
+    fails(json!({"do": "add_misc", "text": "  "})).await;
+    fine(json!({"do": "add_misc", "text": "rope x2"})).await;
+    fails(json!({"do": "remove_misc", "at": 0, "text": "string"})).await;
+    let now = fine(json!({"do": "remove_misc", "at": 0, "text": "rope x2"})).await;
+    assert_eq!(now["sheet"]["misc"], json!([]));
+
+    // specific junk: say what it is, and break something down
+    s.db.set_specific_junk(&r.party_id, true).await.unwrap();
+    for slot in 0..3 {
+        s.db.set_junk(&his, slot, 0).await.unwrap();
+    }
+    s.db.set_junk(&his, 0, 5).await.unwrap();
+    let now = fine(json!({"do": "identify", "name": "Steel", "n": 2})).await;
+    assert_eq!((&now["sheet"]["generic"], &now["sheet"]["junk"], &now["sheet"]["materials"][0]["name"]), (&json!([3, 0, 0]), &json!([5, 0, 0]), &json!("Steel")));
+    fails(json!({"do": "identify", "name": "Steel", "n": 9})).await;
+    let now = fine(json!({"do": "guess", "slot": 0})).await;
+    assert_eq!((&now["sheet"]["generic"], &now["sheet"]["junk"]), (&json!([0, 0, 0]), &json!([5, 0, 0])));
+    fine(json!({"do": "material", "name": "Steel", "by": -999})).await;
+    let item = ["desk fan", "hot plate", "typewriter", "toy car", "alarm clock"].into_iter().find(|n| fallout_core::junk::is_junk_item(n)).expect("a junk item");
+    let now = fine(json!({"do": "add_misc", "text": item})).await;
+    assert!(!now["sheet"]["misc"][0]["ways"].as_array().unwrap().is_empty());
+    let now = fine(json!({"do": "break_down", "at": 0, "text": item, "way": 0})).await;
+    assert!(now["sheet"]["misc"] == json!([]) && now["played"][0]["notes"][0].is_string(), "{now}");
 }

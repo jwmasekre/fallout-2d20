@@ -9,6 +9,7 @@ use eframe::egui;
 use crate::books::source;
 use crate::scale::px;
 use fallout_core::{CharacterRecord, Skill};
+use fallout_db::rows::{ammo_groups, apparel_group, APPAREL_GROUPS};
 use fallout_db::{ItemDetails, ItemNames, ModKind, StackKind};
 
 use crate::mods_window::{
@@ -433,47 +434,6 @@ const EFFECT_HELP: &str = "separated by commas, as weapon mods are written:\n\
     +1CD Dam, -1CD Dam\n+1 Rate, +1 Range\nGain Piercing 1, Gain Vicious, Lose Burst\nEnergy Damage\n\
     anything else is kept as a note";
 
-/// The calibers a kind of ammunition is listed under.
-fn ammo_groups(details: &ItemDetails, id: i64) -> Vec<String> {
-    let name = |id: i64| details.ammo.get(&id).map(|a| a.name.clone());
-    let mut out: Vec<String> = details.ammo_variants.iter().filter(|(base, variants)| **base == id || variants.contains(&id)).filter_map(|(base, _)| name(*base)).collect();
-    if out.is_empty() && details.ammo.get(&id).is_some_and(|a| a.thrown) {
-        out.push("thrown and placed".into());
-    }
-    out.sort();
-    out.dedup();
-    out
-}
-
-/// Apparel groups in the order they are listed.
-const APPAREL_GROUPS: [&str; 8] = [
-    "armor",
-    "power armor",
-    "robot armor",
-    "headgear",
-    "outfit",
-    "clothing",
-    "dog armor",
-    "other",
-];
-
-/// Which group a piece of apparel is listed under.
-fn apparel_group(view: &ItemsView, id: i64) -> usize {
-    use fallout_core::equipment::ApparelKind;
-    match view.details.apparel.get(&id) {
-        None => 7,
-        Some(piece) if piece.dog => 6,
-        Some(piece) => match piece.kind {
-            ApparelKind::Armor => 0,
-            ApparelKind::PowerArmor => 1,
-            ApparelKind::RobotArmor => 2,
-            ApparelKind::Headgear => 3,
-            ApparelKind::Outfit => 4,
-            ApparelKind::Clothing => 5,
-        },
-    }
-}
-
 /// Apparel carried and apparel to add, both grouped by type.
 fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action: &mut Option<ItemAction>) {
     let r = view.record;
@@ -486,7 +446,7 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
                 .apparel
                 .iter()
                 .enumerate()
-                .filter(|(_, a)| apparel_group(view, a.apparel_id) == group)
+                .filter(|(_, a)| apparel_group(view.details, a.apparel_id) == group)
                 .collect();
             if owned.is_empty() {
                 continue;
@@ -513,7 +473,7 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
         for (group, title) in APPAREL_GROUPS.iter().enumerate() {
             let mut rows: Vec<(i64, String)> = catalog(&view.names.apparel, &state.filter)
                 .into_iter()
-                .filter(|(id, _)| apparel_group(view, *id) == group)
+                .filter(|(id, _)| apparel_group(view.details, *id) == group)
                 .collect();
             rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
             if rows.is_empty() {
@@ -633,7 +593,7 @@ fn mods_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
         for (group, title) in APPAREL_GROUPS.iter().enumerate() {
             let rows: Vec<(i64, String)> = catalog(&view.names.apparel, &state.filter)
                 .into_iter()
-                .filter(|(id, _)| d.apparel_mod_slots.contains_key(id) && apparel_group(view, *id) == group)
+                .filter(|(id, _)| d.apparel_mod_slots.contains_key(id) && apparel_group(view.details, *id) == group)
                 .collect();
             if rows.is_empty() {
                 continue;

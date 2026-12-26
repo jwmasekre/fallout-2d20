@@ -39,6 +39,7 @@ mod npc_edit;
 mod npc_templates;
 mod npcs;
 mod party_npcs;
+pub mod items;
 pub mod play;
 mod robots;
 pub mod rows;

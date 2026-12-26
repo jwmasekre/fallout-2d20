@@ -3,8 +3,8 @@
 //! Shared by the app and the web version's pages (8.1.0).
 
 use fallout_core::{
-    apply_mod, apply_to_effects, apply_to_qualities, derive, effective_facts, junk_weight, weapon_bonus, CarriedMod, CharacterFacts, CharacterRecord,
-    Inventory, Skill, SkillPlan, WeaponInfo, WeaponItem, WeaponStats,
+    apply_mod, apply_to_effects, apply_to_qualities, closed_slots, derive, effective_facts, junk_weight, weapon_bonus, CarriedMod, CharacterFacts, CharacterRecord,
+    Inventory, Skill, SkillPlan, SlotOptions, WeaponInfo, WeaponItem, WeaponStats,
 };
 
 use crate::{ApparelModDetail, ItemDetails, ItemNames};
@@ -446,6 +446,80 @@ pub fn apparel_mods_tooltip(details: &ItemDetails, mod_ids: &[i64]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// What a weapon mod does, as one line.
+pub fn weapon_mod_summary(details: &ItemDetails, mod_id: i64) -> String {
+    details.mods.get(&mod_id).map(|m| m.effects.join(", ")).unwrap_or_default()
+}
+
+/// A weapon's slots that are closed with the mods it has on now (a Muzzle
+/// slot without a barrel that allows it).
+pub fn closed_weapon_slots(details: &ItemDetails, weapon_id: i64, attached: &[i64]) -> Vec<i64> {
+    let slots: &[SlotOptions] = details.weapon_mod_slots.get(&weapon_id).map(Vec::as_slice).unwrap_or(&[]);
+    closed_slots(
+        slots,
+        attached,
+        |m| details.mods.get(&m).map(|d| d.effects.as_slice()).unwrap_or(&[]),
+        |s| details.weapon_slot_names.get(&s).cloned(),
+    )
+}
+
+/// The mods (by name) that open `slot` on this weapon.
+pub fn openers(details: &ItemDetails, slots: &[SlotOptions], slot: i64) -> Vec<String> {
+    let name = weapon_slot_name(details, Some(slot)).to_lowercase();
+    slots
+        .iter()
+        .flat_map(|s| s.mods.iter())
+        .filter_map(|m| details.mods.get(m))
+        .filter(|d| {
+            d.effects.iter().any(|e| {
+                matches!(fallout_core::parse_mod_effect(e), fallout_core::ModEffect::AllowsSlot(n) if n.to_lowercase() == name)
+            })
+        })
+        .map(|d| d.name.clone())
+        .collect()
+}
+
+/// The calibers a kind of ammunition is listed under.
+pub fn ammo_groups(details: &ItemDetails, id: i64) -> Vec<String> {
+    let name = |id: i64| details.ammo.get(&id).map(|a| a.name.clone());
+    let mut out: Vec<String> = details.ammo_variants.iter().filter(|(base, variants)| **base == id || variants.contains(&id)).filter_map(|(base, _)| name(*base)).collect();
+    if out.is_empty() && details.ammo.get(&id).is_some_and(|a| a.thrown) {
+        out.push("thrown and placed".into());
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Apparel groups in the order they are listed.
+pub const APPAREL_GROUPS: [&str; 8] = [
+    "armor",
+    "power armor",
+    "robot armor",
+    "headgear",
+    "outfit",
+    "clothing",
+    "dog armor",
+    "other",
+];
+
+/// Which group a piece of apparel is listed under.
+pub fn apparel_group(details: &ItemDetails, id: i64) -> usize {
+    use fallout_core::ApparelKind;
+    match details.apparel.get(&id) {
+        None => 7,
+        Some(piece) if piece.dog => 6,
+        Some(piece) => match piece.kind {
+            ApparelKind::Armor => 0,
+            ApparelKind::PowerArmor => 1,
+            ApparelKind::RobotArmor => 2,
+            ApparelKind::Headgear => 3,
+            ApparelKind::Outfit => 4,
+            ApparelKind::Clothing => 5,
+        },
+    }
 }
 
 /// A weapon's range in full.

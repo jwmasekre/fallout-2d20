@@ -6,7 +6,7 @@
 use eframe::egui;
 
 use crate::scale::px;
-use fallout_core::{attached_in_slot, carried_for_slot, closed_slots, CarriedMod, CharacterRecord, SlotOptions};
+use fallout_core::{attached_in_slot, carried_for_slot, CarriedMod, CharacterRecord, SlotOptions};
 use fallout_db::{ItemDetails, ItemNames, ModKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,43 +40,10 @@ pub struct ModsView<'a> {
 // ---------------------------------------------------------------- naming
 
 pub use fallout_db::rows::{
-    apparel_mod_name, apparel_mod_summary, apparel_mods_tooltip, apparel_slot_name, carried_apparel_label, carried_rows, carried_weapon_label, loose_weight as carried_weight, weapon_mod_name, weapon_slot_name,
+    closed_weapon_slots, openers, weapon_mod_summary, apparel_mod_name, apparel_mod_summary, apparel_mods_tooltip, apparel_slot_name, carried_apparel_label, carried_rows, carried_weapon_label, loose_weight as carried_weight, weapon_mod_name, weapon_slot_name,
 };
 
-/// What a weapon mod does, as one line.
-pub fn weapon_mod_summary(details: &ItemDetails, mod_id: i64) -> String {
-    details.mods.get(&mod_id).map(|m| m.effects.join(", ")).unwrap_or_default()
-}
-
 // ---------------------------------------------------------------- window
-
-/// A weapon's slots that are closed with the mods it has on now (a Muzzle
-/// slot without a barrel that allows it).
-pub fn closed_weapon_slots(details: &ItemDetails, weapon_id: i64, attached: &[i64]) -> Vec<i64> {
-    let slots: &[SlotOptions] = details.weapon_mod_slots.get(&weapon_id).map(Vec::as_slice).unwrap_or(&[]);
-    closed_slots(
-        slots,
-        attached,
-        |m| details.mods.get(&m).map(|d| d.effects.as_slice()).unwrap_or(&[]),
-        |s| details.weapon_slot_names.get(&s).cloned(),
-    )
-}
-
-/// The mods (by name) that open `slot` on this weapon.
-pub fn openers(details: &ItemDetails, slots: &[SlotOptions], slot: i64) -> Vec<String> {
-    let name = weapon_slot_name(details, Some(slot)).to_lowercase();
-    slots
-        .iter()
-        .flat_map(|s| s.mods.iter())
-        .filter_map(|m| details.mods.get(m))
-        .filter(|d| {
-            d.effects.iter().any(|e| {
-                matches!(fallout_core::parse_mod_effect(e), fallout_core::ModEffect::AllowsSlot(n) if n.to_lowercase() == name)
-            })
-        })
-        .map(|d| d.name.clone())
-        .collect()
-}
 
 /// Names and effects of a weapon mod or an apparel mod.
 fn slot_name(details: &ItemDetails, kind: ModKind, slot: Option<i64>) -> String {

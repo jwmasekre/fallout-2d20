@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use fallout_core::junk::{self, Known, Material};
 use fallout_core::derived::{full_health, health_with_rads, xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
     adjust, can_equip, defenses, derive, effective_facts, ids, ApparelKind, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, ConsumableInfo, Limb,
@@ -12,7 +13,8 @@ use fallout_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{self, INJURY_SLOT_NAMES};
-use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, OriginRow, StackKind, TraitRow, NIL_ID};
+use crate::items::{self, Carried, MaterialLine, Misc, Slot};
+use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, ModChange, ModKind, OriginRow, StackKind, TraitRow, NIL_ID};
 
 /// The part of the game data that changes are decided by.
 #[derive(Clone, Copy)]
@@ -55,6 +57,41 @@ pub enum Change {
     Addicted { id: i64 },
     /// `was`: what they looked like when the writing began.
     Notes { was: String, text: String },
+    // ---- what they carry (8.2.0)
+    Stack { kind: StackKind, id: i64, by: i64 },
+    Add { kind: OwnedKind, id: i64 },
+    Remove { kind: OwnedKind, at: usize, id: i64 },
+    AddMisc { text: String },
+    RemoveMisc { at: usize, text: String },
+    /// Mods in the inventory, picked for an item.
+    CarriedMod { kind: ModKind, id: i64, for_id: Option<i64>, by: i64 },
+    /// `id` is the item's.
+    Attach { kind: ModKind, at: usize, id: i64, mod_id: i64, for_id: Option<i64> },
+    Detach { kind: ModKind, at: usize, id: i64, mod_id: i64 },
+    /// `None` takes it off.
+    Legendary { kind: ModKind, at: usize, id: i64, legendary: Option<i64> },
+    /// A power armor piece onto a frame; what's in its place comes off.
+    OnFrame { at: usize, id: i64, frame: usize },
+    OffFrame { at: usize, id: i64 },
+    /// Every piece on a frame back to full health.
+    RepairFrame { at: usize, id: i64 },
+    /// Specific junk.
+    Material { name: String, by: i64 },
+    /// Says what some of the generic junk is.
+    Identify { name: String, n: u32 },
+    /// Says it of all that's left of a rarity, at random.
+    Guess { slot: usize },
+    /// Breaks a junk item among their own things down, in one of its ways.
+    BreakDown { at: usize, text: String, way: usize },
+}
+
+/// Things kept one by one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnedKind {
+    Weapon,
+    Apparel,
+    Module,
 }
 
 /// What came of it.
@@ -69,6 +106,8 @@ pub struct Played {
     pub rolled: Option<Rolled>,
     /// They may be cured of one addiction, of their choice.
     pub cure_one: bool,
+    /// Where the weapon is now, when a mod took another weapon with it.
+    pub at: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -91,6 +130,13 @@ pub struct Rolled {
 
 /// More than anyone adds at once.
 const MOST: i64 = 1_000_000;
+
+/// Of one thing, and of things kept one by one.
+const MOST_OF_ONE: i64 = 99_999;
+const MOST_THINGS: usize = 500;
+
+/// How long the text of an own thing can be.
+const MISC_LENGTH: usize = 300;
 
 fn count(have: i64, by: i64, max: i64) -> i64 {
     adjust(have, by.clamp(-MOST, MOST), 0, max)
@@ -172,13 +218,8 @@ impl Db {
                 *n = count(*n, *by, 99);
                 self.set_injuries(id, &injuries).await?;
             }
-            Change::Ammo { id: ammo, by } => {
-                if !rules.details.ammo.contains_key(ammo) {
-                    return Err(gone());
-                }
-                let have: u32 = r.ammo.iter().filter(|(x, _)| x == ammo).map(|(_, q)| *q).sum();
-                self.set_stack(id, StackKind::Ammo, *ammo, count(have.into(), *by, 99_999) as u32).await?;
-            }
+            Change::Ammo { id: ammo, by } => self.stack(&r, rules, StackKind::Ammo, *ammo, *by).await?,
+            Change::Stack { kind, id: item, by } => self.stack(&r, rules, *kind, *item, *by).await?,
             Change::Load { at, id: weapon, ammo } => {
                 let w = r.weapons.get(*at).filter(|w| w.weapon_id == *weapon).ok_or_else(gone)?;
                 let takes = rules.details.weapon_ammo(w).filter(|a| a.fits.contains(ammo)).ok_or_else(gone)?;
@@ -224,8 +265,186 @@ impl Db {
                     self.set_notes(id, text).await?;
                 }
             }
+            other => self.pack(&r, rules, rng, other, &mut out).await?,
         }
         Ok(out)
+    }
+
+    async fn stack(&self, r: &CharacterRecord, rules: &Rules<'_>, kind: StackKind, item: i64, by: i64) -> Result<(), DbError> {
+        let (list, names) = match kind {
+            StackKind::Ammo => (&r.ammo, &rules.names.ammo),
+            StackKind::Consumable => (&r.consumables, &rules.names.consumables),
+            StackKind::Gear => (&r.gear, &rules.names.gear),
+        };
+        if !names.contains_key(&item) {
+            return Err(gone());
+        }
+        let have: u32 = list.iter().filter(|(x, _)| *x == item).map(|(_, q)| *q).sum();
+        self.set_stack(&r.id, kind, item, count(have.into(), by, MOST_OF_ONE) as u32).await
+    }
+
+    /// Changes to what they carry.
+    async fn pack(&self, r: &CharacterRecord, rules: &Rules<'_>, rng: &mut Rng, change: &Change, out: &mut Played) -> Result<(), DbError> {
+        let id = r.id.as_str();
+        let (details, names) = (rules.details, rules.names);
+        let weapon = |at: usize, item: i64| r.weapons.get(at).filter(|w| w.weapon_id == item).ok_or_else(gone);
+        let apparel = |at: usize, item: i64| r.apparel.get(at).filter(|a| a.apparel_id == item).ok_or_else(gone);
+        match change {
+            Change::Add { kind, id: item } => {
+                let (known, have) = match kind {
+                    OwnedKind::Weapon => (names.weapons.contains_key(item), r.weapons.len()),
+                    OwnedKind::Apparel => (names.apparel.contains_key(item), r.apparel.len()),
+                    OwnedKind::Module => (names.robot_modules.contains_key(item), r.modules.len()),
+                };
+                if !known {
+                    return Err(gone());
+                }
+                if have >= MOST_THINGS {
+                    out.refused = Some("that's more than anyone can carry".into());
+                    return Ok(());
+                }
+                match kind {
+                    OwnedKind::Weapon => self.add_weapon(id, *item).await,
+                    OwnedKind::Apparel => self.add_apparel(id, *item).await,
+                    OwnedKind::Module => self.add_module(id, *item).await,
+                }
+            }
+            Change::Remove { kind, at, id: item } => match kind {
+                OwnedKind::Weapon => {
+                    weapon(*at, *item)?;
+                    self.remove_weapon(id, *at).await
+                }
+                OwnedKind::Apparel => {
+                    apparel(*at, *item)?;
+                    self.remove_apparel(id, *at).await
+                }
+                OwnedKind::Module => {
+                    r.modules.get(*at).filter(|m| m.module_id == *item).ok_or_else(gone)?;
+                    self.remove_module(id, *at).await
+                }
+            },
+            Change::AddMisc { text } => {
+                let text = text.trim();
+                if text.is_empty() || text.chars().count() > MISC_LENGTH || r.misc.len() >= MOST_THINGS {
+                    out.refused = Some(format!("say what it is in 1 to {MISC_LENGTH} letters"));
+                    return Ok(());
+                }
+                let mut list = r.misc.clone();
+                list.push(text.to_string());
+                self.set_misc(id, &list).await
+            }
+            Change::RemoveMisc { at, text } => {
+                r.misc.get(*at).filter(|m| *m == text).ok_or_else(gone)?;
+                let mut list = r.misc.clone();
+                list.remove(*at);
+                self.set_misc(id, &list).await
+            }
+            Change::CarriedMod { kind, id: item, for_id, by } => {
+                let (list, slots) = match kind {
+                    ModKind::Weapon => (&r.weapon_mods, &details.weapon_mod_slots),
+                    ModKind::Apparel => (&r.apparel_mods, &details.apparel_mod_slots),
+                };
+                let have = list.iter().filter(|m| m.mod_id == *item && m.for_id == *for_id).map(|m| m.quantity).sum::<u32>();
+                // (one they have already may be from before the item changed)
+                let fits = for_id.and_then(|f| slots.get(&f)).is_some_and(|s| s.iter().any(|s| s.mods.contains(item)));
+                if have == 0 && !fits {
+                    return Err(gone());
+                }
+                self.set_carried_mod(id, *kind, *item, *for_id, count(have.into(), *by, MOST_OF_ONE) as u32).await
+            }
+            Change::Attach { kind, at, id: item, mod_id, for_id } => {
+                let on = match kind {
+                    ModKind::Weapon => &weapon(*at, *item)?.mod_ids,
+                    ModKind::Apparel => &apparel(*at, *item)?.mod_ids,
+                };
+                out.refused = items::blocked(details, *kind, *item, on, *mod_id);
+                if out.refused.is_none() {
+                    self.modify(r, details, *kind, *at, ModChange::Attach { mod_id: *mod_id, for_id: *for_id }, out).await?;
+                }
+                Ok(())
+            }
+            Change::Detach { kind, at, id: item, mod_id } => {
+                match kind {
+                    ModKind::Weapon => drop(weapon(*at, *item)?),
+                    ModKind::Apparel => drop(apparel(*at, *item)?),
+                }
+                self.modify(r, details, *kind, *at, ModChange::Detach(*mod_id), out).await
+            }
+            Change::Legendary { kind, at, id: item, legendary } => {
+                match kind {
+                    ModKind::Weapon => drop(weapon(*at, *item)?),
+                    ModKind::Apparel => drop(apparel(*at, *item)?),
+                }
+                if let Some(l) = legendary {
+                    if !details.legendary_options(*kind == ModKind::Weapon, *item).iter().any(|o| o.id == *l) {
+                        return Err(gone());
+                    }
+                }
+                self.set_legendary(*kind, id, *at, *legendary).await
+            }
+            Change::OnFrame { at, id: item, frame } => {
+                let a = apparel(*at, *item)?;
+                let piece = details.apparel.get(&a.apparel_id).ok_or_else(gone)?;
+                let is_frame = r.apparel.get(*frame).is_some_and(|f| details.frames.contains(&f.apparel_id));
+                if !is_frame || piece.kind != ApparelKind::PowerArmor || details.frames.contains(item) || a.on_frame.is_some() {
+                    return Err(gone());
+                }
+                let there = |x: &OwnedApparel| {
+                    x.on_frame == Some(*frame) && details.apparel.get(&x.apparel_id).is_some_and(|p| p.covers.iter().any(|l| piece.covers.contains(l)))
+                };
+                self.attach_to_frame(id, *at, *frame, r.apparel.iter().position(there)).await
+            }
+            Change::OffFrame { at, id: item } => {
+                apparel(*at, *item)?;
+                self.detach_from_frame(id, *at).await
+            }
+            Change::RepairFrame { at, id: item } => {
+                apparel(*at, *item)?;
+                for (i, _) in r.apparel.iter().enumerate().filter(|(_, a)| a.on_frame == Some(*at) && a.health_lost > 0) {
+                    self.set_apparel_damage(id, i, 0).await?;
+                }
+                Ok(())
+            }
+            Change::Material { name, by } => {
+                let m = Material::named(name).ok_or_else(gone)?;
+                let have = i64::from(r.materials.get(&m).copied().unwrap_or(0));
+                self.add_material(id, m, count(have, *by, MOST_OF_ONE) - have).await
+            }
+            Change::Identify { name, n } => {
+                let m = Material::named(name).ok_or_else(gone)?;
+                self.identify_junk(id, &Known::from([(m, *n)])).await
+            }
+            Change::Guess { slot } => {
+                if *slot > 2 {
+                    return Err(gone());
+                }
+                let what = junk::guess(rng, *slot, r.generic_junk(*slot).min(MOST_OF_ONE as u32));
+                self.identify_junk(id, &what).await?;
+                if !what.is_empty() {
+                    out.notes.push(format!("it's {}", junk::text(&what)));
+                }
+                Ok(())
+            }
+            Change::BreakDown { at, text, way } => {
+                r.misc.get(*at).filter(|m| *m == text).ok_or_else(gone)?;
+                let item = junk::item_name(&fallout_core::crafting::split_misc(text).0).ok_or_else(gone)?;
+                let ways = junk::parts(item);
+                let got = ways.get(*way).ok_or_else(gone)?.roll(rng);
+                self.salvage_junk_item(id, item, &got).await?;
+                out.notes.push(format!("{item}: {}", if got.is_empty() { "nothing usable".into() } else { junk::text(&got) }));
+                Ok(())
+            }
+            // the rest is done in `play`
+            _ => Ok(()),
+        }
+    }
+
+    async fn modify(&self, r: &CharacterRecord, details: &ItemDetails, kind: ModKind, at: usize, change: ModChange, out: &mut Played) -> Result<(), DbError> {
+        out.at = Some(match kind {
+            ModKind::Weapon => self.change_weapon_mod(&r.id, at, change, details).await?,
+            ModKind::Apparel => self.change_apparel_mod(&r.id, at, change).await?,
+        });
+        Ok(())
     }
 
     /// Why not, when it can't be worn.
@@ -385,13 +604,14 @@ pub struct Sheet {
     pub consumables: Vec<Stack>,
     pub ammo: Vec<Stack>,
     pub gear: Vec<Stack>,
-    pub mods: Vec<Stack>,
-    pub misc: Vec<String>,
+    pub mods: Vec<Carried>,
+    pub misc: Vec<Misc>,
     pub caps: i64,
     pub junk: [i64; 3],
-    /// Specific junk is sorted in the full sheet.
     pub specific_junk: bool,
-    pub materials: String,
+    pub materials: Vec<MaterialLine>,
+    /// With specific junk: how much of each rarity isn't known yet.
+    pub generic: [u32; 3],
     pub weight: i64,
     pub max_weight: i32,
     pub traits: Vec<Told>,
@@ -466,6 +686,10 @@ pub struct WeaponLine {
     /// What else it takes, when there's a choice.
     pub fits: Vec<Stack>,
     pub mods: String,
+    pub slots: Vec<Slot>,
+    /// Mods on it that aren't in any of its slots.
+    pub stray: Vec<Stack>,
+    pub legendary: Option<Told>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -488,6 +712,32 @@ pub struct Worn {
     /// On a frame, so it can't be worn by itself.
     pub fixed: bool,
     pub text: String,
+    /// The frame it's on.
+    pub on_frame: Option<usize>,
+    /// A power armor piece, which goes on a frame.
+    pub power: bool,
+    pub covers: Vec<&'static str>,
+    /// "phys 2, energy 1", mods counted.
+    pub resists: String,
+    /// Of a power armor piece; 0 for what has none.
+    pub health: i64,
+    pub max: i64,
+    pub slots: Vec<Slot>,
+    pub stray: Vec<Stack>,
+    pub legendary: Option<Told>,
+}
+
+/// What a consumable does.
+pub(crate) fn consumable_text(info: &ConsumableInfo) -> String {
+    let mut what: Vec<String> = Vec::new();
+    if info.heals > 0 {
+        what.push(format!("heals {}", info.heals));
+    }
+    if info.rads > 0 {
+        what.push(format!("{} rads", info.rads));
+    }
+    what.extend(info.effects.iter().cloned());
+    if what.is_empty() { String::new() } else { format!("{} ({})", what.join(", "), fallout_core::duration_label(&info.duration)) }
 }
 
 fn resistance(value: i32) -> String {
@@ -560,6 +810,7 @@ impl Rulebook {
             let fits = takes.iter().filter(|a| a.fits.len() > 1).flat_map(|a| {
                 a.fits.iter().map(|id| Stack { id: *id, name: name_of(&self.names.ammo, *id, "ammo"), have: have(*id), text: d.ammo_effects(a.usual, *id).join(", ") })
             });
+            let (slots, stray) = items::slots(d, ModKind::Weapon, w.weapon_id, &w.mod_ids, &r.weapon_mods);
             WeaponLine {
                 at,
                 id: w.weapon_id,
@@ -579,6 +830,9 @@ impl Rulebook {
                 have: takes.as_ref().map_or(0, |a| have(a.loaded)),
                 fits: fits.collect(),
                 mods: row.mods,
+                slots,
+                stray,
+                legendary: items::legendary(d, ModKind::Weapon, w.legendary_id),
             }
         });
 
@@ -589,15 +843,27 @@ impl Rulebook {
             if let Some(l) = legendary {
                 text = [text, format!("legendary: {}: {}", l.name, l.effect)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
             }
+            let (slots, stray) = items::slots(d, ModKind::Apparel, a.apparel_id, &a.mod_ids, &r.apparel_mods);
+            let piece = d.worn_piece(a);
+            let frame = d.frames.contains(&a.apparel_id);
             Worn {
                 at,
                 id: a.apparel_id,
                 name: legendary.map(|l| format!("{} {name}", l.name)).unwrap_or(name),
                 kind: d.apparel.get(&a.apparel_id).map_or("other", |p| ApparelKind::label(p.kind)),
                 on: a.on_frame.map_or(a.equipped, |f| r.apparel.get(f).is_some_and(|x| x.equipped)),
-                frame: d.frames.contains(&a.apparel_id),
+                frame,
                 fixed: a.on_frame.is_some(),
                 text,
+                on_frame: a.on_frame,
+                power: !frame && piece.as_ref().is_some_and(|p| p.kind == ApparelKind::PowerArmor),
+                covers: piece.iter().flat_map(|p| p.covers.iter().map(|l| l.name())).collect(),
+                resists: piece.map(|p| items::resistances(p.physical, p.energy, p.radiation)).unwrap_or_default(),
+                health: d.piece_current_health(a),
+                max: d.piece_health(a),
+                slots,
+                stray,
+                legendary: items::legendary(d, ModKind::Apparel, a.legendary_id),
             }
         });
         let modules = r.modules.iter().enumerate().map(|(at, m)| Worn {
@@ -609,24 +875,35 @@ impl Rulebook {
             frame: false,
             fixed: false,
             text: String::new(),
+            on_frame: None,
+            power: false,
+            covers: Vec::new(),
+            resists: String::new(),
+            health: 0,
+            max: 0,
+            slots: Vec::new(),
+            stray: Vec::new(),
+            legendary: None,
         });
         let mut consumables = stacks(&r.consumables, &self.names.consumables, "consumable");
         for c in &mut consumables {
-            if let Some(info) = self.consumables.get(&c.id) {
-                let mut what: Vec<String> = Vec::new();
-                if info.heals > 0 {
-                    what.push(format!("heals {}", info.heals));
-                }
-                if info.rads > 0 {
-                    what.push(format!("{} rads", info.rads));
-                }
-                what.extend(info.effects.iter().cloned());
-                if !what.is_empty() {
-                    c.text = format!("{} ({})", what.join(", "), fallout_core::duration_label(&info.duration));
-                }
-            }
+            c.text = self.consumables.get(&c.id).map(consumable_text).unwrap_or_default();
         }
-        let mods = rows::carried_rows(r, d, &self.names).into_iter().map(|(name, _, n)| Stack { id: 0, name, have: n.parse().unwrap_or(1), text: String::new() });
+        let carried = |kind: ModKind, m: &fallout_core::CarriedMod| Carried {
+            kind,
+            id: m.mod_id,
+            for_id: m.for_id,
+            have: m.quantity,
+            name: match kind {
+                ModKind::Weapon => rows::carried_weapon_label(d, &self.names, m),
+                ModKind::Apparel => rows::carried_apparel_label(d, &self.names, m),
+            },
+            text: match kind {
+                ModKind::Weapon => rows::weapon_mod_summary(d, m.mod_id),
+                ModKind::Apparel => d.apparel_mods.get(&m.mod_id).map(rows::apparel_mod_summary).unwrap_or_default(),
+            },
+        };
+        let mods = r.weapon_mods.iter().map(|m| carried(ModKind::Weapon, m)).chain(r.apparel_mods.iter().map(|m| carried(ModKind::Apparel, m)));
         let addictions = crate::addictions_by_type(&self.conditions, &r.addictions).into_iter().map(|(kind, from)| match self.conditions.addiction_types.get(&kind) {
             Some(t) => Told { name: t.name.clone(), text: t.effect.clone() },
             None => Told { name: from.iter().map(|c| name_of(&self.names.consumables, *c, "consumable")).collect::<Vec<_>>().join(", "), text: String::new() },
@@ -691,11 +968,12 @@ impl Rulebook {
             ammo: stacks(&r.ammo, &self.names.ammo, "ammo"),
             gear: stacks(&r.gear, &self.names.gear, "gear"),
             mods: mods.collect(),
-            misc: r.misc.clone(),
+            misc: r.misc.iter().map(|m| items::misc(m, r.specific_junk)).collect(),
             caps: r.caps,
             junk: r.junk,
             specific_junk: r.specific_junk,
-            materials: if r.specific_junk { fallout_core::junk::text(&r.materials) } else { String::new() },
+            materials: r.materials.iter().filter(|_| r.specific_junk).map(|(m, n)| MaterialLine { name: m.name(), rarity: m.rarity(), have: *n }).collect(),
+            generic: if r.specific_junk { [0, 1, 2].map(|i| r.generic_junk(i)) } else { [0; 3] },
             weight: rows::total_weight(r, &facts, d),
             max_weight: stats.max_carry_weight,
             traits: r

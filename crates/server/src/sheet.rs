@@ -8,7 +8,8 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use fallout_core::{CharacterRecord, Rng};
 use fallout_db::play::{Change, Played, Rulebook, Sheet};
-use fallout_db::{sync_text, Db, NIL_ID};
+use fallout_db::items::{Catalog, Fits};
+use fallout_db::{sync_text, Db, ModKind, NIL_ID};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +66,18 @@ pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<String>,
     finished(&r)?;
     let now = shown(&db, &*rulebook(&app, &db).await?, &r).await?;
     Ok(Json((now.rev != known.rev).then_some(now)))
+}
+
+/// What there is to add: the books' and the GM's own things.
+pub async fn items(State(app): State<Shared>, _: User) -> Answer<Json<Catalog>> {
+    let db = app.game().await?;
+    Ok(Json(rulebook(&app, &db).await?.catalog()))
+}
+
+/// The mods and legendary effects that go on a weapon or a piece of apparel.
+pub async fn fits(State(app): State<Shared>, _: User, Path((kind, id)): Path<(ModKind, i64)>) -> Answer<Json<Fits>> {
+    let db = app.game().await?;
+    rulebook(&app, &db).await?.fits(kind, id).map(Json).ok_or_else(crate::not_found)
 }
 
 #[derive(Deserialize)]

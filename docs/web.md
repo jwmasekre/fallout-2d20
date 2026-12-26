@@ -162,8 +162,12 @@ at once and shows what others change within a few seconds. Without a connection
 it keeps what was tapped, for as long as the page stays open, and sends it when
 the server answers. Tap a number to change it by more than one.
 
-"Full sheet" is the app itself, for everything else: adding things, mods,
-levelling up, crafting. A character that isn't finished goes on there too.
+On "things", "add things" has everything there is, with a search (8.2.0). Tap the
+name of a weapon or a piece of apparel for its mods, its legendary effect, the
+pieces on a power armor frame, or to remove it.
+
+"Full sheet" is the app itself, for everything else: levelling up, crafting, the
+effects of your own kinds of ammunition. A character that isn't finished goes on there too.
 
 ## What isn't on the web yet
 

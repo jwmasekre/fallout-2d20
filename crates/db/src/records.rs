@@ -1535,7 +1535,8 @@ impl Db {
 }
 
 /// The stackable kinds of item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StackKind {
     Consumable,
     Gear,
@@ -1562,7 +1563,8 @@ pub enum ModChange {
 }
 
 /// Weapon mods or apparel mods.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ModKind {
     Weapon,
     Apparel,
