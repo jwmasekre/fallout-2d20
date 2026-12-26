@@ -154,6 +154,17 @@ With a day there's no backup of, it lists the ones there are. What was there
 before is kept in the data volume, as `game.db.replaced` and
 `accounts.db.replaced`.
 
+## Two sheets
+
+"Open" on a character is the sheet for play (8.1.0), made for a phone: health,
+luck, rads, ammunition, caps, what's worn, consumables, injuries, notes. It opens
+at once and shows what others change within a few seconds. Without a connection
+it keeps what was tapped, for as long as the page stays open, and sends it when
+the server answers. Tap a number to change it by more than one.
+
+"Full sheet" is the app itself, for everything else: adding things, mods,
+levelling up, crafting. A character that isn't finished goes on there too.
+
 ## What isn't on the web yet
 
 Shops and trades, settlements, factions, vehicles, companions, the party's action
@@ -176,6 +187,8 @@ The GM's tools are in the desktop app.
 - Players get the books' and your own items, perks and house rules, and their own
   characters. `crates/db/src/game_data.rs` lists what's sent and what isn't; a
   test fails when a new table is on neither list.
+- `sheet.rs` is the sheet for play: the page sends what was done, and the rules in
+  `crates/db/src/play.rs`, which the app uses too, decide what comes of it.
 - `characters::may_touch` is the one place that decides who may touch a character.
 - The app in the browser has its database in memory. Changes go to the server
   within a second; what couldn't be sent is kept in the browser until the next
@@ -193,6 +206,9 @@ The GM's tools are in the desktop app.
 | `FALLOUT_DATA`, `FALLOUT_WEB`, `FALLOUT_LISTEN` | Set in the image: the databases' folder, the pages, and where to listen. |
 
 ## Working on it
+
+To look at the pages on Windows, `.\tools\try-web.ps1` runs the site on this
+computer with a copy of your database and opens it (all but the "full sheet").
 
 The browser app needs `rustup target add wasm32-unknown-unknown`,
 [trunk](https://trunkrs.dev) and clang; the pages need Node.

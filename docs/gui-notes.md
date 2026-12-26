@@ -716,3 +716,9 @@ what you see.
 - It restarts by itself from the menus and the join page, when nobody is hosting or playing and no character is open; else there's a "restart" button. The new one starts after the window has closed (`restart_now`), so settings are saved and the database is free.
 - Android doesn't let an app replace itself unasked: the button downloads the apk by its usual name (`fallout_2d20-<version>-android.apk`), and the player opens it. Elsewhere there's the release's page.
 - `upgrade::tests::a_real_release` (ignored) downloads 8.0.3 from GitHub.
+
+## The sheet for play (8.1.0)
+
+- The rules behind the sheet's buttons are in `fallout_db::play` (`Change`, `Db::play`), no longer in `Creation::apply_sheet_action`: the app, its terminal version and the website all use them. A change says by how much, not what it becomes, and names the item at a place in a list, so an old screen can't change the wrong thing. Buttons that only open a window stay in the app.
+- What the sheet and the review page print (weapon rows, carried mods, weight, mod names) is in `fallout_db::rows`.
+- `Rulebook::sheet` makes the whole sheet as plain values for the web page.

@@ -48,11 +48,16 @@
 				<div>
 					<div>{c.name || '(no name)'}</div>
 					<div class="dim">
-						level {c.level} {c.origin}{#if !c.ready}, not finished{/if}{#if user.gm} · {c.player.name}{/if} · {c.party.name}
+						level {c.level} {c.origin}{#if !c.ready}, not finished{/if}{user.gm ? ` · ${c.player.name}` : ''} · {c.party.name}
 					</div>
 				</div>
 				<div class="row push">
-					<a class="button main" data-sveltekit-reload href="/app/#{c.id}">open</a>
+					{#if c.ready}
+						<a class="button main" href="/sheet?id={c.id}">open</a>
+						<a class="button" data-sveltekit-reload href="/app/#{c.id}">full sheet</a>
+					{:else}
+						<a class="button main" data-sveltekit-reload href="/app/#{c.id}">go on</a>
+					{/if}
 					<a class="button" href="/history?id={c.id}">history</a>
 					<button onclick={() => remove(c)}>delete</button>
 				</div>

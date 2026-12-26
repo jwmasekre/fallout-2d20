@@ -61,6 +61,8 @@ impl Pair {
                 game: store::open_game(&config.data).await.unwrap().into(),
                 config,
                 game_data: Default::default(),
+                rulebook: Default::default(),
+                played: Default::default(),
                 throttle: Default::default(),
                 http: reqwest::Client::new(),
                 writing: Default::default(),

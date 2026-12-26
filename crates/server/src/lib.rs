@@ -17,6 +17,7 @@ pub mod google;
 pub mod pages;
 pub mod secrets;
 pub mod session;
+pub mod sheet;
 pub mod store;
 pub mod sync;
 
@@ -46,6 +47,11 @@ pub struct App {
     pub game: tokio::sync::RwLock<Option<Db>>,
     /// The game data as it goes to browsers, with its revision.
     pub game_data: tokio::sync::Mutex<Option<(String, axum::body::Bytes)>>,
+    /// The game data as the sheet pages need it, with its revision.
+    pub rulebook: tokio::sync::Mutex<Option<(String, Arc<fallout_db::play::Rulebook>)>>,
+    /// The last changes from sheet pages, to know one that's sent again,
+    /// and what was answered.
+    pub played: tokio::sync::Mutex<std::collections::VecDeque<sheet::Remembered>>,
     pub throttle: secrets::Throttle,
     pub http: reqwest::Client,
     /// Held from reading a character to writing it.
@@ -149,6 +155,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/game-data", get(browser::game_data))
         .route("/api/characters", get(characters::list).post(characters::create))
         .route("/api/characters/{id}", get(characters::read).put(characters::save).delete(characters::remove))
+        .route("/api/characters/{id}/sheet", get(sheet::read).post(sheet::play))
         .route("/api/characters/{id}/revisions", get(characters::revisions))
         .route("/api/characters/{id}/revisions/{revision}/restore", post(characters::restore))
         .route("/api/gm/accounts", get(gm::accounts))

@@ -15,6 +15,7 @@ use fallout_core::{
 use fallout_db::{BackgroundRow, ItemDetails, ItemNames, OriginRow, SpecialRow, TraitRow};
 
 use crate::review_page::weapons_table;
+pub use fallout_db::rows::record_inventory;
 use crate::widgets::{centered_row, expander, fixed_cell, header, inv_widths};
 use fallout_core::equipment::ApparelKind;
 
@@ -1231,20 +1232,6 @@ fn other_items(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
         }
     }
     clicked(action)
-}
-
-pub fn record_inventory(r: &CharacterRecord) -> fallout_core::Inventory {
-    fallout_core::Inventory {
-        caps: r.caps.max(0) as u32,
-        misc: r.misc.clone(),
-        junk: r.junk[0].max(0) as u32,
-        weapons: r.weapons.clone(),
-        apparel: r.apparel.iter().map(|a| a.apparel_id).collect(),
-        robot_modules: r.modules.iter().map(|m| m.module_id).collect(),
-        consumables: r.consumables.iter().copied().collect(),
-        gear: r.gear.iter().copied().collect(),
-        ammo: r.ammo.iter().copied().collect(),
-    }
 }
 
 #[cfg(test)]

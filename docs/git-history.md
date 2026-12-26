@@ -996,3 +996,12 @@ $ git commit -m "8.0.4: one-click upgrade, also to the host's version"
 $ cd ../fallout_2d20
 $ git merge --ff-only one-click
 $ git push origin main
+
+## 2026-12-25: 8.1.0, the sheet for play
+
+$ git switch -c play-sheet
+$ git add -A
+$ git commit -m "8.1.0: a sheet for play on the web"
+$ cd ../fallout_2d20
+$ git merge --ff-only play-sheet
+$ git push origin main

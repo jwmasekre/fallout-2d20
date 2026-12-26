@@ -56,6 +56,8 @@ impl Site {
             game: Some(db.clone()).into(),
             config,
             game_data: Default::default(),
+            rulebook: Default::default(),
+            played: Default::default(),
             throttle: Default::default(),
             http: reqwest::Client::new(),
             writing: Default::default(),

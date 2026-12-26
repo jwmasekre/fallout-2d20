@@ -24,7 +24,7 @@ pub fn may_touch(user: &User, player_id: &str) -> bool {
 
 /// The character, if they may touch it. If not, the answer is the same as when
 /// there is none.
-async fn open(app: &App, user: &User, id: &str) -> Answer<(Db, CharacterRecord)> {
+pub async fn open(app: &App, user: &User, id: &str) -> Answer<(Db, CharacterRecord)> {
     let db = app.game().await?;
     let record = db.load_character(id).await?;
     if !may_touch(user, &record.player_id) {

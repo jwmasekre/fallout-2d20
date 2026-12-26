@@ -62,6 +62,7 @@ pub async fn game(State(app): State<Shared>, _: Key, body: Bytes) -> Answer<Json
     let _ = tokio::fs::remove_file(&file).await;
     done?;
     app.game_data.lock().await.take();
+    app.rulebook.lock().await.take();
     Ok(Json(json!({})))
 }
 

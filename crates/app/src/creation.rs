@@ -8,10 +8,10 @@ use eframe::egui;
 
 use crate::scale::px;
 use fallout_core::ids;
-use fallout_core::derived::{full_health, health_with_rads, perk_slots};
+use fallout_core::derived::perk_slots;
 use fallout_core::skills::skill_points_total;
 use fallout_core::{
-    adjust, best_loadout, can_equip, derive, loadout_of, invalid_taken, ApparelPiece, Loadout, LootTables, perk_kind, Attribute, CharacterFacts, Perk, PerkFilter, PerkKind, Skill, SkillPlan,
+    best_loadout, derive, loadout_of, invalid_taken, ApparelPiece, Loadout, LootTables, perk_kind, Attribute, CharacterFacts, Perk, PerkFilter, PerkKind, Skill, SkillPlan,
     SkilledChoice, TagSource, CharacterRecord, Inventory,
 };
 use fallout_core::{
@@ -21,6 +21,7 @@ use fallout_db::{
     export_character, new_id, AcceptStep, BackgroundRow, BackgroundStep, Db, DbError, ItemDetails, ItemNames, OriginRow, OriginStep, PartyRow,
     PerkStep, PlayerRow, SkillRow, SourcebookRow, SpecialRow, SpecialStep, TraitRow, NIL_ID,
 };
+use fallout_db::play::{Change, Rules};
 use tokio::runtime::Runtime;
 
 use crate::background_page::{BackgroundPage, BackgroundSnapshot, BackgroundView};
@@ -2248,7 +2249,7 @@ impl Creation {
         let loadout = loadout_of(&worn_all, origin_kind);
         let worn = worn_all;
         let stats = derive(&facts);
-        let (max_lp, max_hp) = (stats.max_luck_points as i64, stats.max_health as i64);
+        let max_hp = stats.max_health as i64;
 
         let player = self
             .players
@@ -2396,7 +2397,7 @@ impl Creation {
             }
         }
         if let Some(action) = todo {
-            self.apply_sheet_action(runtime, db, action, max_lp, max_hp);
+            self.apply_sheet_action(runtime, db, action, max_hp);
         }
         self.sheet_windows(ui.ctx(), runtime, db);
         self.level_flow_ui(ui.ctx(), runtime, db);
@@ -2410,217 +2411,19 @@ impl Creation {
 
     /// Carries out a button on the sheet: write to the database first, then
     /// update the copy on screen, so the two never disagree.
-    fn apply_sheet_action(&mut self, runtime: &Runtime, db: &Db, action: SheetAction, max_lp: i64, max_hp: i64) {
+    fn apply_sheet_action(&mut self, runtime: &Runtime, db: &Db, action: SheetAction, max_hp: i64) {
         self.sheet_note = None;
         self.junk_note = None;
         self.equip_note = None;
-        // maximum HP before rads, and whether radiation does anything to them
-        let facts = self.sheet.as_ref().and_then(|r| Some(self.sheet_facts(r, r.special?)));
-        let full_hp = facts.as_ref().map_or(max_hp, |f| i64::from(full_health(f)));
-        let no_rads = facts.as_ref().is_some_and(|f| derive(f).damage_resistance.radiation >= fallout_core::derived::IMMUNE);
+        if let Some(change) = self.change_of(&action) {
+            self.play(runtime, db, change);
+            return;
+        }
         let Some(record) = self.sheet.as_mut() else {
             return;
         };
         let id = record.id.clone();
         let outcome: Result<(), DbError> = match action {
-            SheetAction::Luck(d) => {
-                let value = adjust(record.luck_points, d, 0, max_lp);
-                let r = runtime.block_on(db.set_luck_points(&id, value));
-                if r.is_ok() {
-                    record.luck_points = value;
-                }
-                r
-            }
-            SheetAction::Health(d) => {
-                let value = adjust(record.current_health, d, 0, max_hp);
-                let r = runtime.block_on(db.set_current_health(&id, value));
-                if r.is_ok() {
-                    record.current_health = value;
-                }
-                r
-            }
-            SheetAction::Rads(d) => {
-                let value = adjust(record.rad_points, d, 0, i64::MAX);
-                let health = health_with_rads(full_hp, value, record.current_health);
-                let r = runtime.block_on(db.set_rads(&id, value, health));
-                if r.is_ok() {
-                    record.rad_points = value;
-                    record.current_health = health;
-                }
-                r
-            }
-            SheetAction::ToggleModule(i) => {
-                let now = record.modules.get(i).map(|m| !m.equipped);
-                match now {
-                    Some(now) => {
-                        let r = runtime.block_on(db.set_module_equipped(&id, i, now));
-                        if r.is_ok() {
-                            record.modules[i].equipped = now;
-                        }
-                        r
-                    }
-                    None => Ok(()),
-                }
-            }
-            SheetAction::ToggleApparel(i) => {
-                let Some(item) = record.apparel.get(i).cloned() else {
-                    return;
-                };
-                let now = !item.equipped;
-                let details = &self.catalog.details;
-                let kind = OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL));
-                // a frame: get in or out
-                if details.frames.contains(&item.apparel_id) {
-                    if now {
-                        if let Err(block) = fallout_core::can_wear_power_armor(kind) {
-                            self.equip_note = Some(block.message());
-                            return;
-                        }
-                    }
-                    let r = runtime.block_on(db.set_in_frame(&id, i, now));
-                    if r.is_ok() {
-                        for (j, a) in record.apparel.iter_mut().enumerate() {
-                            if details.frames.contains(&a.apparel_id) {
-                                a.equipped = j == i && now;
-                            }
-                        }
-                    }
-                    if let Err(e) = r {
-                        self.sheet_note = Some(format!("could not save that: {e}"));
-                    }
-                    return;
-                }
-                if item.on_frame.is_some() {
-                    self.equip_note = Some("that piece is on a frame; take it off the frame first".to_string());
-                    return;
-                }
-                if now {
-                    let worn: Vec<ApparelPiece> = record
-                        .apparel
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, a)| *j != i && a.equipped && a.on_frame.is_none() && !details.frames.contains(&a.apparel_id))
-                        .filter_map(|(_, a)| details.apparel.get(&a.apparel_id).cloned())
-                        .collect();
-                    if let Some(piece) = self.catalog.details.apparel.get(&item.apparel_id) {
-                        if let Err(block) = can_equip(&worn, piece, kind) {
-                            self.equip_note = Some(block.message());
-                            return;
-                        }
-                    }
-                }
-                let r = runtime.block_on(db.set_apparel_equipped(&id, i, now));
-                if r.is_ok() {
-                    record.apparel[i].equipped = now;
-                }
-                r
-            }
-            SheetAction::UseConsumable(cid) => match self.consumable_info.get(&cid) {
-                None => Err(DbError::NotFound(format!("consumable {cid}"))),
-                Some(info) => {
-                    let lead_belly = record.perks.iter().find(|(p, _)| *p == ids::perk::LEAD_BELLY).map_or(0, |(_, r)| *r);
-                    let (gained, rolled) = fallout_core::irradiated(&mut fallout_core::Rng::from_time(), info, lead_belly, no_rads);
-                    let mut out = fallout_core::use_consumable(info, record.current_health, full_hp, record.rad_points, gained);
-                    if !rolled.is_empty() {
-                        out.notes.insert(0, rolled);
-                    }
-                    let alcoholic = fallout_core::is_alcoholic(&info.effects);
-                    let party = record.perks.iter().any(|(p, r)| *p == ids::perk::PARTY_BOY_GIRL && *r > 0);
-                    // Party Boy/Girl heals 2 HP drinking alcohol
-                    if alcoholic && party {
-                        let most = (full_hp - out.rads).max(0);
-                        out.health = (out.health + 2).min(most.max(out.health));
-                    }
-                    let r = runtime.block_on(db.use_consumable(&id, cid, out.health, out.rads, out.lasting.as_ref()));
-                    if r.is_ok() {
-                        record.current_health = out.health;
-                        record.rad_points = out.rads;
-                        if let Some(n) = record.consumables.iter().position(|(i, q)| *i == cid && *q > 0) {
-                            record.consumables[n].1 -= 1;
-                            if record.consumables[n].1 == 0 {
-                                record.consumables.remove(n);
-                            }
-                        }
-                        if !out.notes.is_empty() {
-                            self.sheet_note = Some(format!("{}: {}", info.name, out.notes.join(", ")));
-                        }
-                        match fallout_core::addiction_cure(&info.effects) {
-                            // Addictol, Radscorpion Egg Omelette...: every addiction that can be cured
-                            fallout_core::AddictionCure::All => {
-                                let curable: Vec<i64> = record
-                                    .addictions
-                                    .iter()
-                                    .copied()
-                                    .filter(|c| !self.conditions.addiction_type_of(*c).is_some_and(|t| t.permanent))
-                                    .collect();
-                                if runtime.block_on(db.remove_addictions(&id, &curable)).is_ok() {
-                                    record.addictions.retain(|c| !curable.contains(c));
-                                }
-                            }
-                            // Chem Suppressant: the player picks one to cure
-                            fallout_core::AddictionCure::One if !record.addictions.is_empty() => {
-                                self.conditions_window = Some(ConditionsWindow::Addictions { pick: None });
-                                self.sheet_note = Some(format!("{}: cure one addiction", info.name));
-                            }
-                            _ => {}
-                        }
-                        // an addictive one asks for the addiction roll, unless the
-                        // character already has that addiction
-                        let kind = self.conditions.addiction_of.get(&cid).copied();
-                        let already = record
-                            .addictions
-                            .iter()
-                            .any(|c| *c == cid || (kind.is_some() && self.conditions.addiction_of.get(c).copied() == kind));
-                        if info.addiction > 0 && already {
-                            let name = self
-                                .conditions
-                                .addiction_type_of(cid)
-                                .map(|t| t.name.clone())
-                                .unwrap_or_else(|| format!("{} addiction", info.name));
-                            self.sheet_note = Some(format!("already has {name}: no addiction roll"));
-                        }
-                        if info.addiction > 0 && !already {
-                            let chem_resistant = record
-                                .perks
-                                .iter()
-                                .find(|(p, _)| *p == ids::perk::CHEM_RESISTANT)
-                                .map(|(_, r)| *r)
-                                .unwrap_or(0);
-                            let rules = fallout_core::addiction_rules(
-                                alcoholic,
-                                chem_resistant,
-                                party,
-                                blood_cleanser(&self.catalog.details, &record.apparel),
-                            );
-                            self.addiction_prompt =
-                                Some(AddictionPrompt::new(cid, info.name.clone(), info.addiction, alcoholic, rules));
-                        }
-                        // read the effects back on the next frame
-                        self.effects_for = None;
-                    }
-                    r
-                }
-            },
-            SheetAction::EndEffect(effect_id) => {
-                let r = runtime.block_on(db.end_effect(&id, effect_id));
-                if r.is_ok() {
-                    self.effects.retain(|e| e.id != effect_id);
-                }
-                r
-            }
-            SheetAction::Junk(slot, d) => {
-                let current = record.junk.get(slot).copied().unwrap_or(0);
-                let value = adjust(current, d, 0, i64::MAX);
-                let r = runtime.block_on(db.set_junk(&id, slot, value));
-                if r.is_ok() {
-                    if let Some(cell) = record.junk.get_mut(slot) {
-                        *cell = value;
-                    }
-                    let over = i64::from(fallout_core::junk::known(&record.materials, slot)) - value;
-                    fallout_core::junk::trim(&mut record.materials, slot, over.max(0) as u32);
-                }
-                r
-            }
             SheetAction::Material(m, d) => {
                 let r = runtime.block_on(db.add_material(&id, m, d));
                 if r.is_ok() {
@@ -2652,44 +2455,6 @@ impl Creation {
                 }
                 None => Ok(()),
                 }
-            }
-            SheetAction::Injury(slot, d) => {
-                let mut injuries = record.injuries;
-                if let Some(n) = injuries.get_mut(slot) {
-                    *n = adjust(*n, d, 0, 99);
-                }
-                let r = runtime.block_on(db.set_injuries(&id, &injuries));
-                if r.is_ok() {
-                    record.injuries = injuries;
-                }
-                r
-            }
-            SheetAction::WeaponAmmo(i, d) => match record.weapons.get(i).and_then(|w| self.catalog.details.weapon_ammo(w)) {
-                Some(a) => {
-                    let have: u32 = record.ammo.iter().filter(|(x, _)| *x == a.loaded).map(|(_, q)| *q).sum();
-                    let value = adjust(i64::from(have), d, 0, 99_999) as u32;
-                    let r = runtime.block_on(db.set_stack(&id, fallout_db::StackKind::Ammo, a.loaded, value));
-                    if r.is_ok() {
-                        let at = record.ammo.iter().position(|(x, _)| *x == a.loaded).unwrap_or(record.ammo.len());
-                        record.ammo.retain(|(x, _)| *x != a.loaded);
-                        if value > 0 {
-                            record.ammo.insert(at.min(record.ammo.len()), (a.loaded, value));
-                        }
-                    }
-                    r
-                }
-                None => Ok(()),
-            },
-            SheetAction::LoadAmmo(i, ammo) => {
-                let usual = record.weapons.get(i).and_then(|w| self.catalog.details.weapon_ammo(w)).map(|a| a.usual);
-                let load = Some(ammo).filter(|a| Some(*a) != usual);
-                let r = runtime.block_on(db.set_weapon_ammo(&id, i, load));
-                if r.is_ok() {
-                    if let Some(w) = record.weapons.get_mut(i) {
-                        w.ammo_id = load;
-                    }
-                }
-                r
             }
             SheetAction::Xp => {
                 self.sheet_dialog = Some(SheetDialog::Xp(String::new()));
@@ -2734,15 +2499,6 @@ impl Creation {
                 self.items_window = Some(ItemsState::new(Mode::Items));
                 Ok(())
             }
-            SheetAction::PieceDamage { index, lost } => {
-                let r = runtime.block_on(db.set_apparel_damage(&id, index, lost));
-                if r.is_ok() {
-                    if let Some(a) = record.apparel.get_mut(index) {
-                        a.health_lost = lost.max(0);
-                    }
-                }
-                r
-            }
             SheetAction::EditFrame(i) => {
                 self.frame_window = Some(i);
                 self.frame_note = None;
@@ -2776,10 +2532,68 @@ impl Creation {
                 self.mods_window = Some(ModsState::new(ModKind::Apparel, i));
                 Ok(())
             }
-            SheetAction::None | SheetAction::Close | SheetAction::Export | SheetAction::Craft | SheetAction::Stores => Ok(()),
+            // (the others are changes, made above)
+            _ => Ok(()),
         };
         if let Err(e) = outcome {
             self.sheet_note = Some(format!("could not save that: {e}"));
+        }
+    }
+
+    /// The buttons that change the character by the rules, which the web
+    /// version's pages have too.
+    fn change_of(&self, action: &SheetAction) -> Option<Change> {
+        let r = self.sheet.as_ref()?;
+        Some(match *action {
+            SheetAction::Luck(by) => Change::Luck { by },
+            SheetAction::Health(by) => Change::Health { by },
+            SheetAction::Rads(by) => Change::Rads { by },
+            SheetAction::Junk(slot, by) => Change::Junk { slot, by },
+            SheetAction::Injury(slot, by) => Change::Injury { slot, by },
+            SheetAction::ToggleModule(at) => r.modules.get(at).map(|m| Change::Module { at, id: m.module_id, on: !m.equipped })?,
+            SheetAction::ToggleApparel(at) => r.apparel.get(at).map(|a| Change::Wear { at, id: a.apparel_id, on: !a.equipped })?,
+            SheetAction::PieceDamage { index, lost } => r.apparel.get(index).map(|a| Change::Piece { at: index, id: a.apparel_id, by: a.health_lost - lost })?,
+            SheetAction::WeaponAmmo(at, by) => Change::Ammo { id: self.catalog.details.weapon_ammo(r.weapons.get(at)?)?.loaded, by },
+            SheetAction::LoadAmmo(at, ammo) => r.weapons.get(at).map(|w| Change::Load { at, id: w.weapon_id, ammo })?,
+            SheetAction::UseConsumable(id) => Change::Use { id },
+            SheetAction::EndEffect(id) => {
+                let at = self.effects.iter().position(|e| e.id == id)?;
+                Change::EndEffect { at, name: self.effects[at].name.clone() }
+            }
+            _ => return None,
+        })
+    }
+
+    fn play(&mut self, runtime: &Runtime, db: &Db, change: Change) {
+        let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) else { return };
+        let rules = Rules {
+            details: &self.catalog.details,
+            names: &self.catalog.names,
+            perks: &self.catalog.perks,
+            consumables: &self.consumable_info,
+            conditions: &self.conditions,
+        };
+        let done = runtime.block_on(async {
+            let played = db.play(&id, &rules, &mut fallout_core::Rng::from_time(), &change).await?;
+            Ok::<_, DbError>((played, db.load_character(&id).await?))
+        });
+        match done {
+            Ok((played, now)) => {
+                self.sheet = Some(now);
+                self.equip_note = played.refused;
+                if !played.notes.is_empty() {
+                    self.sheet_note = Some(played.notes.join("; "));
+                }
+                if played.cure_one {
+                    self.conditions_window = Some(ConditionsWindow::Addictions { pick: None });
+                }
+                if let Some(a) = played.addictive {
+                    self.addiction_prompt = Some(AddictionPrompt::new(a.id, a.name, a.rating, a.alcohol, a.rules));
+                }
+                // read the effects back on the next frame
+                self.effects_for = None;
+            }
+            Err(e) => self.sheet_note = Some(format!("could not save that: {e}")),
         }
     }
 
@@ -3489,19 +3303,6 @@ impl Creation {
             }
         }
     }
-}
-
-/// In power armor with a mod that re-rolls addiction rolls (Blood Cleanser).
-fn blood_cleanser(details: &fallout_db::ItemDetails, apparel: &[fallout_core::OwnedApparel]) -> bool {
-    let Some(frame) = details.frame_worn(apparel) else {
-        return false;
-    };
-    apparel
-        .iter()
-        .filter(|a| a.on_frame == Some(frame))
-        .flat_map(|a| a.mod_ids.iter())
-        .filter_map(|m| details.apparel_mods.get(m))
-        .any(|m| m.effects.iter().any(|e| e.to_lowercase().contains("addiction roll")))
 }
 
 /// The add / remove box for health: the character's (`piece` None) or a

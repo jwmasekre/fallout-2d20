@@ -52,6 +52,8 @@ impl Site {
             accounts,
             game: Some(db.clone()).into(),
             game_data: Default::default(),
+            rulebook: Default::default(),
+            played: Default::default(),
             throttle: Default::default(),
             http: reqwest::Client::new(),
             writing: Default::default(),
@@ -157,6 +159,8 @@ async fn every_route_refuses_whoever_it_should() {
         ("GET", c.clone(), Value::Null, [401, 404, 200, 200]),
         ("PUT", c.clone(), save, [401, 404, 200, 200]),
         ("GET", format!("{c}/revisions"), Value::Null, [401, 404, 200, 200]),
+        ("GET", format!("{c}/sheet"), Value::Null, [401, 404, 200, 200]),
+        ("POST", format!("{c}/sheet"), json!({"changes": [{"do": "caps", "by": 1}]}), [401, 404, 200, 200]),
         ("POST", format!("{c}/revisions/999999/restore"), Value::Null, [401, 404, 404, 404]),
         ("POST", "/api/characters".into(), new, [401, 400, 400, 400]),
         ("GET", "/api/gm/accounts".into(), Value::Null, [401, 403, 403, 200]),
@@ -576,4 +580,92 @@ async fn google_signs_in_only_whom_it_should() {
     s.ok(&phone, "POST", "/api/account/password", json!({"username": "owner", "new": PASSWORD})).await;
     s.ok(&phone, "DELETE", "/api/account/google", Value::Null).await;
     assert_eq!(trip(Browser::default(), json!({}), "1", fine).await.0, "/signin?problem=unknown");
+}
+
+/// The sheet page: what it shows, and that each button does what the rules
+/// say, once.
+#[tokio::test]
+#[ignore]
+async fn the_sheet_is_played_with() {
+    let s = Site::new("sheet", None).await;
+    let gm = s.first_gm().await;
+    let [(a, his), _] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let mut r = s.db.load_character(&his).await.unwrap();
+    // one of everything
+    let details = s.db.load_item_details().await.unwrap();
+    let (gun, usual) = details.weapons.values().find_map(|w| w.ammo_id.filter(|a| details.ammo_variants.get(a).is_some_and(|v| !v.is_empty())).map(|a| (w.id, a))).unwrap();
+    let all = s.db.load_consumables().await.unwrap();
+    let addictive = all.values().find(|c| c.addiction > 0 && !fallout_core::is_alcoholic(&c.effects)).unwrap();
+    let stimpak = all.values().find(|c| c.heals > 0 && c.addiction == 0 && c.rads == 0).unwrap();
+    r.weapons = vec![fallout_core::WeaponItem { weapon_id: gun, ..Default::default() }];
+    r.ammo = vec![(usual, 10)];
+    r.consumables = vec![(stimpak.id, 2), (addictive.id, 1)];
+    (r.apparel, r.modules, r.addictions, r.diseases) = Default::default();
+    (r.current_health, r.rad_points, r.caps, r.junk, r.notes) = (1, 0, 50, [1, 0, 0], "old".into());
+    r.materials.clear();
+    s.db.replace_character(&r).await.unwrap();
+
+    let path = format!("/api/characters/{his}/sheet");
+    let first = s.ok(&owner, "GET", &path, Value::Null).await;
+    let sheet = &first["sheet"];
+    assert_eq!((&sheet["health"], &sheet["caps"], &sheet["weapons"][0]["have"]), (&json!(1), &json!(50), &json!(10)));
+    assert_eq!((sheet["special"].as_array().unwrap().len(), sheet["skills"].as_array().unwrap().len()), (7, 17));
+    assert!(sheet["limbs"].as_array().unwrap().len() >= 5 && sheet["weapons"][0]["fits"].as_array().unwrap().len() > 1);
+    let max = sheet["max_health"].as_i64().unwrap();
+    // nothing new: nothing sent
+    assert_eq!(s.ok(&owner, "GET", &format!("{path}?rev={}", first["rev"].as_str().unwrap()), Value::Null).await, Value::Null);
+
+    let play = |changes: Value, once: &str| json!({"changes": changes, "once": once});
+    let all_at_once = play(
+        json!([{"do": "health", "by": 3}, {"do": "caps", "by": -20}, {"do": "ammo", "id": usual, "by": -4}, {"do": "injury", "slot": 0, "by": 1}, {"do": "junk", "slot": 1, "by": 2}]),
+        "one",
+    );
+    // sent twice, done once
+    for _ in 0..2 {
+        let now = s.ok(&owner, "POST", &path, all_at_once.clone()).await;
+        let sheet = &now["sheet"];
+        assert_eq!((&sheet["health"], &sheet["caps"], &sheet["weapons"][0]["have"], &sheet["junk"]), (&json!(4), &json!(30), &json!(6), &json!([1, 2, 0])));
+        assert_eq!(now["problem"], Value::Null);
+    }
+    // never past the limits, and rads take health with them
+    let now = s.ok(&owner, "POST", &path, play(json!([{"do": "health", "by": i64::MAX}, {"do": "rads", "by": 2}, {"do": "luck", "by": i64::MIN}]), "two")).await;
+    assert_eq!((&now["sheet"]["health"], &now["sheet"]["max_health"], &now["sheet"]["luck"]), (&json!(max - 2), &json!(max - 2), &json!(0)));
+
+    // another kind of ammunition
+    let other = sheet["weapons"][0]["fits"][1]["id"].as_i64().unwrap();
+    let now = s.ok(&owner, "POST", &path, play(json!([{"do": "load", "at": 0, "id": gun, "ammo": other}]), "three")).await;
+    assert_eq!((&now["sheet"]["weapons"][0]["loaded"], &now["sheet"]["weapons"][0]["have"]), (&json!(other), &json!(0)));
+
+    // an addictive one is asked about, rolled, and only then remembered
+    // (and asked again when the first answer got lost)
+    for _ in 0..2 {
+        let now = s.ok(&owner, "POST", &path, play(json!([{"do": "use", "id": addictive.id}]), "four")).await;
+        assert_eq!(now["played"][0]["addictive"]["id"], json!(addictive.id), "{now}");
+    }
+    let now = s.ok(&owner, "POST", &path, play(json!([{"do": "roll_addiction", "id": addictive.id, "doses": 3}]), "")).await;
+    assert!(now["played"][0]["rolled"]["faces"].as_array().unwrap().len() <= 3 && now["sheet"]["addictions"] == json!([]));
+    let now = s.ok(&owner, "POST", &path, play(json!([{"do": "addicted", "id": addictive.id}]), "five")).await;
+    assert_eq!(now["sheet"]["addictions"].as_array().unwrap().len(), 1);
+
+    // notes changed somewhere else are safe
+    let now = s.ok(&owner, "POST", &path, play(json!([{"do": "notes", "was": "older", "text": "mine"}]), "six")).await;
+    assert!(now["played"][0]["refused"].is_string() && now["sheet"]["notes"] == "old");
+    let now = s.ok(&owner, "POST", &path, play(json!([{"do": "notes", "was": "old", "text": "mine"}]), "seven")).await;
+    assert_eq!(now["sheet"]["notes"], "mine");
+
+    // it stops at what isn't there, and the rest isn't done
+    let now = s.ok(&owner, "POST", &path, play(json!([{"do": "caps", "by": 1}, {"do": "wear", "at": 5, "id": 1, "on": true}, {"do": "caps", "by": 1}]), "eight")).await;
+    assert!(now["problem"].as_str().unwrap().contains("isn't there") && now["sheet"]["caps"] == json!(31), "{now}");
+    let (status, _) = s.ask(&owner, "POST", &path, play(json!([{"do": "become a god"}]), "nine")).await;
+    assert!(status.is_client_error());
+    // all of it is in the history, by name
+    let history = s.ok(&owner, "GET", &format!("/api/characters/{his}/revisions"), Value::Null).await;
+    assert!(history[0]["author"].as_str().unwrap().contains("owner"), "{history}");
+
+    // every finished character has a sheet
+    for c in s.db.list_characters().await.unwrap() {
+        let (status, value) = s.ask(&gm, "GET", &format!("/api/characters/{}/sheet", c.id), Value::Null).await;
+        assert_eq!(status, if c.accepted { 200 } else { 400 }, "{}: {value}", c.name);
+    }
 }

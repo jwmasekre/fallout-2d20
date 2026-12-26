@@ -7,25 +7,13 @@ use eframe::egui;
 use fallout_core::combat::{InjuryKind, RangeBand};
 use fallout_core::ids::{perk, traits};
 use fallout_core::options::{options, warnings, Armed, Group, Situation, Trained};
-use fallout_core::{derive, effective_facts, junk_weight, CharacterFacts, CharacterRecord, OriginKind, Perk, Skill, SkillPlan};
+use fallout_core::{derive, effective_facts, CharacterFacts, CharacterRecord, OriginKind, Perk, Skill, SkillPlan};
 use fallout_db::{ItemDetails, ItemNames, TraitRow};
 
 use crate::hints::hint;
-use crate::review_page::{carried_weight, weapon_rows};
+use crate::review_page::weapon_rows;
+pub use fallout_db::rows::{total_weight, INJURY_SLOT_NAMES};
 use crate::scale::px;
-
-/// The characters table's injury slots, by location.
-pub const INJURY_SLOT_NAMES: [&str; fallout_core::INJURY_SLOTS] = [
-    "Head", "Left Arm", "Right Arm", "Torso", "Left Leg", "Right Leg", "Optics", "Body", "Arm 1", "Arm 2", "Arm 3",
-    "Thruster", "Left Track", "Right Track", "Wheel",
-];
-
-/// Everything carried, junk and loose mods included.
-pub fn total_weight(record: &CharacterRecord, facts: &CharacterFacts, details: &ItemDetails) -> i64 {
-    carried_weight(&crate::sheet_page::record_inventory(record), details)
-        + junk_weight(facts) as i64
-        + crate::mods_window::carried_weight(record, details)
-}
 
 /// The character as the rules see them right now.
 pub struct Who<'a> {

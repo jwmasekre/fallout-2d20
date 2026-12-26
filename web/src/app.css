@@ -18,7 +18,7 @@ a { color: inherit; }
 h1 { font-size: 1.4rem; font-weight: normal; margin: 0 0 1rem; }
 h2 { font-size: 1.1rem; font-weight: normal; margin: 2rem 0 0.5rem; border-bottom: 1px solid var(--line); }
 p { margin: 0.5rem 0; }
-button, .button, input, select {
+button, .button, input, select, textarea {
 	font: inherit;
 	color: inherit;
 	background: var(--panel);
@@ -32,7 +32,7 @@ button:hover:enabled, .button:hover, .main { background: var(--text); color: var
 button:disabled { opacity: 0.5; cursor: default; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 /* 16px at least, or iPhones zoom in on it */
-input, select { width: 100%; font-size: 1rem; }
+input, select, textarea { width: 100%; font-size: 1rem; }
 input[type='checkbox'] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--text); }
 label { display: block; margin: 0.8rem 0; }
 form { max-width: 26rem; }
@@ -44,3 +44,5 @@ form { max-width: 26rem; }
 .check { display: flex; gap: 0.6rem; align-items: center; margin: 0.3rem 0; }
 .code { overflow-wrap: anywhere; user-select: all; }
 ul { list-style: none; padding: 0; margin: 0; }
+dialog { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; width: min(24rem, 92vw); }
+dialog::backdrop { background: rgb(0 0 0 / 0.6); }

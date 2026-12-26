@@ -158,6 +158,7 @@ pub fn roll_addiction(rng: &mut crate::Rng, dice: u32, rating: i64) -> Addiction
 
 /// What changes an addiction roll for this character and this consumable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct AddictionRules {
     /// No roll: why the character can't become addicted.
     pub immune: Option<&'static str>,

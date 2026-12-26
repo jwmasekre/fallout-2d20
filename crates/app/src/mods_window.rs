@@ -7,7 +7,7 @@ use eframe::egui;
 
 use crate::scale::px;
 use fallout_core::{attached_in_slot, carried_for_slot, closed_slots, CarriedMod, CharacterRecord, SlotOptions};
-use fallout_db::{ApparelModDetail, ItemDetails, ItemNames, ModKind};
+use fallout_db::{ItemDetails, ItemNames, ModKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModAction {
@@ -39,103 +39,13 @@ pub struct ModsView<'a> {
 
 // ---------------------------------------------------------------- naming
 
-pub fn weapon_slot_name(details: &ItemDetails, slot: Option<i64>) -> String {
-    match slot {
-        Some(id) => details.weapon_slot_names.get(&id).cloned().unwrap_or_else(|| format!("slot {id}")),
-        None => "other".to_string(),
-    }
-}
-
-pub fn apparel_slot_name(details: &ItemDetails, slot: Option<i64>) -> String {
-    match slot {
-        Some(id) => details.apparel_slot_names.get(&id).cloned().unwrap_or_else(|| format!("slot {id}")),
-        None => "other".to_string(),
-    }
-}
-
-pub fn weapon_mod_name(details: &ItemDetails, mod_id: i64) -> String {
-    details.mods.get(&mod_id).map(|m| m.name.clone()).unwrap_or_else(|| format!("mod {mod_id}"))
-}
-
-pub fn apparel_mod_name(details: &ItemDetails, mod_id: i64) -> String {
-    details.apparel_mods.get(&mod_id).map(|m| m.name.clone()).unwrap_or_else(|| format!("mod {mod_id}"))
-}
+pub use fallout_db::rows::{
+    apparel_mod_name, apparel_mod_summary, apparel_mods_tooltip, apparel_slot_name, carried_apparel_label, carried_rows, carried_weapon_label, loose_weight as carried_weight, weapon_mod_name, weapon_slot_name,
+};
 
 /// What a weapon mod does, as one line.
 pub fn weapon_mod_summary(details: &ItemDetails, mod_id: i64) -> String {
     details.mods.get(&mod_id).map(|m| m.effects.join(", ")).unwrap_or_default()
-}
-
-/// What an apparel mod does, as one line: resistances first, then effects.
-pub fn apparel_mod_summary(m: &ApparelModDetail) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    for (value, what) in [(m.phys_dr, "physical DR"), (m.enrg_dr, "energy DR"), (m.rads_dr, "radiation DR"), (m.health, "health")] {
-        if value != 0 {
-            parts.push(format!("{value:+} {what}"));
-        }
-    }
-    parts.extend(m.effects.iter().cloned());
-    parts.join(", ")
-}
-
-/// "Receiver: Hardened (for 10mm Pistol)"
-fn carried_label(slot: String, name: String, for_name: Option<String>) -> String {
-    match for_name {
-        Some(item) => format!("{slot}: {name} (for {item})"),
-        None => format!("{slot}: {name}"),
-    }
-}
-
-pub fn carried_weapon_label(details: &ItemDetails, names: &ItemNames, m: &CarriedMod) -> String {
-    let slot = weapon_slot_name(details, details.mods.get(&m.mod_id).and_then(|d| d.slot));
-    let for_name = m.for_id.map(|id| names.weapons.get(&id).cloned().unwrap_or_else(|| format!("weapon {id}")));
-    carried_label(slot, weapon_mod_name(details, m.mod_id), for_name)
-}
-
-pub fn carried_apparel_label(details: &ItemDetails, names: &ItemNames, m: &CarriedMod) -> String {
-    let slot = apparel_slot_name(details, details.apparel_mods.get(&m.mod_id).and_then(|d| d.slot));
-    let for_name = m.for_id.map(|id| names.apparel.get(&id).cloned().unwrap_or_else(|| format!("apparel {id}")));
-    carried_label(slot, apparel_mod_name(details, m.mod_id), for_name)
-}
-
-/// Carried mods for the sheet's inventory: (name, weight, quantity).
-pub fn carried_rows(r: &CharacterRecord, details: &ItemDetails, names: &ItemNames) -> Vec<(String, String, String)> {
-    let mut rows = Vec::new();
-    for m in r.weapon_mods.iter().filter(|m| m.quantity > 0) {
-        let weight = details.mods.get(&m.mod_id).map(|d| d.weight).unwrap_or(0);
-        rows.push((carried_weapon_label(details, names, m), weight.to_string(), m.quantity.to_string()));
-    }
-    for m in r.apparel_mods.iter().filter(|m| m.quantity > 0) {
-        let weight = details.apparel_mods.get(&m.mod_id).map(|d| d.weight).unwrap_or(0);
-        rows.push((carried_apparel_label(details, names, m), weight.to_string(), m.quantity.to_string()));
-    }
-    rows
-}
-
-/// What carried mods and mods on apparel weigh (mods on weapons are counted
-/// with the weapon).
-pub fn carried_weight(r: &CharacterRecord, details: &ItemDetails) -> i64 {
-    let on_apparel: i64 = r
-        .apparel
-        .iter()
-        .flat_map(|a| a.mod_ids.iter())
-        .map(|m| details.apparel_mods.get(m).map(|d| d.weight).unwrap_or(0))
-        .sum();
-    on_apparel + carried_only_weight(r, details)
-}
-
-fn carried_only_weight(r: &CharacterRecord, details: &ItemDetails) -> i64 {
-    let weapon: i64 = r
-        .weapon_mods
-        .iter()
-        .map(|m| details.mods.get(&m.mod_id).map(|d| d.weight).unwrap_or(0) * m.quantity as i64)
-        .sum();
-    let apparel: i64 = r
-        .apparel_mods
-        .iter()
-        .map(|m| details.apparel_mods.get(&m.mod_id).map(|d| d.weight).unwrap_or(0) * m.quantity as i64)
-        .sum();
-    weapon + apparel
 }
 
 // ---------------------------------------------------------------- window
@@ -395,23 +305,6 @@ fn slot_ui(
     }
 }
 
-/// Hover text for an owned piece of apparel: each mod and what it does.
-pub fn apparel_mods_tooltip(details: &ItemDetails, mod_ids: &[i64]) -> String {
-    mod_ids
-        .iter()
-        .map(|m| {
-            let slot = apparel_slot_name(details, details.apparel_mods.get(m).and_then(|d| d.slot));
-            let what = details.apparel_mods.get(m).map(apparel_mod_summary).unwrap_or_default();
-            if what.is_empty() {
-                format!("{slot}: {}", apparel_mod_name(details, *m))
-            } else {
-                format!("{slot}: {} ({what})", apparel_mod_name(details, *m))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 #[cfg(computer)]
 #[path = "tui/page_mods.rs"]
 pub(crate) mod tui;
@@ -419,6 +312,7 @@ pub(crate) mod tui;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fallout_db::ApparelModDetail;
 
     #[test]
     fn apparel_summaries_lead_with_resistances() {
@@ -434,11 +328,5 @@ mod tests {
             effects: vec!["Weighs more".into()],
         };
         assert_eq!(apparel_mod_summary(&m), "+1 energy DR, +3 radiation DR, +2 health, Weighs more");
-    }
-
-    #[test]
-    fn carried_labels_name_what_they_are_for() {
-        assert_eq!(carried_label("Barrel".into(), "Long".into(), Some("Laser Gun".into())), "Barrel: Long (for Laser Gun)");
-        assert_eq!(carried_label("Barrel".into(), "Long".into(), None), "Barrel: Long");
     }
 }

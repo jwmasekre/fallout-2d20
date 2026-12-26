@@ -1773,8 +1773,8 @@ impl CreationTui {
     }
 
     fn apply(&mut self, action: SheetAction, runtime: &Runtime, db: &Db) {
-        let (lp, hp) = self.sheet_limits();
-        self.c.apply_sheet_action(runtime, db, action, lp, hp);
+        let (_, hp) = self.sheet_limits();
+        self.c.apply_sheet_action(runtime, db, action, hp);
     }
 
     fn sheet_act(&mut self, a: SheetAct, key: Key, runtime: &Runtime, db: &Db) {

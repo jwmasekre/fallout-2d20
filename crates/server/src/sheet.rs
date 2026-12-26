@@ -1,0 +1,137 @@
+//! The sheet for playing with (8.1.0): the page gets a character with
+//! everything worked out, and sends back what was done, not a whole
+//! character. The rules are the app's own (`fallout_db::play`).
+
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::Json;
+use fallout_core::{CharacterRecord, Rng};
+use fallout_db::play::{Change, Played, Rulebook, Sheet};
+use fallout_db::{sync_text, Db, NIL_ID};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+
+use crate::characters::{note_version, open};
+use crate::session::User;
+use crate::{bad, secrets, Answer, App, Shared};
+
+/// A page sends what was tapped in a moment, not more.
+const AT_ONCE: usize = 50;
+
+/// The game data as sheets need it; read again when the GM's app has sent
+/// something else.
+async fn rulebook(app: &App, db: &Db) -> Answer<Arc<Rulebook>> {
+    let rev = format!("{}-{}", db.version().await?, db.game_data_rev().await?);
+    let mut kept = app.rulebook.lock().await;
+    if let Some((of, book)) = &*kept {
+        if *of == rev {
+            return Ok(book.clone());
+        }
+    }
+    let book = Arc::new(db.load_rulebook().await?);
+    *kept = Some((rev, book.clone()));
+    Ok(book)
+}
+
+#[derive(Serialize)]
+pub struct Shown {
+    /// Of the sheet: ask with it, and the answer is `null` until it's another.
+    rev: String,
+    sheet: Sheet,
+}
+
+async fn shown(db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
+    let effects = db.load_effects(&r.id).await?;
+    let player = db.load_players().await?.into_iter().find(|p| p.id == r.player_id && p.id != NIL_ID).map(|p| p.username);
+    let party = db.load_parties().await?.into_iter().find(|p| p.id == r.party_id && p.id != NIL_ID).map(|p| p.name);
+    let sheet = book.sheet(r, &effects, &player.unwrap_or_default(), &party.unwrap_or_default())?;
+    let rev = secrets::hash(&serde_json::to_string(&sheet).map_err(crate::broken)?)[..22].to_string();
+    Ok(Shown { rev, sheet })
+}
+
+fn finished(r: &CharacterRecord) -> Answer<()> {
+    if r.accepted { Ok(()) } else { Err(bad("this character isn't finished yet: go on with it in the app")) }
+}
+
+#[derive(Deserialize)]
+pub struct Known {
+    #[serde(default)]
+    rev: String,
+}
+
+pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<String>, Query(known): Query<Known>) -> Answer<Json<Option<Shown>>> {
+    let (db, r) = open(&app, &user, &id).await?;
+    finished(&r)?;
+    let now = shown(&db, &*rulebook(&app, &db).await?, &r).await?;
+    Ok(Json((now.rev != known.rev).then_some(now)))
+}
+
+#[derive(Deserialize)]
+pub struct Play {
+    changes: Vec<Change>,
+    /// The page's own name for this. When the answer gets lost it sends the
+    /// same again, and that mustn't count twice.
+    #[serde(default)]
+    once: String,
+}
+
+/// Whose it was, and the answer.
+pub type Remembered = (String, Vec<Played>, Option<String>);
+
+/// How many of those are remembered.
+const REMEMBERED: usize = 1000;
+
+#[derive(Serialize)]
+pub struct Answered {
+    #[serde(flatten)]
+    shown: Shown,
+    /// What came of each change; it stops at one that can't be made.
+    played: Vec<Played>,
+    /// Why it stopped.
+    problem: Option<String>,
+}
+
+pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>, Json(p): Json<Play>) -> Answer<Json<Answered>> {
+    if p.changes.len() > AT_ONCE {
+        return Err(bad("that's too much at once"));
+    }
+    if p.once.len() > 64 {
+        return Err(bad("that isn't a name for a change"));
+    }
+    let _writing = app.writing.lock().await;
+    let (db, before) = open(&app, &user, &id).await?;
+    finished(&before)?;
+    let book = rulebook(&app, &db).await?;
+    let once = format!("{} {id} {}", user.id, p.once);
+    if !p.once.is_empty() {
+        let known = app.played.lock().await.iter().find(|(o, ..)| *o == once).cloned();
+        if let Some((_, played, problem)) = known {
+            return Ok(Json(Answered { shown: shown(&db, &book, &before).await?, played, problem }));
+        }
+    }
+    // whatever changed it without a note, such as an update of the server
+    note_version(&app, &id, &sync_text(&before), "the server", true).await?;
+    let mut rng = Rng::new(rand::thread_rng().next_u64());
+    let (mut played, mut problem) = (Vec::new(), None);
+    for change in &p.changes {
+        match db.play(&id, &book.rules(), &mut rng, change).await {
+            Ok(done) => played.push(done),
+            // (the ones before it are made, so there's still a sheet to show)
+            Err(e) => {
+                problem = Some(crate::Error::from(e).1);
+                break;
+            }
+        }
+    }
+    if !p.once.is_empty() {
+        let mut kept = app.played.lock().await;
+        kept.push_back((once, played.clone(), problem.clone()));
+        if kept.len() > REMEMBERED {
+            kept.pop_front();
+        }
+    }
+    let after = db.load_character(&id).await?;
+    note_version(&app, &id, &sync_text(&after), &user.signature(), user.gm).await?;
+    Ok(Json(Answered { shown: shown(&db, &book, &after).await?, played, problem }))
+}

@@ -10,9 +10,9 @@ use crate::scale::px;
 use crate::widgets::{expander, inv_table, pairs_grid, special_strip};
 use fallout_core::derived::IMMUNE;
 use fallout_core::{
-    derive, Attribute, CharacterFacts, Inventory, Loadout, OriginKind, Perk, Skill, SkillPlan,
-    ApparelPiece, WeaponItem, WeaponInfo, WeaponStats, apply_mod, apply_to_effects, apply_to_qualities, effective_facts, weapon_bonus,
+    derive, ApparelPiece, Attribute, CharacterFacts, Inventory, Loadout, OriginKind, Perk, Skill, SkillPlan, WeaponItem,
 };
+pub(crate) use fallout_db::rows::{carried_weight, weapon_rows, WeaponRow};
 use fallout_db::{ItemDetails, ItemNames, SkillRow, SpecialRow, TraitRow};
 
 pub struct ReviewView<'a> {
@@ -57,38 +57,7 @@ fn resistance(value: i32) -> String {
     }
 }
 
-fn range_name(code: &str) -> &str {
-    match code {
-        "C" => "Close",
-        "M" => "Medium",
-        "L" => "Long",
-        "R" => "Reach",
-        "X" => "Extreme",
-        "" => "-",
-        other => other,
-    }
-}
-
-/// Two-letter skill names for the weapons table.
-fn skill_short(skill: Skill) -> &'static str {
-    match skill {
-        Skill::Athletics => "At",
-        Skill::BigGuns => "BG",
-        Skill::EnergyWeapons => "EW",
-        Skill::Explosives => "Ex",
-        Skill::MeleeWeapons => "MW",
-        Skill::SmallGuns => "SG",
-        Skill::Throwing => "Th",
-        Skill::Unarmed => "Un",
-        other => other.name(),
-    }
-}
-
-/// Widest line in the qualities column: "Close Quarters" plus a comma and
-/// a space.
-const QUALITY_LINE: usize = 16;
-/// Widest line of the effects column.
-const EFFECT_LINE: usize = 12;
+use fallout_db::rows::range_name;
 
 /// Widest line of a weapon's name in the table (prefixes from mods make
 /// names like "Hair Trigger Long High Capacity 25mm Grenade APW").
@@ -114,283 +83,6 @@ fn wrap_words(text: &str, width: usize) -> String {
         lines.push(line);
     }
     lines.join("\n")
-}
-
-/// Packs names onto lines of at most `width` characters, comma separated,
-/// so a long list wraps between names rather than inside one.
-fn wrap_list(items: &[String], width: usize) -> String {
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for (i, item) in items.iter().enumerate() {
-        let piece = if i + 1 < items.len() { format!("{item},") } else { item.clone() };
-        if line.is_empty() {
-            line = piece;
-        } else if line.chars().count() + 1 + piece.chars().count() <= width {
-            line.push(' ');
-            line.push_str(&piece);
-        } else {
-            lines.push(std::mem::take(&mut line));
-            line = piece;
-        }
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines.join("\n")
-}
-
-fn with_value(name: &str, value: Option<i64>) -> String {
-    fallout_core::show_with_value(name, value)
-}
-
-/// Total carried weight: weapons and their mods, apparel, gear, consumables,
-/// ammo and robot modules (each item's weight times its quantity).
-pub fn carried_weight(inv: &Inventory, details: &ItemDetails) -> i64 {
-    let mut total = 0;
-    for weapon in &inv.weapons {
-        total += details.weapons.get(&weapon.weapon_id).map(|w| w.weight).unwrap_or(0);
-        for mod_id in &weapon.mod_ids {
-            total += details.mods.get(mod_id).map(|m| m.weight).unwrap_or(0);
-        }
-    }
-    for id in &inv.apparel {
-        total += details.apparel_weight.get(id).copied().unwrap_or(0);
-    }
-    for id in &inv.robot_modules {
-        total += details.module_weight.get(id).copied().unwrap_or(0);
-    }
-    for (id, qty) in &inv.consumables {
-        total += details.consumable_weight.get(id).copied().unwrap_or(0) * *qty as i64;
-    }
-    for (id, qty) in &inv.gear {
-        total += details.gear_weight.get(id).copied().unwrap_or(0) * *qty as i64;
-    }
-    for (id, qty) in &inv.ammo {
-        total += details.ammo_weight.get(id).copied().unwrap_or(0) * *qty as i64;
-    }
-    total
-}
-
-/// One weapon as the sheet shows it, perk bonuses included.
-pub(crate) struct WeaponRow {
-    pub(crate) name: String,
-    pub(crate) skill: String,
-    pub(crate) skill_kind: Option<Skill>,
-    pub(crate) tn: String,
-    pub(crate) tagged: bool,
-    pub(crate) damage: String,
-    pub(crate) effects: String,
-    pub(crate) damage_type: String,
-    pub(crate) rate: String,
-    pub(crate) range: String,
-    pub(crate) qualities: String,
-    pub(crate) ammo: String,
-    pub(crate) weight: String,
-    /// The attached mods and what each does, for a tooltip.
-    pub(crate) mods: String,
-    /// What it does to some targets only (pulse rounds and robots).
-    pub(crate) against: Option<RowAgainst>,
-}
-
-/// Damage and type when the target is one of `who`; `None` where nothing
-/// changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RowAgainst {
-    pub(crate) who: String,
-    pub(crate) damage: Option<String>,
-    pub(crate) damage_type: Option<String>,
-}
-
-impl WeaponRow {
-    /// "10 CD Ph/En against robots or power armor"
-    pub(crate) fn against_text(&self) -> Option<String> {
-        let a = self.against.as_ref()?;
-        let damage = a.damage.as_deref().unwrap_or(&self.damage);
-        let kind = a.damage_type.as_deref().unwrap_or(&self.damage_type);
-        Some(format!("{} {} against {}", damage.trim(), kind.trim(), a.who))
-    }
-
-    fn damage_star(&self) -> bool {
-        self.against.as_ref().is_some_and(|a| a.damage.is_some())
-    }
-
-    fn type_star(&self) -> bool {
-        self.against.as_ref().is_some_and(|a| a.damage_type.is_some())
-    }
-
-    /// Damage and type with an asterisk where some targets get another.
-    pub(crate) fn damage_marked(&self) -> String {
-        format!("{}{}", self.damage, if self.damage_star() { "*" } else { "" })
-    }
-
-    pub(crate) fn type_marked(&self) -> String {
-        format!("{}{}", self.damage_type, if self.type_star() { "*" } else { "" })
-    }
-}
-
-pub(crate) fn weapon_rows(
-    weapons: &[WeaponItem],
-    facts: &CharacterFacts,
-    plan: &SkillPlan,
-    details: &ItemDetails,
-    names: &ItemNames,
-) -> Vec<WeaponRow> {
-    // what the character is right now (Adrenaline Rush), then per-weapon perk bonuses
-    let eff = effective_facts(facts);
-    let facts = &eff;
-    let stats = derive(facts);
-    let mut rows = Vec::new();
-    for weapon in weapons {
-        let Some(detail) = details.weapons.get(&weapon.weapon_id) else {
-            rows.push(WeaponRow {
-                name: format!("weapon {}", weapon.weapon_id),
-                skill: "-".into(),
-                skill_kind: None,
-                tn: "-".into(),
-                tagged: false,
-                damage: String::new(),
-                effects: String::new(),
-                damage_type: String::new(),
-                rate: String::new(),
-                range: String::new(),
-                qualities: String::new(),
-                ammo: "-".into(),
-                weight: String::new(),
-                mods: String::new(),
-                against: None,
-            });
-            continue;
-        };
-        // the weapon's own numbers, then each attached mod in turn
-        let mut modded = WeaponStats {
-            damage: detail.damage.trim().parse::<i64>().ok(),
-            damage_type: detail.damage_type.clone(),
-            rate: detail.rate,
-            range: detail.range.clone(),
-            effects: detail.effects.clone(),
-            qualities: detail.qualities.clone(),
-            ammo: None,
-            notes: Vec::new(),
-            skill: None,
-        };
-        let mut weight = detail.weight;
-        let mut prefixes: Vec<String> = Vec::new();
-        let mut mod_lines: Vec<String> = Vec::new();
-        for mod_id in &weapon.mod_ids {
-            if let Some(m) = details.mods.get(mod_id) {
-                apply_mod(&mut modded, &m.effects, &details.effect_names);
-                weight += m.weight;
-                if !m.prefix.trim().is_empty() {
-                    prefixes.push(m.prefix.trim().to_string());
-                }
-                mod_lines.push(format!("{}: {}", m.name, m.effects.join(", ")));
-            }
-        }
-        // a mod can change the skill (Party Favor makes a Juggling Pin an explosive)
-        let skill = modded
-            .skill
-            .as_deref()
-            .and_then(Skill::from_name)
-            .or_else(|| Skill::from_id(detail.skill_id));
-        let ammo = details.weapon_ammo(weapon);
-        let loaded = ammo.as_ref().map(|a| (a.loaded, details.ammo_effects(a.usual, a.loaded))).filter(|(_, e)| !e.is_empty());
-        if let Some((id, effects)) = loaded {
-            apply_mod(&mut modded, &effects, &details.effect_names);
-            let kind = details.ammo.get(&id).map(|k| k.name.as_str()).unwrap_or("ammo");
-            mod_lines.push(format!("{kind}: {}", effects.join(", ")));
-        }
-        let legendary = weapon.legendary_id.and_then(|l| details.weapon_legendary.iter().find(|x| x.id == l));
-        if let Some(l) = legendary {
-            // the parts that always apply (Mighty +2CD, Rapid +3 rate, ...)
-            apply_mod(&mut modded, &fallout_core::legendary_mod_effects(&l.effect), &details.effect_names);
-            prefixes.insert(0, l.name.clone());
-            mod_lines.push(format!("legendary: {}: {}", l.name, l.effect));
-        }
-        let name = if prefixes.is_empty() {
-            detail.name.clone()
-        } else {
-            format!("{} {}", prefixes.join(" "), detail.name)
-        };
-
-        let (skill_name, tn, tagged) = match skill {
-            Some(skill) => (
-                skill_short(skill).to_string(),
-                (facts.special[skill.attribute()] + plan.effective(skill)).to_string(),
-                plan.is_tagged(skill),
-            ),
-            None => ("-".to_string(), "-".to_string(), false),
-        };
-        // perks look at the modded weapon (a mod can make it two-handed or
-        // raise its rate past Commando's threshold)
-        let has_quality = |q: &str| modded.qualities.iter().any(|(n, _)| n.eq_ignore_ascii_case(q));
-        let bonus = weapon_bonus(
-            facts,
-            &WeaponInfo {
-                name: detail.name.clone(),
-                skill_id: skill.map(|s| s.id()).unwrap_or(detail.skill_id),
-                rate: modded.rate,
-                two_handed: has_quality("Two-Handed"),
-                blast: has_quality("Blast"),
-            },
-        );
-        // melee and unarmed bonus dice are folded into the number
-        let melee = stats.melee_damage;
-        let melee_bonus = match skill {
-            Some(Skill::MeleeWeapons) => melee.base as i64,
-            Some(Skill::Unarmed) => (melee.base + melee.unarmed_extra) as i64,
-            _ => 0,
-        };
-        let damage = match modded.damage {
-            Some(n) => format!("{} CD", n + bonus.extra_cd as i64 + melee_bonus),
-            None if melee_bonus > 0 => format!("{} CD +{melee_bonus}", detail.damage),
-            None => format!("{} CD", detail.damage),
-        };
-        let against = fallout_core::against(&modded.notes).map(|a| RowAgainst {
-            who: a.who,
-            damage: (a.more != 0).then(|| match modded.damage {
-                Some(n) => format!("{} CD", (n + a.more).max(1) + bonus.extra_cd as i64 + melee_bonus),
-                None => format!("{damage} {:+}", a.more),
-            }),
-            damage_type: a.damage_type.filter(|t| *t != modded.damage_type),
-        });
-        let mut shown_effects = modded.effects.clone();
-        apply_to_effects(&mut shown_effects, &bonus);
-        let effects: Vec<String> = shown_effects.iter().map(|(n, val)| with_value(n, *val)).collect();
-        let mut shown_qualities = modded.qualities.clone();
-        apply_to_qualities(&mut shown_qualities, &bonus);
-        let qualities: Vec<String> = shown_qualities.iter().map(|(n, val)| with_value(n, *val)).collect();
-        // rules-text mod effects stay out of the column (it is kept narrow);
-        // they are in the mods tooltip on the weapon name
-        let ammo = match (&ammo, &modded.ammo) {
-            (Some(a), _) => names.ammo.get(&a.loaded).cloned().unwrap_or_else(|| format!("ammo {}", a.loaded)),
-            // a caliber that isn't in the database
-            (None, Some(name)) => name.clone(),
-            (None, None) => "-".to_string(),
-        };
-        rows.push(WeaponRow {
-            name,
-            skill: skill_name,
-            skill_kind: skill,
-            tn,
-            tagged,
-            damage,
-            effects: wrap_list(&effects, EFFECT_LINE),
-            damage_type: modded.damage_type.clone(),
-            rate: (modded.rate + bonus.rate as i64).to_string(),
-            range: if modded.range.is_empty() { "-".to_string() } else { modded.range.clone() },
-            qualities: wrap_list(&qualities, QUALITY_LINE),
-            ammo,
-            weight: weight.to_string(),
-            mods: {
-                // the weapon's own special rules, then what each mod does
-                let mut lines: Vec<String> = detail.special.iter().map(|s| format!("special: {s}")).collect();
-                lines.extend(mod_lines);
-                lines.join("\n")
-            },
-            against,
-        });
-    }
-    rows
 }
 
 /// The rules behind a column of the weapons table.
@@ -927,18 +619,6 @@ pub fn show(ui: &mut egui::Ui, v: &ReviewView) {
 mod tests {
     use super::*;
 
-    fn list(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn qualities_wrap_between_names() {
-        assert_eq!(wrap_list(&list(&["Close Quarters", "Reliable"]), 16), "Close Quarters,\nReliable");
-        assert_eq!(wrap_list(&list(&["Accurate", "Recon"]), 16), "Accurate, Recon");
-        assert_eq!(wrap_list(&list(&[]), 16), "");
-        assert_eq!(wrap_list(&list(&["Two-Handed"]), 16), "Two-Handed");
-    }
-
     #[test]
     fn long_weapon_names_wrap_between_words() {
         assert_eq!(
@@ -946,12 +626,5 @@ mod tests {
             "Hair Trigger Long High\nCapacity 25mm Grenade\nAPW *"
         );
         assert_eq!(wrap_words("Combat Knife", NAME_LINE), "Combat Knife");
-    }
-
-    #[test]
-    fn weapon_skills_are_two_letters() {
-        assert_eq!(skill_short(Skill::SmallGuns), "SG");
-        assert_eq!(skill_short(Skill::Athletics), "At");
-        assert_eq!(skill_short(Skill::Unarmed), "Un");
     }
 }
