@@ -1,16 +1,10 @@
 //! Level up and de-level in the terminal. A child of `levelup_flow`, so the
 //! steps, checks and the final `apply` are the GUI's own.
 
-use fallout_core::{
-    droppable_perks, invalid_taken, lowerable_skills, perk_kind, raisable_skills, takeable_perks, Attribute,
-    AttributeLimits, CharacterRecord, PerkKind, Skill, SkillPlan, SkilledChoice,
-};
+use fallout_core::{attribute_options, perk_kind, Attribute, CharacterRecord, PerkKind, Skill, SkillPlan, SkilledChoice};
 use ratatui::text::{Line, Span};
 
-use super::{
-    apply, describe_detail, detail_ready, facts_of, kind_feasible, kind_of, perk_name, plan_for, Detail, FlowCtx, FlowKind,
-    LevelFlow, Pick, Step,
-};
+use super::{detail_ready, perk_name, Detail, FlowCtx, LevelFlow, Pick, Step};
 use crate::perk_page::CardState;
 use crate::tui::ui::{self, Item, Key, Picker};
 
@@ -53,42 +47,14 @@ pub enum Out {
     Note(String),
 }
 
-pub fn title(flow: &LevelFlow, record: &CharacterRecord) -> String {
-    match flow.kind {
-        FlowKind::Up => format!("level up: {} -> {}", record.level, flow.new_level),
-        FlowKind::Down => format!("de-level: {} -> {}", record.level, flow.new_level),
-    }
-}
-
 fn button(text: &str, act: Act) -> Item<Act> {
     Item::act(Line::styled(format!("[ {text} ]"), ui::accent()), act)
-}
-
-/// The working character, its plan at the new level, and the perks that
-/// can be taken (or given back) next.
-fn working(ctx: &FlowCtx, flow: &LevelFlow) -> (CharacterRecord, Option<SkillPlan>, Vec<i64>, Option<fallout_core::CharacterFacts>) {
-    let record = ctx.record;
-    let up = flow.kind == FlowKind::Up;
-    let working = apply(record, flow).unwrap_or_else(|_| record.clone());
-    let facts = facts_of(&working, ctx.perks).map(|mut f| {
-        f.level = flow.new_level;
-        f
-    });
-    let plan = plan_for(&working, flow.new_level);
-    let options: Vec<i64> = match (&facts, &plan) {
-        (Some(f), Some(p)) => {
-            let base = if up { takeable_perks(ctx.perks, f, ctx.books) } else { droppable_perks(ctx.perks, f, ctx.books) };
-            base.into_iter().filter(|id| kind_feasible(up, *id, &working, p)).collect()
-        }
-        _ => Vec::new(),
-    };
-    (working, plan, options, facts)
 }
 
 /// Fills `flow.detail` from the skill choices so far (the GUI does this
 /// as it draws the boxes).
 fn sync_detail(flow: &mut LevelFlow, id: i64, plan: &SkillPlan) {
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     match perk_kind(id) {
         PerkKind::Plain => flow.detail = Detail::None,
         PerkKind::Skilled if up => {
@@ -109,10 +75,10 @@ fn sync_detail(flow: &mut LevelFlow, id: i64, plan: &SkillPlan) {
 
 pub fn rows(flow: &mut LevelFlow, ctx: &FlowCtx, width: usize) -> Vec<Item<Act>> {
     let record = ctx.record;
-    let up = flow.kind == FlowKind::Up;
-    let count = flow.perk_count(record);
+    let up = flow.change.up;
+    let count = flow.change.perk_count(record);
     let mut out: Vec<Item<Act>> = Vec::new();
-    out.push(Item::head(title(flow, record)));
+    out.push(Item::head(flow.title(record)));
     out.push(Item::blank());
     match flow.step {
         Step::Skill => {
@@ -120,12 +86,11 @@ pub fn rows(flow: &mut LevelFlow, ctx: &FlowCtx, width: usize) -> Vec<Item<Act>>
                 if up { "choose a skill to raise by one rank" } else { "choose a skill to lower by one rank" },
                 ui::strong(),
             ));
-            let Some(plan) = plan_for(record, flow.new_level) else {
+            let Some((plan, options)) = flow.change.skills(record) else {
                 out.push(Item::styled("this character has no skills or SPECIAL saved, so it cannot change level", ui::bad()));
                 out.push(button("close", Act::Cancel));
                 return out;
             };
-            let options = if up { raisable_skills(&plan) } else { lowerable_skills(&plan) };
             if options.is_empty() {
                 out.extend(ui::para(
                     if up {
@@ -143,7 +108,7 @@ pub fn rows(flow: &mut LevelFlow, ctx: &FlowCtx, width: usize) -> Vec<Item<Act>>
                 let after = if up { now + 1 } else { now - 1 };
                 let text = format!(
                     "({}) {:<22} {} -> {}  (max {})",
-                    if flow.skill == Some(*skill) { '*' } else { ' ' },
+                    if flow.change.skill == Some(*skill) { '*' } else { ' ' },
                     skill.name(),
                     now,
                     after,
@@ -153,31 +118,31 @@ pub fn rows(flow: &mut LevelFlow, ctx: &FlowCtx, width: usize) -> Vec<Item<Act>>
             }
             out.push(Item::blank());
             out.push(button("cancel", Act::Cancel));
-            if flow.skill.is_some() {
+            if flow.change.skill.is_some() {
                 out.push(button("next >", Act::Next));
             }
         }
         Step::Perks => perk_rows(&mut out, flow, ctx, count, width),
         Step::Review => {
             out.push(Item::styled("review", ui::strong()));
-            out.push(Item::text(format!("level {} -> {}", record.level, flow.new_level)));
-            if let (Some(skill), Some(ranks)) = (flow.skill, record.skill_ranks) {
+            out.push(Item::text(format!("level {} -> {}", record.level, flow.change.new_level(record))));
+            if let (Some(skill), Some(ranks)) = (flow.change.skill, record.skill_ranks) {
                 let before = ranks[skill];
                 let after = if up { before + 1 } else { before - 1 };
                 out.push(Item::text(format!("{}: {} -> {} ranks", skill.name(), before, after)));
             }
-            for pick in &flow.perks {
+            for pick in &flow.change.picks {
                 out.push(Item::text(format!(
                     "{} {}{}",
                     if up { "+ perk:" } else { "- perk:" },
                     perk_name(ctx.perks, pick.id),
-                    describe_detail(&pick.detail, pick.id)
+                    pick.describe()
                 )));
             }
             if !up {
                 out.push(Item::styled("xp is not changed; remove it separately if needed", ui::dim()));
             }
-            let problem = review_problem(flow, ctx);
+            let problem = flow.change.problem(ctx);
             if let Some(p) = &problem {
                 out.push(Item::blank());
                 out.extend(ui::para(p, width, 0, ui::bad()));
@@ -193,57 +158,41 @@ pub fn rows(flow: &mut LevelFlow, ctx: &FlowCtx, width: usize) -> Vec<Item<Act>>
     out
 }
 
-fn review_problem(flow: &LevelFlow, ctx: &FlowCtx) -> Option<String> {
-    match apply(ctx.record, flow) {
-        Err(message) => Some(message),
-        Ok(done) => {
-            let mut facts = facts_of(&done, ctx.perks)?;
-            facts.level = flow.new_level;
-            let bad = invalid_taken(ctx.perks, &facts, ctx.books);
-            if bad.is_empty() {
-                None
-            } else {
-                let names: Vec<String> = bad.iter().map(|(id, _)| perk_name(ctx.perks, *id)).collect();
-                Some(format!("these perks would no longer qualify: {}", names.join(", ")))
-            }
-        }
-    }
-}
-
 fn perk_rows(out: &mut Vec<Item<Act>>, flow: &mut LevelFlow, ctx: &FlowCtx, count: usize, width: usize) {
     let record = ctx.record;
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     out.push(Item::styled(
-        format!("{} {} of {}", if up { "perk" } else { "give back perk" }, (flow.perks.len() + 1).min(count), count),
+        format!("{} {} of {}", if up { "perk" } else { "give back perk" }, (flow.change.picks.len() + 1).min(count), count),
         ui::strong(),
     ));
-    for pick in &flow.perks {
+    for pick in &flow.change.picks {
         out.push(Item::text(format!(
             "  {} {}{}",
             if up { "+" } else { "-" },
             perk_name(ctx.perks, pick.id),
-            describe_detail(&pick.detail, pick.id)
+            pick.describe()
         )));
     }
-    let (working, plan, options, facts) = working(ctx, flow);
-    let picking = !flow.done_picking(record);
+    let Some(now) = flow.change.working(ctx) else { return };
+    let (working, plan, options) = (&now.record, &now.plan, &now.options);
+    let picking = !flow.change.done_picking(record);
     if picking {
         if let Some(c) = flow.choice {
             if !options.contains(&c) {
                 flow.clear_choice();
             }
         }
-        if let (Some(id), Some(plan)) = (flow.choice, plan.as_ref()) {
+        if let Some(id) = flow.choice {
             sync_detail(flow, id, plan);
         }
         // the decision for the chosen perk, then the button, then the list
-        if let (Some(id), Some(plan)) = (flow.choice, plan.as_ref()) {
+        if let Some(id) = flow.choice {
             out.push(Item::blank());
             out.push(Item::styled(
                 format!("{}: {}", if up { "taking" } else { "giving back" }, perk_name(ctx.perks, id)),
                 ui::head(),
             ));
-            detail_rows(out, flow, id, &working, plan);
+            detail_rows(out, flow, id, working, plan);
             if detail_ready(flow, id) {
                 out.push(button(if up { "take this perk" } else { "give this perk back" }, Act::Take));
             }
@@ -313,10 +262,7 @@ fn perk_rows(out: &mut Vec<Item<Act>>, flow: &mut LevelFlow, ctx: &FlowCtx, coun
                 ]);
                 let mut detail = fallout_core::perks::render_description(&perk.description, rank);
                 if !eligible {
-                    let reasons: Vec<String> = facts
-                        .as_ref()
-                        .map(|f| fallout_core::check_take(perk, f, ctx.books).iter().map(|b| b.to_string()).collect())
-                        .unwrap_or_default();
+                    let reasons: Vec<String> = fallout_core::check_take(perk, &now.facts, ctx.books).iter().map(|b| b.to_string()).collect();
                     let why = if reasons.is_empty() { "can't be taken now".to_string() } else { reasons.join("\n") };
                     detail.push_str(&format!("\n\nnot eligible:\n{why}"));
                 }
@@ -330,7 +276,7 @@ fn perk_rows(out: &mut Vec<Item<Act>>, flow: &mut LevelFlow, ctx: &FlowCtx, coun
                 out.push(Item::styled("no perks match these filters", ui::dim()));
             }
         } else {
-            for id in &options {
+            for id in options {
                 let Some(perk) = ctx.perks.iter().find(|p| p.id == *id) else {
                     continue;
                 };
@@ -350,25 +296,25 @@ fn perk_rows(out: &mut Vec<Item<Act>>, flow: &mut LevelFlow, ctx: &FlowCtx, coun
     }
     out.push(Item::blank());
     out.push(button("< back", Act::Back));
-    if !flow.perks.is_empty() {
+    if !flow.change.picks.is_empty() {
         out.push(button("undo last pick", Act::UndoLast));
     }
     out.push(button("cancel", Act::Cancel));
-    if flow.done_picking(record) {
+    if flow.change.done_picking(record) {
         out.push(button("next >", Act::Next));
     }
 }
 
 fn detail_rows(out: &mut Vec<Item<Act>>, flow: &LevelFlow, id: i64, working: &CharacterRecord, plan: &SkillPlan) {
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     match perk_kind(id) {
         PerkKind::Plain => {}
         PerkKind::IntenseTraining => {
             out.push(Item::styled(if up { "attribute to raise by one:" } else { "attribute to lower by one:" }, ui::dim()));
-            let limits = AttributeLimits::for_origin(kind_of(working));
+            let options = attribute_options(up, working);
             for a in Attribute::ALL {
                 let value = working.special.map(|s| s[a]).unwrap_or(0);
-                let enabled = if up { value < limits.final_max(a) } else { working.trained.contains(&a) };
+                let enabled = options.contains(&a);
                 let target = if up { value + 1 } else { value - 1 };
                 let mark = if flow.detail == Detail::Attribute(a) { '*' } else { ' ' };
                 let text = format!("  ({mark}) {}: {} -> {}", a.name(), value, target);
@@ -398,10 +344,7 @@ fn detail_rows(out: &mut Vec<Item<Act>>, flow: &LevelFlow, id: i64, working: &Ch
             } else {
                 out.push(Item::styled("  selection to undo:", ui::dim()));
                 for (i, choice) in plan.skilled_choices().iter().enumerate() {
-                    let text = match choice {
-                        SkilledChoice::One(s) => format!("+2 {}", s.name()),
-                        SkilledChoice::Two(a, b) => format!("+1 {}, +1 {}", a.name(), b.name()),
-                    };
+                    let text = choice.label();
                     let mark = if flow.detail == Detail::Undo(i) { '*' } else { ' ' };
                     out.push(Item::act(format!("  ({mark}) {text}"), Act::Undo(i)));
                 }
@@ -446,15 +389,15 @@ fn skill_picker(title: &str, options: Vec<Skill>, current: Option<Skill>, which:
 pub fn act(flow: &mut LevelFlow, ctx: &FlowCtx, act: Act, key: Key) -> Out {
     let record = ctx.record;
     if let (Act::Perk(id), Key::Char('f')) = (act, key) {
-        if flow.kind == FlowKind::Up {
+        if flow.change.up {
             return Out::ToggleFlag(id);
         }
     }
     let activate = matches!(key, Key::Activate);
     match act {
-        Act::Skill(s) if activate => flow.skill = Some(s),
+        Act::Skill(s) if activate => flow.change.skill = Some(s),
         Act::Perk(id) if activate => {
-            let (_, _, options, _) = working(ctx, flow);
+            let options = flow.change.working(ctx).map(|w| w.options).unwrap_or_default();
             if options.contains(&id) && flow.choice != Some(id) {
                 flow.clear_choice();
                 flow.choice = Some(id);
@@ -471,7 +414,7 @@ pub fn act(flow: &mut LevelFlow, ctx: &FlowCtx, act: Act, key: Key) -> Out {
             }
         }
         Act::SkilledFirst | Act::SkilledSecond | Act::TagSkill if activate => {
-            let Some(plan) = plan_for(&apply(record, flow).unwrap_or_else(|_| record.clone()), flow.new_level) else {
+            let Some(plan) = flow.change.working(ctx).map(|w| w.plan) else {
                 return Out::None;
             };
             return match act {
@@ -493,11 +436,11 @@ pub fn act(flow: &mut LevelFlow, ctx: &FlowCtx, act: Act, key: Key) -> Out {
                 if !detail_ready(flow, id) {
                     return Out::Note("make the perk's choice first".to_string());
                 }
-                let mut trial = flow.clone();
-                trial.perks.push(Pick { id, detail: flow.detail });
-                match apply(record, &trial) {
+                let mut trial = flow.change.clone();
+                trial.picks.push(Pick { id, detail: flow.detail });
+                match trial.apply(record) {
                     Ok(_) => {
-                        flow.perks.push(Pick { id, detail: flow.detail });
+                        flow.change = trial;
                         flow.clear_choice();
                     }
                     Err(message) => return Out::Note(message),
@@ -505,25 +448,25 @@ pub fn act(flow: &mut LevelFlow, ctx: &FlowCtx, act: Act, key: Key) -> Out {
             }
         }
         Act::UndoLast if activate => {
-            flow.perks.pop();
+            flow.change.picks.pop();
             flow.clear_choice();
         }
         Act::Next if activate => {
-            let perks_needed = flow.perk_count(record) > 0;
+            let perks_needed = flow.change.perk_count(record) > 0;
             flow.step = match flow.step {
-                Step::Skill if flow.skill.is_some() => {
+                Step::Skill if flow.change.skill.is_some() => {
                     if perks_needed {
                         Step::Perks
                     } else {
                         Step::Review
                     }
                 }
-                Step::Perks if flow.done_picking(record) => Step::Review,
+                Step::Perks if flow.change.done_picking(record) => Step::Review,
                 other => other,
             };
         }
         Act::Back if activate => {
-            let perks_needed = flow.perk_count(record) > 0;
+            let perks_needed = flow.change.perk_count(record) > 0;
             flow.step = match flow.step {
                 Step::Review if perks_needed => Step::Perks,
                 _ => Step::Skill,
@@ -531,7 +474,7 @@ pub fn act(flow: &mut LevelFlow, ctx: &FlowCtx, act: Act, key: Key) -> Out {
         }
         Act::Cancel if activate => return Out::Cancel,
         Act::Accept if activate => {
-            if review_problem(flow, ctx).is_none() {
+            if flow.change.problem(ctx).is_none() {
                 return Out::Apply;
             }
         }

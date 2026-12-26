@@ -130,7 +130,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * later: "upgrade to this version" when a host has a newer one, which gets that version and not the newest
     * 8.1.0 - the sheet for play as a page of its own (svelte): hp, luck, rads, ammo, caps, equipping, notes
     * 8.2.0 - inventory and mods on that page: adding and removing things, weapon and apparel mods, legendary effects, power armor pieces, specific junk
-    * 8.3.0 - level up
+    * 8.3.0 - level up on that page, and de-level; flags on perks are kept through a level
     * 8.4.0 - character creation
     * later: shops, settlements, factions, vehicles and companions for players, then the gm's tools
 

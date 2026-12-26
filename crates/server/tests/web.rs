@@ -162,6 +162,8 @@ async fn every_route_refuses_whoever_it_should() {
         ("GET", "/api/items".into(), Value::Null, [401, 200, 200, 200]),
         ("GET", "/api/items/weapon/1".into(), Value::Null, [401, 200, 200, 200]),
         ("GET", format!("{c}/sheet"), Value::Null, [401, 404, 200, 200]),
+        // (they may see it, but haven't the xp)
+        ("POST", format!("{c}/level"), json!({"up": true, "skill": null, "picks": []}), [401, 404, 400, 400]),
         ("POST", format!("{c}/sheet"), json!({"changes": [{"do": "caps", "by": 1}]}), [401, 404, 200, 200]),
         ("POST", format!("{c}/revisions/999999/restore"), Value::Null, [401, 404, 404, 404]),
         ("POST", "/api/characters".into(), new, [401, 400, 400, 400]),
@@ -670,6 +672,103 @@ async fn the_sheet_is_played_with() {
         let (status, value) = s.ask(&gm, "GET", &format!("/api/characters/{}/sheet", c.id), Value::Null).await;
         assert_eq!(status, if c.accepted { 200 } else { 400 }, "{}: {value}", c.name);
     }
+}
+
+/// A level up as the page does it, each perk decision, and back down.
+#[tokio::test]
+#[ignore]
+async fn a_level_up_and_down() {
+    use fallout_core::{derived::xp_for_level, ids::perk, Attribute, Skill};
+    let s = Site::new("level", None).await;
+    let gm = s.first_gm().await;
+    let [(a, his), (b, _)] = s.two_players().await;
+    let (owner, other) = (s.player(&gm, &a, "owner").await, s.player(&gm, &b, "other").await);
+    let mut r = s.db.load_character(&his).await.unwrap();
+    // a plain level 1 human, ready for level 2
+    let mut special = fallout_core::Special::default();
+    Attribute::ALL.into_iter().for_each(|a| special[a] = 6);
+    (r.level, r.xp, r.origin_id, r.special, r.skill_ranks) = (1, xp_for_level(2), 1, Some(special), Some(Default::default()));
+    (r.trait_ids, r.perks, r.flagged, r.perk_choices, r.trained, r.tags, r.skilled) = Default::default();
+    // (the one they were made with)
+    let had = s.db.load_perks().await.unwrap().into_iter().find(|p| p.level_req == 1 && p.ranks == 1 && p.requirements.is_empty() && p.limits.is_empty() && !p.needs_choice()).unwrap().id;
+    r.perks = vec![(had, 1)];
+    let start = r.clone();
+    let (level, sheet) = (format!("/api/characters/{his}/level"), format!("/api/characters/{his}/sheet"));
+    let body = |up: bool, skill: Option<&str>, picks: &[(i64, Value)]| json!({"up": up, "skill": skill, "picks": picks.iter().map(|(id, d)| json!({"id": id, "detail": d})).collect::<Vec<_>>()});
+    let play = async |change: Value| s.ok(&owner, "POST", &sheet, json!({"changes": [change]})).await;
+    let card = |now: &Value, id: i64| now["perks"].as_array().unwrap().iter().find(|p| p["id"] == json!(id)).unwrap().clone();
+
+    // every kind of decision: offered by one answer, sent back in the next
+    for id in [perk::INTENSE_TRAINING, perk::SKILLED, perk::TAG, perk::BLACK_WIDOW_LADY_KILLER] {
+        // (at a level where all of them can be had, with the perks for it)
+        let mut r = start.clone();
+        (r.level, r.xp) = (9, xp_for_level(10));
+        let fill = s.db.load_perks().await.unwrap().into_iter().filter(|p| ![perk::INTENSE_TRAINING, perk::SKILLED, perk::TAG, perk::BLACK_WIDOW_LADY_KILLER].contains(&p.id) && p.level_req <= 9 && p.limits.is_empty() && p.requirements.iter().all(|q| matches!(q, fallout_core::perks::Requirement::Attribute(_, n) if *n <= 6)));
+        r.perks = fill.take(9).map(|p| (p.id, 1)).collect();
+        assert_eq!(r.perks.len(), 9);
+        s.db.replace_character(&r).await.unwrap();
+        let before = s.db.load_character(&his).await.unwrap();
+
+        let now = s.ok(&owner, "POST", &level, body(true, Some("sneak"), &[])).await;
+        assert_eq!((&now["from"], &now["to"], &now["count"]), (&json!(9), &json!(10), &json!(1)), "{now}");
+        let offered = card(&now, id);
+        assert_eq!(offered["why"], json!([]), "{offered}");
+        let choices = offered["ask"]["choices"].as_array().unwrap();
+        assert!(!choices.is_empty());
+        for c in choices {
+            let done = s.ok(&owner, "POST", &level, body(true, Some("sneak"), &[(id, c["detail"].clone())])).await;
+            assert!(done["problem"].is_null() && done["perks"] == json!([]) && done["changes"].as_array().unwrap().len() >= 2, "{done}");
+        }
+        let picks = [(id, choices[0]["detail"].clone())];
+        let done = play(json!({"do": "level", "from": 9, "change": body(true, Some("sneak"), &picks)})).await;
+        assert_eq!((&done["played"][0]["refused"], &done["sheet"]["level"]), (&Value::Null, &json!(10)));
+        // the same again isn't a second level
+        let again = play(json!({"do": "level", "from": 9, "change": body(true, Some("sneak"), &picks)})).await;
+        assert!(again["played"][0]["refused"].is_string() && again["sheet"]["level"] == json!(10));
+
+        // not down while the xp is there
+        let (status, _) = s.ask(&owner, "POST", &level, body(false, None, &[])).await;
+        assert_eq!(status, 400);
+        play(json!({"do": "xp", "by": -1})).await;
+        let now = s.ok(&owner, "POST", &level, body(false, Some("sneak"), &[])).await;
+        let last = card(&now, id)["ask"]["choices"].as_array().unwrap().last().unwrap()["detail"].clone();
+        let done = play(json!({"do": "level", "from": 10, "change": body(false, Some("sneak"), &[(id, last)])})).await;
+        assert_eq!((&done["played"][0]["refused"], &done["sheet"]["level"]), (&Value::Null, &json!(9)), "{done}");
+        // all as it was
+        let after = s.db.load_character(&his).await.unwrap();
+        assert_eq!((after.special, after.skill_ranks, after.tags, after.skilled, after.trained, after.perks, after.perk_choices), (before.special, before.skill_ranks, before.tags, before.skilled, before.trained, before.perks, before.perk_choices));
+    }
+
+    s.db.replace_character(&start).await.unwrap();
+    // why not is said, and what isn't allowed is refused
+    let now = s.ok(&owner, "POST", &level, body(true, Some("sneak"), &[])).await;
+    let shut = now["perks"].as_array().unwrap().iter().find(|p| p["why"] != json!([])).unwrap().clone();
+    let plain = now["perks"].as_array().unwrap().iter().find(|p| p["why"] == json!([]) && p["ask"].is_null() && p["ranks"] == json!(1)).unwrap()["id"].as_i64().unwrap();
+    let none = json!("none");
+    for (from, skill, picks) in [
+        (1, Some("sneak"), vec![(shut["id"].as_i64().unwrap(), none.clone())]),
+        (1, Some("sneak"), vec![]),
+        (1, Some("sneak"), vec![(plain, none.clone()), (plain, none.clone())]),
+        (1, Some("sneak"), vec![(plain, json!({"tag": "barter"}))]),
+        (1, None, vec![(plain, none.clone())]),
+        (3, Some("sneak"), vec![(plain, none.clone())]),
+    ] {
+        let now = play(json!({"do": "level", "from": from, "change": body(true, skill, &picks)})).await;
+        assert!(now["played"][0]["refused"].is_string() && now["sheet"]["level"] == json!(1), "{from} {skill:?} {picks:?}: {now}");
+    }
+    // flags are kept through a level
+    let marked = shut["id"].as_i64().unwrap();
+    play(json!({"do": "flag", "id": marked, "on": true})).await;
+    let done = play(json!({"do": "level", "from": 1, "change": body(true, Some("sneak"), &[(plain, none)])})).await;
+    assert_eq!(done["sheet"]["level"], json!(2), "{done}");
+    let after = s.db.load_character(&his).await.unwrap();
+    assert_eq!((after.flagged, after.skill_ranks.unwrap()[Skill::Sneak]), (vec![marked], 1));
+    assert!(after.perks.len() == 2 && after.perks.contains(&(plain, 1)) && after.perks.contains(&(had, 1)));
+    let now = play(json!({"do": "flag", "id": -1, "on": true})).await;
+    assert!(now["problem"].is_string());
+    // nobody else's business
+    let (status, _) = s.ask(&other, "POST", &level, body(true, None, &[])).await;
+    assert_eq!(status, 404);
 }
 
 /// Adding, removing, mods, legendary effects, power armor, own things.

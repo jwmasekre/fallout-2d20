@@ -33,6 +33,7 @@ pub mod journey;
 pub mod junk;
 pub mod leavings;
 pub mod recipe_junk;
+pub mod level_change;
 pub mod levelup;
 pub mod loot;
 pub mod mining;
@@ -67,6 +68,7 @@ pub use choices::{resolve_choices, ChoiceGroup, ChoiceItem, ChoiceOption, Choice
 pub use creation::{origin_enabled, OriginDraft};
 pub use dice::{parse_quantity, roll_combat_dice, roll_d20s, roll_quantity, Quantity, Rng};
 pub use inventory::{Inventory, WeaponItem};
+pub use level_change::{attribute_options, may_change_level, origin_kind, Detail, LevelChange, LevelCtx, Pick, Working};
 pub use levelup::{droppable_perks, lowerable_skills, perks_owed, raisable_skills, takeable_perks};
 pub use mod_slots::{attached_in_slot, build_slots, carried_for_slot, closed_slots, weapon_added_by, CarriedMod, SlotOptions};
 pub use needs::{Climate, condition_mods, fatigue_hp_loss, ConditionMods, Need, Needs};

@@ -8,12 +8,13 @@ use fallout_core::junk::{self, Known, Material};
 use fallout_core::derived::{full_health, health_with_rads, xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
     adjust, can_equip, defenses, derive, effective_facts, ids, ApparelKind, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, ConsumableInfo, Limb,
-    OriginKind, OwnedApparel, Perk, Rng, Skill,
+    LevelChange, LevelCtx, OriginKind, OwnedApparel, Perk, Rng, Skill,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{self, INJURY_SLOT_NAMES};
 use crate::items::{self, Carried, MaterialLine, Misc, Slot};
+use crate::catalog::PerkStep;
 use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, ModChange, ModKind, OriginRow, StackKind, TraitRow, NIL_ID};
 
 /// The part of the game data that changes are decided by.
@@ -83,6 +84,11 @@ pub enum Change {
     Guess { slot: usize },
     /// Breaks a junk item among their own things down, in one of its ways.
     BreakDown { at: usize, text: String, way: usize },
+    // ---- levels (8.3.0)
+    /// `from`: the level they had when the choosing began.
+    Level { from: u32, change: LevelChange },
+    /// Marks a perk to find it again.
+    Flag { id: i64, on: bool },
 }
 
 /// Things kept one by one.
@@ -264,6 +270,23 @@ impl Db {
                 } else {
                     self.set_notes(id, text).await?;
                 }
+            }
+            Change::Level { from, change } => {
+                if *from != r.level {
+                    out.refused = Some(format!("they're level {} now: look again", r.level));
+                    return Ok(out);
+                }
+                let books = self.perk_books(&r.party_id).await?;
+                match change.check(&LevelCtx { record: &r, perks: rules.perks, books: &books }) {
+                    Ok(done) => self.save_level_change(&PerkStep::of(&done)?, done.level).await?,
+                    Err(why) => out.refused = Some(why),
+                }
+            }
+            Change::Flag { id: perk, on } => {
+                if !rules.perks.iter().any(|p| p.id == *perk) {
+                    return Err(gone());
+                }
+                self.set_flagged(id, *perk, *on).await?;
             }
             other => self.pack(&r, rules, rng, other, &mut out).await?,
         }

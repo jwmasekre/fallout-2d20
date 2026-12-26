@@ -6,6 +6,7 @@
 	import Count from '#lib/Count.svelte';
 	import Dialog from '#lib/Dialog.svelte';
 	import ItemWindow, { type Opened } from '#lib/Item.svelte';
+	import Level from '#lib/Level.svelte';
 	import { Play } from '#lib/play.svelte.ts';
 	import { catalog, type Addictive, type Amount, type Carried, type Change, type Piece, type Played, type Rolled, type Stack, type Told, type Worn } from '#lib/sheet.ts';
 
@@ -21,6 +22,7 @@
 	let rerolled = $state(false);
 
 	let adding = $state(false);
+	let levelling = $state<'up' | 'down' | null>(null);
 	let opened = $state<Opened | null>(null);
 	let consumable = $state<number | null>(null);
 	/** What generic junk is, by rarity. */
@@ -33,6 +35,8 @@
 			rerolled = false;
 		}
 		if (p.rolled) rolled = p.rolled;
+		// (refused: the window stays, and says why)
+		if (of.do === 'level' && !p.refused) levelling = null;
 		// the weapon has another place now
 		if (p.at !== null && 'mod_id' in of && opened?.kind === of.kind && opened.at === of.at) opened = { ...opened, at: p.at };
 		if (of.do === 'notes' && notes) {
@@ -148,7 +152,10 @@
 		<h1>{s.name || '(no name)'}</h1>
 		<a class="button push" data-sveltekit-reload href="/app/#{s.id}">full sheet</a>
 	</div>
-	<p class="dim">level {s.level} {s.origin.name}{s.party ? ` · ${s.party}` : ''}</p>
+	<div class="row">
+		<span class="dim">level {s.level} {s.origin.name}{s.party ? ` · ${s.party}` : ''}</span>
+		{#if s.xp_left <= 0}<button class="main" onclick={() => (levelling = 'up')}>level up</button>{/if}
+	</div>
 
 	<div class="special">
 		{#each s.special as a (a.name)}<span>{a.name}&nbsp;<b>{a.value}{a.changed ? '*' : ''}</b></span>{/each}
@@ -422,8 +429,9 @@
 			{#if s.xp_left > 0}
 				<span class="dim">{s.xp_left} to the next level</span>
 			{:else}
-				<a class="button main" data-sveltekit-reload href="/app/#{s.id}">level up in the full sheet</a>
+				<button class="main" onclick={() => (levelling = 'up')}>level up</button>
 			{/if}
+			{#if s.level > 1 && s.xp < s.xp_level}<button onclick={() => (levelling = 'down')}>de-level</button>{/if}
 		</div>
 		<h2>notes</h2>
 		{#if notes}
@@ -447,6 +455,7 @@
 		<h2>perks</h2>
 		{@render told(s.perks)}
 	{/if}
+	{#if levelling}<Level {play} up={levelling === 'up'} close={() => (levelling = null)} />{/if}
 	{#if adding}<Add {play} close={() => (adding = false)} />{/if}
 	{#if opened}<ItemWindow {play} {opened} close={() => (opened = null)} />{/if}
 	{#if eaten}

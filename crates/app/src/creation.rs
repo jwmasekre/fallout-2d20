@@ -2484,11 +2484,11 @@ impl Creation {
                 Ok(())
             }
             SheetAction::LevelUp => {
-                self.level_flow = Some(LevelFlow::up(record));
+                self.level_flow = Some(LevelFlow::new(true));
                 Ok(())
             }
             SheetAction::DeLevel => {
-                self.level_flow = LevelFlow::down(record);
+                self.level_flow = Some(LevelFlow::new(false));
                 Ok(())
             }
             SheetAction::EditWeapons => {
@@ -2880,73 +2880,41 @@ impl Creation {
 
     /// The level-up / de-level window, and writing its result.
     fn level_flow_ui(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db) {
-        if self.level_flow.is_none() {
-            return;
-        }
         let books = self.enabled_books();
-        let mut flag_toggle: Option<(i64, bool)> = None;
-        let (cancel, updated) = {
+        let result = {
             let (Some(flow), Some(record)) = (self.level_flow.as_mut(), self.sheet.as_ref()) else {
                 return;
             };
-            let fctx = FlowCtx { record, perks: &self.catalog.perks, books: &books };
-            match levelup_flow::show(ctx, &fctx, flow) {
-                FlowResult::Open => (false, None),
-                FlowResult::ToggleFlag(perk) => {
-                    let on = !record.flagged.contains(&perk);
-                    match runtime.block_on(db.set_flagged(&record.id, perk, on)) {
-                        Ok(()) => flag_toggle = Some((perk, on)),
-                        Err(e) => self.sheet_note = Some(format!("could not save the flag: {e}")),
-                    }
-                    (false, None)
-                }
-                FlowResult::Cancel => (true, None),
-                FlowResult::Apply => match levelup_flow::apply(record, flow) {
-                    Ok(done) => (false, Some((done, flow.new_level))),
-                    Err(message) => {
-                        self.sheet_note = Some(message);
-                        (true, None)
-                    }
-                },
-            }
+            levelup_flow::show(ctx, &FlowCtx { record, perks: &self.catalog.perks, books: &books }, flow)
         };
-        if let (Some((perk, on)), Some(record)) = (flag_toggle, self.sheet.as_mut()) {
-            record.flagged.retain(|p| *p != perk);
-            if on {
-                record.flagged.push(perk);
+        match result {
+            FlowResult::Open => {}
+            FlowResult::ToggleFlag(perk) => self.toggle_flag(runtime, db, perk),
+            FlowResult::Cancel => self.level_flow = None,
+            FlowResult::Apply => {
+                self.finish_level(runtime, db);
             }
         }
-        if cancel {
-            self.level_flow = None;
-        }
-        let Some((updated, new_level)) = updated else {
-            return;
+    }
+
+    fn toggle_flag(&mut self, runtime: &Runtime, db: &Db, perk: i64) {
+        let Some(on) = self.sheet.as_ref().map(|r| !r.flagged.contains(&perk)) else { return };
+        self.play(runtime, db, Change::Flag { id: perk, on });
+    }
+
+    /// Makes the level change that was put together. True when it was made;
+    /// otherwise the sheet's note says why not.
+    fn finish_level(&mut self, runtime: &Runtime, db: &Db) -> bool {
+        let (Some(flow), Some(from)) = (self.level_flow.take(), self.sheet.as_ref().map(|r| r.level)) else {
+            return false;
         };
-        let (Some(special), Some(ranks)) = (updated.special, updated.skill_ranks) else {
-            self.sheet_note = Some("this character has no skills or SPECIAL saved".to_string());
-            self.level_flow = None;
-            return;
+        self.sheet_note = None;
+        let Some(played) = self.play(runtime, db, Change::Level { from, change: flow.change }) else {
+            return false;
         };
-        let step = PerkStep {
-            character_id: updated.id.clone(),
-            special,
-            gifted: updated.gifted.clone(),
-            trained: updated.trained.clone(),
-            ranks,
-            tags: updated.tags.clone(),
-            skilled: updated.skilled.clone(),
-            perks: updated.perks.clone(),
-            flagged: updated.flagged.clone(),
-            choices: updated.perk_choices.clone(),
-        };
-        match runtime.block_on(db.save_level_change(&step, new_level)) {
-            Ok(()) => {
-                self.sheet = Some(updated);
-                self.sheet_note = None;
-            }
-            Err(e) => self.sheet_note = Some(format!("could not save the level change: {e}")),
-        }
-        self.level_flow = None;
+        self.equip_note = None;
+        self.sheet_note = played.refused;
+        self.sheet_note.is_none()
     }
 
     /// The small windows opened from the sheet: xp, caps and notes.

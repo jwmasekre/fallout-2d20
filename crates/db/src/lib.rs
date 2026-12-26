@@ -40,6 +40,7 @@ mod npc_templates;
 mod npcs;
 mod party_npcs;
 pub mod items;
+pub mod level;
 pub mod play;
 mod robots;
 pub mod rows;

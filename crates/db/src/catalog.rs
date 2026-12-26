@@ -108,6 +108,27 @@ pub struct PerkStep {
     pub choices: Vec<(i64, String)>,
 }
 
+impl PerkStep {
+    /// Those parts of a character. An unfinished one doesn't have them all.
+    pub fn of(r: &fallout_core::CharacterRecord) -> Result<PerkStep, DbError> {
+        let (Some(special), Some(ranks)) = (r.special, r.skill_ranks) else {
+            return Err(DbError::Invalid("this character has no skills or SPECIAL saved".into()));
+        };
+        Ok(PerkStep {
+            character_id: r.id.clone(),
+            special,
+            gifted: r.gifted.clone(),
+            trained: r.trained.clone(),
+            ranks,
+            tags: r.tags.clone(),
+            skilled: r.skilled.clone(),
+            perks: r.perks.clone(),
+            flagged: r.flagged.clone(),
+            choices: r.perk_choices.clone(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackgroundRow {
     pub id: i64,

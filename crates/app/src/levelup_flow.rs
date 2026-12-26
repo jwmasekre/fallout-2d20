@@ -3,24 +3,13 @@
 //! perks need), review. Down: choose a skill rank and the perk rank(s) to give
 //! back, review. Nothing is written until the last step is confirmed.
 
-use std::collections::{BTreeMap, HashSet};
-
 use eframe::egui;
 
 use crate::scale::px;
-use fallout_core::derived::perk_slots;
-use fallout_core::ids;
 use fallout_core::{
-    droppable_perks, invalid_taken, lowerable_skills, perk_kind, perks_owed, raisable_skills, takeable_perks,
-    Attribute, AttributeLimits, CharacterFacts, CharacterRecord, OriginKind, Perk, PerkKind, Skill, SkillPlan,
-    SkilledChoice,
+    attribute_options, perk_kind, Attribute, CharacterFacts, CharacterRecord, Perk, PerkKind, Skill, SkillPlan, SkilledChoice,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FlowKind {
-    Up,
-    Down,
-}
+pub use fallout_core::{Detail, LevelChange, LevelCtx as FlowCtx, Pick};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -29,36 +18,11 @@ enum Step {
     Review,
 }
 
-/// The decision a perk needed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Detail {
-    None,
-    /// Intense Training: the attribute raised (up) or lowered (down).
-    Attribute(Attribute),
-    /// Skilled, taking: the skills raised.
-    Skilled(SkilledChoice),
-    /// Skilled, giving back: which selection to undo.
-    Undo(usize),
-    /// Tag!, taking: the skill tagged.
-    Tag(Skill),
-    /// Either/or perks, taking: which option.
-    Option(usize),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Pick {
-    pub id: i64,
-    pub detail: Detail,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelFlow {
-    pub kind: FlowKind,
-    pub new_level: u32,
+    /// What's chosen so far; the rules for it are in the core.
+    pub change: LevelChange,
     step: Step,
-    skill: Option<Skill>,
-    /// Perks taken (up) or given back (down), in order. Repeats are ranks.
-    perks: Vec<Pick>,
     choice: Option<i64>,
     detail: Detail,
     // scratch for the Skilled perk's two forms
@@ -77,36 +41,11 @@ pub enum FlowResult {
     ToggleFlag(i64),
 }
 
-pub struct FlowCtx<'a> {
-    pub record: &'a CharacterRecord,
-    pub perks: &'a [Perk],
-    pub books: &'a HashSet<i64>,
-}
-
-fn taken_ranks(record: &CharacterRecord) -> u32 {
-    record.perks.iter().map(|(_, n)| *n).sum()
-}
-
 impl LevelFlow {
-    pub fn up(record: &CharacterRecord) -> LevelFlow {
-        LevelFlow::new(FlowKind::Up, record.level + 1)
-    }
-
-    /// `None` at level 1.
-    pub fn down(record: &CharacterRecord) -> Option<LevelFlow> {
-        if record.level <= 1 {
-            return None;
-        }
-        Some(LevelFlow::new(FlowKind::Down, record.level - 1))
-    }
-
-    fn new(kind: FlowKind, new_level: u32) -> LevelFlow {
+    pub fn new(up: bool) -> LevelFlow {
         LevelFlow {
-            kind,
-            new_level,
+            change: LevelChange::new(up),
             step: Step::Skill,
-            skill: None,
-            perks: Vec::new(),
             choice: None,
             detail: Detail::None,
             two: false,
@@ -116,18 +55,9 @@ impl LevelFlow {
         }
     }
 
-    /// How many perk ranks are to be taken or given back.
-    fn perk_count(&self, record: &CharacterRecord) -> usize {
-        match self.kind {
-            FlowKind::Up => perks_owed(self.new_level, &record.trait_ids, taken_ranks(record)) as usize,
-            FlowKind::Down => {
-                taken_ranks(record).saturating_sub(perk_slots(self.new_level, &record.trait_ids)) as usize
-            }
-        }
-    }
-
-    fn done_picking(&self, record: &CharacterRecord) -> bool {
-        self.perks.len() >= self.perk_count(record)
+    fn title(&self, record: &CharacterRecord) -> String {
+        let what = if self.change.up { "level up" } else { "de-level" };
+        format!("{what}: {} -> {}", record.level, self.change.new_level(record))
     }
 
     fn clear_choice(&mut self) {
@@ -139,123 +69,6 @@ impl LevelFlow {
     }
 }
 
-fn kind_of(record: &CharacterRecord) -> OriginKind {
-    OriginKind::from_origin(record.origin_id, record.trait_ids.contains(&ids::traits::GHOUL))
-}
-
-/// The skill plan for the character at `level` from its saved ranks.
-fn plan_for(record: &CharacterRecord, level: u32) -> Option<SkillPlan> {
-    let special = record.special?;
-    let mut plan = SkillPlan::new(level, &record.trait_ids, special[Attribute::Intelligence]);
-    plan.restore(&record.skill_ranks?, &record.tags, &record.skilled);
-    Some(plan)
-}
-
-fn facts_of(record: &CharacterRecord, perks: &[Perk]) -> Option<CharacterFacts> {
-    let ranks: BTreeMap<i64, u32> = record.perks.iter().copied().collect();
-    Some(CharacterFacts {
-        level: record.level,
-        origin_id: record.origin_id,
-        is_ghoul: record.trait_ids.contains(&ids::traits::GHOUL),
-        trait_ids: record.trait_ids.clone(),
-        special: record.special?,
-        perk_ranks: ranks.iter().map(|(k, v)| (*k, *v)).collect(),
-        taken_perk_names: ranks
-            .keys()
-            .filter_map(|id| perks.iter().find(|p| p.id == *id))
-            .map(|p| p.name.clone())
-            .collect(),
-        has_companion: false,
-        current_health: None,
-        junk: 0,
-        junk_pounds: None,
-        book_perks_unlocked: HashSet::new(),
-        conditions: Default::default(),
-        rads: 0,
-    })
-}
-
-fn change_rank(ranks: &mut BTreeMap<i64, u32>, id: i64, up: bool) -> Result<(), String> {
-    let n = ranks.entry(id).or_insert(0);
-    if up {
-        *n += 1;
-    } else if *n == 0 {
-        return Err("that perk has no rank to give back".to_string());
-    } else {
-        *n -= 1;
-    }
-    Ok(())
-}
-
-/// The character after the flow so far. `Err` says why a pick cannot be done.
-pub fn apply(record: &CharacterRecord, flow: &LevelFlow) -> Result<CharacterRecord, String> {
-    let mut out = record.clone();
-    out.level = flow.new_level;
-    let up = flow.kind == FlowKind::Up;
-
-    if let (Some(skill), Some(mut ranks)) = (flow.skill, out.skill_ranks) {
-        ranks[skill] = (ranks[skill] + if up { 1 } else { -1 }).max(0);
-        out.skill_ranks = Some(ranks);
-    }
-    let mut special = out.special.ok_or("no SPECIAL saved")?;
-    let limits = AttributeLimits::for_origin(kind_of(record));
-    let mut plan = plan_for(&out, flow.new_level).ok_or("no skills saved")?;
-    let mut ranks: BTreeMap<i64, u32> = record.perks.iter().copied().collect();
-
-    for pick in &flow.perks {
-        match (perk_kind(pick.id), pick.detail, up) {
-            (PerkKind::Plain, Detail::None, _) => {}
-            (PerkKind::IntenseTraining, Detail::Attribute(a), true) => {
-                if special[a] >= limits.final_max(a) {
-                    return Err(format!("{} is already at its maximum", a.name()));
-                }
-                special[a] += 1;
-                out.trained.push(a);
-            }
-            (PerkKind::IntenseTraining, Detail::Attribute(a), false) => {
-                let Some(pos) = out.trained.iter().position(|x| *x == a) else {
-                    return Err(format!("Intense Training did not raise {}", a.name()));
-                };
-                out.trained.remove(pos);
-                special[a] -= 1;
-            }
-            (PerkKind::Skilled, Detail::Skilled(choice), true) => {
-                plan.add_skilled(choice).map_err(|e| format!("{e:?}"))?;
-            }
-            (PerkKind::Skilled, Detail::Undo(i), false) => {
-                plan.remove_skilled(i).ok_or("no such Skilled selection")?;
-            }
-            (PerkKind::Tag, Detail::Tag(skill), true) => {
-                plan.add_perk_tag(skill).map_err(|e| format!("{e:?}"))?;
-            }
-            (PerkKind::Tag, Detail::None, false) => {
-                plan.remove_last_perk_tag().ok_or("no perk tag to remove")?;
-            }
-            (PerkKind::Either(a, b), Detail::Option(i), true) => {
-                let text = if i == 0 { a } else { b };
-                out.perk_choices.retain(|(id, _)| *id != pick.id);
-                out.perk_choices.push((pick.id, text.to_string()));
-            }
-            (PerkKind::Either(..), Detail::None, false) => {
-                out.perk_choices.retain(|(id, _)| *id != pick.id);
-            }
-            _ => return Err("that perk needs a different choice".to_string()),
-        }
-        change_rank(&mut ranks, pick.id, up)?;
-    }
-
-    out.special = Some(special);
-    out.skill_ranks = Some(*plan.ranks());
-    out.tags = plan.tagged();
-    out.skilled = plan.skilled_choices().to_vec();
-    ranks.retain(|_, n| *n > 0);
-    out.perks = ranks.into_iter().collect();
-    let kept: HashSet<i64> = out.perks.iter().map(|(id, _)| *id).collect();
-    out.flagged.retain(|id| kept.contains(id));
-    out.perk_choices.retain(|(id, _)| kept.contains(id));
-    Ok(out)
-}
-
 fn perk_name(perks: &[Perk], id: i64) -> String {
     perks
         .iter()
@@ -264,35 +77,17 @@ fn perk_name(perks: &[Perk], id: i64) -> String {
         .unwrap_or_else(|| format!("perk {id}"))
 }
 
-fn describe_detail(detail: &Detail, id: i64) -> String {
-    match detail {
-        Detail::None => String::new(),
-        Detail::Attribute(a) => format!(" ({})", a.name()),
-        Detail::Skilled(SkilledChoice::One(s)) => format!(" (+2 {})", s.name()),
-        Detail::Skilled(SkilledChoice::Two(a, b)) => format!(" (+1 {}, +1 {})", a.name(), b.name()),
-        Detail::Undo(i) => format!(" (selection {})", i + 1),
-        Detail::Tag(s) => format!(" ({})", s.name()),
-        Detail::Option(i) => match perk_kind(id) {
-            PerkKind::Either(a, b) => format!(" ({})", if *i == 0 { a } else { b }),
-            _ => String::new(),
-        },
-    }
-}
-
 pub fn show(ctx: &egui::Context, fctx: &FlowCtx, flow: &mut LevelFlow) -> FlowResult {
     let mut result = FlowResult::Open;
     let record = fctx.record;
-    let title = match flow.kind {
-        FlowKind::Up => format!("level up: {} -> {}", record.level, flow.new_level),
-        FlowKind::Down => format!("de-level: {} -> {}", record.level, flow.new_level),
-    };
+    let title = flow.title(record);
     egui::Window::new(title)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .min_width(crate::scale::px_ctx(ctx, 720.0).min(ctx.screen_rect().width() - 32.0))
         .show(ctx, |ui| {
-            let count = flow.perk_count(record);
+            let count = flow.change.perk_count(record);
             let perks_needed = count > 0;
             match flow.step {
                 Step::Skill => skill_step(ui, fctx, flow, perks_needed, &mut result),
@@ -305,17 +100,16 @@ pub fn show(ctx: &egui::Context, fctx: &FlowCtx, flow: &mut LevelFlow) -> FlowRe
 
 fn skill_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_needed: bool, result: &mut FlowResult) {
     let record = ctx.record;
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     ui.label(if up { "choose a skill to raise by one rank" } else { "choose a skill to lower by one rank" });
     ui.add_space(px(ui, 4.0));
-    let Some(plan) = plan_for(record, flow.new_level) else {
+    let Some((plan, options)) = flow.change.skills(record) else {
         ui.label("this character has no skills or SPECIAL saved, so it cannot change level");
         if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
             *result = FlowResult::Cancel;
         }
         return;
     };
-    let options = if up { raisable_skills(&plan) } else { lowerable_skills(&plan) };
     if options.is_empty() {
         ui.colored_label(
             egui::Color32::from_rgb(255, 190, 80),
@@ -331,8 +125,8 @@ fn skill_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_need
             let now = plan.effective(*skill);
             let after = if up { now + 1 } else { now - 1 };
             let text = format!("{:<22} {} -> {}  (max {})", skill.name(), now, after, plan.max_for(*skill));
-            if ui.radio(flow.skill == Some(*skill), text).clicked() {
-                flow.skill = Some(*skill);
+            if ui.radio(flow.change.skill == Some(*skill), text).clicked() {
+                flow.change.skill = Some(*skill);
             }
         }
     });
@@ -341,32 +135,10 @@ fn skill_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_need
         if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
             *result = FlowResult::Cancel;
         }
-        if ui.add_enabled(flow.skill.is_some(), egui::Button::new("next >")).clicked() {
+        if ui.add_enabled(flow.change.skill.is_some(), egui::Button::new("next >")).clicked() {
             flow.step = if perks_needed { Step::Perks } else { Step::Review };
         }
     });
-}
-
-/// Can this perk be taken (up) or given back (down) in the current state?
-/// `working` is the character with the picks so far applied.
-fn kind_feasible(up: bool, id: i64, working: &CharacterRecord, plan: &SkillPlan) -> bool {
-    match perk_kind(id) {
-        PerkKind::Plain => true,
-        PerkKind::IntenseTraining => {
-            if up {
-                let limits = AttributeLimits::for_origin(kind_of(working));
-                working
-                    .special
-                    .map(|s| Attribute::ALL.iter().any(|a| s[*a] < limits.final_max(*a)))
-                    .unwrap_or(false)
-            } else {
-                !working.trained.is_empty()
-            }
-        }
-        PerkKind::Skilled => up || !plan.skilled_choices().is_empty(),
-        PerkKind::Tag => if up { !plan.perk_tag_options().is_empty() } else { plan.perk_tag_count() > 0 },
-        PerkKind::Either(..) => true,
-    }
 }
 
 fn skill_combo(ui: &mut egui::Ui, label: &str, current: &mut Option<Skill>, options: &[Skill]) {
@@ -381,16 +153,16 @@ fn skill_combo(ui: &mut egui::Ui, label: &str, current: &mut Option<Skill>, opti
 
 /// The choice a perk needs, drawn for the selected perk. Sets `flow.detail`.
 fn detail_ui(ui: &mut egui::Ui, flow: &mut LevelFlow, id: i64, working: &CharacterRecord, plan: &SkillPlan) {
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     match perk_kind(id) {
         PerkKind::Plain => flow.detail = Detail::None,
         PerkKind::IntenseTraining => {
             ui.label(if up { "attribute to raise by one:" } else { "attribute to lower by one:" });
-            let limits = AttributeLimits::for_origin(kind_of(working));
             let special = working.special;
+            let options = attribute_options(up, working);
             for a in Attribute::ALL {
                 let value = special.map(|s| s[a]).unwrap_or(0);
-                let enabled = if up { value < limits.final_max(a) } else { working.trained.contains(&a) };
+                let enabled = options.contains(&a);
                 let target = if up { value + 1 } else { value - 1 };
                 ui.add_enabled_ui(enabled, |ui| {
                     if ui
@@ -425,10 +197,7 @@ fn detail_ui(ui: &mut egui::Ui, flow: &mut LevelFlow, id: i64, working: &Charact
             } else {
                 ui.label("selection to undo:");
                 for (i, choice) in plan.skilled_choices().iter().enumerate() {
-                    let text = match choice {
-                        SkilledChoice::One(s) => format!("+2 {}", s.name()),
-                        SkilledChoice::Two(a, b) => format!("+1 {}, +1 {}", a.name(), b.name()),
-                    };
+                    let text = choice.label();
                     if ui.radio(flow.detail == Detail::Undo(i), text).clicked() {
                         flow.detail = Detail::Undo(i);
                     }
@@ -469,7 +238,7 @@ fn detail_ui(ui: &mut egui::Ui, flow: &mut LevelFlow, id: i64, working: &Charact
 
 /// Is the chosen decision complete for this perk?
 fn detail_ready(flow: &LevelFlow, id: i64) -> bool {
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     match perk_kind(id) {
         PerkKind::Plain => true,
         PerkKind::IntenseTraining => matches!(flow.detail, Detail::Attribute(_)),
@@ -487,39 +256,28 @@ fn detail_ready(flow: &LevelFlow, id: i64) -> bool {
 
 fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usize, result: &mut FlowResult) {
     let record = ctx.record;
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     ui.label(format!(
         "{} {} of {}",
         if up { "perk" } else { "give back perk" },
-        (flow.perks.len() + 1).min(count),
+        (flow.change.picks.len() + 1).min(count),
         count
     ));
-    for pick in &flow.perks {
+    for pick in &flow.change.picks {
         ui.label(format!(
             "  {} {}{}",
             if up { "+" } else { "-" },
             perk_name(ctx.perks, pick.id),
-            describe_detail(&pick.detail, pick.id)
+            pick.describe()
         ));
     }
     ui.add_space(px(ui, 4.0));
 
     // the character as it stands with the picks so far, at the new level
-    let working = apply(record, flow).unwrap_or_else(|_| record.clone());
-    let facts = facts_of(&working, ctx.perks).map(|mut f| {
-        f.level = flow.new_level;
-        f
-    });
-    let plan = plan_for(&working, flow.new_level);
-    let options: Vec<i64> = match (&facts, &plan) {
-        (Some(f), Some(p)) => {
-            let base = if up { takeable_perks(ctx.perks, f, ctx.books) } else { droppable_perks(ctx.perks, f, ctx.books) };
-            base.into_iter().filter(|id| kind_feasible(up, *id, &working, p)).collect()
-        }
-        _ => Vec::new(),
-    };
+    let Some(now) = flow.change.working(ctx) else { return };
+    let (working, plan, options) = (&now.record, &now.plan, &now.options);
 
-    if !flow.done_picking(record) {
+    if !flow.change.done_picking(record) {
         if options.is_empty() {
             ui.colored_label(
                 egui::Color32::from_rgb(255, 190, 80),
@@ -532,10 +290,10 @@ fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usiz
             }
         }
         if up {
-            perk_cards(ui, ctx, flow, &options, &working, facts.as_ref(), result);
+            perk_cards(ui, ctx, flow, options, working, &now.facts, result);
         } else {
             egui::ScrollArea::vertical().max_height(px(ui, 240.0)).show(ui, |ui| {
-                for id in &options {
+                for id in options {
                     let Some(perk) = ctx.perks.iter().find(|p| p.id == *id) else {
                         continue;
                     };
@@ -554,9 +312,9 @@ fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usiz
                 }
             });
         }
-        if let (Some(id), Some(plan)) = (flow.choice, plan.as_ref()) {
+        if let Some(id) = flow.choice {
             ui.separator();
-            detail_ui(ui, flow, id, &working, plan);
+            detail_ui(ui, flow, id, working, plan);
         }
         let ready = flow.choice.map(|id| detail_ready(flow, id)).unwrap_or(false);
         if ui
@@ -564,11 +322,11 @@ fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usiz
             .clicked()
         {
             if let Some(id) = flow.choice {
-                let mut trial = flow.clone();
-                trial.perks.push(Pick { id, detail: flow.detail });
-                match apply(record, &trial) {
+                let mut trial = flow.change.clone();
+                trial.picks.push(Pick { id, detail: flow.detail });
+                match trial.apply(record) {
                     Ok(_) => {
-                        flow.perks.push(Pick { id, detail: flow.detail });
+                        flow.change = trial;
                         flow.clear_choice();
                     }
                     Err(message) => {
@@ -583,14 +341,14 @@ fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usiz
         if ui.add(crate::widgets::inverted(ui, "< back")).clicked() {
             flow.step = Step::Skill;
         }
-        if ui.add_enabled(!flow.perks.is_empty(), egui::Button::new("undo last pick")).clicked() {
-            flow.perks.pop();
+        if ui.add_enabled(!flow.change.picks.is_empty(), egui::Button::new("undo last pick")).clicked() {
+            flow.change.picks.pop();
             flow.clear_choice();
         }
         if ui.add(crate::widgets::inverted(ui, "cancel")).clicked() {
             *result = FlowResult::Cancel;
         }
-        if ui.add_enabled(flow.done_picking(record), egui::Button::new("next >")).clicked() {
+        if ui.add_enabled(flow.change.done_picking(record), egui::Button::new("next >")).clicked() {
             flow.step = Step::Review;
         }
     });
@@ -598,20 +356,20 @@ fn perk_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, count: usiz
 
 fn review_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_needed: bool, result: &mut FlowResult) {
     let record = ctx.record;
-    let up = flow.kind == FlowKind::Up;
+    let up = flow.change.up;
     ui.label(egui::RichText::new("review").strong());
-    ui.label(format!("level {} -> {}", record.level, flow.new_level));
-    if let (Some(skill), Some(ranks)) = (flow.skill, record.skill_ranks) {
+    ui.label(format!("level {} -> {}", record.level, flow.change.new_level(record)));
+    if let (Some(skill), Some(ranks)) = (flow.change.skill, record.skill_ranks) {
         let before = ranks[skill];
         let after = if up { before + 1 } else { before - 1 };
         ui.label(format!("{}: {} -> {} ranks", skill.name(), before, after));
     }
-    for pick in &flow.perks {
+    for pick in &flow.change.picks {
         ui.label(format!(
             "{} {}{}",
             if up { "+ perk:" } else { "- perk:" },
             perk_name(ctx.perks, pick.id),
-            describe_detail(&pick.detail, pick.id)
+            pick.describe()
         ));
     }
     if !up {
@@ -620,21 +378,7 @@ fn review_step(ui: &mut egui::Ui, ctx: &FlowCtx, flow: &mut LevelFlow, perks_nee
     }
 
     // the finished character must still satisfy every perk it keeps
-    let outcome = apply(record, flow);
-    let mut problem: Option<String> = None;
-    match &outcome {
-        Err(message) => problem = Some(message.clone()),
-        Ok(done) => {
-            if let Some(mut facts) = facts_of(done, ctx.perks) {
-                facts.level = flow.new_level;
-                let bad = invalid_taken(ctx.perks, &facts, ctx.books);
-                if !bad.is_empty() {
-                    let names: Vec<String> = bad.iter().map(|(id, _)| perk_name(ctx.perks, *id)).collect();
-                    problem = Some(format!("these perks would no longer qualify: {}", names.join(", ")));
-                }
-            }
-        }
-    }
+    let problem = flow.change.problem(ctx);
     if let Some(p) = &problem {
         ui.add_space(px(ui, 4.0));
         ui.colored_label(egui::Color32::from_rgb(255, 120, 100), p.as_str());
@@ -664,14 +408,14 @@ fn perk_cards(
     flow: &mut LevelFlow,
     options: &[i64],
     working: &CharacterRecord,
-    facts: Option<&CharacterFacts>,
+    facts: &CharacterFacts,
     result: &mut FlowResult,
 ) {
     use crate::perk_page::{filter_ui, legend, CardState, FLAGGED_STROKE};
     filter_ui(ui, &mut flow.filter);
     legend(ui);
     ui.separator();
-    let picks_left = !flow.done_picking(ctx.record);
+    let picks_left = !flow.change.done_picking(ctx.record);
     egui::ScrollArea::vertical().max_height(px(ui, 420.0)).auto_shrink([false, true]).show(ui, |ui| {
         let mut shown = 0;
         for perk in ctx.perks {
@@ -707,9 +451,7 @@ fn perk_cards(
                         flow.choice = Some(perk.id);
                     }
                     if !eligible {
-                        let reasons: Vec<String> = facts
-                            .map(|f| fallout_core::check_take(perk, f, ctx.books).iter().map(|b| b.to_string()).collect())
-                            .unwrap_or_default();
+                        let reasons: Vec<String> = fallout_core::check_take(perk, facts, ctx.books).iter().map(|b| b.to_string()).collect();
                         let why = if reasons.is_empty() { "can't be taken now".to_string() } else { reasons.join("\n") };
                         radio.on_disabled_hover_text(why);
                     }

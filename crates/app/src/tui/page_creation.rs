@@ -8,7 +8,7 @@ use fallout_core::{
     defenses, derive, effective_facts, junk_weight, origin_enabled, perk_kind, render_description, Attribute,
     CharacterFacts, Limb, PerkKind, Skill, SkillPlan, TagSource,
 };
-use fallout_db::{export_character, Db, PerkStep};
+use fallout_db::{export_character, Db};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -24,7 +24,7 @@ use crate::items_window::{tui as items, ItemAction, ItemsView};
 use crate::mods_window::{tui as mods, ModsView};
 use crate::party_roster::tui as roster;
 use crate::conditions_window::{tui as addiction, PromptOutcome};
-use crate::levelup_flow::{self, tui as lv, FlowCtx};
+use crate::levelup_flow::{tui as lv, FlowCtx};
 use crate::review_page::{carried_weight, weapon_rows};
 use crate::sheet_page::record_inventory;
 use crate::skills_page::tui as sk;
@@ -2122,65 +2122,18 @@ impl CreationTui {
                 }
             }
             lv::Out::Pick(p, which, skills) => self.modal = Some(Modal::Pick(p, PickFor::Level(which, skills))),
-            lv::Out::ToggleFlag(perk) => {
-                let Some(record) = self.c.sheet.as_mut() else {
-                    return;
-                };
-                let on = !record.flagged.contains(&perk);
-                match runtime.block_on(db.set_flagged(&record.id, perk, on)) {
-                    Ok(()) => {
-                        record.flagged.retain(|p| *p != perk);
-                        if on {
-                            record.flagged.push(perk);
-                        }
-                    }
-                    Err(e) => self.status = Some(format!("could not save the flag: {e}")),
-                }
-            }
+            lv::Out::ToggleFlag(perk) => self.c.toggle_flag(runtime, db, perk),
             lv::Out::Apply => self.apply_level(runtime, db),
         }
     }
 
-    /// Writes the finished level change (the GUI's `level_flow_ui` end).
+    /// Writes the finished level change.
     fn apply_level(&mut self, runtime: &Runtime, db: &Db) {
-        let (Some(flow), Some(record)) = (self.c.level_flow.as_ref(), self.c.sheet.as_ref()) else {
-            return;
+        self.status = if self.c.finish_level(runtime, db) {
+            self.c.sheet.as_ref().map(|r| format!("now level {}", r.level))
+        } else {
+            self.c.sheet_note.take()
         };
-        let updated = match levelup_flow::apply(record, flow) {
-            Ok(u) => u,
-            Err(message) => {
-                self.status = Some(message);
-                self.c.level_flow = None;
-                return;
-            }
-        };
-        let new_level = flow.new_level;
-        let (Some(special), Some(ranks)) = (updated.special, updated.skill_ranks) else {
-            self.status = Some("this character has no skills or SPECIAL saved".to_string());
-            self.c.level_flow = None;
-            return;
-        };
-        let step = PerkStep {
-            character_id: updated.id.clone(),
-            special,
-            gifted: updated.gifted.clone(),
-            trained: updated.trained.clone(),
-            ranks,
-            tags: updated.tags.clone(),
-            skilled: updated.skilled.clone(),
-            perks: updated.perks.clone(),
-            flagged: updated.flagged.clone(),
-            choices: updated.perk_choices.clone(),
-        };
-        match runtime.block_on(db.save_level_change(&step, new_level)) {
-            Ok(()) => {
-                self.c.sheet = Some(updated);
-                self.c.sheet_note = None;
-                self.status = Some(format!("now level {new_level}"));
-            }
-            Err(e) => self.status = Some(format!("could not save the level change: {e}")),
-        }
-        self.c.level_flow = None;
     }
 
     // --------------------------------------------------------- addiction

@@ -166,7 +166,11 @@ On "things", "add things" has everything there is, with a search (8.2.0). Tap th
 name of a weapon or a piece of apparel for its mods, its legendary effect, the
 pieces on a power armor frame, or to remove it.
 
-"Full sheet" is the app itself, for everything else: levelling up, crafting, the
+With the xp for it, "level up" is beside the character's level (8.3.0): a skill,
+the perks, and what it comes to, before anything is saved. Perks can be searched,
+and flagged for later. "De-level" is on "about", when the xp is below the level's.
+
+"Full sheet" is the app itself, for everything else: crafting, the
 effects of your own kinds of ammunition. A character that isn't finished goes on there too.
 
 ## What isn't on the web yet
@@ -193,6 +197,9 @@ The GM's tools are in the desktop app.
   test fails when a new table is on neither list.
 - `sheet.rs` is the sheet for play: the page sends what was done, and the rules in
   `crates/db/src/play.rs`, which the app uses too, decide what comes of it.
+- Levelling up asks the server after each choice what's next
+  (`crates/db/src/level.rs`); the rules are `crates/core/src/level_change.rs`, and
+  the app's windows use them too.
 - `characters::may_touch` is the one place that decides who may touch a character.
 - The app in the browser has its database in memory. Changes go to the server
   within a second; what couldn't be sent is kept in the browser until the next

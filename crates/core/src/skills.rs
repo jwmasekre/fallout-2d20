@@ -6,6 +6,7 @@ use crate::attribute::Attribute;
 use crate::ids;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum Skill {
     Athletics,
     Barter,

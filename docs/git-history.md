@@ -1014,3 +1014,12 @@ $ git commit -m "8.2.0: inventory and mods on the web"
 $ cd ../fallout_2d20
 $ git merge --ff-only inventory
 $ git push origin main
+
+## 2026-12-26: 8.3.0, level up on the web
+
+$ git switch -c level-up
+$ git add -A
+$ git commit -m "8.3.0: level up on the web"
+$ cd ../fallout_2d20
+$ git merge --ff-only level-up
+$ git push origin main

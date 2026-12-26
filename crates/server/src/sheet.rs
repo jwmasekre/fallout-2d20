@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use fallout_core::{CharacterRecord, Rng};
+use fallout_core::{CharacterRecord, LevelChange, Rng};
 use fallout_db::play::{Change, Played, Rulebook, Sheet};
 use fallout_db::items::{Catalog, Fits};
+use fallout_db::level::Levelling;
 use fallout_db::{sync_text, Db, ModKind, NIL_ID};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -78,6 +79,14 @@ pub async fn items(State(app): State<Shared>, _: User) -> Answer<Json<Catalog>> 
 pub async fn fits(State(app): State<Shared>, _: User, Path((kind, id)): Path<(ModKind, i64)>) -> Answer<Json<Fits>> {
     let db = app.game().await?;
     rulebook(&app, &db).await?.fits(kind, id).map(Json).ok_or_else(crate::not_found)
+}
+
+/// Levelling up: what there is to choose after what's chosen. Changes nothing.
+pub async fn level(State(app): State<Shared>, user: User, Path(id): Path<String>, Json(change): Json<LevelChange>) -> Answer<Json<Levelling>> {
+    let (db, r) = open(&app, &user, &id).await?;
+    finished(&r)?;
+    let books = db.perk_books(&r.party_id).await?;
+    rulebook(&app, &db).await?.levelling(&r, &books, &change).map(Json).map_err(|why| bad(&why))
 }
 
 #[derive(Deserialize)]

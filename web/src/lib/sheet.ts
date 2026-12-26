@@ -137,7 +137,9 @@ export type Change =
 	| { do: 'off_frame' | 'repair_frame'; at: number; id: number }
 	| { do: 'identify'; name: string; n: number }
 	| { do: 'guess'; slot: number }
-	| { do: 'break_down'; at: number; text: string; way: number };
+	| { do: 'break_down'; at: number; text: string; way: number }
+	| { do: 'level'; from: number; change: LevelChange }
+	| { do: 'flag'; id: number; on: boolean };
 
 export type Addictive = {
 	id: number;
@@ -162,6 +164,31 @@ export type Group = { name: string; items: Item[] };
 export type Shelf = { kind: string; groups: Group[] };
 export type Catalog = { shelves: Shelf[]; materials: { name: string; rarity: number }[] };
 export type Fits = { name: string; slots: { id: number; name: string; needs: string[]; mods: Item[] }[]; legendary: Item[] };
+
+// ---- a level up or down (crates/db/src/level.rs)
+/** A decision is sent back as it came. */
+export type LevelChange = { up: boolean; skill: string | null; picks: { id: number; detail: unknown }[] };
+export type PerkCard = {
+	id: number;
+	name: string;
+	text: string;
+	rank: number;
+	ranks: number;
+	flagged: boolean;
+	needs: string[];
+	why: string[];
+	ask: { text: string; choices: { name: string; detail: unknown }[]; two: { key: string; name: string }[] } | null;
+};
+export type Levelling = {
+	from: number;
+	to: number;
+	skills: { key: string; name: string; now: number; after: number; max: number }[];
+	count: number;
+	picked: string[];
+	perks: PerkCard[];
+	changes: { name: string; from: number; to: number }[];
+	problem: string | null;
+};
 
 /** Asked for once a visit; again when it went wrong. */
 const kept = new Map<string, Promise<unknown>>();

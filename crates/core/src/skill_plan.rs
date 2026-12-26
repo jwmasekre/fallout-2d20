@@ -20,12 +20,18 @@ pub enum PlanError {
 
 /// One use of the Skilled perk: +2 ranks in one skill, or +1 in each of two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum SkilledChoice {
     One(Skill),
     Two(Skill, Skill),
 }
 
 impl SkilledChoice {
+    /// "+2 Sneak"
+    pub fn label(self) -> String {
+        self.parts().iter().map(|(s, n)| format!("+{n} {}", s.name())).collect::<Vec<_>>().join(", ")
+    }
+
     /// (skill, ranks added) pairs.
     pub fn parts(self) -> Vec<(Skill, i32)> {
         match self {

@@ -330,11 +330,11 @@ what you see.
   maximum), Skilled (+2 in one skill or +1 in two, or which selection to
   undo), Tag! (the skill to tag, or removing the last perk tag) and the
   either/or perks (the option, or removing it). The picks are applied in
-  order to a working copy (`levelup_flow::apply`), so each later pick sees the
+  order to a working copy (`LevelChange::apply`), so each later pick sees the
   attributes, tags and skills the earlier ones changed. The review step checks
   that every perk kept still qualifies and refuses to accept otherwise.
 * Current hp and luck are not changed by a level change; use the steppers.
-* Rules live in `fallout_core::levelup` with unit tests.
+* Rules live in `fallout_core::levelup` and `level_change` with unit tests.
 
 ## Add / remove weapons and items (0.5.1, 0.5.2)
 
@@ -729,3 +729,22 @@ what you see.
 - `Played::at` is where a weapon is after a mod change: taking a bayonet off removes a weapon, which can move the others.
 - `fallout_db::items`: the catalog for "add things", what fits an item, and the slots of an item they have. Groups (`apparel_group`, `ammo_groups`) are in `rows`.
 - What a custom kind of ammunition does is about the game, not a character, so players can't change it on the web.
+
+## Level up on the web (8.3.0)
+
+* `core/src/level_change.rs`: `LevelChange` (up or down, the skill, the picks
+  with their decisions) with `apply`, `working`, `problem` and `check`, moved
+  from `levelup_flow.rs`. The window and the terminal keep only what's on screen
+  and build one of these; the web page (`Level.svelte`) does the same.
+* `Change::Level { from, change }` goes through `Db::play` like everything else.
+  `check` goes over all of it again: the xp, the skill, how many perks, each
+  perk in order. `from` keeps a second tap or another device from adding a
+  second level. `Change::Flag` flags a perk.
+* `POST /api/characters/{id}/level` changes nothing: it's given the choices so
+  far and says what there is next (`Rulebook::levelling`), with the decisions a
+  perk can have, ready to send back.
+* Two fixes for every version: flags on perks they don't have yet were lost with
+  a level, and a perk from a magazine or book that they already had blocked
+  going up.
+* A character in no party can take perks from every sourcebook when none are set
+  for "no party" (on the web's server).
