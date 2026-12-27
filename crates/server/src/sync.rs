@@ -10,7 +10,7 @@ use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
 use fallout_db::{record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
-use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedDoc, SyncLine, SyncList};
+use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList};
 use serde_json::{json, Value};
 use sqlx::Row;
 
@@ -154,6 +154,9 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
         out.deleted.push((r.try_get("character_id")?, r.try_get("author")?));
     }
     for p in db.load_parties().await? {
+        if p.id != NIL_ID {
+            out.ap.push((p.id.clone(), db.load_party_ap(&p.id).await?));
+        }
         out.stores.extend(db.stores(&p.id).await?.iter().map(|s| (s.id.clone(), store_rev(&store_text(s)))));
         out.companions.extend(db.party_npcs(&p.id).await?.iter().map(|n| (n.id.clone(), store_rev(&companion_text(n)))));
     }
@@ -302,6 +305,20 @@ pub async fn remove_companion(State(app): State<Shared>, _: Key, Path((id, rev))
     }
     // (not `remove_party_npc`: a dog keeps its armor, it only leaves the web)
     sqlx::query("DELETE FROM party_npcs WHERE id = ?1").bind(&id).execute(db.pool()).await?;
+    Ok(Json(json!({})))
+}
+
+/// The party's action points, unless they changed here just now (8.10.0).
+pub async fn put_ap(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(a): Json<SharedAp>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    if id == NIL_ID {
+        return Err(bad("the server doesn't have that party"));
+    }
+    if db.load_party_ap(&id).await? != a.was {
+        return Err(changed());
+    }
+    db.set_party_ap(&id, a.now.0, a.now.1).await?;
     Ok(Json(json!({})))
 }
 

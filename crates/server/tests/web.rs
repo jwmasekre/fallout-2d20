@@ -149,6 +149,7 @@ async fn every_route_refuses_whoever_it_should() {
     let new = json!({"id": NIL_ID, "party_id": NIL_ID, "text": ""});
     let account = json!({"gm": true, "disabled": false, "player_id": null, "parties": []});
     let c = format!("/api/characters/{his}");
+    let party = s.db.load_parties().await.unwrap().into_iter().find(|p| p.id != NIL_ID).unwrap().id;
     // method, path, body, then what nobody, another player, the owner and a GM get
     let table: Vec<(&str, String, Value, [u16; 4])> = vec![
         ("GET", "/api/me".into(), Value::Null, [200; 4]),
@@ -172,6 +173,10 @@ async fn every_route_refuses_whoever_it_should() {
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "from": his}), [401, 404, 200, 200]),
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "player_id": a}), [401, 400, 400, 200]),
         ("GET", "/api/gm/players".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", format!("/api/gm/parties/{party}"), Value::Null, [401, 403, 403, 200]),
+        ("POST", format!("/api/gm/parties/{party}"), json!({"changes": [{"do": "ap", "by": 1}]}), [401, 403, 403, 200]),
+        ("GET", format!("/api/gm/parties/{NIL_ID}"), Value::Null, [401, 403, 403, 404]),
+        ("POST", "/api/gm/parties/none".into(), json!({"changes": []}), [401, 403, 403, 404]),
         ("GET", format!("{c}/stores"), Value::Null, [401, 404, 200, 200]),
         ("GET", format!("{c}/stores/none"), Value::Null, [401, 404, 404, 404]),
         ("POST", format!("{c}/stores/none"), json!({"buy": [], "sell": []}), [401, 404, 404, 404]),
@@ -211,6 +216,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("PUT", "/api/sync/companions/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/companions/none/none", Value::Null),
         ("PUT", "/api/sync/pages/none", json!({"vehicles": []})),
+        ("PUT", "/api/sync/ap/none", json!({"was": [0, 0], "now": [1, 1]})),
     ] {
         for who in [&nobody, &other, &owner, &gm] {
             let (status, value) = s.ask(who, method, path, body.clone()).await;
@@ -1388,4 +1394,81 @@ async fn companions_go_with_their_character() {
     }
     assert_eq!(s.db.party_npc(&theirs.id).await.unwrap(), theirs);
     assert_eq!(s.ask(&other, "POST", &sheet, json!({"changes": [{"do": "companion_health", "id": dog.id, "by": -1}]})).await.0, 404);
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_gm_runs_a_party() {
+    let s = Site::new("party", None).await;
+    let gm = s.first_gm().await;
+    let [(a, one), (b, two)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let party = fallout_db::new_id();
+    s.db.put_party(&party, "The Table", &[], false, false).await.unwrap();
+    for (who, c) in [(&a, &one), (&b, &two)] {
+        s.ok(&gm, "PUT", &format!("/api/gm/characters/{c}/place"), json!({"player_id": who, "party_id": party})).await;
+        sqlx::query("UPDATE characters SET xp = 100, caps = 10, rad_points = 0 WHERE id = ?1").bind(c).execute(s.db.pool()).await.unwrap();
+        sqlx::query("DELETE FROM character_perks WHERE character_id = ?1 AND perk_id = ?2").bind(c).bind(fallout_core::ids::perk::INSPIRATIONAL).execute(s.db.pool()).await.unwrap();
+    }
+    // somebody of another party
+    let stranger = s.db.list_characters().await.unwrap().into_iter().find(|c| c.party_id != party).unwrap().id;
+    let caps = |id: String| {
+        let db = s.db.clone();
+        async move { db.load_character(&id).await.unwrap().caps }
+    };
+    let strangers = caps(stranger.clone()).await;
+    let path = format!("/api/gm/parties/{party}");
+    let play = |once: &'static str, changes: Value| s.ok(&gm, "POST", &path, json!({"once": once, "changes": changes}));
+    // (futures in a closure borrow it: one at a time)
+    let of = |t: &Value, id: &str| t["members"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap().clone();
+
+    let now = s.ok(&gm, "GET", &path, Value::Null).await;
+    assert_eq!((now["name"].as_str(), now["ap"].as_i64(), now["max_ap"].as_i64(), now["members"].as_array().unwrap().len()), (Some("The Table"), Some(0), Some(6), 2));
+    let rev = now["rev"].as_str().unwrap();
+    assert_eq!(s.ok(&gm, "GET", &format!("{path}?rev={rev}"), Value::Null).await, Value::Null);
+
+    // xp and caps for both; sent again, it's the same one
+    let hand_out = json!([{"who": [one, two], "do": "xp", "by": 50}, {"who": [one, two], "do": "caps", "by": 25}]);
+    for _ in 0..2 {
+        let t = play("x", hand_out.clone()).await;
+        for id in [&one, &two] {
+            let m = of(&t, id);
+            assert_eq!((m["xp"].as_i64(), m["caps"].as_i64()), (Some(150), Some(35)));
+        }
+    }
+    // it's in the character's history, by the gm
+    let versions = s.ok(&owner, "GET", &format!("/api/characters/{one}/revisions"), Value::Null).await;
+    assert!(versions[0]["author"].as_str().unwrap().contains("overseer"), "{versions}");
+    // hurt and healed, not past what they have
+    let t = play("h", json!([{"who": [one], "do": "health", "by": -9999}])).await;
+    assert_eq!(of(&t, &one)["health"], 0);
+    let t = play("h2", json!([{"who": [one], "do": "health", "by": 9999}])).await;
+    assert_eq!(of(&t, &one)["health"], of(&t, &one)["max_health"]);
+    // a thing
+    let t = play("t", json!([{"who": [two], "do": "add_misc", "text": "a holotape"}])).await;
+    assert!(of(&t, &two)["things"].to_string().contains("a holotape"));
+    assert!(!of(&t, &one)["things"].to_string().contains("a holotape"));
+
+    // a stranger, and somebody who's gone, don't hold up the others
+    let t = play("s", json!([{"who": [stranger, "none", one], "do": "caps", "by": 5}])).await;
+    assert_eq!(of(&t, &one)["caps"], 40);
+    let why = t["played"][0]["refused"].as_str().unwrap();
+    assert!(why.contains("isn't playing in this party") && why.contains("gone"), "{why}");
+    assert_eq!(caps(stranger).await, strangers);
+
+    // action points: six at most, seven when somebody's inspirational
+    let t = play("a", json!([{"do": "ap", "by": 9}, {"do": "gm_ap", "by": 3}])).await;
+    assert_eq!((t["ap"].as_i64(), t["gm_ap"].as_i64()), (Some(6), Some(3)));
+    sqlx::query("INSERT INTO character_perks (character_id, perk_id, rank) VALUES (?1, ?2, 1)").bind(&one).bind(fallout_core::ids::perk::INSPIRATIONAL).execute(s.db.pool()).await.unwrap();
+    let t = play("a2", json!([{"do": "ap", "by": 9}, {"do": "gm_ap", "by": -9}])).await;
+    assert_eq!((t["ap"].as_i64(), t["max_ap"].as_i64(), t["gm_ap"].as_i64()), (Some(7), Some(7), Some(0)));
+    // the player sees theirs, and not the gm's
+    let sheet = s.ok(&owner, "GET", &format!("/api/characters/{one}/sheet"), Value::Null).await;
+    assert_eq!(sheet["ap"], json!([7, 7]));
+    assert!(sheet.get("gm_ap").is_none());
+
+    // too much, and nonsense
+    let many: Vec<Value> = (0..51).map(|_| json!({"do": "ap", "by": 1})).collect();
+    assert_eq!(s.ask(&gm, "POST", &path, json!({"changes": many})).await.0, 400);
+    assert_eq!(s.ask(&gm, "POST", &path, json!({"changes": [{"do": "caps", "by": 1}]})).await.0, 422);
 }

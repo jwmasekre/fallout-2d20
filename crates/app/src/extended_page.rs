@@ -569,6 +569,8 @@ impl TestPage {
                     self.message = Some((false, format!("the party pool has {} AP; that needs {ap_cost}", ap.0)));
                     return;
                 }
+                // (they may have been used on the web since)
+                *ap = runtime.block_on(db.load_party_ap(&self.test.party_id)).unwrap_or(*ap);
                 let players = fallout_core::adjust(ap.0, -ap_cost, 0, ap_max);
                 if let Err(e) = runtime.block_on(db.set_party_ap(&self.test.party_id, players, ap.1)) {
                     self.message = Some((false, e.to_string()));

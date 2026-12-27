@@ -238,6 +238,7 @@
 		<p class="facts">
 			<span>defense <b>{s.defense}</b></span><span>initiative <b>{s.initiative}</b></span><span>melee <b>+{s.melee} CD</b></span>
 			<span>poison DR <b>{s.poison}</b></span>
+			{#if play.ap}<span>party AP <b>{play.ap[0]}/{play.ap[1]}</b></span>{/if}
 			{#if s.max_health < s.full_health}<span class="dim">{s.full_health} health without rads</span>{/if}
 		</p>
 		{#each s.states as state (state)}<p class="dim">{state}</p>{/each}

@@ -23,7 +23,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use fallout_core::store::Goods;
-use fallout_db::{companion_from_text, companion_text, fingerprint, record_from_sync, store_from_text, store_rev, store_text, sync_text, with_play, with_trades, CharacterSummary, Db, DbError, Deal, NpcRole, PartyNpc, RemoteLink, Store, NIL_ID};
+use fallout_db::{with_ap, Ap, companion_from_text, companion_text, fingerprint, record_from_sync, store_from_text, store_rev, store_text, sync_text, with_play, with_trades, CharacterSummary, Db, DbError, Deal, NpcRole, PartyNpc, RemoteLink, Store, NIL_ID};
 
 use crate::web::*;
 use crate::{Trade, TradeState};
@@ -370,13 +370,14 @@ impl Worker {
         self.send_owners(&online).await?;
         let list: SyncList = self.get("/characters").await?;
         self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).trades = list.trades.clone();
-        let (stores, companions, pages) = (list.stores.clone(), list.companions.clone(), list.pages.clone());
+        let (stores, companions, pages, ap) = (list.stores.clone(), list.companions.clone(), list.pages.clone(), list.ap.clone());
         // (one kind of trouble shouldn't hold up the other)
         let characters = self.characters(&online, list).await;
         let stores = self.stores(&online, &stores).await;
         let companions = self.companions(&online, &companions).await;
         let pages = self.pages(&online, &pages).await;
-        characters.and(stores).and(companions).and(pages)
+        let ap = self.action_points(&online, &ap).await;
+        characters.and(stores).and(companions).and(pages).and(ap)
     }
 
     /// Everything of a kind that players use on the web. `open`: what's theirs
@@ -473,6 +474,39 @@ impl Worker {
             open.extend(npcs.into_iter().filter(|n| n.role != NpcRole::Npc && characters.iter().any(|c| c.party_id == *party && n.owner_id.as_ref() == Some(&c.id))));
         }
         self.both_sides(open, there).await
+    }
+
+    /// Action points: spent and gained here and on the web (8.10.0).
+    async fn action_points(&self, online: &HashSet<String>, there: &[(String, Ap)]) -> Result<(), String> {
+        let host = self.host();
+        let agreed = self.db.agreed_ap(&host).await.map_err(text)?;
+        for (party, there) in there.iter().filter(|(id, _)| online.contains(id)) {
+            let here = self.db.load_party_ap(party).await.map_err(text)?;
+            let was = agreed.get(party).copied();
+            // (the first time, the GM's are the ones in use)
+            let now = match was {
+                Some(was) if was != *there && here != *there => with_ap(here, was, *there, self.db.party_ap_max(party).await.map_err(text)?),
+                _ => here,
+            };
+            if now != here {
+                match self.db.agree_ap(party, &host, *there, Some((here, now))).await {
+                    // the GM is using them: the next round
+                    Err(DbError::Conflict) => continue,
+                    done => done.map_err(text)?,
+                }
+                crate::mark_changed(party);
+            }
+            if now != *there {
+                match self.put::<serde_json::Value>(&format!("/ap/{party}"), &SharedAp { was: *there, now }).await {
+                    Err(Trouble::Conflict) => continue,
+                    done => done?,
+                };
+            }
+            if was != Some(now) {
+                self.db.agree_ap(party, &host, now, None).await.map_err(text)?;
+            }
+        }
+        Ok(())
     }
 
     /// What the parties online see and only the GM changes (8.8.0): vehicles, and

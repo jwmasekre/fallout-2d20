@@ -160,7 +160,7 @@ export type Addictive = {
 };
 export type Rolled = { id: number; faces: string[]; effects: number; addicted: boolean };
 export type Played = { notes: string[]; refused: string | null; addictive: Addictive | null; rolled: Rolled | null; cure_one: boolean; at: number | null };
-export type Shown = { rev: string; sheet: Sheet; companions: Companion[]; vehicles: Vehicle[]; settlements: Settlement[]; factions: Reputation[] };
+export type Shown = { rev: string; sheet: Sheet; companions: Companion[]; vehicles: Vehicle[]; settlements: Settlement[]; factions: Reputation[]; ap: [number, number] | null };
 
 // ---- who and what goes along (crates/db/src/company.rs)
 export type Point = { at: number; name: string; value: number; tagged: boolean; open: boolean };
@@ -230,10 +230,8 @@ export type Settlement = {
 export type Rank = { rank: number; word: string; meaning: string };
 export type Reputation = { name: string; about: string; party: Rank; own: Rank | null };
 
-export type Answered = Shown & { played: Played[]; problem: string | null };
-
 /** What an amount is of, without how much. */
-export const thing = (c: Amount) => JSON.stringify({ ...c, by: 0 });
+export const thing = (c: { by: number }) => JSON.stringify({ ...c, by: 0 });
 
 // ---- what there is (crates/db/src/items.rs)
 export type Item = { id: number; name: string; text: string; mods?: boolean };

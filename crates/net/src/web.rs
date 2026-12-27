@@ -154,6 +154,9 @@ pub struct SyncList {
     /// The companions and allies it has, and which version.
     #[serde(default)]
     pub companions: Vec<(String, String)>,
+    /// The action points of each party (8.10.0).
+    #[serde(default)]
+    pub ap: Vec<(String, fallout_db::Ap)>,
     /// The `PartyPage` of each party, and which version.
     #[serde(default)]
     pub pages: Vec<(String, String)>,
@@ -211,6 +214,13 @@ pub struct SharedDoc {
     pub text: String,
     /// The version on the server that this replaces; `None` for a new one.
     pub base_rev: Option<String>,
+}
+
+/// A party's action points, changed since they were `was` on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedAp {
+    pub was: fallout_db::Ap,
+    pub now: fallout_db::Ap,
 }
 
 /// A character from the GM's app: new to the server, or moved to another

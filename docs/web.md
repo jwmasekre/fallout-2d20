@@ -217,13 +217,21 @@ what's been done for or against a faction, or an attack on its way. New ones hav
 "Full sheet" is the app itself, for everything else: crafting, the
 effects of your own kinds of ammunition.
 
+"Party" at the top is for the GM (8.10.0): everyone in a party that's online, with
+HP, luck, rads, injuries and companions to change, both pools of action points,
+and xp, caps and things to hand out to whoever is ticked. Below 0 takes away. It's
+in the characters' history like any other change. Your desktop app has it all
+within a few seconds, or the next time it's connected, with what you did there
+meanwhile. Action points used in both places add up; the first time a party goes
+online, the desktop app's count. Players see the party's on their sheet, not yours.
+
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-The party's action points and your own PDFs. Hosting on your own network still has what it had.
-The GM's tools are in the desktop app.
+Your own PDFs, and most of the GM's tools: those are in the desktop app. Hosting on
+your own network still has what it had.
 
 ## What is where
 

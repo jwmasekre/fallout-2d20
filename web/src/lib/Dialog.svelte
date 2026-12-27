@@ -1,9 +1,8 @@
 <script lang="ts">
 	// a window over the sheet, with its messages: those behind it can't be seen
 	import { onMount, type Snippet } from 'svelte';
-	import type { Play } from '#lib/play.svelte.ts';
 
-	let { title, play, close, children }: { title: string; play: Play; close: () => void; children: Snippet } = $props();
+	let { title, play, close, children }: { title: string; play: { waiting: boolean; unsent: boolean; error: string }; close: () => void; children: Snippet } = $props();
 	let dialog = $state<HTMLDialogElement>();
 	onMount(() => dialog?.showModal());
 </script>

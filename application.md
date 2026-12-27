@@ -140,7 +140,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.8.0 - companions and vehicles on the web: "party" on the sheet. players keep their companion's and allies' hp, luck and injuries there, and level a companion up; what they did comes back to the gm's party. the party's vehicles are there to look at
     * 8.8.1 - hit locations by kind of body: companions and allies, the web, the lan and fights use the same tables, and the ones the books don't have (radscorpions, mirelurks, ants, sentry bots, ...). An npc of your own can be given one in the builder
     * 8.9.0 - settlements and factions on the web: how the party's settlements do and what they could do there, and where they stand with whom, on the sheet's "party". To look at, as on the lan: the gm runs them
-    * later: the gm's tools
+    * 8.10.0 - the gm's tools on the web, first: the party at the table. every character with hp, luck, rads, injuries and companions, action points, and xp, caps and things to hand out to one or more. made for a phone or tablet; it works while the desktop app is closed, and comes back to it. players see the party's action points on their sheet
+    * later: more of the gm's tools as pages for the table (fights, settlements and factions, loot and encounter rolls), then the desktop app's own pages in the browser for the rest
 
 ## app flow
 

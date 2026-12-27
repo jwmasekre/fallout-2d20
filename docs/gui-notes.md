@@ -839,3 +839,11 @@ what you see.
 * The page the desktop sends has every character's own rank with a faction, by
   id. `reputation` in the server's `sheet.rs` picks this character's: the others'
   never leave the server.
+
+## The party page (8.10.0)
+
+* `crates/server/src/party.rs`: a change is one of the sheet's (`play::Change`)
+  with `who` it's for, or for the pools. `sheet::change` makes them for both
+  pages, with the same history.
+* `web/src/lib/play.svelte.ts`: `Taps` is what adds up taps, sends them and tries
+  again; `Play` is a sheet and `PartyTable` a party. The next GM pages go on it too.

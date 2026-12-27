@@ -386,3 +386,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `npc_creatures` and `npc_characters` say what kind of body one has, by `HitTable::name`. The books' all have one (`every_npc_has_a_body` checks it); the GM's own can be NULL, which is guessed from name, group and keywords (`NpcDraft::hits`). Copies made before 8.8.1 (party NPCs, fights) are guessed too.
 - Humanoid, quadruped and flying insect are core p. 28, Mister Handy core p. 54, Securitron the Settler's Guide. The books have none for the rest: those are ours.
 - `InjuryKind::of` says what an injury there does (claws, stinger and limbs as arms; wings, fins and tails as legs; face, eye and sensor as the head). `special_injury` has ours: antennae (a frenzy) and a fusion core (the Self-Destruct).
+
+## Action points on the web (8.10.0): migration 0084, `web_ap.rs`
+
+- The server's own `parties.ap_players` and `ap_gm` are in use now. `web_ap` is what they were when both sides last agreed; `with_ap` adds what was done on the web since. It's saved together with the new `web_ap`, so nothing counts twice.
+- With no row in `web_ap` yet, the desktop's are the ones that count.
+- `Db::party_ap_max`: six, and one more with Inspirational, as `party_ap_max` in the app.
+- Tests on a real database: `the_gm_runs_a_party` and `action_points_both_ways` on the server.

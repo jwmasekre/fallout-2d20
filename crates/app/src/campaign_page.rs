@@ -23,11 +23,7 @@ use fallout_core::{
     adjust, defenses, derive, effective_facts, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Perk,
     Skill, SkillPlan,
 };
-use fallout_db::{Db, DbError, ItemDetails, ItemNames, PartyRow, PlayerRow, NIL_ID};
-
-/// The players' action point pool holds at most this many (Inspirational
-/// adds one).
-pub const PARTY_AP_MAX: i64 = 6;
+use fallout_db::{Db, DbError, ItemDetails, ItemNames, PartyRow, PlayerRow, NIL_ID, PARTY_AP_MAX};
 
 /// The most the party pool may hold: six, plus one when anyone in the party
 /// has Inspirational.
@@ -200,7 +196,8 @@ impl CampaignPage {
     /// joined or left the party.
     fn party_changed(&self, runtime: &Runtime, db: &Db, since: u64) -> bool {
         let Some(party) = &self.party_id else { return false };
-        if self.members.iter().any(|m| fallout_net::changed_after(&m.record.id, since)) {
+        // (the party's own id: its action points, on the web)
+        if fallout_net::changed_after(party, since) || self.members.iter().any(|m| fallout_net::changed_after(&m.record.id, since)) {
             return true;
         }
         let Ok(list) = runtime.block_on(db.list_characters()) else { return false };
@@ -437,7 +434,8 @@ impl CampaignPage {
                 let Some(id) = self.party_id.clone() else { return };
                 let facts: Vec<&CharacterFacts> = self.members.iter().filter_map(|m| m.facts.as_ref()).collect();
                 let max = party_ap_max(&facts);
-                let (mut players, mut gm) = self.ap;
+                // (they may have been used on the web since)
+                let (mut players, mut gm) = runtime.block_on(db.load_party_ap(&id)).unwrap_or(self.ap);
                 if matches!(change, Change::PartyAp(_)) {
                     players = adjust(players, d, 0, max);
                 } else {

@@ -23,7 +23,7 @@ use crate::session::User;
 use crate::{bad, secrets, Answer, App, Shared};
 
 /// A page sends what was tapped in a moment, not more.
-const AT_ONCE: usize = 50;
+pub const AT_ONCE: usize = 50;
 
 /// The game data as sheets need it; read again when the GM's app has sent
 /// something else.
@@ -51,6 +51,8 @@ pub struct Shown {
     /// How the party's settlements do, and who knows them (8.9.0).
     settlements: Vec<SettlementView>,
     factions: Vec<Reputation>,
+    /// The party's action points, and the most they can have (8.10.0).
+    ap: Option<(i64, i64)>,
 }
 
 #[derive(Serialize)]
@@ -104,6 +106,7 @@ async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answ
         vehicles: page.vehicles.iter().map(|v| vehicle_sheet(&v.id, &v.name, v.owner.as_deref(), &v.state, &v.trunk)).collect(),
         factions: page.factions.iter().map(|f| reputation(f, r)).collect(),
         settlements: page.settlements,
+        ap: if r.party_id == NIL_ID { None } else { Some((db.load_party_ap(&r.party_id).await?.0, db.party_ap_max(&r.party_id).await?)) },
     };
     now.rev = secrets::hash(&serde_json::to_string(&now).map_err(crate::broken)?)[..22].to_string();
     Ok(now)
@@ -116,7 +119,7 @@ pub fn finished(r: &CharacterRecord) -> Answer<()> {
 #[derive(Deserialize)]
 pub struct Known {
     #[serde(default)]
-    rev: String,
+    pub rev: String,
 }
 
 pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<String>, Query(known): Query<Known>) -> Answer<Json<Option<Shown>>> {
@@ -171,6 +174,40 @@ pub struct Answered {
     problem: Option<String>,
 }
 
+pub async fn remembered(app: &App, once: &str) -> Option<Remembered> {
+    app.played.lock().await.iter().find(|(o, ..)| o == once).cloned()
+}
+
+pub async fn remember(app: &App, done: Remembered) {
+    let mut kept = app.played.lock().await;
+    kept.push_back(done);
+    if kept.len() > REMEMBERED {
+        kept.pop_front();
+    }
+}
+
+/// Makes changes to a character, up to one that can't be made, with a version
+/// before and after for its history. Hold `app.writing`.
+pub async fn change(app: &App, db: &Db, book: &Rulebook, user: &User, before: &CharacterRecord, changes: &[Change]) -> Answer<(Vec<Played>, Option<String>)> {
+    let id = &before.id;
+    // whatever changed it without a note, such as an update of the server
+    note_version(app, id, &sync_text(before), "the server", true).await?;
+    let mut rng = Rng::new(rand::thread_rng().next_u64());
+    let (mut played, mut problem) = (Vec::new(), None);
+    for change in changes {
+        match db.play(id, &book.rules(), &mut rng, change).await {
+            Ok(done) => played.push(done),
+            // (the ones before it are made, so there's still a sheet to show)
+            Err(e) => {
+                problem = Some(crate::Error::from(e).1);
+                break;
+            }
+        }
+    }
+    note_version(app, id, &sync_text(&db.load_character(id).await?), &user.signature(), user.gm).await?;
+    Ok((played, problem))
+}
+
 pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>, Json(p): Json<Play>) -> Answer<Json<Answered>> {
     if p.changes.len() > AT_ONCE {
         return Err(bad("that's too much at once"));
@@ -184,33 +221,14 @@ pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>,
     let book = rulebook(&app, &db).await?;
     let once = format!("{} {id} {}", user.id, p.once);
     if !p.once.is_empty() {
-        let known = app.played.lock().await.iter().find(|(o, ..)| *o == once).cloned();
-        if let Some((_, played, problem)) = known {
+        if let Some((_, played, problem)) = remembered(&app, &once).await {
             return Ok(Json(Answered { shown: shown(&app, &db, &book, &before).await?, played, problem }));
         }
     }
-    // whatever changed it without a note, such as an update of the server
-    note_version(&app, &id, &sync_text(&before), "the server", true).await?;
-    let mut rng = Rng::new(rand::thread_rng().next_u64());
-    let (mut played, mut problem) = (Vec::new(), None);
-    for change in &p.changes {
-        match db.play(&id, &book.rules(), &mut rng, change).await {
-            Ok(done) => played.push(done),
-            // (the ones before it are made, so there's still a sheet to show)
-            Err(e) => {
-                problem = Some(crate::Error::from(e).1);
-                break;
-            }
-        }
-    }
+    let (played, problem) = change(&app, &db, &book, &user, &before, &p.changes).await?;
     if !p.once.is_empty() {
-        let mut kept = app.played.lock().await;
-        kept.push_back((once, played.clone(), problem.clone()));
-        if kept.len() > REMEMBERED {
-            kept.pop_front();
-        }
+        remember(&app, (once, played.clone(), problem.clone())).await;
     }
     let after = db.load_character(&id).await?;
-    note_version(&app, &id, &sync_text(&after), &user.signature(), user.gm).await?;
     Ok(Json(Answered { shown: shown(&app, &db, &book, &after).await?, played, problem }))
 }

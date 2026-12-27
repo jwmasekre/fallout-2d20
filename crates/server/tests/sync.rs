@@ -636,3 +636,32 @@ fn settlements_and_factions_go_along() {
     p.rt.block_on(p.desk.save_faction(&f)).unwrap();
     p.until("both gone", |p| shown(p)["settlements"] == json!([]) && shown(p)["factions"] == json!([]));
 }
+
+#[test]
+#[ignore]
+fn action_points_both_ways() {
+    let mut p = Pair::new("ap");
+    let path = format!("/api/gm/parties/{}", p.party);
+    let here = |p: &Pair| p.rt.block_on(p.desk.load_party_ap(&p.party)).unwrap();
+    let there = |p: &Pair| p.rt.block_on(p.web().load_party_ap(&p.party)).unwrap();
+    let set = |p: &Pair, ap: (i64, i64)| p.rt.block_on(p.desk.set_party_ap(&p.party, ap.0, ap.1)).unwrap();
+    let tap = |p: &Pair, what: &str, by: i64| p.ask("POST", &path, json!({"changes": [{"do": what, "by": by}]}));
+
+    set(&p, (4, 2));
+    p.until("up", |p| there(p) == (4, 2));
+    tap(&p, "ap", -1);
+    tap(&p, "gm_ap", 2);
+    p.until("back", |p| here(p) == (3, 4));
+    assert!(fallout_net::changed_after(&p.party, 0));
+
+    // while they're apart both sides use them: everything counts, once
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    tap(&p, "ap", -2);
+    tap(&p, "gm_ap", 1);
+    set(&p, (5, 1));
+    p.connect();
+    p.until("both", |p| here(p) == (3, 2) && there(p) == (3, 2));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!((here(&p), there(&p)), ((3, 2), (3, 2)));
+}
