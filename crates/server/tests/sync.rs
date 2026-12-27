@@ -484,12 +484,15 @@ fn companions_and_vehicles_go_along() {
     let same = |p: &Pair| there(p, &rex.id).is_some_and(|t| companion_text(&t) == companion_text(&here(p)));
     let max = rex.max_health();
 
-    // it goes up without the GM's notes; the ones that follow nobody stay
+    // it goes up without the GM's notes. One that follows nobody does too, for
+    // the GM's fights (8.11.0), and no player sees it
     save(&p, &boss);
     save(&p, &rex);
     p.until("the dog", same);
     assert_eq!(there(&p, &rex.id).unwrap().notes, "");
-    assert!(there(&p, &boss.id).is_none());
+    p.until("the boss", |p| there(p, &boss.id).is_some());
+    let seen = p.ask("GET", &format!("/api/characters/{}/sheet", who.id), Value::Null)["companions"].to_string();
+    assert!(seen.contains("Rex") && !seen.contains("Kellogg"));
 
     // hit on the web
     let sheet = format!("/api/characters/{}/sheet", who.id);
@@ -533,7 +536,9 @@ fn companions_and_vehicles_go_along() {
     }
     (n.role, n.owner_id) = (NpcRole::Npc, None);
     save(&p, &n);
-    p.until("gone there", |p| there(p, &rex.id).is_none());
+    p.until("nobody's there", |p| there(p, &rex.id).is_some_and(|t| t.role == NpcRole::Npc && t.owner_id.is_none()));
+    p.rt.block_on(p.desk.remove_party_npc(&boss.id)).unwrap();
+    p.until("gone there", |p| there(p, &boss.id).is_none());
     assert_eq!(here(&p).current_health, max - 4);
 
     // a vehicle the players see, and one they don't
@@ -664,4 +669,78 @@ fn action_points_both_ways() {
     p.until("both", |p| here(p) == (3, 2) && there(p) == (3, 2));
     std::thread::sleep(Duration::from_millis(400));
     assert_eq!((here(&p), there(&p)), ((3, 2), (3, 2)));
+}
+
+#[test]
+#[ignore]
+fn fights_both_ways() {
+    use fallout_db::{fight_text, NpcDraft, NpcKind};
+    let mut p = Pair::new("fights");
+    p.rt.block_on(sqlx::query("DELETE FROM combat_encounters WHERE party_id = ?1").bind(&p.party).execute(p.desk.pool())).unwrap();
+    let who = p.one();
+    let list = format!("/api/gm/parties/{}/fights", p.party);
+    let here = |p: &Pair, id: &str| p.rt.block_on(p.desk.fight(id)).ok();
+    let there = |p: &Pair, id: &str| p.rt.block_on(fallout_server::fights::stored(&p.app, id)).unwrap();
+    let same = |p: &Pair, id: &str| here(p, id).is_some_and(|f| there(p, id) == Some(fight_text(&f)));
+    let act = |p: &Pair, id: &str, changes: Value| {
+        let now = p.ask("POST", &format!("/api/gm/fights/{id}"), json!({"changes": changes}));
+        assert!(now["problem"].is_null() && now["played"].as_array().unwrap().iter().all(|d| d["refused"].is_null()), "{now}");
+        now
+    };
+    let health = |p: &Pair, id: &str, name: &str| here(p, id).and_then(|f| f.combatants.iter().find(|c| c.name == name).map(|c| c.current_health));
+
+    // the codex is there for the GM, and not in what the players' browsers get
+    p.until("the codex", |p| p.ask("GET", "/api/gm/codex", Value::Null).as_array().unwrap().len() > 100);
+    assert_eq!(p.rt.block_on(p.web().list_npcs()).unwrap().len(), 0);
+
+    // made here
+    let e = p.rt.block_on(p.desk.create_encounter(&p.party, "The ambush")).unwrap();
+    let mut d = NpcDraft::new(NpcKind::Creature);
+    (d.name, d.health, d.initiative) = ("Rat".into(), Some(20), Some(5));
+    p.rt.block_on(p.desk.add_npcs(&e.id, d, "Rat", 2)).unwrap();
+    p.until("up", |p| same(p, &e.id));
+    // made there, with somebody from the codex and a character
+    let new = p.ask("POST", &list, json!({"name": "At the ford"}))["id"].as_str().unwrap().to_string();
+    let npc = p.ask("GET", "/api/gm/codex", Value::Null)[0].clone();
+    act(&p, &new, json!([{"do": "add_npc", "kind": npc["kind"], "id": npc["id"], "count": 1, "grouped": false}, {"do": "add_characters", "who": [who.id], "followers": true},
+        {"do": "add_zone", "name": "the ford"}, {"do": "start", "first": null}]));
+    p.until("down", |p| same(p, &new));
+    let f = here(&p, &new).unwrap();
+    assert!(f.enc.started() && f.zones.len() == 1 && f.combatants.iter().any(|c| c.character() == Some(who.id.as_str())));
+    assert!(fallout_net::changed_after(&p.party, 0));
+
+    // apart: both hit the same rat, one gives it a name and the other a turn
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    let rat = here(&p, &e.id).unwrap().combatants[0].clone();
+    act(&p, &e.id, json!([{"do": "health", "id": rat.id, "by": -3}, {"do": "injury", "id": rat.id, "place": "Head", "by": 1}, {"do": "start", "first": null}]));
+    let mut mine = rat.clone();
+    mine.current_health -= 4;
+    p.rt.block_on(p.desk.save_combatant(&mine)).unwrap();
+    let mut enc = p.rt.block_on(p.desk.encounter(&e.id)).unwrap();
+    enc.name = "Rats".into();
+    p.rt.block_on(p.desk.save_encounter(&enc)).unwrap();
+    p.connect();
+    p.until("both", |p| health(p, &e.id, "Rat 1") == Some(13) && same(p, &e.id));
+    std::thread::sleep(Duration::from_millis(400));
+    let f = here(&p, &e.id).unwrap();
+    assert_eq!((f.combatants[0].current_health, f.combatants[0].injuries.join(","), f.enc.name.as_str(), f.enc.round), (13, "Head".into(), "Rats", 1));
+
+    // deleted there, and here; one that went on here meanwhile stays
+    p.ask("DELETE", &format!("/api/gm/fights/{new}"), Value::Null);
+    p.until("gone here", |p| here(p, &new).is_none() && there(p, &new).is_none());
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    p.ask("DELETE", &format!("/api/gm/fights/{}", e.id), Value::Null);
+    enc = p.rt.block_on(p.desk.encounter(&e.id)).unwrap();
+    enc.notes = "they come back".into();
+    p.rt.block_on(p.desk.save_encounter(&enc)).unwrap();
+    p.connect();
+    p.until("it stays", |p| same(p, &e.id));
+    p.rt.block_on(p.desk.delete_encounter(&e.id)).unwrap();
+    p.until("gone there", |p| there(p, &e.id).is_none());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(p.ask("GET", &list, Value::Null), json!([]));
+    assert!(p.sync.as_ref().unwrap().state().error.is_none());
+    assert!(p.rt.block_on(p.desk.agreed_fights(&format!("web:{}", p.address))).unwrap().is_empty());
 }

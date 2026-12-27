@@ -393,3 +393,12 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - With no row in `web_ap` yet, the desktop's are the ones that count.
 - `Db::party_ap_max`: six, and one more with Inspirational, as `party_ap_max` in the app.
 - Tests on a real database: `the_gm_runs_a_party` and `action_points_both_ways` on the server.
+
+## Fights on the web (8.11.0): migration 0085, `fight.rs`, `web_fights.rs`
+
+- `fight.rs` has the rules of the fight page, for the desktop app and the server: whose turn it is, groups, initiative, what a hit does (`Blow::land`), what somebody can attack with (`Arm`) and how hard that is.
+- A `Fight` is an encounter with its combatants, zones and ranges. `fight_text` is what goes back and forth; the server keeps that text in its `accounts.db` (`fights`), not in `combat_*`. An empty one was deleted on the web, until the desktop app has heard.
+- `web_fights.agreed` is one as both sides last had it. `with_moves` adds what was done there since: HP and Luck as differences, injuries one by one, the turn as a whole. It's saved together with the new `agreed`.
+- `Db::codex` is every NPC, for the server's `codex` table. It's not in the game data, which players get.
+- Party NPCs who follow nobody go up as well now, without an owner. `companions` on a sheet only has a character's own.
+- Tests on a real database: `the_gm_runs_a_fight` and `fights_both_ways` on the server.

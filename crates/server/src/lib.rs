@@ -12,6 +12,7 @@ pub mod accounts;
 pub mod browser;
 pub mod characters;
 pub mod config;
+pub mod fights;
 pub mod gm;
 pub mod google;
 pub mod making;
@@ -179,6 +180,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/keys/{id}", delete(gm::delete_key))
         .route("/api/gm/players", get(gm::players))
         .route("/api/gm/parties/{id}", get(party::read).post(party::play))
+        .route("/api/gm/parties/{id}/fights", get(fights::list).post(fights::create))
+        .route("/api/gm/fights/{id}", get(fights::read).post(fights::play).delete(fights::remove))
+        .route("/api/gm/codex", get(fights::codex))
         .route("/api/gm/trades", get(shops::requests))
         .route("/api/gm/trades/{id}", post(shops::answer))
         .route("/api/gm/characters/{id}/place", put(gm::place))
@@ -201,6 +205,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/companions/{id}/{rev}", delete(sync::remove_companion))
         .route("/api/sync/pages/{id}", put(sync::put_page))
         .route("/api/sync/ap/{id}", put(sync::put_ap))
+        .route("/api/sync/fights/{id}", get(sync::fight).put(sync::put_fight))
+        .route("/api/sync/fights/{id}/{rev}", delete(sync::remove_fight))
+        .route("/api/sync/codex", put(sync::codex).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/trades/{id}", post(sync::trade))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     Router::new()

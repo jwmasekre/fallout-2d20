@@ -225,6 +225,23 @@ within a few seconds, or the next time it's connected, with what you did there
 meanwhile. Action points used in both places add up; the first time a party goes
 online, the desktop app's count. Players see the party's on their sheet, not yours.
 
+"Fights" at the top is for the GM too (8.11.0). Start planning one, "add" the
+party, with their companions, and anyone from your codex, one or several, alone or
+in groups that act as one. Then it's the desktop app's fight page, made for a phone:
+the turn order, everyone's HP, luck and injuries, and range by zones or pair by
+pair. On somebody's turn it has what they can attack with and how hard that is
+against whom. It rolls, or you roll and type in the damage; "apply" takes off their
+resistance, and says what an injury does and who's dying. Characters' HP and ammo
+change on their sheets.
+
+It's the same fight on both sides. While they're apart, HP and luck add up, and for
+anything changed in both places the desktop app's counts. A fight you delete on the
+web stays if you went on with it in the desktop app meanwhile; one you delete in the
+desktop app is gone from both. Driving, and hits on vehicles, are in the desktop
+app, and so are XP and loot afterwards. Players see nothing of it. For this
+the codex and the party NPCs who follow nobody go to the server as well, where only
+GMs get them.
+
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.
 

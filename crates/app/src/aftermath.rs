@@ -3,14 +3,13 @@
 
 use std::collections::HashSet;
 
-use fallout_core::npc_rules::NpcType;
 use fallout_db::group_of;
 
 use super::*;
 use crate::books::page_link;
 
 /// The most NPCs in a group.
-pub(super) const GROUP: usize = 5;
+pub(super) use fallout_db::fight::GROUP;
 
 /// The page's own state; what was found is kept with the encounter.
 pub(super) struct After {
@@ -222,50 +221,17 @@ impl Tracker {
     }
 
     /// Others like this one that aren't in a group or out of the fight.
-    pub(super) fn alike(&self, c: &Combatant, ctx: &Ctx) -> Vec<String> {
-        let same = |a: &NpcDraft, b: &NpcDraft| {
-            let mut b = b.clone();
-            b.name = a.name.clone();
-            *a == b
-        };
-        let Some(d) = c.draft.as_ref().filter(|_| matches!(c.source, Source::Npc)) else { return Vec::new() };
-        self.combatants
-            .iter()
-            .filter(|o| o.id != c.id && matches!(o.source, Source::Npc) && o.draft.as_ref().is_some_and(|o| same(d, o)))
-            .filter(|o| !self.in_group(&o.id) && self.vehicle_of(&o.id).is_none() && !is_out(o, &self.live(o, ctx)))
-            .map(|o| o.id.clone())
-            .collect()
+    pub(super) fn alike(&self, c: &Combatant) -> Vec<String> {
+        fight::alike(&self.combatants, c)
     }
 
     /// These act as one with the first.
     pub(super) fn group(&mut self, runtime: &Runtime, db: &Db, ids: &[String]) -> Result<(), DbError> {
-        let Some(first) = ids.first().and_then(|id| self.combatant(id)).cloned() else { return Ok(()) };
-        for id in ids.iter().skip(1).take(GROUP - 1) {
-            self.update(runtime, db, id, |c| {
-                c.follows = Some(first.id.clone());
-                c.grouped = true;
-                c.initiative = first.initiative;
-                c.roll = first.roll;
-                c.zone = first.zone.clone();
-            })?;
-            // whoever's turn it was is acting with the group now
-            if self.enc.current.as_ref() == Some(id) {
-                self.enc.current = Some(first.id.clone());
-                runtime.block_on(db.save_encounter(&self.enc))?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Everyone in the group acts alone again.
-    pub(super) fn ungroup(&mut self, runtime: &Runtime, db: &Db, id: &str) -> Result<(), DbError> {
-        for id in group_of(&self.combatants, id) {
-            self.update(runtime, db, &id, |c| {
-                if c.grouped {
-                    c.follows = None;
-                    c.grouped = false;
-                }
-            })?;
+        let mut enc = self.enc.clone();
+        self.arrange(runtime, db, |list| fight::group(&mut enc, list, ids))?;
+        if enc != self.enc {
+            self.enc = enc;
+            runtime.block_on(db.save_encounter(&self.enc))?;
         }
         Ok(())
     }
@@ -283,17 +249,9 @@ impl Tracker {
             ui.weak("one turn between them");
             page_link(ui, 1, 335);
         });
-        let minions = d.npc_type() == NpcType::Minion;
-        for a in &d.attacks {
-            let kind = DAMAGE_TYPES.iter().find(|(k, _)| *k == a.dtype).map(|(_, n)| *n).unwrap_or("");
-            let damage = if minions { format!("{} (+{more})", a.damage + more) } else { format!("{} CD (+{more})", a.damage + more) };
-            let effects = if a.effects.is_empty() { String::new() } else { format!("{} ", a.effects.join(", ")) };
-            ui.add(egui::Label::new(format!("{}: {}, {}d20 (+{more}), {damage} {effects}{kind}", a.name, a.test(), 2 + more)).wrap());
+        for line in fight::group_lines(d, standing.len()) {
+            ui.add(egui::Label::new(line).wrap());
         }
-        ui.weak(format!(
-            "One of them makes the test and the others add {more}d20, on top of any dice bought. They're hit one at a time, and damage left over doesn't carry on to the next. \
-             For 2 AP the group attacks again, +1 difficulty for each attack it has made this turn."
-        ));
         ui.separator();
     }
 }
@@ -326,12 +284,12 @@ mod tests {
         t.add_npcs(&rt, &db, d, "Boss", 1);
         let id = |t: &Tracker, n: &str| t.combatants.iter().find(|c| c.name == n).unwrap().id.clone();
         let first = t.combatant(&id(&t, "Thug 1")).unwrap().clone();
-        let alike = t.alike(&first, ctx);
+        let alike = t.alike(&first);
         assert_eq!(alike.len(), 5, "the boss is another kind");
         let ids: Vec<String> = std::iter::once(first.id.clone()).chain(alike).collect();
         t.apply(vec![Op::Group(ids), Op::Start], &rt, &db, ctx);
         // five in the group at most, so three turns a round
-        assert_eq!((t.standing(&first, ctx).len(), t.leaders().len()), (5, 3));
+        assert_eq!((t.standing(&first, ctx).len(), fight::leaders(&t.combatants).len()), (5, 3));
         assert_eq!(t.enc.current, Some(first.id.clone()));
         // its leader dies and the others go on
         t.apply(vec![Op::Dead(first.id.clone(), true), Op::Next, Op::Next, Op::Next], &rt, &db, ctx);
@@ -349,7 +307,7 @@ mod tests {
         assert_eq!(t.worth(ctx).1, 0);
         // splitting it: everyone still there acts alone
         t.apply(vec![Op::Ungroup(first.id.clone())], &rt, &db, ctx);
-        assert_eq!(t.leaders().len(), 7);
+        assert_eq!(fight::leaders(&t.combatants).len(), 7);
         let _ = std::fs::remove_file(path);
     }
 }

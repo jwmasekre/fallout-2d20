@@ -83,16 +83,7 @@ fn plural(n: u32, one: &str, more: &str) -> String {
 
 /// What a test came to, in a line.
 pub(crate) fn verdict(test: &Test, dice: &[u32]) -> String {
-    let r = test.result(dice);
-    let mut out = format!("{}: ", plural(r.successes, "success", "successes"));
-    out.push_str(if r.passed { "passed" } else { "failed" });
-    if r.ap > 0 {
-        out.push_str(&format!(", {} AP", r.ap));
-    }
-    if r.complications > 0 {
-        out.push_str(&format!(", {}", plural(r.complications, "complication", "complications")));
-    }
-    out
+    test.verdict(dice)
 }
 
 fn combat_verdict(faces: &[u32]) -> String {

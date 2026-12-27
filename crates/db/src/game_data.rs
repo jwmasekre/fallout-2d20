@@ -25,7 +25,7 @@ pub const SENT: [&str; 63] = [
 
 /// Characters, players and parties (which have their own way), and what only
 /// the GM should see.
-pub const KEPT: [&str; 73] = [
+pub const KEPT: [&str; 74] = [
     "active_npc_character_skills", "active_npc_character_special", "active_npc_characters", "active_npc_creatures",
     "campaign_entries", "campaign_links", "campaign_log", "campaign_nodes", "campaigns", "character_addictions",
     "character_ammo", "character_apparel", "character_apparel_mods", "character_armor_legendary",
@@ -40,7 +40,7 @@ pub const KEPT: [&str; 73] = [
     "flagged_perks", "locations", "npc_character_skills", "npc_character_special",
     "npc_characters", "npc_creatures", "npc_reputation", "parties", "party_membership", "party_npcs", "party_sourcebooks",
     "party_vehicles", "players", "remote_links", "settlements", "store_stock", "stores", "travels",
-    "web_ap", "web_companions", "web_stores",
+    "web_ap", "web_companions", "web_fights", "web_stores",
 ];
 
 /// Rows of `SENT` that stay behind: the GM's own loot tables. (The books' are

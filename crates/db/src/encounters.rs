@@ -172,6 +172,11 @@ impl Combatant {
         matches!(self.source, Source::Vehicle)
     }
 
+    /// The character's id.
+    pub fn character(&self) -> Option<&str> {
+        if let Source::Character(id) = &self.source { Some(id) } else { None }
+    }
+
     pub fn is_character(&self) -> bool {
         matches!(self.source, Source::Character(_))
     }
@@ -258,7 +263,7 @@ pub fn group_of(combatants: &[Combatant], id: &str) -> Vec<String> {
 }
 
 /// The pair key, lowest id first.
-fn pair(a: &str, b: &str) -> (String, String) {
+pub(crate) fn pair(a: &str, b: &str) -> (String, String) {
     if a <= b {
         (a.to_string(), b.to_string())
     } else {
@@ -280,6 +285,14 @@ impl Ranges {
             return 0;
         }
         self.zone_distances.get(&pair(a, b)).copied().unwrap_or(1)
+    }
+
+    pub fn set_apart(&mut self, a: &str, b: &str, zones: i64) {
+        self.zone_distances.insert(pair(a, b), zones.clamp(1, 3));
+    }
+
+    pub fn set_pair(&mut self, a: &str, b: &str, band: RangeBand) {
+        self.pairs.insert(pair(a, b), band);
     }
 
     /// The range between two combatants (None when it isn't known: no
@@ -406,6 +419,13 @@ impl Db {
     }
 
     pub async fn save_encounter(&self, e: &Encounter) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        Self::save_encounter_in(&mut tx, e).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn save_encounter_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, e: &Encounter) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE combat_encounters SET name = ?2, round = ?3, current = ?4, initiator = ?5, range_mode = ?6, ended = ?7, \
              notes = ?8, variable_initiative = ?9, advantage = ?10, haul = ?11 WHERE id = ?1",
@@ -421,7 +441,7 @@ impl Db {
         .bind(e.variable_initiative as i64)
         .bind(&e.advantage)
         .bind(e.haul.as_array().filter(|a| !a.is_empty()).map(|_| e.haul.to_string()))
-        .execute(self.pool())
+        .execute(&mut **tx)
         .await?;
         Ok(())
     }
@@ -450,12 +470,6 @@ impl Db {
 
     /// Insert or update a combatant (new ones go to the end).
     pub async fn save_combatant(&self, c: &Combatant) -> Result<(), DbError> {
-        let (kind, character, party_npc) = match &c.source {
-            Source::Character(id) => ("character", Some(id.as_str()), None),
-            Source::PartyNpc(id) => ("party_npc", None, Some(id.as_str())),
-            Source::Npc => ("npc", None, None),
-            Source::Vehicle => ("vehicle", None, None),
-        };
         let exists: Option<i64> = sqlx::query_scalar("SELECT sort FROM combat_combatants WHERE id = ?1")
             .bind(&c.id)
             .fetch_optional(self.pool())
@@ -470,6 +484,19 @@ impl Db {
                         .await?;
                 last.map(|s| s + 1).unwrap_or(0)
             }
+        };
+        let mut tx = self.pool().begin().await?;
+        Self::save_combatant_in(&mut tx, c, sort).await?;
+        tx.commit().await?;
+        self.store_owned(c).await
+    }
+
+    pub(crate) async fn save_combatant_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, c: &Combatant, sort: i64) -> Result<(), DbError> {
+        let (kind, character, party_npc) = match &c.source {
+            Source::Character(id) => ("character", Some(id.as_str()), None),
+            Source::PartyNpc(id) => ("party_npc", None, Some(id.as_str())),
+            Source::Npc => ("npc", None, None),
+            Source::Vehicle => ("vehicle", None, None),
         };
         let driven = c.driven.as_ref().map(|d| serde_json::to_string(d).unwrap_or_default());
         let draft = c.draft.as_ref().map(|d| serde_json::to_string(d).unwrap_or_default());
@@ -508,23 +535,15 @@ impl Db {
         .bind(c.grouped as i64)
         .bind(c.searched as i64)
         .bind(c.rewarded as i64)
-        .execute(self.pool())
+        .execute(&mut **tx)
         .await?;
-        self.store_owned(c).await
+        Ok(())
     }
 
     /// Adds `count` copies of an NPC, numbered when there's more than one
     /// (carrying on from any already in the fight).
     pub async fn add_npcs(&self, encounter_id: &str, draft: NpcDraft, name: &str, count: i64) -> Result<(), DbError> {
-        let name = if name.trim().is_empty() { "NPC" } else { name.trim() };
-        let there = self.combatants(encounter_id).await?;
-        let existing = there
-            .iter()
-            .filter(|c| c.name == name || c.name.strip_prefix(name).is_some_and(|r| r.trim().parse::<i64>().is_ok()))
-            .count() as i64;
-        let numbered = count > 1 || existing > 0;
-        for k in 0..count {
-            let label = if numbered { format!("{name} {}", existing + k + 1) } else { name.to_string() };
+        for label in crate::fight::names_for(&self.combatants(encounter_id).await?, name, count) {
             let mut d = draft.clone();
             d.name = label.clone();
             self.save_combatant(&Combatant::for_npc(encounter_id, d, &label)).await?;

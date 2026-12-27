@@ -847,3 +847,14 @@ what you see.
   pages, with the same history.
 * `web/src/lib/play.svelte.ts`: `Taps` is what adds up taps, sends them and tries
   again; `Play` is a sheet and `PartyTable` a party. The next GM pages go on it too.
+
+## The fights page (8.11.0)
+
+* `crates/server/src/fights.rs`: a `Stage` is the fight with its people; `act` does
+  one thing in it, `shown` is all the page needs. What a character loses goes
+  through `sheet::change`, so it's in their history.
+* `next` says which turn it saw, so two devices don't skip somebody.
+* `web/src/lib/fight.svelte.ts` is `Taps` again. A damage roll fills in the damage
+  form; nothing is taken off anybody until "apply".
+* The desktop app's fight page reads the fight again before each change, since the
+  web can change it in the meantime.

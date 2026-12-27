@@ -159,7 +159,7 @@ pub struct Play {
 }
 
 /// Whose it was, and the answer.
-pub type Remembered = (String, Vec<Played>, Option<String>);
+pub type Remembered = (String, serde_json::Value, Option<String>);
 
 /// How many of those are remembered.
 const REMEMBERED: usize = 1000;
@@ -169,7 +169,7 @@ pub struct Answered {
     #[serde(flatten)]
     shown: Shown,
     /// What came of each change; it stops at one that can't be made.
-    played: Vec<Played>,
+    played: serde_json::Value,
     /// Why it stopped.
     problem: Option<String>,
 }
@@ -226,6 +226,7 @@ pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>,
         }
     }
     let (played, problem) = change(&app, &db, &book, &user, &before, &p.changes).await?;
+    let played = serde_json::to_value(played).map_err(crate::broken)?;
     if !p.once.is_empty() {
         remember(&app, (once, played.clone(), problem.clone())).await;
     }

@@ -9,13 +9,13 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
-use fallout_db::{record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
-use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList};
+use fallout_db::{fight_from_text, CodexNpc, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
+use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList, DELETED};
 use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::store::now;
-use crate::{bad, characters, merge, secrets, shops, store, Answer, App, Error, Shared};
+use crate::{bad, characters, fights, merge, secrets, shops, store, Answer, App, Error, Shared};
 
 /// How the GM's changes from the desktop are signed.
 const AUTHOR: &str = "the GM's app";
@@ -163,6 +163,10 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     for (id, page) in sqlx::query_as::<_, (String, String)>("SELECT party_id, page FROM party_pages").fetch_all(&app.accounts).await? {
         out.pages.push((id, store_rev(&page)));
     }
+    for (id, party, fight) in sqlx::query_as::<_, (String, String, String)>("SELECT id, party_id, fight FROM fights ORDER BY id").fetch_all(&app.accounts).await? {
+        out.fights.push((id, party, fight_rev(&fight)));
+    }
+    out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
     out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
 }
@@ -213,6 +217,10 @@ pub async fn remove(State(app): State<Shared>, _: Key, Path(id): Path<String>) -
 }
 
 // ------------------------------------------------------------ stores (8.7.0)
+
+async fn has_party(db: &Db, id: &str) -> Answer<bool> {
+    Ok(id != NIL_ID && db.load_parties().await?.iter().any(|p| p.id == id))
+}
 
 fn changed() -> Error {
     Error(StatusCode::CONFLICT, "it changed in the meantime".into())
@@ -281,8 +289,12 @@ pub async fn put_companion(State(app): State<Shared>, _: Key, Path(id): Path<Str
     if new.id != id {
         return Err(bad("that's another companion"));
     }
-    let owner = db.list_characters().await?.into_iter().any(|c| new.owner_id.as_ref() == Some(&c.id) && c.party_id == new.party_id && c.party_id != NIL_ID);
-    if !owner || new.role == NpcRole::Npc {
+    if new.role == NpcRole::Npc {
+        // one for the GM's fights (8.11.0): it follows nobody
+        if new.owner_id.is_some() || !has_party(&db, &new.party_id).await? {
+            return Err(bad("the server doesn't have that party"));
+        }
+    } else if !db.list_characters().await?.into_iter().any(|c| new.owner_id.as_ref() == Some(&c.id) && c.party_id == new.party_id && c.party_id != NIL_ID) {
         return Err(bad("the server doesn't have the character it follows"));
     }
     let there = match db.companion(&id).await {
@@ -322,9 +334,54 @@ pub async fn put_ap(State(app): State<Shared>, _: Key, Path(id): Path<String>, J
     Ok(Json(json!({})))
 }
 
+// --------------------------------------------------------------- fights (8.11.0)
+
+fn fight_rev(text: &str) -> String {
+    if text.is_empty() { DELETED.into() } else { store_rev(text) }
+}
+
+pub async fn fight(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
+    let text = fights::stored(&app, &id).await?.filter(|t| !t.is_empty()).ok_or_else(crate::not_found)?;
+    Ok(Json(SharedDoc { base_rev: Some(store_rev(&text)), text }))
+}
+
+pub async fn put_fight(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let new = fight_from_text(&s.text)?;
+    if new.enc.id != id {
+        return Err(bad("that's another fight"));
+    }
+    if !has_party(&app.game().await?, &new.enc.party_id).await? {
+        return Err(bad("the server doesn't have that party"));
+    }
+    if fights::stored(&app, &id).await?.map(|t| fight_rev(&t)) != s.base_rev {
+        return Err(changed());
+    }
+    fights::store(&app, &new).await?;
+    Ok(Json(json!({})))
+}
+
+/// Deleted in the GM's app, or it knows that it was here.
+pub async fn remove_fight(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let there = fights::stored(&app, &id).await?.ok_or_else(crate::not_found)?;
+    if fight_rev(&there) != rev {
+        return Err(changed());
+    }
+    sqlx::query("DELETE FROM fights WHERE id = ?1").bind(&id).execute(&app.accounts).await?;
+    Ok(Json(json!({})))
+}
+
+/// The NPCs of the codex, for the GM's pages only.
+pub async fn codex(State(app): State<Shared>, _: Key, text: String) -> Answer<Json<Value>> {
+    serde_json::from_str::<Vec<CodexNpc>>(&text).map_err(|_| bad("those aren't the codex's NPCs"))?;
+    sqlx::query("INSERT INTO codex (id, rev, npcs) VALUES (1, ?1, ?2) ON CONFLICT (id) DO UPDATE SET rev = ?1, npcs = ?2").bind(store_rev(&text)).bind(&text).execute(&app.accounts).await?;
+    Ok(Json(json!({})))
+}
+
 /// What a party sees that only the GM changes.
 pub async fn put_page(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(p): Json<PartyPage>) -> Answer<Json<Value>> {
-    if id == NIL_ID || !app.game().await?.load_parties().await?.iter().any(|p| p.id == id) {
+    if !has_party(&app.game().await?, &id).await? {
         return Err(bad("the server doesn't have that party"));
     }
     let page = serde_json::to_string(&p).map_err(crate::broken)?;

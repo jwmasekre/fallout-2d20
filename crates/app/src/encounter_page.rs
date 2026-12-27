@@ -34,13 +34,14 @@ use crate::npc_page::block_ui;
 use crate::review_page::weapons_table;
 use crate::scale::px;
 use crate::widgets::header;
-use fallout_core::combat::{dying_test, injuries_from_hit, injury_effect, resolve_hit, special_injury, HitTable, RangeBand};
+use fallout_core::combat::{dying_test, injury_effect, special_injury, HitTable, RangeBand};
 use fallout_core::dice::Rng;
 use fallout_core::encounter_tables::difficulty_text;
-use fallout_core::{adjust, Attribute, defenses, derive, effective_facts, Limb};
+use fallout_core::{adjust, Attribute, derive, effective_facts};
+use fallout_db::fight::{self, Blow, DAMAGE_TYPES};
 use fallout_db::{
     ties, turn_order, Combatant, Db, DbError, Encounter, ItemDetails, ItemNames, NpcDraft, NpcKind, NpcRole,
-    NpcSummary, PartyNpc, RangeMode, Ranges, Source, StackKind, VehicleRecord, Zone, IMMUNE,
+    NpcSummary, PartyNpc, RangeMode, Ranges, Source, StackKind, VehicleRecord, Zone,
 };
 use vehicle_fight::{Pending, VehicleOp};
 
@@ -48,11 +49,6 @@ const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 
 pub use crate::options_panel::INJURY_SLOT_NAMES;
-
-const DAMAGE_TYPES: [(&str, &str); 4] = [("Ph", "Physical"), ("En", "Energy"), ("Rad", "Radiation"), ("Poi", "Poison")];
-
-/// NPC character locations, in `LocationDr` order.
-const NPC_LOCATIONS: [&str; 6] = ["Head", "Left Arm", "Right Arm", "Torso", "Left Leg", "Right Leg"];
 
 /// What the encounter page needs from the campaign page.
 pub struct Ctx<'a> {
@@ -103,19 +99,17 @@ impl EncounterTab {
         }
     }
 
-    /// Read an open fight again: the party's vehicles may have changed.
+    /// Read the fights again: the party's vehicles or a companion may have
+    /// changed, or the GM used the web's page (8.11.0).
     pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        self.loaded = false;
         if let Some(t) = &mut self.tracker {
-            t.reload(runtime, db);
-        }
-    }
-
-    /// A player changed their companion: an open fight has it too.
-    pub fn refresh_npcs(&mut self, runtime: &Runtime, db: &Db) {
-        if let Some(t) = &mut self.tracker {
-            if let Ok(npcs) = runtime.block_on(db.party_npcs(&t.enc.party_id)) {
-                t.party_npcs = npcs;
+            if matches!(runtime.block_on(db.encounters(&t.enc.party_id)), Ok(list) if !list.iter().any(|e| e.id == t.enc.id)) {
+                self.message = Some((false, format!("{} was deleted on the web", t.enc.name)));
+                self.tracker = None;
+                return;
             }
+            t.reload(runtime, db);
         }
     }
 
@@ -571,9 +565,7 @@ impl Tracker {
         }
         if let Some(m) = Self::member(ctx, c) {
             if let Some(f) = &m.facts {
-                if Limb::active_for(f.kind()).contains(&Limb::Optics) {
-                    return HitTable::MisterHandy;
-                }
+                return fight::character_hits(f);
             }
             return HitTable::Human;
         }
@@ -583,65 +575,13 @@ impl Tracker {
     /// Damage resistance at a location: (value, immune).
     fn resistance(&self, c: &Combatant, ctx: &Ctx, dtype: &str, location: &str) -> (i64, bool) {
         if let Some(m) = Self::member(ctx, c) {
-            let Some(f) = &m.facts else { return (0, false) };
-            let d = defenses(f, &m.worn);
-            let core_immune = fallout_core::derived::IMMUNE;
-            if dtype == "Poi" {
-                return (d.poison as i64, d.poison >= core_immune);
-            }
-            let limb = Limb::active_for(f.kind()).into_iter().find(|l| l.name() == location);
-            let r = limb.and_then(|l| d.limbs.get(&l).copied()).unwrap_or_default();
-            let v = match dtype {
-                "En" => r.energy,
-                "Rad" => r.radiation,
-                _ => r.physical,
-            };
-            return (v as i64, v >= core_immune);
+            return m.facts.as_ref().map_or((0, false), |f| fight::character_resistance(f, &m.worn, dtype, location));
         }
         if let Some(d) = &c.driven {
             return d.resistance(location, dtype);
         }
-        let Some(d) = self.draft(c) else { return (0, false) };
-        let loc = NPC_LOCATIONS.iter().position(|l| *l == location);
-        let by_loc = |arr: &[Option<i64>; 6]| loc.and_then(|i| arr[i]);
-        let v = match dtype {
-            "En" => by_loc(&d.enrg_loc).or(d.enrg_dr),
-            "Rad" => by_loc(&d.rads_loc).or(d.rads_dr),
-            "Poi" => d.pois_dr,
-            _ => by_loc(&d.phys_loc).or(d.phys_dr),
-        }
-        .unwrap_or(0);
-        // a dog's armor
-        let (physical, energy) = self.party_npc(c).map(|n| n.armor_at(location)).unwrap_or_default();
-        let v = if v >= IMMUNE {
-            v
-        } else {
-            v + match dtype {
-                "En" => energy,
-                "Rad" | "Poi" => 0,
-                _ => physical,
-            }
-        };
-        (v, v >= IMMUNE)
-    }
-
-    /// Order of leaders (who take turns), and everyone with followers.
-    fn leaders(&self) -> Vec<String> {
-        let order = turn_order(&self.combatants);
-        order
-            .into_iter()
-            .filter(|id| {
-                let c = self.combatant(id).expect("in the list");
-                !c.follows.as_deref().is_some_and(|f| self.combatant(f).is_some() && f != c.id)
-            })
-            .collect()
-    }
-
-    fn first_in(&self, ctx: &Ctx, ids: &[String]) -> Option<String> {
-        // a group goes on as long as one of them stands
-        ids.iter()
-            .find(|id| self.combatant(id).is_some_and(|c| !c.is_vehicle() && (!is_out(c, &self.live(c, ctx)) || !self.standing(c, ctx).is_empty())))
-            .cloned()
+        let armor = self.party_npc(c).map(|n| n.armor_at(location)).unwrap_or_default();
+        self.draft(c).map_or((0, false), |d| fight::npc_resistance(d, armor, dtype, location))
     }
 
     /// Returns true when the page should go back to the list.
@@ -809,6 +749,10 @@ impl Tracker {
         egui::CollapsingHeader::new(header(ui, "NOTES")).id_salt("enc_notes").default_open(!self.enc.notes.trim().is_empty()).show(ui, |ui| {
             let edit = egui::TextEdit::multiline(&mut self.enc.notes).id_salt("enc_notes_text").desired_rows(2).desired_width(f32::INFINITY);
             if ui.add(edit).changed() {
+                // (the rest may have been changed on the web)
+                let notes = std::mem::take(&mut self.enc.notes);
+                self.reload(runtime, db);
+                self.enc.notes = notes;
                 if let Err(e) = runtime.block_on(db.save_encounter(&self.enc)) {
                     self.say(false, e.to_string());
                 }
@@ -990,18 +934,7 @@ impl Tracker {
     fn add_party_npcs(&mut self, runtime: &Runtime, db: &Db, ids: &[String]) {
         for id in ids {
             let Some(n) = self.party_npcs.iter().find(|n| &n.id == id).cloned() else { continue };
-            let owner = n.owner_id.as_deref().and_then(|o| {
-                self.combatants.iter().find(|c| matches!(&c.source, Source::Character(x) if x == o))
-            });
-            let mut c = Combatant::for_party_npc(&self.enc.id, &n.id, n.name(), n.draft.initiative.unwrap_or(0));
-            if n.role != NpcRole::Npc {
-                if let Some(o) = owner {
-                    c.follows = Some(o.id.clone());
-                    c.initiative = o.initiative;
-                    c.zone = o.zone.clone();
-                    c.roll = o.roll;
-                }
-            }
+            let c = fight::party_npc_joins(&self.enc.id, &self.combatants, &n);
             if let Err(e) = runtime.block_on(db.save_combatant(&c)) {
                 return self.say(false, e.to_string());
             }
@@ -1229,7 +1162,7 @@ impl Tracker {
                                 ops.push(Op::Ungroup(c.id.clone()));
                             }
                         } else if !follower && !c.dead {
-                            let others = self.alike(&c, ctx);
+                            let others = self.alike(&c);
                             let n = others.len().min(aftermath::GROUP - 1);
                             if n > 0 && ui.small_button(format!("group with {n} like it")).on_hover_text("they act as one (core rulebook p. 335)").clicked() {
                                 ops.push(Op::Group(std::iter::once(c.id.clone()).chain(others.into_iter().take(n)).collect()));
@@ -1759,16 +1692,23 @@ impl Tracker {
             return self.damage_vehicle(runtime, db, ctx, &c);
         }
         let live = self.live(&c, ctx);
-        let (code, type_name) = DAMAGE_TYPES[self.dmg.dtype];
+        let (dtype, _) = DAMAGE_TYPES[self.dmg.dtype];
         let location = self.dmg.location.clone().unwrap_or_else(|| "Torso".into());
-        let (dr, immune) = self.resistance(&c, ctx, code, &location);
-        let hit = resolve_hit(self.dmg.amount, dr, immune, self.dmg.piercing);
-        let mut text = format!("{}: {} {type_name} to the {location}", c.name, hit.damage);
-        if hit.damage < self.dmg.amount {
-            text.push_str(&format!(" (of {}, DR {})", self.dmg.amount, if immune { "immune".to_string() } else { dr.to_string() }));
+        let hit = Blow {
+            name: &c.name,
+            character: c.is_character(),
+            dying: c.dying,
+            health: live.hp,
+            amount: self.dmg.amount,
+            dtype,
+            piercing: self.dmg.piercing,
+            place: &location,
+            resistance: self.resistance(&c, ctx, dtype, &location),
         }
+        .land();
+        let mut text = hit.text;
         // radiation on a character adds rads instead of taking HP
-        if c.is_character() && code == "Rad" {
+        if hit.rads {
             if let Source::Character(cid) = &c.source {
                 if let Some(m) = ctx.members.iter_mut().find(|m| &m.record.id == cid) {
                     let rads = m.record.rad_points + hit.damage;
@@ -1787,56 +1727,25 @@ impl Tracker {
             self.dmg.last = Some(text);
             return Ok(());
         }
-        let new_hp = (live.hp - hit.damage).max(0);
-        let dropped = live.hp > 0 && new_hp == 0;
-        let injuries = if c.is_character() {
-            injuries_from_hit(hit.critical, dropped, c.dying, hit.damage)
-        } else {
-            i64::from(hit.critical)
-        };
-        self.set_hp(runtime, db, ctx, &c.id, new_hp)?;
-        for _ in 0..injuries {
+        self.set_hp(runtime, db, ctx, &c.id, live.hp - hit.damage)?;
+        for _ in 0..hit.injuries {
             self.change_injury(runtime, db, ctx, &c.id, &location, true)?;
-        }
-        if hit.critical {
-            text.push_str(&format!(". Critical hit: {}", injury_effect(&location)));
-        }
-        if injuries > 0 {
-            text.push_str(&format!(". +{injuries} injur{}", if injuries == 1 { "y" } else { "ies" }));
-        }
-        if dropped {
-            text.push_str(if c.is_character() {
-                ". Down to 0 HP: falls prone and is dying"
-            } else {
-                ". Down to 0 HP: defeated"
-            });
         }
         self.dmg.last = Some(text);
         Ok(())
     }
 
     fn next(&mut self, ctx: &Ctx) {
-        let leaders = self.leaders();
-        if self.enc.round == 0 {
-            self.enc.round = 1;
-            self.enc.current = self.first_in(ctx, &leaders);
-            return;
-        }
-        let pos = self.enc.current.as_deref().and_then(|cur| leaders.iter().position(|x| x == cur));
-        let after: Vec<String> = match pos {
-            Some(p) => leaders[p + 1..].to_vec(),
-            None => leaders.clone(),
-        };
-        match self.first_in(ctx, &after) {
-            Some(id) if pos.is_some() => self.enc.current = Some(id),
-            _ => {
-                self.enc.round += 1;
-                self.enc.current = self.first_in(ctx, &leaders);
-            }
-        }
+        let mut enc = self.enc.clone();
+        fight::pass_turn(&mut enc, &self.combatants, &|c| is_out(c, &self.live(c, ctx)));
+        self.enc = enc;
     }
 
     fn apply(&mut self, ops: Vec<Op>, runtime: &Runtime, db: &Db, ctx: &mut Ctx) {
+        // the fight may have been changed on the web just now (8.11.0)
+        if !ops.is_empty() {
+            self.reload(runtime, db);
+        }
         for op in ops {
             let r: Result<(), DbError> = match op {
                 Op::Hp(id, d) => {
@@ -1874,22 +1783,8 @@ impl Tracker {
                 Op::AddInjury(id, loc) => self.change_injury(runtime, db, ctx, &id, &loc, true),
                 Op::RemoveInjury(id, loc) => self.change_injury(runtime, db, ctx, &id, &loc, false),
                 Op::Initiative(id, v) => self.update(runtime, db, &id, |c| c.initiative = v),
-                Op::Tie(id, dir) => {
-                    // swap places with the neighbor in the tie group
-                    let groups = ties(&self.combatants);
-                    let Some(g) = groups.into_iter().find(|g| g.contains(&id)) else { continue };
-                    let pos = g.iter().position(|x| x == &id).unwrap_or(0) as i64;
-                    let other = (pos + dir).clamp(0, g.len() as i64 - 1) as usize;
-                    // renumber the group in its new order
-                    let mut ordered = g.clone();
-                    ordered.swap(pos as usize, other);
-                    let mut r = Ok(());
-                    for (k, cid) in ordered.iter().enumerate() {
-                        r = r.and(self.update(runtime, db, cid, |c| c.tiebreak = k as i64));
-                    }
-                    r
-                }
-                Op::Zone(id, z) => self.move_to(runtime, db, &id, z),
+                Op::Tie(id, dir) => self.arrange(runtime, db, |list| fight::untie(list, &id, dir)),
+                Op::Zone(id, z) => self.arrange(runtime, db, |list| fight::move_to(list, &id, z)),
                 Op::Vehicle(id, op) => self.vehicle_op(runtime, db, &id, op),
                 Op::HitTable(id, t) => self.update(runtime, db, &id, |c| c.hit_table = t.clone()),
                 Op::Dying(id, v) => self.update(runtime, db, &id, |c| c.dying = v),
@@ -1900,7 +1795,7 @@ impl Tracker {
                     }
                 }),
                 Op::Group(ids) => self.group(runtime, db, &ids),
-                Op::Ungroup(id) => self.ungroup(runtime, db, &id),
+                Op::Ungroup(id) => self.arrange(runtime, db, |list| fight::ungroup(list, &id)),
                 Op::Remove(id) => {
                     // the rest of a group goes on under its next member
                     let group = self.in_group(&id);
@@ -1933,25 +1828,14 @@ impl Tracker {
                 }
                 Op::Damage => self.damage(runtime, db, ctx),
                 Op::Start => {
-                    self.enc.ended = false;
                     if self.enc.variable_initiative {
                         if let Err(e) = self.roll_initiative(runtime, db, true) {
                             self.say(false, e.to_string());
                         }
                     }
-                    match self.initiator_pick.clone() {
-                        Some(i) => {
-                            self.enc.round = 0;
-                            self.enc.initiator = Some(i.clone());
-                            self.enc.current = Some(i);
-                        }
-                        None => {
-                            self.enc.round = 1;
-                            self.enc.initiator = None;
-                            let leaders = self.leaders();
-                            self.enc.current = self.first_in(ctx, &leaders);
-                        }
-                    }
+                    let mut enc = self.enc.clone();
+                    fight::start(&mut enc, &self.combatants, self.initiator_pick.clone(), &|c| is_out(c, &self.live(c, ctx)));
+                    self.enc = enc;
                     self.show_setup = false;
                     runtime.block_on(db.save_encounter(&self.enc))
                 }
@@ -2015,49 +1899,20 @@ impl Tracker {
     /// Variable initiative: roll combat dice equal to each combatant's
     /// Initiative (all of them, or only those without a roll yet).
     fn roll_initiative(&mut self, runtime: &Runtime, db: &Db, everyone: bool) -> Result<(), DbError> {
-        let leaders = self.leaders();
-        for id in leaders {
-            let Some(c) = self.combatant(&id).cloned() else { continue };
-            if !everyone && c.roll.is_some() {
-                continue;
-            }
-            let advantage = match self.enc.advantage.as_deref() {
-                Some("party") => c.is_party(),
-                Some("enemies") => !c.is_party(),
-                _ => false,
-            };
-            let roll = fallout_core::combat::roll_variable_initiative(&mut self.rng, c.initiative, advantage);
-            self.update(runtime, db, &id, |x| x.roll = Some(roll))?;
-        }
-        Ok(())
+        let (advantage, mut rng) = (self.enc.advantage.clone(), Rng::new(self.rng.next_u64()));
+        self.arrange(runtime, db, |list| fight::roll_initiative(list, advantage.as_deref(), everyone, &mut rng))
     }
 
     fn update(&mut self, runtime: &Runtime, db: &Db, id: &str, f: impl FnOnce(&mut Combatant)) -> Result<(), DbError> {
-        let Some(mut c) = self.combatant(id).cloned() else { return Ok(()) };
-        f(&mut c);
-        runtime.block_on(db.save_combatant(&c))?;
-        // followers keep their owner's initiative and zone
-        let initiative = c.initiative;
-        let zone = c.zone.clone();
-        let roll = c.roll;
-        let followers: Vec<Combatant> = self
-            .combatants
-            .iter()
-            .filter(|x| {
-                x.follows.as_deref() == Some(c.id.as_str()) && (x.initiative != initiative || x.zone != zone || x.roll != roll)
-            })
-            .cloned()
-            .collect();
-        self.replace(c);
-        for mut f in followers {
-            f.initiative = initiative;
-            // a vehicle and whoever is in it move by themselves
-            if !f.is_vehicle() && self.vehicle_of(&f.id).is_none() {
-                f.zone = zone.clone();
-            }
-            f.roll = roll;
-            runtime.block_on(db.save_combatant(&f))?;
-            self.replace(f);
+        self.arrange(runtime, db, |list| fight::update(list, id, f))
+    }
+
+    /// Changes who does what by the rules, and saves everyone that changed.
+    fn arrange(&mut self, runtime: &Runtime, db: &Db, f: impl FnOnce(&mut [Combatant])) -> Result<(), DbError> {
+        let before = self.combatants.clone();
+        f(&mut self.combatants);
+        for (_, now) in before.iter().zip(&self.combatants).filter(|(was, now)| was != now) {
+            runtime.block_on(db.save_combatant(now))?;
         }
         Ok(())
     }

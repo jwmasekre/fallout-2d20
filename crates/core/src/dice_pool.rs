@@ -67,6 +67,25 @@ impl Test {
     }
 }
 
+fn plural(n: u32, one: &str, more: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { more })
+}
+
+impl Test {
+    /// "3 successes: passed, 1 AP, 1 complication"
+    pub fn verdict(&self, dice: &[u32]) -> String {
+        let r = self.result(dice);
+        let mut out = format!("{}: {}", plural(r.successes, "success", "successes"), if r.passed { "passed" } else { "failed" });
+        if r.ap > 0 {
+            out.push_str(&format!(", {} AP", r.ap));
+        }
+        if r.complications > 0 {
+            out.push_str(&format!(", {}", plural(r.complications, "complication", "complications")));
+        }
+        out
+    }
+}
+
 pub fn d20s(rng: &mut Rng, count: u32) -> Vec<u32> {
     (0..count).map(|_| roll_d20s(rng, 1)).collect()
 }

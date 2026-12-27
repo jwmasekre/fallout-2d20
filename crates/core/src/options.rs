@@ -42,6 +42,12 @@ impl Armed {
     }
 }
 
+/// Added to the difficulty of STR and AGI tests when carrying `over` more than
+/// the most.
+pub fn load_penalty(over: i64) -> i64 {
+    if over > 0 { 1 + over / 50 } else { 0 }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Situation {
     pub special: Special,
@@ -137,12 +143,7 @@ impl Situation {
 
     /// Added to the difficulty of STR and AGI tests while over-encumbered.
     pub fn load_penalty(&self) -> i64 {
-        let over = self.carried - self.max_carry;
-        if over > 0 {
-            1 + over / 50
-        } else {
-            0
-        }
+        load_penalty(self.carried - self.max_carry)
     }
 
     /// Carrying twice the limit: no moving, STR and AGI tests fail.

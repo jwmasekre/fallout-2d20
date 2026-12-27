@@ -150,6 +150,7 @@ async fn every_route_refuses_whoever_it_should() {
     let account = json!({"gm": true, "disabled": false, "player_id": null, "parties": []});
     let c = format!("/api/characters/{his}");
     let party = s.db.load_parties().await.unwrap().into_iter().find(|p| p.id != NIL_ID).unwrap().id;
+    let fight = s.ok(&gm, "POST", &format!("/api/gm/parties/{party}/fights"), json!({"name": ""})).await["id"].as_str().unwrap().to_string();
     // method, path, body, then what nobody, another player, the owner and a GM get
     let table: Vec<(&str, String, Value, [u16; 4])> = vec![
         ("GET", "/api/me".into(), Value::Null, [200; 4]),
@@ -177,6 +178,15 @@ async fn every_route_refuses_whoever_it_should() {
         ("POST", format!("/api/gm/parties/{party}"), json!({"changes": [{"do": "ap", "by": 1}]}), [401, 403, 403, 200]),
         ("GET", format!("/api/gm/parties/{NIL_ID}"), Value::Null, [401, 403, 403, 404]),
         ("POST", "/api/gm/parties/none".into(), json!({"changes": []}), [401, 403, 403, 404]),
+        ("GET", format!("/api/gm/parties/{party}/fights"), Value::Null, [401, 403, 403, 200]),
+        ("GET", format!("/api/gm/parties/{NIL_ID}/fights"), Value::Null, [401, 403, 403, 404]),
+        ("POST", format!("/api/gm/parties/{party}/fights"), json!({"name": "x"}), [401, 403, 403, 200]),
+        ("POST", "/api/gm/parties/none/fights".into(), json!({"name": "x"}), [401, 403, 403, 404]),
+        ("GET", format!("/api/gm/fights/{fight}"), Value::Null, [401, 403, 403, 200]),
+        ("POST", format!("/api/gm/fights/{fight}"), json!({"changes": [{"do": "end"}]}), [401, 403, 403, 200]),
+        ("DELETE", format!("/api/gm/fights/{fight}"), Value::Null, [401, 403, 403, 200]),
+        ("GET", "/api/gm/fights/none".into(), Value::Null, [401, 403, 403, 404]),
+        ("GET", "/api/gm/codex".into(), Value::Null, [401, 403, 403, 200]),
         ("GET", format!("{c}/stores"), Value::Null, [401, 404, 200, 200]),
         ("GET", format!("{c}/stores/none"), Value::Null, [401, 404, 404, 404]),
         ("POST", format!("{c}/stores/none"), json!({"buy": [], "sell": []}), [401, 404, 404, 404]),
@@ -217,6 +227,10 @@ async fn every_route_refuses_whoever_it_should() {
         ("DELETE", "/api/sync/companions/none/none", Value::Null),
         ("PUT", "/api/sync/pages/none", json!({"vehicles": []})),
         ("PUT", "/api/sync/ap/none", json!({"was": [0, 0], "now": [1, 1]})),
+        ("GET", "/api/sync/fights/none", Value::Null),
+        ("PUT", "/api/sync/fights/none", json!({"text": "", "base_rev": null})),
+        ("DELETE", "/api/sync/fights/none/none", Value::Null),
+        ("PUT", "/api/sync/codex", json!([])),
     ] {
         for who in [&nobody, &other, &owner, &gm] {
             let (status, value) = s.ask(who, method, path, body.clone()).await;
@@ -1471,4 +1485,165 @@ async fn the_gm_runs_a_party() {
     let many: Vec<Value> = (0..51).map(|_| json!({"do": "ap", "by": 1})).collect();
     assert_eq!(s.ask(&gm, "POST", &path, json!({"changes": many})).await.0, 400);
     assert_eq!(s.ask(&gm, "POST", &path, json!({"changes": [{"do": "caps", "by": 1}]})).await.0, 422);
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_gm_runs_a_fight() {
+    use fallout_db::{CodexNpc, NpcAttack, NpcDraft, NpcKind, NpcRole, PartyNpc};
+    let s = Site::new("fight", None).await;
+    let gm = s.first_gm().await;
+    let [(a, one), (b, two)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let party = fallout_db::new_id();
+    s.db.put_party(&party, "The Table", &[], false, false).await.unwrap();
+    for (who, c) in [(&a, &one), (&b, &two)] {
+        s.ok(&gm, "PUT", &format!("/api/gm/characters/{c}/place"), json!({"player_id": who, "party_id": party})).await;
+        let clean = fallout_db::INJURY_COLUMNS.map(|i| format!("{i} = 0")).join(", ");
+        sqlx::query(&format!("UPDATE characters SET rad_points = 0, current_health = 1, {clean} WHERE id = ?1")).bind(c).execute(s.db.pool()).await.unwrap();
+    }
+    sqlx::query("DELETE FROM party_npcs WHERE owner_id IN (?1, ?2)").bind(&one).bind(&two).execute(s.db.pool()).await.unwrap();
+    let mut d = NpcDraft::new(NpcKind::Creature);
+    (d.name, d.body, d.mind, d.level) = ("Rex".into(), 5, 4, 1);
+    d.apply_derived();
+    let dog = PartyNpc::new(&party, d.clone(), None, NpcRole::Companion, Some(one.clone()));
+    let boss = PartyNpc::new(&party, NpcDraft { name: "Kellogg".into(), ..d }, None, NpcRole::Npc, None);
+    s.db.save_party_npc(&dog).await.unwrap();
+    s.db.save_party_npc(&boss).await.unwrap();
+    // the codex, as the GM's app sends it
+    let mut rat = NpcDraft::new(NpcKind::Creature);
+    (rat.name, rat.health, rat.initiative, rat.phys_dr, rat.xp, rat.defense) = ("Mole Rat".into(), Some(8), Some(1), Some(1), Some(10), Some(2));
+    rat.hit_table = Some("quadruped".into());
+    rat.attacks = vec![NpcAttack { name: "Bite".into(), tn: Some(20), damage: 4, dtype: "Ph".into(), ..Default::default() }];
+    let codex = serde_json::to_string(&[CodexNpc { kind: NpcKind::Creature, id: "7".into(), book: "Core".into(), draft: rat }]).unwrap();
+    sqlx::query("INSERT INTO codex (id, rev, npcs) VALUES (1, 'x', ?1)").bind(&codex).execute(&s.app.accounts).await.unwrap();
+    assert_eq!(s.ok(&gm, "GET", "/api/gm/codex", Value::Null).await[0]["name"], "Mole Rat");
+
+    let fights = format!("/api/gm/parties/{party}/fights");
+    let id = s.ok(&gm, "POST", &fights, json!({"name": "Ambush"})).await["id"].as_str().unwrap().to_string();
+    let path = format!("/api/gm/fights/{id}");
+    let play = |changes: Value| {
+        let (s, gm, path) = (&s, &gm, &path);
+        async move {
+            let now = s.ok(gm, "POST", path, json!({"changes": changes})).await;
+            assert!(now["problem"].is_null(), "{changes}: {now}");
+            now
+        }
+    };
+    let named = |t: &Value, n: &str| t["who"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap_or_else(|| panic!("{n}: {t}")).clone();
+    let of = |t: &Value, c: &str| t["who"].as_array().unwrap().iter().find(|x| x["character"] == c).unwrap().clone();
+    let refused = |t: &Value| t["played"][0]["refused"].is_string();
+    let id_of = |v: &Value| v["id"].as_str().unwrap().to_string();
+
+    // everybody comes in: the dog with its owner, the rats as a group and one alone
+    let t = s.ok(&gm, "GET", &path, Value::Null).await;
+    assert_eq!((t["characters"].as_array().unwrap().len(), t["npcs"].as_array().unwrap().len(), t["state"].as_str()), (2, 2, Some("not started")));
+    let t = play(json!([{"do": "add_characters", "who": [one, two], "followers": true}, {"do": "add_characters", "who": [one], "followers": true},
+        {"do": "add_npc", "kind": "creature", "id": "7", "count": 2, "grouped": true}, {"do": "add_npc", "kind": "creature", "id": "7", "count": 1, "grouped": false}])).await;
+    let (ann, bob) = (of(&t, &one), of(&t, &two));
+    assert_eq!((t["who"].as_array().unwrap().len(), t["characters"].as_array().unwrap().len(), t["npcs"].as_array().unwrap().len()), (6, 0, 1));
+    assert_eq!((named(&t, "Rex")["with"].clone(), named(&t, "Mole Rat 2")["with"].clone()), (ann["id"].clone(), named(&t, "Mole Rat 1")["id"].clone()));
+    assert!(t["budget"].as_str().unwrap().starts_with("30 XP"));
+    let (rat, alone) = (id_of(&named(&t, "Mole Rat 1")), id_of(&named(&t, "Mole Rat 3")));
+    assert!(refused(&play(json!([{"do": "add_npc", "kind": "creature", "id": "8", "count": 1, "grouped": false}])).await));
+
+    // zones, and the first turn to whoever began it
+    let t = play(json!([{"do": "add_zone", "name": "the bank"}, {"do": "add_zone", "name": ""}])).await;
+    let (bank, ford) = (t["zones"][0][0].clone(), t["zones"][1][0].clone());
+    let t = play(json!([{"do": "zone", "id": rat, "zone": bank}, {"do": "zone", "id": ann["id"], "zone": ford}, {"do": "apart", "a": ford, "b": bank, "zones": 3},
+        {"do": "start", "first": alone}])).await;
+    // (followers and the rest of a group come along)
+    assert_eq!((&named(&t, "Mole Rat 2")["zone"], &named(&t, "Rex")["zone"], &t["apart"][0][2]), (&bank, &ford, &json!(3)));
+    assert_eq!((t["round"].as_i64(), t["turn"]["name"].as_str()), (Some(0), Some("Mole Rat 3")));
+    let next = |t: &Value| json!([{"do": "next", "round": t["round"], "current": t["turn"]["id"]}]);
+    let first = next(&t);
+    let t = play(first.clone()).await;
+    assert_eq!(t["round"], 1);
+    let up = t["turn"]["id"].clone();
+    assert!([&ann["id"], &bob["id"]].contains(&&up), "{t}");
+    // another device that hadn't seen it yet doesn't skip anybody
+    assert_eq!(play(first).await["turn"]["id"], up);
+    // on somebody's turn there's what they can attack with, and how hard it is
+    let mut t = t;
+    while t["turn"]["id"] != rat.as_str() {
+        t = play(next(&t)).await;
+    }
+    assert_eq!((t["turn"]["group"][0].as_i64(), t["turn"]["actors"].as_array().unwrap().len()), (Some(2), 1));
+    let bite = &t["turn"]["actors"][0]["weapons"][0];
+    assert_eq!((bite["name"].as_str(), bite["target"].as_i64(), bite["at"].as_array().unwrap().len()), (Some("Bite"), Some(20), 5));
+
+    // rolls
+    let swing = json!({"do": "hit", "who": rat, "at": 0, "weapon": "Bite", "target": ann["id"], "dice": 2, "more": 0, "critical": null, "ammo": true});
+    let t = play(json!([swing])).await;
+    assert_eq!(t["played"][0]["roll"]["dice"].as_array().unwrap().len(), 2);
+    let t = play(json!([{"do": "damage", "who": rat, "at": 0, "weapon": "Bite", "target": ann["id"], "extra": 9, "more": 1, "ammo": true, "paid": 0}])).await;
+    let roll = &t["played"][0]["roll"];
+    assert_eq!((roll["dice"].as_array().unwrap().len(), roll["damage"][1].as_i64()), (5, Some(0)));
+    assert!(ann["places"].as_array().unwrap().contains(&roll["place"]), "{roll}");
+    assert!(refused(&play(json!([{"do": "damage", "who": rat, "at": 0, "weapon": "Claw", "target": null, "extra": 0, "more": 0, "ammo": true, "paid": 0}])).await));
+
+    // a rat is hit: resistance counts, 5 or more hurts it, and at 0 it's defeated. Sent again it's the same hit
+    let hit = json!({"once": "hit", "changes": [{"do": "strike", "target": rat, "amount": 6, "kind": 0, "piercing": 0, "place": "Head"}]});
+    for _ in 0..2 {
+        let t = s.ok(&gm, "POST", &path, hit.clone()).await;
+        let r = named(&t, "Mole Rat 1");
+        assert_eq!((r["health"].as_i64(), r["injuries"][0]["place"].as_str(), r["out"].as_bool()), (Some(3), Some("Head"), Some(false)), "{t}");
+        assert!(t["played"][0]["struck"].as_str().unwrap().contains("DR 1"));
+    }
+    let t = play(json!([{"do": "health", "id": rat, "by": -99}, {"do": "injury", "id": rat, "place": "Head", "by": -1}])).await;
+    let r = named(&t, "Mole Rat 1");
+    assert_eq!((r["health"].as_i64(), r["out"].as_bool(), &r["injuries"]), (Some(0), Some(true), &json!([])));
+    assert!(refused(&play(json!([{"do": "injury", "id": rat, "place": "Left Arm", "by": 1}])).await));
+    assert!(refused(&play(json!([{"do": "strike", "target": rat, "amount": 1, "kind": 0, "piercing": 0, "place": "Left Arm"}])).await));
+
+    play(json!([{"do": "health", "id": ann["id"], "by": 999}, {"do": "health", "id": bob["id"], "by": 999}])).await;
+    // a character goes down: it's on their sheet, in their history, and they're dying
+    let t = play(json!([{"do": "strike", "target": ann["id"], "amount": 500, "kind": 0, "piercing": 0, "place": "Torso"}])).await;
+    let now = of(&t, &one);
+    assert_eq!((now["health"].as_i64(), now["dying"].as_bool()), (Some(0), Some(true)), "{t}");
+    assert!(!now["injuries"].as_array().unwrap().is_empty());
+    let sheet = s.ok(&owner, "GET", &format!("/api/characters/{one}/sheet"), Value::Null).await;
+    assert_eq!(sheet["sheet"]["health"], 0);
+    let versions = s.ok(&owner, "GET", &format!("/api/characters/{one}/revisions"), Value::Null).await;
+    assert!(versions[0]["author"].as_str().unwrap().contains("overseer"), "{versions}");
+    let t = play(json!([{"do": "health", "id": ann["id"], "by": 3}, {"do": "health", "id": bob["id"], "by": -1}])).await;
+    assert_eq!((of(&t, &one)["dying"].as_bool(), of(&t, &two)["health"].as_i64()), (Some(false), Some(bob["max_health"].as_i64().unwrap() - 1)));
+    // radiation is rads (unless they're immune)
+    let t = play(json!([{"do": "strike", "target": bob["id"], "amount": 40, "kind": 2, "piercing": 0, "place": "Torso"}])).await;
+    assert!(t["played"][0]["struck"].as_str().unwrap().contains("as rads"), "{t}");
+    // the dog's stay with the dog
+    play(json!([{"do": "health", "id": id_of(&named(&t, "Rex")), "by": -1}, {"do": "luck", "id": id_of(&named(&t, "Rex")), "by": 2}])).await;
+    let kept = s.db.party_npc(&dog.id).await.unwrap();
+    assert_eq!((kept.current_health, kept.luck_points), (dog.current_health - 1, dog.luck_points + 2));
+
+    // the group's leader leaves: the other goes on in its place
+    let t = play(json!([{"do": "remove", "id": rat}])).await;
+    assert_eq!((t["turn"]["name"].as_str(), &named(&t, "Mole Rat 2")["with"]), (Some("Mole Rat 2"), &Value::Null));
+    // whose turn it is leaves: the next one's
+    let now = t["turn"]["id"].clone();
+    let t = play(json!([{"do": "remove", "id": now}])).await;
+    assert!(t["turn"]["id"].is_string() && t["turn"]["id"] != now, "{t}");
+    // variable initiative for somebody who joins
+    let t = play(json!([{"do": "variable", "on": true, "advantage": "party"}, {"do": "add_party_npc", "id": boss.id}])).await;
+    assert!(named(&t, "Kellogg")["roll"].is_i64());
+
+    // by pairs
+    let t = play(json!([{"do": "pairs", "on": true}, {"do": "range", "a": ann["id"], "b": bob["id"], "band": 2}])).await;
+    assert_eq!((t["ranges"].as_array().unwrap().len(), t["ranges"][0][2].as_i64()), (1, Some(2)));
+    // notes don't overwrite others
+    play(json!([{"do": "notes", "was": "", "text": "by the river"}])).await;
+    assert!(refused(&play(json!([{"do": "notes", "was": "", "text": "at the ford"}])).await));
+
+    let t = play(json!([{"do": "end"}])).await;
+    assert_eq!((t["ended"].as_bool(), &t["turn"]), (Some(true), &Value::Null));
+    let list = s.ok(&gm, "GET", &fights, Value::Null).await;
+    assert_eq!((list[0]["name"].as_str(), list[0]["state"].as_str()), (Some("Ambush"), Some("ended")));
+    let rev = t["rev"].as_str().unwrap();
+    assert!(s.ok(&gm, "GET", &format!("{path}?rev={rev}"), Value::Null).await.is_null());
+    s.ok(&gm, "DELETE", &path, Value::Null).await;
+    assert_eq!(s.ask(&gm, "GET", &path, Value::Null).await.0, 404);
+    assert_eq!(s.ok(&gm, "GET", &fights, Value::Null).await, json!([]));
+    // no player hears of any of it
+    let sheet = s.ok(&owner, "GET", &format!("/api/characters/{one}/sheet"), Value::Null).await.to_string();
+    assert!(!sheet.contains("Kellogg") && !sheet.contains("Mole Rat"));
 }

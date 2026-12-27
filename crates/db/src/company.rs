@@ -8,7 +8,7 @@ use fallout_core::CharacterRecord;
 use serde::Serialize;
 
 use crate::play::{Change, Played, Told};
-use crate::{damage_type_name, dr_cell, dr_text, Db, DbError, NamedText, NpcRole, NpcStats, PartyNpc, SKILL_COLUMNS, SPECIAL_NAMES};
+use crate::{damage_type_name, dr_cell, dr_text, Db, DbError, NamedText, NpcBlock, NpcRole, NpcStats, PartyNpc, SKILL_COLUMNS, SPECIAL_NAMES};
 
 /// More Luck points, or injuries in one place, than anyone has.
 const MOST: i64 = 99;
@@ -95,28 +95,9 @@ fn named(list: &[NamedText]) -> Vec<Told> {
     list.iter().map(|t| told(t.name.clone().unwrap_or_default(), t.text.clone())).collect()
 }
 
-fn sheet(n: &PartyNpc, owner: &CharacterRecord, perks: &[NamedText]) -> CompanionSheet {
-    let block = n.dressed().to_block("");
-    let creature = n.draft.is_creature();
+/// Defense, resistances and such of a stat block, and remarks about them.
+pub fn facts_of(block: &NpcBlock) -> (Vec<Told>, Vec<String>) {
     let number = |v: Option<i64>| v.map_or("-".to_string(), |v| v.to_string());
-    let companion = n.role == NpcRole::Companion;
-    let point = |at: usize, name: &str, value: i64, tagged: bool, open: bool| Point { at, name: name.into(), value, tagged, open };
-    let open = companion && n.pending_attributes > 0;
-    let attributes = match &block.stats {
-        NpcStats::Creature { body, mind, .. } => vec![point(0, "Body", *body, false, open), point(1, "Mind", *mind, false, open)],
-        NpcStats::Character { special, .. } => SPECIAL_NAMES.iter().zip(special).enumerate().map(|(i, (name, v))| point(i, name, *v, false, open)).collect(),
-    };
-    let skills = if creature {
-        Vec::new()
-    } else {
-        let open = |i| companion && n.clone().spend_skill(i).is_ok();
-        SKILL_COLUMNS
-            .iter()
-            .enumerate()
-            .map(|(i, (_, name))| point(i, name, n.draft.skills[i], n.draft.tags[i], open(i)))
-            .filter(|p| p.open || p.value > 0 || p.tagged)
-            .collect()
-    };
     let defense = block.defense_note.as_ref().map_or(number(block.defense), |note| format!("{} ({note})", number(block.defense)));
     let mut facts = vec![told("defense", defense), told("initiative", number(block.initiative))];
     match &block.stats {
@@ -141,6 +122,37 @@ fn sheet(n: &PartyNpc, owner: &CharacterRecord, perks: &[NamedText]) -> Companio
         NpcStats::Character { special_note, .. } => special_note.clone(),
         _ => None,
     });
+    (facts, remarks)
+}
+
+/// Its attacks and abilities.
+pub fn attacks_of(block: &NpcBlock) -> (Vec<Told>, Vec<Told>) {
+    (block.attacks.iter().map(|a| told(format!("{}: {}", a.name, a.test()), a.damage_line())).collect(), named(&block.abilities))
+}
+
+fn sheet(n: &PartyNpc, owner: &CharacterRecord, perks: &[NamedText]) -> CompanionSheet {
+    let block = n.dressed().to_block("");
+    let creature = n.draft.is_creature();
+    let companion = n.role == NpcRole::Companion;
+    let point = |at: usize, name: &str, value: i64, tagged: bool, open: bool| Point { at, name: name.into(), value, tagged, open };
+    let open = companion && n.pending_attributes > 0;
+    let attributes = match &block.stats {
+        NpcStats::Creature { body, mind, .. } => vec![point(0, "Body", *body, false, open), point(1, "Mind", *mind, false, open)],
+        NpcStats::Character { special, .. } => SPECIAL_NAMES.iter().zip(special).enumerate().map(|(i, (name, v))| point(i, name, *v, false, open)).collect(),
+    };
+    let skills = if creature {
+        Vec::new()
+    } else {
+        let open = |i| companion && n.clone().spend_skill(i).is_ok();
+        SKILL_COLUMNS
+            .iter()
+            .enumerate()
+            .map(|(i, (_, name))| point(i, name, n.draft.skills[i], n.draft.tags[i], open(i)))
+            .filter(|p| p.open || p.value > 0 || p.tagged)
+            .collect()
+    };
+    let (facts, remarks) = facts_of(&block);
+    let (attacks, abilities) = attacks_of(&block);
     let perk_points = if companion { n.perks_left().max(0) } else { 0 };
     CompanionSheet {
         id: n.id.clone(),
@@ -157,8 +169,8 @@ fn sheet(n: &PartyNpc, owner: &CharacterRecord, perks: &[NamedText]) -> Companio
         skills,
         facts,
         remarks,
-        attacks: block.attacks.iter().map(|a| told(format!("{}: {}", a.name, a.test()), a.damage_line())).collect(),
-        abilities: named(&block.abilities),
+        attacks,
+        abilities,
         items: block.items.join(", "),
         level_to: (companion && i64::from(owner.level) > n.draft.level).then_some(owner.level),
         attribute_points: if companion { n.pending_attributes } else { 0 },

@@ -196,7 +196,7 @@ impl CampaignPage {
     /// joined or left the party.
     fn party_changed(&self, runtime: &Runtime, db: &Db, since: u64) -> bool {
         let Some(party) = &self.party_id else { return false };
-        // (the party's own id: its action points, on the web)
+        // (the party's own id: its action points and fights, on the web)
         if fallout_net::changed_after(party, since) || self.members.iter().any(|m| fallout_net::changed_after(&m.record.id, since)) {
             return true;
         }
@@ -500,7 +500,7 @@ impl CampaignPage {
                     r.refresh();
                 }
                 if let Some(e) = &mut self.encounters {
-                    e.refresh_npcs(runtime, db);
+                    e.refresh(runtime, db);
                 }
             }
         }

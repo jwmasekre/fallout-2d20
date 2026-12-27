@@ -35,7 +35,8 @@ pub fn companion_text(n: &PartyNpc) -> String {
         id: n.id.clone(),
         party_id: n.party_id.clone(),
         role: n.role.as_str().into(),
-        owner_id: n.owner_id.clone(),
+        // (whom a recurring NPC belongs to is the GM's business)
+        owner_id: n.owner_id.clone().filter(|_| n.role != NpcRole::Npc),
         draft: n.draft.clone(),
         current_health: n.current_health,
         luck_points: n.luck_points,

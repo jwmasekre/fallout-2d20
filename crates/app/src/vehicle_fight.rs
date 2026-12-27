@@ -48,15 +48,12 @@ fn plus(list: &[(i64, &'static str)]) -> (i64, String) {
 impl Tracker {
     /// The vehicle someone is in.
     pub(super) fn vehicle_of(&self, id: &str) -> Option<&Combatant> {
-        self.combatants.iter().find(|c| c.driven.as_ref().is_some_and(|d| d.aboard(id).is_some()))
+        fight::vehicle_of(&self.combatants, id)
     }
 
     /// The party's side; a vehicle is on it with one of them aboard.
     pub(super) fn party_side(&self, c: &Combatant) -> bool {
-        match &c.driven {
-            Some(d) => d.owned.is_some() || d.crew.iter().any(|a| self.combatant(&a.id).is_some_and(|c| c.is_party())),
-            None => c.is_party(),
-        }
+        fight::party_side(&self.combatants, c)
     }
 
     /// The range between two combatants, going by the vehicles they're in.
@@ -72,13 +69,7 @@ impl Tracker {
             let eff = effective_facts(m.facts.as_ref()?);
             return Some(i64::from(eff.special[attribute] + m.plan.as_ref()?.effective(skill)));
         }
-        let d = self.draft(c)?;
-        if d.is_creature() {
-            let shoots = matches!(skill, Skill::SmallGuns | Skill::BigGuns | Skill::EnergyWeapons | Skill::Explosives);
-            return Some(d.body + if shoots { d.guns } else { d.other }.unwrap_or(0));
-        }
-        let at = Attribute::ALL.iter().position(|a| *a == attribute)?;
-        Some(d.special[at] + d.skills[(skill.id() - 1) as usize])
+        fight::npc_target(self.draft(c)?, attribute, skill)
     }
 
     fn test_text(&self, c: &Combatant, ctx: &Ctx, attribute: Attribute, skill: Skill, difficulty: i64) -> String {
@@ -621,15 +612,6 @@ impl Tracker {
     // ---- changes
 
     /// Moves a vehicle with everyone aboard, or someone on foot.
-    pub(super) fn move_to(&mut self, runtime: &Runtime, db: &Db, id: &str, zone: Option<String>) -> Result<(), DbError> {
-        let vehicle = self.vehicle_of(id).map(|v| v.id.clone()).unwrap_or_else(|| id.to_string());
-        let crew: Vec<String> = self.combatant(&vehicle).and_then(|c| c.driven.as_ref()).map(|d| d.crew.iter().map(|a| a.id.clone()).collect()).unwrap_or_default();
-        self.update(runtime, db, &vehicle, |c| c.zone = zone.clone())?;
-        for a in crew {
-            self.update(runtime, db, &a, |c| c.zone = zone.clone())?;
-        }
-        Ok(())
-    }
 
     /// Someone left the fight: out of every vehicle.
     pub(super) fn clear_seats(&mut self, runtime: &Runtime, db: &Db, id: &str) -> Result<(), DbError> {
@@ -746,7 +728,7 @@ impl Tracker {
                 None => {
                     let zone = self.combatant(&who).and_then(|p| p.zone.clone());
                     if zone.is_some() {
-                        self.move_to(runtime, db, id, zone)?;
+                        self.arrange(runtime, db, |list| fight::move_to(list, id, zone))?;
                     }
                 }
             }

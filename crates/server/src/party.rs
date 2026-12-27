@@ -139,7 +139,7 @@ fn member(s: Sheet, companions: Vec<Fellow>) -> Member {
     }
 }
 
-async fn members(db: &Db, party: &str) -> Answer<Vec<CharacterRecord>> {
+pub async fn members(db: &Db, party: &str) -> Answer<Vec<CharacterRecord>> {
     let mut out = Vec::new();
     for c in db.list_characters().await?.into_iter().filter(|c| c.party_id == party) {
         out.push(db.load_character(&c.id).await?);
@@ -236,7 +236,7 @@ pub struct Play {
 pub struct Answered {
     #[serde(flatten)]
     table: Table,
-    played: Vec<Played>,
+    played: serde_json::Value,
     problem: Option<String>,
 }
 
@@ -306,6 +306,7 @@ pub async fn play(State(app): State<Shared>, Gm(user): Gm, Path(id): Path<String
             }
         });
     }
+    let played = serde_json::to_value(played).map_err(crate::broken)?;
     if !p.once.is_empty() {
         remember(&app, (once, played.clone(), None)).await;
     }

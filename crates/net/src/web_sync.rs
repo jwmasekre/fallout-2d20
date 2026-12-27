@@ -23,7 +23,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use fallout_core::store::Goods;
-use fallout_db::{with_ap, Ap, companion_from_text, companion_text, fingerprint, record_from_sync, store_from_text, store_rev, store_text, sync_text, with_play, with_trades, CharacterSummary, Db, DbError, Deal, NpcRole, PartyNpc, RemoteLink, Store, NIL_ID};
+use fallout_db::{fight_from_text, fight_text, with_ap, with_moves, Ap, Fight, companion_from_text, companion_text, fingerprint, record_from_sync, store_from_text, store_rev, store_text, sync_text, with_play, with_trades, CharacterSummary, Db, DbError, Deal, NpcRole, PartyNpc, RemoteLink, Store, NIL_ID};
 
 use crate::web::*;
 use crate::{Trade, TradeState};
@@ -119,7 +119,7 @@ impl WebSync {
         let shared = Arc::new(Shared { state: Default::default(), parties: Mutex::new(parties), decided: Default::default() });
         let (stop, mut stopped) = watch::channel(false);
         let (ours, own_key) = (http.clone(), key.trim().to_string());
-        let mut worker = Worker { db, http, address: address.clone(), key: key.trim().to_string(), shared: shared.clone(), owners: None, goods: None, game_looked: None, every };
+        let mut worker = Worker { db, http, address: address.clone(), key: key.trim().to_string(), shared: shared.clone(), owners: None, goods: None, codex: None, game_looked: None, every };
         runtime.spawn(async move {
             loop {
                 let done = worker.round().await;
@@ -290,7 +290,7 @@ impl Both for PartyNpc {
         PartyNpc::name(self)
     }
     fn shown_with(&self) -> &str {
-        self.owner_id.as_deref().unwrap_or(&self.id)
+        self.owner_id.as_deref().filter(|_| self.role != NpcRole::Npc).unwrap_or(&self.party_id)
     }
     fn text(&self) -> String {
         companion_text(self)
@@ -325,6 +325,8 @@ struct Worker {
     owners: Option<Owners>,
     /// For the names of what's in a trunk; read again now and then.
     goods: Option<Goods>,
+    /// The NPCs of the codex and their version; read again now and then.
+    codex: Option<(String, String)>,
     game_looked: Option<Instant>,
     every: Duration,
 }
@@ -371,13 +373,16 @@ impl Worker {
         let list: SyncList = self.get("/characters").await?;
         self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).trades = list.trades.clone();
         let (stores, companions, pages, ap) = (list.stores.clone(), list.companions.clone(), list.pages.clone(), list.ap.clone());
+        let (fights, codex) = (list.fights.clone(), list.codex.clone());
         // (one kind of trouble shouldn't hold up the other)
         let characters = self.characters(&online, list).await;
         let stores = self.stores(&online, &stores).await;
         let companions = self.companions(&online, &companions).await;
         let pages = self.pages(&online, &pages).await;
         let ap = self.action_points(&online, &ap).await;
-        characters.and(stores).and(companions).and(pages).and(ap)
+        let fights = self.fights(&online, &fights).await;
+        let codex = self.send_codex(codex.as_deref()).await;
+        characters.and(stores).and(companions).and(pages).and(ap).and(fights).and(codex)
     }
 
     /// Everything of a kind that players use on the web. `open`: what's theirs
@@ -465,13 +470,15 @@ impl Worker {
         self.both_sides(open, there).await
     }
 
-    /// The companions and allies of the characters online (8.8.0).
+    /// The companions and allies of the characters online (8.8.0), and the
+    /// parties' recurring NPCs, for the GM's fights (8.11.0). No player sees
+    /// those: they follow nobody there.
     async fn companions(&self, online: &HashSet<String>, there: &[(String, String)]) -> Result<(), String> {
         let characters = self.db.list_characters().await.map_err(text)?;
         let mut open = Vec::new();
         for party in online {
             let npcs = self.db.party_npcs(party).await.map_err(text)?;
-            open.extend(npcs.into_iter().filter(|n| n.role != NpcRole::Npc && characters.iter().any(|c| c.party_id == *party && n.owner_id.as_ref() == Some(&c.id))));
+            open.extend(npcs.into_iter().filter(|n| n.role == NpcRole::Npc || characters.iter().any(|c| c.party_id == *party && n.owner_id.as_ref() == Some(&c.id))));
         }
         self.both_sides(open, there).await
     }
@@ -505,6 +512,122 @@ impl Worker {
             if was != Some(now) {
                 self.db.agree_ap(party, &host, now, None).await.map_err(text)?;
             }
+        }
+        Ok(())
+    }
+
+    /// The parties' fights, run here and on the web (8.11.0).
+    async fn fights(&self, online: &HashSet<String>, there: &[(String, String, String)]) -> Result<(), String> {
+        let host = self.host();
+        let mut agreed = self.db.agreed_fights(&host).await.map_err(text)?;
+        let mut here = Vec::new();
+        let parties = self.db.load_parties().await.map_err(text)?;
+        for party in &parties {
+            for e in self.db.encounters(&party.id).await.map_err(text)? {
+                here.push((e.id, party.id.clone()));
+            }
+        }
+        let mut trouble = Ok(());
+        for (id, party, rev) in there {
+            // (one of a party that's gone here is gone with it)
+            let was = agreed.remove(id).or_else(|| (!parties.iter().any(|p| p.id == *party)).then(String::new));
+            let done = self.fight_there(id, party, rev, here.iter().any(|(h, _)| h == id), was, online.contains(party), &host).await;
+            trouble = trouble.and(done);
+        }
+        for (id, _) in here.iter().filter(|(id, party)| online.contains(party) && !there.iter().any(|(t, ..)| t == id)) {
+            let done = async {
+                let f = self.db.fight(id).await.map_err(text)?;
+                self.send_fight(&f, None, &host).await
+            };
+            agreed.remove(id);
+            trouble = trouble.and(done.await);
+        }
+        // neither side has these
+        for id in agreed.keys().filter(|id| !here.iter().any(|(h, _)| h == *id)) {
+            self.db.forget_agreed_fight(id, &host).await.map_err(text)?;
+        }
+        trouble
+    }
+
+    async fn send_fight(&self, f: &Fight, base_rev: Option<String>, host: &str) -> Result<(), String> {
+        let now = fight_text(f);
+        match self.put::<serde_json::Value>(&format!("/fights/{}", f.enc.id), &SharedDoc { text: now.clone(), base_rev }).await {
+            // changed there just now: the next round
+            Err(Trouble::Conflict) => Ok(()),
+            done => {
+                done?;
+                self.db.agree_fight(&f.enc.id, host, &now, None).await.map_err(text)
+            }
+        }
+    }
+
+    /// One the server has, or had until it was deleted there.
+    #[allow(clippy::too_many_arguments)]
+    async fn fight_there(&self, id: &str, party: &str, rev: &str, is_here: bool, agreed: Option<String>, online: bool, host: &str) -> Result<(), String> {
+        let here = if is_here { Some(self.db.fight(id).await.map_err(text)?) } else { None };
+        let deleted = rev == DELETED;
+        if let (true, Some(f)) = (deleted, &here) {
+            // the GM went on with it here: it stays
+            if online && agreed.as_deref() != Some(fight_text(f).as_str()) {
+                return self.send_fight(f, Some(rev.into()), host).await;
+            }
+            if online {
+                self.db.delete_encounter(id).await.map_err(text)?;
+                crate::mark_changed(party);
+                self.note(format!("{} was deleted on the web", f.enc.name));
+            }
+        }
+        // new on the web, or changed there
+        let known = agreed.as_deref().map(store_rev);
+        let mut base = rev.to_string();
+        let mut now = here.clone();
+        if !deleted && (here.is_some() || agreed.is_none()) && known.as_deref() != Some(rev) && here.as_ref().map(|f| store_rev(&fight_text(f))).as_deref() != Some(rev) {
+            let doc: SharedDoc = match self.get(&format!("/fights/{id}")).await {
+                Err(Trouble::Gone) => return Ok(()),
+                doc => doc?,
+            };
+            let there = fight_from_text(&doc.text).map_err(text)?;
+            let taken = match &here {
+                // (when nobody remembers, the web's is the one in use)
+                Some(f) => with_moves(f, &agreed.as_deref().and_then(|a| fight_from_text(a).ok()).unwrap_or_else(|| f.clone()), &there),
+                None => there,
+            };
+            match self.db.agree_fight(id, host, &doc.text, Some((here.as_ref(), &taken))).await {
+                // the GM is using it: the next round
+                Err(DbError::Conflict) => return Ok(()),
+                done => done.map_err(text)?,
+            }
+            crate::mark_changed(party);
+            if here.is_none() {
+                self.note(format!("{} came from the web", taken.enc.name));
+            }
+            base = store_rev(&doc.text);
+            now = Some(taken);
+        }
+        match now.filter(|_| online && !deleted) {
+            Some(f) if store_rev(&fight_text(&f)) != base => self.send_fight(&f, Some(base), host).await,
+            Some(f) => match fight_text(&f) {
+                now if agreed.as_deref() != Some(now.as_str()) => self.db.agree_fight(id, host, &now, None).await.map_err(text),
+                _ => Ok(()),
+            },
+            // deleted on either side, or the party isn't online any more
+            None => match self.send::<serde_json::Value>(self.http.delete(self.url(&format!("/fights/{id}/{base}")))).await {
+                Ok(_) | Err(Trouble::Gone) => self.db.forget_agreed_fight(id, host).await.map_err(text),
+                Err(Trouble::Conflict) => Ok(()),
+                Err(e) => Err(e.into()),
+            },
+        }
+    }
+
+    /// The NPCs of the codex, for the GM's fights on the web (8.11.0).
+    async fn send_codex(&mut self, there: Option<&str>) -> Result<(), String> {
+        if self.codex.is_none() {
+            let npcs = serde_json::to_string(&self.db.codex().await.map_err(text)?).map_err(text)?;
+            self.codex = Some((store_rev(&npcs), npcs));
+        }
+        let Some((rev, npcs)) = &self.codex else { return Ok(()) };
+        if there != Some(rev.as_str()) {
+            let _: serde_json::Value = self.send(self.http.put(self.url("/codex")).body(npcs.clone())).await?;
         }
         Ok(())
     }
@@ -562,6 +685,7 @@ impl Worker {
             self.owners = None;
         }
         self.goods = None;
+        self.codex = None;
         self.game_looked = Some(Instant::now());
         Ok(())
     }

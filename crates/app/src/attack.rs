@@ -5,22 +5,11 @@
 //! extra shots go with the damage. Damage with a target lands in the form
 //! under DAMAGE, to be looked at and applied like any other.
 
-use fallout_core::attack::Attack;
 use fallout_core::dice_pool::{combat_dice, d20s, Test};
-use fallout_core::Skill;
+use fallout_db::fight::Arm;
 
 use super::*;
 use crate::dice_window::{combat_dice_row, test_dice, verdict};
-
-/// Something to attack with.
-struct Arm {
-    attack: Attack,
-    /// What it shoots: ammunition id, name, how many are left.
-    ammo: Option<(i64, String, i64)>,
-    /// What makes it harder besides defense and range.
-    harder: Vec<(i64, String)>,
-    note: Option<String>,
-}
 
 /// The attack being made.
 #[derive(Debug, Clone)]
@@ -85,133 +74,26 @@ impl Swing {
     }
 }
 
-fn traits(text: &str) -> Vec<String> {
-    text.replace('\n', " ").split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty() && t != "-").collect()
-}
-
-fn by_hand(skill: &str) -> bool {
-    ["Melee", "Melee Weapons", "Unarmed"].iter().any(|s| skill.eq_ignore_ascii_case(s))
-}
-
-/// The first damage type of "Ph/En", into `DAMAGE_TYPES`.
-fn first_type(dtype: &str) -> usize {
-    let first = dtype.split('/').next().unwrap_or_default().trim();
-    DAMAGE_TYPES.iter().position(|(k, _)| *k == first).unwrap_or(0)
-}
-
 impl Tracker {
     /// Everything this one can attack with.
     fn arms(&self, c: &Combatant, ctx: &Ctx) -> Vec<Arm> {
-        let mut out = Vec::new();
-        if let Some(m) = Self::member(ctx, c) {
-            if let (Some(facts), Some(plan)) = (&m.facts, &m.plan) {
-                let load = crate::options_panel::situation(&crate::options_panel::Who {
-                    record: &m.record,
-                    facts,
-                    plan,
-                    perks: ctx.perks,
-                    traits: ctx.traits,
-                    details: ctx.details,
-                    names: ctx.names,
-                    party_ap: None,
-                    dying: c.dying,
-                    in_combat: true,
-                })
-                .load_penalty();
-                let strength = i64::from(effective_facts(facts).special[Attribute::Strength]);
-                let one_arm = m.record.injuries[1] + m.record.injuries[2] > 0;
-                let rows = crate::review_page::weapon_rows(&m.record.weapons, facts, plan, ctx.details, ctx.names);
-                for (w, row) in m.record.weapons.iter().zip(rows) {
-                    let Some(skill) = row.skill_kind else { continue };
-                    let hand = matches!(skill, Skill::MeleeWeapons | Skill::Unarmed);
-                    let attack = Attack {
-                        name: row.name.clone(),
-                        target: row.tn.trim().parse().ok(),
-                        critical: if row.tagged { plan.effective(skill).max(1) as u32 } else { 1 },
-                        dice: row.damage.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(0),
-                        dtype: row.damage_type.trim().to_string(),
-                        rate: row.rate.trim().parse().unwrap_or(0),
-                        range: if hand { None } else { RangeBand::parse(&row.range) },
-                        effects: traits(&row.effects),
-                        qualities: traits(&row.qualities),
-                    };
-                    let ammo = ctx.details.weapon_ammo(w).filter(|_| !attack.has("Recharger")).map(|a| {
-                        let left = m.record.ammo.iter().filter(|(id, _)| *id == a.loaded).map(|(_, q)| i64::from(*q)).sum();
-                        (a.loaded, ctx.names.ammo.get(&a.loaded).cloned().unwrap_or_else(|| format!("ammo {}", a.loaded)), left)
-                    });
-                    let mut harder = Vec::new();
-                    if load > 0 && matches!(skill.attribute(), Attribute::Strength | Attribute::Agility) {
-                        harder.push((load, "carrying too much".to_string()));
-                    }
-                    if one_arm && attack.has("Two-Handed") {
-                        harder.push((2, "one arm".to_string()));
-                    }
-                    if attack.too_strong_for(strength) {
-                        harder.push((1, "recoil".to_string()));
-                    }
-                    out.push(Arm { ammo, harder, note: row.against_text(), attack });
-                }
-            }
-        } else if let Some(d) = self.draft(c) {
-            for a in &d.attacks {
-                let skill = a.skill.clone().unwrap_or_default();
-                let at = Skill::from_name(&skill).map(|s| (s.id() - 1) as usize).filter(|_| !d.is_creature());
-                let mut arm = Arm {
-                    attack: Attack {
-                        name: a.name.clone(),
-                        target: a.tn.or_else(|| d.attack_tn(a)).map(|n| n.max(0) as u32),
-                        critical: at.filter(|i| d.tags[*i]).map_or(1, |i| d.skills[i].max(1) as u32),
-                        dice: a.damage.max(0) as u32,
-                        dtype: a.dtype.clone(),
-                        rate: a.rate.unwrap_or(0),
-                        range: a.range.as_deref().and_then(RangeBand::parse).filter(|_| !by_hand(&skill)),
-                        effects: a.effects.clone(),
-                        qualities: a.qualities.clone(),
-                    },
-                    ammo: None,
-                    harder: Vec::new(),
-                    note: a.note.clone(),
-                };
-                if !d.is_creature() && arm.attack.too_strong_for(d.special[0]) {
-                    arm.harder.push((1, "recoil".to_string()));
-                }
-                out.push(arm);
-            }
-        }
-        out.extend(self.mounted_arm(c, ctx));
-        out
-    }
-
-    /// The gun they're on in a vehicle.
-    fn mounted_arm(&self, c: &Combatant, ctx: &Ctx) -> Option<Arm> {
-        let v = self.vehicle_of(&c.id)?;
-        let d = v.driven.as_ref()?;
-        let gun = d.aboard(&c.id)?.gun?;
-        let w = d.vehicle.weapons.get(gun).filter(|_| v.current_health > 0 && !d.weapon_out(gun, &v.injuries))?;
-        let skill = Skill::from_name(&w.skill).unwrap_or(Skill::BigGuns);
-        let critical = match Self::member(ctx, c) {
-            Some(m) => m.plan.as_ref().filter(|p| p.is_tagged(skill)).map(|p| p.effective(skill)),
-            None => {
-                let at = (skill.id() - 1) as usize;
-                self.draft(c).filter(|n| !n.is_creature() && n.tags[at]).map(|n| n.skills[at] as i32)
-            }
-        };
-        Some(Arm {
-            attack: Attack {
-                name: format!("{} ({})", w.name, v.name),
-                target: self.target_number(c, ctx, skill.attribute(), skill).map(|n| n.max(0) as u32),
-                critical: critical.unwrap_or(1).max(1) as u32,
-                dice: w.damage.max(0) as u32,
-                dtype: w.dtype.clone(),
-                rate: w.rate,
-                range: RangeBand::parse(&w.range),
-                effects: w.effects.clone(),
-                qualities: w.qualities.clone(),
+        let member = Self::member(ctx, c);
+        let mut out = match member {
+            Some(m) => match (&m.facts, &m.plan) {
+                (Some(facts), Some(plan)) => fight::character_arms(&m.record, facts, plan, ctx.details, ctx.names),
+                _ => Vec::new(),
             },
-            ammo: None,
-            harder: d.gunner_penalties(&c.id).into_iter().map(|(n, why)| (n, why.to_string())).collect(),
-            note: None,
-        })
+            None => self.draft(c).map(fight::npc_arms).unwrap_or_default(),
+        };
+        out.extend(fight::mounted_arm(&self.combatants, &c.id, |skill| {
+            let at = (skill.id() - 1) as usize;
+            let rank = match member {
+                Some(m) => m.plan.as_ref().filter(|p| p.is_tagged(skill)).map(|p| i64::from(p.effective(skill))),
+                None => self.draft(c).filter(|n| !n.is_creature() && n.tags[at]).map(|n| n.skills[at]),
+            };
+            (self.target_number(c, ctx, skill.attribute(), skill), rank.unwrap_or(1))
+        }));
+        out
     }
 
     fn defense(&self, c: &Combatant, ctx: &Ctx) -> i64 {
@@ -271,11 +153,7 @@ impl Tracker {
             return;
         };
         let w = &arm.attack;
-        let range = w.range.map(|r| format!(", {}", r.name())).unwrap_or_default();
-        let rate = if w.rate > 0 { format!(", fire rate {}", w.rate) } else { String::new() };
-        let has: Vec<&str> = w.effects.iter().chain(&w.qualities).map(String::as_str).collect();
-        let has = if has.is_empty() { String::new() } else { format!("; {}", has.join(", ")) };
-        ui.weak(format!("{} CD {}{range}{rate}{has}", w.dice, w.dtype));
+        ui.weak(arm.text());
         if let Some(note) = &arm.note {
             ui.weak(note);
         }
@@ -283,14 +161,8 @@ impl Tracker {
         // ---- who at, and how hard that is
         let target = s.target.as_deref().and_then(|id| self.combatant(id)).cloned();
         let at_range = target.as_ref().and_then(|t| self.range(&who, t));
-        let defense = target.as_ref().map_or(1, |t| self.defense(t, ctx));
-        let mut why = vec![if w.has("Blast") { "2 for a zone".to_string() } else if target.is_some() { format!("defense {defense}") } else { "no target: 1".into() }];
-        let far = w.range_penalty(at_range);
-        if far > 0 {
-            why.push(format!("+{far} range"));
-        }
-        why.extend(arm.harder.iter().map(|(n, what)| format!("+{n} {what}")));
-        let difficulty = (w.difficulty(defense, at_range) + arm.harder.iter().map(|(n, _)| n).sum::<i64>() + s.more).max(0);
+        let (difficulty, why) = arm.difficulty(target.as_ref().map(|t| self.defense(t, ctx)), at_range);
+        let difficulty = (difficulty + s.more).max(0);
         ui.horizontal_wrapped(|ui| {
             ui.label("at");
             let label = target.as_ref().map_or("nobody picked".to_string(), |t| t.name.clone());
@@ -395,14 +267,7 @@ impl Tracker {
             again = true;
         }
         let hurt = w.hurt(&s.faces);
-        let mut text = format!("{} damage {}, {} Effect{}", hurt.damage, w.dtype, hurt.effects, if hurt.effects == 1 { "" } else { "s" });
-        if hurt.piercing > 0 {
-            text.push_str(&format!(", ignores {} DR", hurt.piercing));
-        }
-        if hurt.effects > 0 && !w.effects.is_empty() {
-            text.push_str(&format!(": {}", w.effects.join(", ")));
-        }
-        ui.strong(text);
+        ui.strong(arm.hurt_text(&hurt));
         if s.paid > 0 {
             ui.weak(format!("{} round{} used", s.paid, if s.paid == 1 { "" } else { "s" }));
         }
@@ -416,7 +281,7 @@ impl Tracker {
             self.dmg = DamageForm {
                 target: Some(t.id.clone()),
                 amount: hurt.damage,
-                dtype: first_type(&w.dtype),
+                dtype: arm.first_type(),
                 piercing: hurt.piercing,
                 last: Some(format!("{}, {}: hit location {roll}: {place}. Not applied yet", who.name, w.name)),
                 location: Some(place),

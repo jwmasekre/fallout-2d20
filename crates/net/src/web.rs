@@ -157,6 +157,13 @@ pub struct SyncList {
     /// The action points of each party (8.10.0).
     #[serde(default)]
     pub ap: Vec<(String, fallout_db::Ap)>,
+    /// The fights it has (8.11.0): (id, party, which version). `DELETED` for one
+    /// that was deleted on the web.
+    #[serde(default)]
+    pub fights: Vec<(String, String, String)>,
+    /// Which version of the codex's NPCs it has, for the GM's pages.
+    #[serde(default)]
+    pub codex: Option<String>,
     /// The `PartyPage` of each party, and which version.
     #[serde(default)]
     pub pages: Vec<(String, String)>,
@@ -164,6 +171,9 @@ pub struct SyncList {
     #[serde(default)]
     pub trades: Vec<WebTrade>,
 }
+
+/// The version of a fight that isn't there any more.
+pub const DELETED: &str = "deleted";
 
 /// A trade a player asked for on the web (8.7.0). Goods by `Stock::key`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,7 +218,7 @@ pub struct PartyFaction {
 }
 
 /// A store as the GM's app has it (`fallout_db::store_text`), or a companion
-/// (`fallout_db::companion_text`).
+/// (`fallout_db::companion_text`), or a fight (`fallout_db::fight_text`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SharedDoc {
     pub text: String,
