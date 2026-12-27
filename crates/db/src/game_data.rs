@@ -9,13 +9,13 @@ use crate::{Db, DbError, NIL_ID};
 
 /// What players may have. A table that is in neither list is a mistake that
 /// `every_table_is_sorted` finds: a new one doesn't go out by itself.
-pub const SENT: [&str; 62] = [
+pub const SENT: [&str; 63] = [
     "addiction_types", "ammo", "ammo_variants", "apparel", "apparel_covers", "apparel_mod_available", "apparel_mod_perks",
     "apparel_mods", "apparel_slot_available", "apparel_slots", "apparel_types", "armor_legendary", "background_ammo",
     "background_apparel", "background_consumables", "background_gear", "background_robot_modules", "background_weapons",
     "backgrounds", "body_locations", "character_types", "companion_perks", "consumable_types", "consumables",
     "creature_types", "dam_effects", "diseases", "gear", "house_rules", "loot_rows", "loot_tables", "origin_traits", "origins", "page_refs", "perks",
-    "qualities", "recipe_ingredients", "recipe_materials", "recipe_perks", "recipes", "robot_module_perks", "robot_modules",
+    "publication_perks", "qualities", "recipe_ingredients", "recipe_materials", "recipe_perks", "recipes", "robot_module_perks", "robot_modules",
     "robot_parts", "skills", "sourcebooks", "special", "traits", "vehicle_mods", "vehicles", "weapon_effects",
     "weapon_legendary", "weapon_mod_available", "weapon_mod_perks", "weapon_mods", "weapon_quals", "weapon_slot_available",
     "weapon_slots", "weapons",
@@ -32,7 +32,7 @@ pub const KEPT: [&str; 70] = [
     "character_carried_apparel_mods", "character_carried_weapon_mods", "character_consumables", "character_diseases",
     "character_effects", "character_gear", "character_materials", "character_perk_choices", "character_perks",
     "character_powerarmor_frames", "character_powerarmor_piece_mods", "character_powerarmor_pieces",
-    "character_publications_read", "character_recipes", "character_robot_modules", "character_skill_tags",
+    "character_reading", "character_recipes", "character_robot_modules", "character_skill_tags",
     "character_skilled_choices", "character_skills", "character_special", "character_special_boosts", "character_traits",
     "character_weapon_legendary", "character_weapon_mods", "character_weapons", "characters", "combat_combatants",
     "combat_encounters", "combat_ranges", "combat_zone_distances", "combat_zones", "encounter_decks", "encounter_rows",

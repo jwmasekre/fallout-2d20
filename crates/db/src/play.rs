@@ -8,12 +8,12 @@ use fallout_core::junk::{self, Known, Material};
 use fallout_core::derived::{full_health, health_with_rads, xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
     adjust, can_equip, defenses, derive, effective_facts, ids, ApparelKind, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, ConsumableInfo, Limb,
-    LevelChange, LevelCtx, OriginKind, OwnedApparel, Perk, Rng, Skill,
+    LevelChange, LevelCtx, OriginKind, OwnedApparel, Perk, ReadingState, Rng, Skill,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{self, INJURY_SLOT_NAMES};
-use crate::items::{self, Carried, MaterialLine, Misc, Slot};
+use crate::items::{self, Carried, Item, MaterialLine, Misc, Slot};
 use crate::catalog::PerkStep;
 use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, ModChange, ModKind, OriginRow, StackKind, TraitRow, NIL_ID};
 
@@ -89,6 +89,8 @@ pub enum Change {
     Level { from: u32, change: LevelChange },
     /// Marks a perk to find it again.
     Flag { id: i64, on: bool },
+    /// They've read what teaches this perk (8.4.0), just now; or not.
+    Read { id: i64, on: bool },
 }
 
 /// Things kept one by one.
@@ -287,6 +289,10 @@ impl Db {
                     return Err(gone());
                 }
                 self.set_flagged(id, *perk, *on).await?;
+            }
+            Change::Read { id: perk, on } => {
+                rules.perks.iter().find(|p| p.id == *perk && p.is_read()).ok_or_else(gone)?;
+                self.set_read(id, *perk, on.then_some(r.level)).await?;
             }
             other => self.pack(&r, rules, rng, other, &mut out).await?,
         }
@@ -519,7 +525,20 @@ impl Db {
             let most = (full_hp - now.rads).max(0);
             now.health = (now.health + 2).min(most.max(now.health));
         }
+        // a publication: its perk can be learned from now on
+        let taught = info.teaches.and_then(|t| rules.perks.iter().find(|p| p.id == t));
+        if taught.is_some_and(|p| !p.from_magazine()) {
+            // (a rare book does nothing by itself)
+            (now.lasting, now.notes) = (None, Vec::new());
+        }
         self.use_consumable(&r.id, info.id, now.health, now.rads, now.lasting.as_ref()).await?;
+        if let Some(p) = taught {
+            self.set_read(&r.id, p.id, Some(r.level)).await?;
+            let state = r.reading_state(p, r.level);
+            let what = if p.from_magazine() { "its perk".to_string() } else { format!("an hour's read; {}", p.name) };
+            let how = if state == ReadingState::Learned { "is learned already".into() } else { state.text(p) };
+            out.notes.push(format!("{}: {what} {how}", info.name));
+        }
         if !now.notes.is_empty() {
             out.notes.push(format!("{}: {}", info.name, now.notes.join(", ")));
         }
@@ -639,6 +658,61 @@ pub struct Sheet {
     pub max_weight: i32,
     pub traits: Vec<Told>,
     pub perks: Vec<Told>,
+    /// The publications they've read.
+    pub reading: Vec<Read>,
+}
+
+/// Something they've read, or could have.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Read {
+    /// The perk it teaches.
+    pub id: i64,
+    pub name: String,
+    /// What the perk does; begins with its name when that isn't the same.
+    pub text: String,
+    /// How it stands.
+    pub state: ReadingState,
+    pub says: String,
+}
+
+/// Everything there is to read, by name: the perk each teaches, and what that
+/// does. A perk nothing teaches goes by its own name.
+pub fn publications(perks: &[Perk], consumables: &HashMap<i64, ConsumableInfo>) -> Vec<Item> {
+    let mut titles: HashMap<i64, &ConsumableInfo> = HashMap::new();
+    for c in consumables.values() {
+        if let Some(perk) = c.teaches {
+            titles.entry(perk).and_modify(|t| if c.id < t.id { *t = c }).or_insert(c);
+        }
+    }
+    let mut out: Vec<Item> = perks
+        .iter()
+        .filter(|p| p.is_read())
+        .map(|p| {
+            let text = fallout_core::render_description(&p.description, 1);
+            Item {
+                id: p.id,
+                name: titles.get(&p.id).map_or_else(|| format!("{} (in no book: the GM's say)", p.name), |c| c.name.clone()),
+                text: if p.from_magazine() { text } else { format!("{}: {text}", p.name) },
+                mods: false,
+            }
+        })
+        .collect();
+    items::by_name(&mut out);
+    out
+}
+
+/// What they've read, by name.
+pub fn reading(perks: &[Perk], consumables: &HashMap<i64, ConsumableInfo>, r: &CharacterRecord) -> Vec<Read> {
+    if r.reading.is_empty() {
+        return Vec::new();
+    }
+    let read = |x: Item| {
+        let (_, level) = r.reading.iter().find(|(id, _)| *id == x.id)?;
+        let perk = perks.iter().find(|p| p.id == x.id)?;
+        let state = r.reading_state(perk, *level);
+        Some(Read { id: x.id, name: x.name, text: x.text, state, says: state.text(perk) })
+    };
+    publications(perks, consumables).into_iter().filter_map(read).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1014,6 +1088,7 @@ impl Rulebook {
                     text: fallout_core::render_description(&p.description, rank),
                 })
                 .collect(),
+            reading: reading(&self.perks, &self.consumables, r),
         })
     }
 }

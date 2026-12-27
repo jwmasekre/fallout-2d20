@@ -89,4 +89,13 @@ pub mod perk {
     pub const JUNK_SHIELD: i64 = 172;
     pub const FUNKY_DUDS: i64 = 188;
     pub const IN_SHINING_ARMOR: i64 = 200;
+    // learned from magazines (8.4.0)
+    pub const MAD_RUSSIANS_REVENGE: i64 = 209;
+    pub const STARLET_SNIPER: i64 = 210;
+    pub const GIANT_INSECTS_INVADE: i64 = 212;
+    pub const DEADLY_LASERS: i64 = 213;
+    pub const SCIENCE_GONE_MAD: i64 = 214;
+    pub const LIFE_LONG_BEST_FRIENDS: i64 = 250;
+    pub const NUKE_THE_MAN: i64 = 251;
+    pub const ADVICE_FROM_MARRIED_MEN: i64 = 255;
 }

@@ -771,6 +771,78 @@ async fn a_level_up_and_down() {
     assert_eq!(status, 404);
 }
 
+/// What's read is used up, and its perk can be had at the next level.
+#[tokio::test]
+#[ignore]
+async fn publications_are_read_and_learned() {
+    use fallout_core::{derived::xp_for_level, Attribute};
+    const BOXING_TIMES: (i64, i64) = (231, 226);
+    const DRESS_TO_SURVIVE: (i64, i64) = (310, 188);
+    const MASTER_INFILTRATOR: i64 = 190;
+    let s = Site::new("reading", None).await;
+    let gm = s.first_gm().await;
+    let [(a, his), _] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let mut r = s.db.load_character(&his).await.unwrap();
+    let mut special = fallout_core::Special::default();
+    Attribute::ALL.into_iter().for_each(|a| special[a] = 6);
+    (r.level, r.xp, r.origin_id, r.special, r.skill_ranks) = (1, xp_for_level(3), 1, Some(special), Some(Default::default()));
+    (r.trait_ids, r.perks, r.flagged, r.perk_choices, r.trained, r.tags, r.skilled) = Default::default();
+    r.party_id = fallout_db::NIL_ID.into();
+    r.consumables = vec![(BOXING_TIMES.0, 1), (DRESS_TO_SURVIVE.0, 2)];
+    r.effects = Some(Vec::new());
+    s.db.replace_character(&r).await.unwrap();
+    let (level, sheet) = (format!("/api/characters/{his}/level"), format!("/api/characters/{his}/sheet"));
+    let play = async |change: Value| s.ok(&owner, "POST", &sheet, json!({"changes": [change]})).await;
+    let up = |picks: &[i64]| json!({"up": true, "skill": "sneak", "picks": picks.iter().map(|id| json!({"id": id, "detail": "none"})).collect::<Vec<_>>()});
+    let why = async |id: i64| {
+        let now = s.ok(&owner, "POST", &level, up(&[])).await;
+        now["perks"].as_array().unwrap().iter().find(|p| p["id"] == json!(id)).map(|p| p["why"].clone())
+    };
+
+    // unread: the magazine isn't in the way, the book says what it needs
+    assert_eq!(why(BOXING_TIMES.1).await, None);
+    assert!(why(DRESS_TO_SURVIVE.1).await.unwrap().to_string().contains("book"));
+
+    // the magazine still works once by itself, the book doesn't
+    let now = play(json!({"do": "use", "id": BOXING_TIMES.0})).await;
+    assert!(now["played"][0]["notes"][0].as_str().unwrap().contains("next level up"), "{now}");
+    let now = play(json!({"do": "use", "id": DRESS_TO_SURVIVE.0})).await;
+    assert!(now["played"][0]["notes"][0].as_str().unwrap().contains("Funky Duds can be learned from level 7"), "{now}");
+    assert_eq!(now["sheet"]["effects"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Boxing Times"]);
+    assert_eq!(now["sheet"]["consumables"].as_array().unwrap().len(), 1);
+    let read = now["sheet"]["reading"].as_array().unwrap();
+    assert_eq!(read.iter().map(|x| (x["name"].as_str().unwrap(), x["state"].as_str().unwrap())).collect::<Vec<_>>(), [("Boxing Times", "open"), ("Dress to Survive", "open")]);
+
+    // (they owe two perks, but it's one level) the magazine's is offered
+    assert_eq!(why(BOXING_TIMES.1).await, Some(json!([])));
+    let shut = why(DRESS_TO_SURVIVE.1).await.unwrap().to_string();
+    assert!(shut.contains("level 7") && !shut.contains("book"), "{shut}");
+    let before = s.db.load_character(&his).await.unwrap();
+    let plain: Vec<i64> = s.ok(&owner, "POST", &level, up(&[])).await["perks"].as_array().unwrap().iter()
+        .filter(|p| p["why"] == json!([]) && p["ask"].is_null() && p["id"] != json!(BOXING_TIMES.1)).map(|p| p["id"].as_i64().unwrap()).take(2).collect();
+
+    let done = play(json!({"do": "level", "from": 1, "change": up(&[BOXING_TIMES.1, plain[0]])})).await;
+    assert_eq!((&done["played"][0]["refused"], &done["sheet"]["reading"][0]["state"]), (&Value::Null, &json!("learned")), "{done}");
+
+    // passed over, it's forgotten; read again, it isn't
+    s.db.replace_character(&before).await.unwrap();
+    let done = play(json!({"do": "level", "from": 1, "change": up(&plain)})).await;
+    assert_eq!((&done["played"][0]["refused"], &done["sheet"]["reading"][0]["state"], &done["sheet"]["reading"][1]["state"]), (&Value::Null, &json!("forgotten"), &json!("open")), "{done}");
+    assert_eq!(why(BOXING_TIMES.1).await, None);
+    let now = play(json!({"do": "read", "id": BOXING_TIMES.1, "on": true})).await;
+    assert_eq!(now["sheet"]["reading"][0]["state"], "open");
+
+    // by hand: what no book teaches, and what isn't one at all
+    let now = play(json!({"do": "read", "id": MASTER_INFILTRATOR, "on": true})).await;
+    assert_eq!(now["sheet"]["reading"].as_array().unwrap().len(), 3);
+    let now = play(json!({"do": "read", "id": MASTER_INFILTRATOR, "on": false})).await;
+    assert_eq!(now["sheet"]["reading"].as_array().unwrap().len(), 2);
+    assert!(play(json!({"do": "read", "id": plain[0], "on": true})).await["problem"].is_string());
+    let all = s.ok(&owner, "GET", "/api/items", Value::Null).await;
+    assert_eq!(all["publications"].as_array().unwrap().len(), 116);
+}
+
 /// Adding, removing, mods, legendary effects, power armor, own things.
 #[tokio::test]
 #[ignore]

@@ -131,7 +131,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.1.0 - the sheet for play as a page of its own (svelte): hp, luck, rads, ammo, caps, equipping, notes
     * 8.2.0 - inventory and mods on that page: adding and removing things, weapon and apparel mods, legendary effects, power armor pieces, specific junk
     * 8.3.0 - level up on that page, and de-level; flags on perks are kept through a level
-    * 8.4.0 - character creation
+    * 8.4.0 - publications: using a rare book or a magazine remembers that it was read, and its perk can be taken at a level up (a magazine's at the next one, or it's forgotten); a perk for each of the core rulebook's 95 issues; the list of what's been read on the desktop, terminal, phone and web
+    * 8.5.0 - character creation
     * later: shops, settlements, factions, vehicles and companions for players, then the gm's tools
 
 ## app flow

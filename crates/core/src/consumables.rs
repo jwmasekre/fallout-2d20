@@ -21,6 +21,8 @@ pub struct ConsumableInfo {
     pub duration: String,
     /// Addiction rating (used from 1.5.0).
     pub addiction: i64,
+    /// A publication: the perk it teaches.
+    pub teaches: Option<i64>,
 }
 
 /// What the duration code means, for showing.
@@ -257,6 +259,7 @@ mod tests {
             effects: effects.iter().map(|s| s.to_string()).collect(),
             duration: duration.into(),
             addiction: 0,
+            teaches: None,
         }
     }
 

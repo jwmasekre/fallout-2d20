@@ -49,9 +49,11 @@ pub struct MaterialKind {
 pub struct Catalog {
     pub shelves: Vec<Shelf>,
     pub materials: Vec<MaterialKind>,
+    /// By the perk each teaches.
+    pub publications: Vec<Item>,
 }
 
-fn by_name(items: &mut [Item]) {
+pub(crate) fn by_name(items: &mut [Item]) {
     items.sort_by_cached_key(|i| (i.name.to_lowercase(), i.id));
 }
 
@@ -133,7 +135,7 @@ impl Rulebook {
             Shelf { kind: "gear", groups: plain(&n.gear, &nothing, &alone) },
             Shelf { kind: "module", groups: plain(&n.robot_modules, &nothing, &alone) },
         ];
-        Catalog { shelves, materials: Material::all().map(|m| MaterialKind { name: m.name(), rarity: m.rarity() }).collect() }
+        Catalog { publications: crate::play::publications(&self.perks, &self.consumables), shelves, materials: Material::all().map(|m| MaterialKind { name: m.name(), rarity: m.rarity() }).collect() }
     }
 
     /// The mods and legendary effects that go on an item; `None` when there's

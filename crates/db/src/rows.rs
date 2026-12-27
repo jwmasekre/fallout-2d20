@@ -246,6 +246,7 @@ pub fn weapon_rows(
                 rate: modded.rate,
                 two_handed: has_quality("Two-Handed"),
                 blast: has_quality("Blast"),
+                accurate: has_quality("Accurate"),
             },
         );
         // melee and unarmed bonus dice are folded into the number

@@ -129,8 +129,8 @@ impl Db {
     /// The snapshot the rules engine works from.
     ///
     /// `is_ghoul` is true when the character has the ghoul trait (the Ghoul
-    /// origin and the ghoul checkbox both store it). `has_companion` and
-    /// `book_perks_unlocked` are not stored anywhere yet and stay empty.
+    /// origin and the ghoul checkbox both store it). `has_companion` isn't
+    /// stored anywhere yet, and what they've read is with the record.
     pub async fn load_character_facts(&self, character_id: &str) -> Result<CharacterFacts, DbError> {
         let row = sqlx::query("SELECT origin, level FROM characters WHERE id = ?1")
             .bind(character_id)
@@ -184,6 +184,7 @@ impl Db {
             junk: 0,
             junk_pounds: None,
             book_perks_unlocked: Default::default(),
+            magazine_perks_unlocked: Default::default(),
             conditions: Default::default(),
             rads: 0,
         })

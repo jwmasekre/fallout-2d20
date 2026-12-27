@@ -1324,6 +1324,57 @@ async fn characters_replace_in_place_and_sync_round_trip() {
     assert!(db.remote_links().await.unwrap().is_empty());
 }
 
+/// Every publication teaches a perk, and what's read goes along everywhere a
+/// character goes.
+#[tokio::test]
+#[ignore]
+async fn publications_teach_and_are_remembered() {
+    let path = temp_copy("publications");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let (perks, consumables) = (db.load_perks().await.unwrap(), db.load_consumables().await.unwrap());
+    let kinds: Vec<(i64, i64)> = sqlx::query_as("SELECT id, sourcebook_id FROM consumables WHERE type = 5").fetch_all(db.pool()).await.unwrap();
+    for (id, book) in kinds.iter().filter(|(_, book)| [1, 4].contains(book)) {
+        let c = &consumables[id];
+        let perk = perks.iter().find(|p| Some(p.id) == c.teaches).unwrap_or_else(|| panic!("{} teaches nothing", c.name));
+        assert!(!perk.description.is_empty() && if *book == 1 { perk.from_magazine() && perk.name == c.name } else { perk.needs_book() && c.effects == [perk.name.clone()] }, "{}", c.name);
+    }
+    assert_eq!(perks.iter().filter(|p| p.from_magazine()).count(), 95);
+    // each has its page, and the NPC editor isn't flooded
+    let paged: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM page_refs r JOIN perks p ON p.id = r.item_id WHERE r.kind = 'perks' AND p.reqs LIKE '%Magazine%'").fetch_one(db.pool()).await.unwrap();
+    assert_eq!((paged, db.perk_library().await.unwrap().len()), (95, perks.len() - 95));
+    // the numbers the app works out are the right perks
+    use fallout_core::ids::perk;
+    for (id, name) in [
+        (perk::MAD_RUSSIANS_REVENGE, "Mad Russian"),
+        (perk::STARLET_SNIPER, "Starlet Sniper"),
+        (perk::GIANT_INSECTS_INVADE, "Giant Insects"),
+        (perk::DEADLY_LASERS, "Deadly Lasers"),
+        (perk::SCIENCE_GONE_MAD, "Science Gone Mad"),
+        (perk::LIFE_LONG_BEST_FRIENDS, "Life Long Best"),
+        (perk::NUKE_THE_MAN, "Nuke-the-Man"),
+        (perk::ADVICE_FROM_MARRIED_MEN, "Married Men"),
+    ] {
+        assert!(perks.iter().any(|p| p.id == id && p.name.contains(name)), "{name}");
+    }
+
+    let mut r = fallout_core::CharacterRecord::new(fallout_db::new_id(), fallout_db::NIL_ID.into(), fallout_db::NIL_ID.into(), 1);
+    (r.name, r.reading) = ("Reader".into(), vec![(188, 1), (226, 1)]);
+    db.insert_character(&r).await.unwrap();
+    let copy = db.duplicate_character(&r.id).await.unwrap();
+    assert_eq!(db.load_character(&copy).await.unwrap().reading, r.reading);
+    let text = fallout_db::sync_text(&db.load_character(&r.id).await.unwrap());
+    db.set_read(&r.id, 226, Some(4)).await.unwrap();
+    db.set_read(&r.id, 188, None).await.unwrap();
+    assert_eq!(db.load_character(&r.id).await.unwrap().reading, [(226, 4)]);
+    assert!(text.contains("reading"));
+    // an unknown one, of a newer version, is left out
+    r.reading.push((99_999, 1));
+    db.replace_character(&r).await.unwrap();
+    assert_eq!(db.load_character(&r.id).await.unwrap().reading, [(188, 1), (226, 1)]);
+    db.pool().close().await;
+    let _ = std::fs::remove_file(&path);
+}
+
 #[tokio::test]
 #[ignore]
 async fn house_rules_and_extra_rules() {

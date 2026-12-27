@@ -329,6 +329,7 @@ impl Source {
         let old = &self.record;
         new.notes = old.notes.clone();
         new.recipes = old.recipes.clone();
+        new.reading = old.reading.clone();
         if new.level == old.level {
             new.xp = old.xp;
         }
@@ -1450,8 +1451,8 @@ impl Creation {
             current_health: None,
             junk: 0,
             junk_pounds: None,
-            // (whatever they have, they read the book for)
-            book_perks_unlocked: self.source.iter().flat_map(|s| s.record.perks.iter().map(|p| p.0)).collect(),
+            book_perks_unlocked: self.source.as_ref().map(|s| s.record.book_perks()).unwrap_or_default(),
+            magazine_perks_unlocked: self.source.as_ref().map(|s| s.record.magazine_perks()).unwrap_or_default(),
             conditions: Default::default(),
             rads: 0,
         })
@@ -2172,7 +2173,15 @@ impl Creation {
                 .collect::<Vec<_>>(),
         )
         .fatigue;
-        ConditionsView { record, conditions: &self.conditions, names: &self.catalog.names, effects: &self.effects, disease_fatigue }
+        ConditionsView {
+            record,
+            conditions: &self.conditions,
+            perks: &self.catalog.perks,
+            consumables: &self.consumable_info,
+            names: &self.catalog.names,
+            effects: &self.effects,
+            disease_fatigue,
+        }
     }
 
     /// The character on the sheet as the rules see it right now.
@@ -2194,7 +2203,8 @@ impl Creation {
             current_health: Some(record.current_health.clamp(0, i32::MAX as i64) as i32),
             junk: record.junk.iter().map(|j| (*j).max(0) as u32).sum(),
             junk_pounds: record.junk_pounds(),
-            book_perks_unlocked: HashSet::new(),
+            book_perks_unlocked: record.book_perks(),
+            magazine_perks_unlocked: record.magazine_perks(),
             // well rested, and diseases like Needle Spine and Sludge Lung
             rads: record.rad_points.clamp(0, i32::MAX as i64) as i32,
             conditions: fallout_core::condition_mods(
@@ -2524,6 +2534,10 @@ impl Creation {
                 self.conditions_window = Some(ConditionsWindow::Diseases { rolled: None, pick: None });
                 Ok(())
             }
+            SheetAction::OpenReading => {
+                self.conditions_window = Some(ConditionsWindow::Reading { find: String::new() });
+                Ok(())
+            }
             SheetAction::EditWeaponMods(i) => {
                 self.mods_window = Some(ModsState::new(ModKind::Weapon, i));
                 Ok(())
@@ -2743,6 +2757,8 @@ impl Creation {
             let view = ConditionsView {
                 record,
                 conditions: &self.conditions,
+                perks: &self.catalog.perks,
+                consumables: &self.consumable_info,
                 names: &self.catalog.names,
                 effects: &self.effects,
                 disease_fatigue,
@@ -2762,6 +2778,11 @@ impl Creation {
     /// Writes a fatigue / addiction / disease change and reads the
     /// character back.
     fn apply_condition_action(&mut self, runtime: &Runtime, db: &Db, action: ConditionAction) {
+        if let ConditionAction::Read(id, on) = action {
+            self.sheet_note = None;
+            self.play(runtime, db, Change::Read { id, on });
+            return;
+        }
         let Some(id) = self.sheet.as_ref().map(|r| r.id.clone()) else {
             return;
         };
@@ -2772,6 +2793,8 @@ impl Creation {
                 ConditionAction::RemoveAddictions(list) => db.remove_addictions(&id, &list).await,
                 ConditionAction::AddDisease(d) => db.add_disease(&id, d).await,
                 ConditionAction::RemoveDisease(i) => db.remove_disease(&id, i).await,
+                // (above)
+                ConditionAction::Read(..) => Ok(()),
             }
         });
         match result.and_then(|()| runtime.block_on(db.load_character(&id))) {
@@ -3385,6 +3408,7 @@ mod tests {
             old.junk = [5, 4, 3];
             old.materials.clear();
             old.rad_points = 2;
+            old.reading = vec![(188, 1), (226, old.level)];
             rt.block_on(db.replace_character(&old)).unwrap();
             let old = load(&who.id);
             let before = count();

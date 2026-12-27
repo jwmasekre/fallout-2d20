@@ -3,12 +3,15 @@
 //!
 //! Not covered yet (the tables exist, nothing fills them): apparel and
 //! weapon mods, legendary effects, recipes, addictions, diseases, power
-//! armor, publications read.
+//! armor.
+
+use std::collections::HashSet;
 
 use crate::attribute::{Attribute, Special};
 use crate::consumables::NewEffect;
 use crate::inventory::WeaponItem;
 use crate::mod_slots::CarriedMod;
+use crate::perks::Perk;
 use crate::skill_plan::SkilledChoice;
 use crate::skills::{Skill, SkillSet, TagSource};
 
@@ -38,6 +41,30 @@ pub struct OwnedModule {
 /// head, left arm, right arm, torso, left leg, right leg, optics, body,
 /// arm 1, arm 2, arm 3, thruster, left track, right track, wheel.
 pub const INJURY_SLOTS: usize = 15;
+
+/// What came of reading a publication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "snake_case"))]
+pub enum ReadingState {
+    /// They have its perk.
+    Learned,
+    /// Its perk can be taken when they level up.
+    Open,
+    /// A magazine they levelled up after without learning: they need another
+    /// copy.
+    Forgotten,
+}
+
+impl ReadingState {
+    pub fn text(self, perk: &Perk) -> String {
+        match self {
+            ReadingState::Learned => "learned".into(),
+            ReadingState::Forgotten => "forgotten: they need to read it again".into(),
+            ReadingState::Open if perk.from_magazine() => "can be learned at the next level up, or it's forgotten".into(),
+            ReadingState::Open => format!("can be learned from level {}", perk.level_req),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharacterRecord {
@@ -84,6 +111,9 @@ pub struct CharacterRecord {
     pub diseases: Vec<i64>,
     /// Rare recipes found or taught (`recipes.id`).
     pub recipes: Vec<i64>,
+    /// Publications read, by the perk each teaches, and the level they were
+    /// at then (8.4.0).
+    pub reading: Vec<(i64, u32)>,
 
     pub caps: i64,
     pub misc: Vec<String>,
@@ -146,6 +176,7 @@ impl CharacterRecord {
             addictions: Vec::new(),
             diseases: Vec::new(),
             recipes: Vec::new(),
+            reading: Vec::new(),
             caps: 0,
             misc: Vec::new(),
             junk: [0; 3],
@@ -216,6 +247,30 @@ impl CharacterRecord {
         self.specific_junk.then(|| crate::junk::pounds(&self.materials) as i32 + generic as i32 * crate::JUNK_WEIGHT)
     }
 
+    /// The perks books have opened to them. Whatever they have, they read the
+    /// book for.
+    pub fn book_perks(&self) -> HashSet<i64> {
+        self.perks.iter().chain(&self.reading).map(|(id, _)| *id).collect()
+    }
+
+    /// The same for magazines: what they read at a level before this one is
+    /// forgotten.
+    pub fn magazine_perks(&self) -> HashSet<i64> {
+        let fresh = self.reading.iter().filter(|(_, level)| *level == self.level);
+        self.perks.iter().chain(fresh).map(|(id, _)| *id).collect()
+    }
+
+    /// Where they stand with something they read.
+    pub fn reading_state(&self, perk: &Perk, read_at: u32) -> ReadingState {
+        if self.perks.iter().any(|(id, _)| *id == perk.id) {
+            ReadingState::Learned
+        } else if perk.from_magazine() && read_at != self.level {
+            ReadingState::Forgotten
+        } else {
+            ReadingState::Open
+        }
+    }
+
     /// The facts the rules need, as the sheet sees them (current health and
     /// junk included). `None` while the character has no SPECIAL saved.
     /// `perk_name` looks up a perk's name, for "no X perk" limits.
@@ -233,7 +288,8 @@ impl CharacterRecord {
             current_health: Some(self.current_health.clamp(0, i32::MAX as i64) as i32),
             junk: self.junk.iter().map(|j| (*j).max(0) as u32).sum(),
             junk_pounds: self.junk_pounds(),
-            book_perks_unlocked: std::collections::HashSet::new(),
+            book_perks_unlocked: self.book_perks(),
+            magazine_perks_unlocked: self.magazine_perks(),
             conditions: crate::needs::condition_mods(&self.needs, &self.condition_texts.iter().map(String::as_str).collect::<Vec<_>>()),
             rads: self.rad_points.clamp(0, i32::MAX as i64) as i32,
         })

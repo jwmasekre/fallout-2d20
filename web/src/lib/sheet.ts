@@ -107,7 +107,10 @@ export type Sheet = {
 	max_weight: number;
 	traits: Told[];
 	perks: Told[];
+	reading: Read[];
 };
+/** By the perk it teaches. */
+export type Read = { id: number; name: string; text: string; state: 'learned' | 'open' | 'forgotten'; says: string };
 
 /** Changes by an amount: taps on the same thing add up. */
 export type Amount =
@@ -139,7 +142,7 @@ export type Change =
 	| { do: 'guess'; slot: number }
 	| { do: 'break_down'; at: number; text: string; way: number }
 	| { do: 'level'; from: number; change: LevelChange }
-	| { do: 'flag'; id: number; on: boolean };
+	| { do: 'flag' | 'read'; id: number; on: boolean };
 
 export type Addictive = {
 	id: number;
@@ -162,7 +165,7 @@ export const thing = (c: Amount) => JSON.stringify({ ...c, by: 0 });
 export type Item = { id: number; name: string; text: string; mods?: boolean };
 export type Group = { name: string; items: Item[] };
 export type Shelf = { kind: string; groups: Group[] };
-export type Catalog = { shelves: Shelf[]; materials: { name: string; rarity: number }[] };
+export type Catalog = { shelves: Shelf[]; materials: { name: string; rarity: number }[]; publications: Item[] };
 export type Fits = { name: string; slots: { id: number; name: string; needs: string[]; mods: Item[] }[]; legendary: Item[] };
 
 // ---- a level up or down (crates/db/src/level.rs)

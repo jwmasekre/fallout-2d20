@@ -1023,3 +1023,12 @@ $ git commit -m "8.3.0: level up on the web"
 $ cd ../fallout_2d20
 $ git merge --ff-only level-up
 $ git push origin main
+
+## 2026-12-26: 8.4.0, publications read and their perks
+
+$ git switch -c publications
+$ git add -A
+$ git commit -m "8.4.0: publications read and their perks"
+$ cd ../fallout_2d20
+$ git merge --ff-only publications
+$ git push origin main

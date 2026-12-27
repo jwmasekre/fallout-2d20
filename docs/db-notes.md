@@ -111,8 +111,8 @@ database and are ignored by default:
 `delete_character` (cascades). The shape is `fallout_core::CharacterRecord`.
 The ignored integration test in `tests/real_db.rs` covers load, list,
 duplicate and delete against a real database.
-Still not loaded or stored: apparel and weapon mods, legendary effects,
-recipes, addictions, diseases, power armor and publications read.
+(Mods, legendary effects, recipes, addictions, diseases, power armor and what's
+been read came later.)
 
 `transfer.rs`: `export_character` / `import_character` (JSON, see gui-notes).
 
@@ -358,3 +358,11 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `Db::save_campaign_changes(before, now)` writes only what differs, in one transaction, so the builder and the main program can be open together, and undo is saving an older version.
 - `Db::add_npcs` and `Db::stage_fight` put NPCs in an encounter: the encounter page and the builder both use them.
 - Tests on a real database: `campaigns_come_back_as_they_were`, `a_campaign_outlives_its_party`, `fights_are_staged_for_a_party`.
+
+## Publications (8.4.0): migration 0080
+
+- 95 perks (ids 205-299, the magazine's id less 5) with the requirement `["Magazine"]`, worded as what they do once learned, and their pages. A magazine's own `eff` is still what it does once.
+- `publication_perks`: which perk a publication teaches. A rare book was matched by its effect, which is the perk's name.
+- `character_reading` (character, perk, level read at) replaces `character_publications_read`, which nothing ever used. A rare book stays read. A magazine counts only while they're at that level, so nothing has to be cleared when they go up, and going back down brings it back.
+- In character files it's `reading`, left out when it's empty.
+- Tests on a real database: `publications_teach_and_are_remembered`, and `publications_are_read_and_learned` on the server.

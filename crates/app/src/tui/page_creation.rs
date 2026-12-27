@@ -59,6 +59,7 @@ enum SheetAct {
     Fatigue,
     Diseases,
     Addictions,
+    Reading,
     Allies,
 }
 
@@ -128,6 +129,7 @@ enum PickFor {
     CondConfirm(ConditionAction),
     AddAddiction(Vec<i64>),
     AddDisease(Vec<i64>),
+    AddReading(Vec<i64>),
     Roster(roster::Pick),
 }
 
@@ -1280,6 +1282,8 @@ impl CreationTui {
             }
         }
 
+        out.push(button(&format!("publications read: {}", r.reading.len()), s(SheetAct::Reading)).detail("books and magazines, and the perks they teach"));
+
         // ---- notes and the rest
         out.push(Item::blank());
         out.push(Item::head("notes"));
@@ -1852,6 +1856,7 @@ impl CreationTui {
             SheetAct::Fatigue if activate => self.apply(SheetAction::OpenFatigue, runtime, db),
             SheetAct::Diseases if activate => self.apply(SheetAction::OpenDiseases, runtime, db),
             SheetAct::Addictions if activate => self.apply(SheetAction::OpenAddictions, runtime, db),
+            SheetAct::Reading if activate => self.apply(SheetAction::OpenReading, runtime, db),
             SheetAct::Allies if activate => self.apply(SheetAction::Allies, runtime, db),
             SheetAct::Module(i) if activate => self.apply(SheetAction::ToggleModule(i), runtime, db),
             SheetAct::Consumable(id) if activate => {
@@ -2062,13 +2067,13 @@ impl CreationTui {
             return;
         };
         // (what to do, the choices a picker offers)
-        let (out, addictive, diseases) = match self.c.sheet.as_ref() {
+        let (out, addictive, diseases, reading) = match self.c.sheet.as_ref() {
             Some(record) => {
                 let view = self.c.conditions_view(record);
                 let out = cond::act(&view, &mut w, a, key);
-                (out, cond::addictive(&view), cond::disease_options(&view))
+                (out, cond::addictive(&view), cond::disease_options(&view), cond::reading_options(&view))
             }
-            None => (cond::Out::None, Vec::new(), Vec::new()),
+            None => (cond::Out::None, Vec::new(), Vec::new(), Vec::new()),
         };
         self.c.conditions_window = Some(w);
         match out {
@@ -2081,6 +2086,11 @@ impl CreationTui {
                 let ids: Vec<i64> = diseases.iter().map(|(id, _, _)| *id).collect();
                 let labels = diseases.into_iter().map(|(_, n, ok)| (n, ok)).collect();
                 self.modal = Some(Modal::Pick(Picker::new("catch which disease", labels), PickFor::AddDisease(ids)));
+            }
+            cond::Out::PickReading => {
+                let ids: Vec<i64> = reading.iter().map(|(id, _, _)| *id).collect();
+                let labels = reading.into_iter().map(|(_, n, ok)| (n, ok)).collect();
+                self.modal = Some(Modal::Pick(Picker::new("they read", labels), PickFor::AddReading(ids)));
             }
             cond::Out::Do(action) => self.c.apply_condition_action(runtime, db, action),
             cond::Out::Confirm(q, action) => self.confirm(q, PickFor::CondConfirm(action)),
@@ -2354,6 +2364,11 @@ impl CreationTui {
                     self.c.apply_condition_action(runtime, db, ConditionAction::AddDisease(*id));
                 }
             }
+            PickFor::AddReading(list) => {
+                if let Some(id) = list.get(i) {
+                    self.c.apply_condition_action(runtime, db, ConditionAction::Read(*id, true));
+                }
+            }
             PickFor::Roster(pick) => {
                 if let Some(r) = self.c.allies_window.as_mut() {
                     if let Some((p, next)) = roster::picked(r, pick, i, runtime, db) {
@@ -2610,7 +2625,7 @@ fn filter_summary(f: &fallout_core::PerkFilter) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::amount;
+    use super::*;
 
     #[test]
     fn amounts_add_take_away_or_set() {
@@ -2619,5 +2634,31 @@ mod tests {
         assert_eq!(amount("=4", 10), Some(4));
         assert_eq!(amount("6", 10), Some(16));
         assert_eq!(amount("abc", 10), None);
+    }
+
+    #[test]
+    #[ignore]
+    fn publications_are_added_and_removed() {
+        let path = std::env::temp_dir().join(format!("fallout_tui_reading_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        let rt = Runtime::new().unwrap();
+        rt.block_on(fallout_db::migrate(&path)).unwrap();
+        let db = rt.block_on(Db::open(&path)).unwrap();
+        let who = rt.block_on(db.list_characters()).unwrap().into_iter().find(|c| c.accepted).unwrap();
+        let r = rt.block_on(db.load_character(&who.id)).unwrap();
+        let mut t = CreationTui::new(Creation::from_record(&rt, &db, r).unwrap());
+        let read = || rt.block_on(db.load_character(&who.id)).unwrap().reading.len();
+        t.apply(SheetAction::OpenReading, &rt, &db);
+        assert!(t.title().starts_with("character sheet") && matches!(t.current_view(), View::Conditions));
+        t.cond_act(cond::Act::PickReading, Key::Activate, &rt, &db);
+        let press = |t: &mut CreationTui, code| drop(t.key(&KeyEvent::from(code), &rt, &db));
+        press(&mut t, KeyCode::Enter);
+        assert_eq!(read(), 1);
+        let id = t.c.sheet.as_ref().unwrap().reading[0].0;
+        t.cond_act(cond::Act::Read(id), Key::Activate, &rt, &db);
+        assert!(t.modal.is_some(), "it asks first");
+        press(&mut t, KeyCode::Enter);
+        assert_eq!(read(), 0);
+        let _ = std::fs::remove_file(path);
     }
 }

@@ -170,6 +170,10 @@ With the xp for it, "level up" is beside the character's level (8.3.0): a skill,
 the perks, and what it comes to, before anything is saved. Perks can be searched,
 and flagged for later. "De-level" is on "about", when the xp is below the level's.
 
+Using a book or magazine remembers that it was read (8.4.0), and its perk can be
+taken at a level up. The list is on "about", under the perks: add what they read
+before this version there.
+
 "Full sheet" is the app itself, for everything else: crafting, the
 effects of your own kinds of ammunition. A character that isn't finished goes on there too.
 

@@ -48,7 +48,7 @@
 	}
 	// again when the character has changed on the way: another device, or the GM
 	$effect(() => {
-		void [s.level, s.xp_left > 0, s.perks.length];
+		void [s.level, s.xp_left > 0, s.perks.length, s.reading.length];
 		untrack(ask);
 	});
 

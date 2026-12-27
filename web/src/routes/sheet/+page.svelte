@@ -7,6 +7,7 @@
 	import Dialog from '#lib/Dialog.svelte';
 	import ItemWindow, { type Opened } from '#lib/Item.svelte';
 	import Level from '#lib/Level.svelte';
+	import Reading from '#lib/Reading.svelte';
 	import { Play } from '#lib/play.svelte.ts';
 	import { catalog, type Addictive, type Amount, type Carried, type Change, type Piece, type Played, type Rolled, type Stack, type Told, type Worn } from '#lib/sheet.ts';
 
@@ -22,6 +23,7 @@
 	let rerolled = $state(false);
 
 	let adding = $state(false);
+	let reading = $state(false);
 	let levelling = $state<'up' | 'down' | null>(null);
 	let opened = $state<Opened | null>(null);
 	let consumable = $state<number | null>(null);
@@ -454,8 +456,10 @@
 		{@render told(s.traits)}
 		<h2>perks</h2>
 		{@render told(s.perks)}
+		<p><button onclick={() => (reading = true)}>publications read: {s.reading.length}</button></p>
 	{/if}
 	{#if levelling}<Level {play} up={levelling === 'up'} close={() => (levelling = null)} />{/if}
+	{#if reading}<Reading {play} close={() => (reading = false)} />{/if}
 	{#if adding}<Add {play} close={() => (adding = false)} />{/if}
 	{#if opened}<ItemWindow {play} {opened} close={() => (opened = null)} />{/if}
 	{#if eaten}

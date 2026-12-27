@@ -193,9 +193,10 @@ pub struct CharacterFacts {
     pub junk: u32,
     /// What it weighs, with specific junk; `None`: 2 lbs. each.
     pub junk_pounds: Option<i32>,
-    /// Perk ids whose required book has been read. TODO: the db has no link
-    /// from `character_publications_read` to a perk yet.
+    /// Perk ids whose book has been read, or that they have already.
     pub book_perks_unlocked: HashSet<i64>,
+    /// The same for magazines, which are forgotten after the next level up.
+    pub magazine_perks_unlocked: HashSet<i64>,
     /// What needs and diseases change (maximum HP, carry weight, Fatigue).
     pub conditions: crate::needs::ConditionMods,
     /// Radiation damage: each point takes 1 off their maximum HP.

@@ -748,3 +748,20 @@ what you see.
   going up.
 * A character in no party can take perks from every sourcebook when none are set
   for "no party" (on the web's server).
+
+## Publications (8.4.0)
+
+* `Change::Use` of a publication (`ConsumableInfo::teaches`) also calls
+  `Db::set_read` with the level they're at. A magazine still works once as an
+  active effect; a rare book does nothing but open its perk.
+* `Change::Read { id, on }` adds or removes one by hand, by the perk it teaches:
+  the "publications read" window (`ConditionsWindow::Reading`), its page in the
+  terminal and `Reading.svelte`. Master Infiltrator is in no book, so the GM says
+  when it's marked.
+* The names, texts and how each stands come from `play::publications` and
+  `play::reading`; `ReadingState` is in `core/src/record.rs`.
+* `PerkFilter::unread_magazines` is off to start with, or 95 perks nobody can take
+  would fill every list. Flagged ones are always shown. The web leaves them out.
+* Learned perks that always count are in the numbers: `derived.rs` (damage
+  resistance, maximum health) and `perk_effects.rs` (combat dice). Those for the
+  whole party only change the one who learned them: the others add theirs by hand.

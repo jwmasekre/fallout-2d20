@@ -185,6 +185,8 @@ pub struct WeaponInfo {
     pub rate: i64,
     pub two_handed: bool,
     pub blast: bool,
+    /// Has the Accurate quality.
+    pub accurate: bool,
 }
 
 const BIG_GUNS: i64 = 3;
@@ -287,6 +289,16 @@ pub fn weapon_bonus(f: &CharacterFacts, w: &WeaponInfo) -> WeaponBonus {
     if rank(perk::ARCHER) > 0 && w.is_bow() {
         b.extra_cd += rank(perk::ARCHER);
     }
+    // learned from magazines
+    if rank(perk::STARLET_SNIPER) > 0 && w.accurate {
+        b.extra_cd += 1;
+    }
+    if rank(perk::DEADLY_LASERS) > 0 && w.skill_id == ENERGY_WEAPONS {
+        b.extra_cd += 1;
+    }
+    if rank(perk::NUKE_THE_MAN) > 0 {
+        b.extra_cd += 1;
+    }
     if nerd_rage_active(f) {
         b.extra_cd += rank(perk::NERD_RAGE);
     }
@@ -378,7 +390,23 @@ mod tests {
     }
 
     fn gun(name: &str, skill_id: i64, rate: i64, two_handed: bool) -> WeaponInfo {
-        WeaponInfo { name: name.to_string(), skill_id, rate, two_handed, blast: false }
+        WeaponInfo { name: name.to_string(), skill_id, rate, two_handed, blast: false, accurate: false }
+    }
+
+    #[test]
+    fn learned_magazines_count() {
+        let (none, all) = (facts(&[]), facts(&[
+            (perk::MAD_RUSSIANS_REVENGE, 1), (perk::GIANT_INSECTS_INVADE, 1), (perk::SCIENCE_GONE_MAD, 1), (perk::ADVICE_FROM_MARRIED_MEN, 1),
+            (perk::LIFE_LONG_BEST_FRIENDS, 1), (perk::NUKE_THE_MAN, 1), (perk::DEADLY_LASERS, 1), (perk::STARLET_SNIPER, 1),
+        ]));
+        let (a, b) = (crate::derived::derive(&none), crate::derived::derive(&all));
+        let (x, y) = (a.damage_resistance, b.damage_resistance);
+        assert_eq!((y.poison - x.poison, y.radiation - x.radiation, y.energy - x.energy, y.physical - x.physical), (2, 2, 2, 1));
+        assert_eq!(b.max_health - a.max_health, 1);
+        let rifle = gun("Hunting Rifle", SMALL_GUNS, 0, true);
+        assert_eq!(weapon_bonus(&all, &rifle).extra_cd, 1);
+        assert_eq!(weapon_bonus(&all, &WeaponInfo { accurate: true, ..rifle }).extra_cd, 2);
+        assert_eq!(weapon_bonus(&all, &gun("Laser Gun", ENERGY_WEAPONS, 2, true)).extra_cd, 2);
     }
 
     #[test]

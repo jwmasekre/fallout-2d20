@@ -230,8 +230,9 @@ impl LevelChange {
     fn facts(&self, ctx: &LevelCtx, now: &CharacterRecord) -> Option<CharacterFacts> {
         let mut facts = now.facts(|id| ctx.perks.iter().find(|p| p.id == id).map(|p| p.name.clone()))?;
         facts.level = self.new_level(ctx.record);
-        // (whatever they have, they read the book for)
-        facts.book_perks_unlocked = ctx.record.perks.iter().map(|(id, _)| *id).collect();
+        // what they've read counts as it did before the change
+        facts.book_perks_unlocked = ctx.record.book_perks();
+        facts.magazine_perks_unlocked = ctx.record.magazine_perks();
         Some(facts)
     }
 
@@ -290,6 +291,7 @@ mod tests {
     use super::*;
     use crate::attribute::Special;
     use crate::perks::Requirement;
+    use crate::record::ReadingState;
     use crate::skills::SkillSet;
 
     fn perk(id: i64, ranks: u32, level_req: u32, requirements: Vec<Requirement>) -> Perk {
@@ -399,6 +401,32 @@ mod tests {
         assert_eq!(up(Skill::Sneak, &[]).perk_count(&r), 3);
         assert!(up(Skill::Sneak, &[train, strong, (900, Detail::None)]).check(&ctx).is_ok());
         assert!(up(Skill::Sneak, &[strong, train, (900, Detail::None)]).check(&ctx).is_err());
+    }
+
+    #[test]
+    fn what_they_read_can_be_learned() {
+        let (mut perks, books) = (perks(), HashSet::from([1]));
+        perks.push(perk(903, 1, 1, vec![Requirement::Magazine]));
+        let options = |r: &CharacterRecord| up(Skill::Sneak, &[]).working(&LevelCtx { record: r, perks: &perks, books: &books }).unwrap().options;
+        let mut r = someone(3);
+        r.perks = vec![(900, 2)];
+        assert!(!options(&r).contains(&901) && !options(&r).contains(&903));
+        // the book at another level, the magazine at this one
+        r.reading = vec![(901, 1), (903, 3)];
+        assert!(options(&r).contains(&901) && options(&r).contains(&903));
+        assert_eq!(r.reading_state(&perks[7], 3), ReadingState::Open);
+
+        // two at once: they owe one from before
+        let ctx = LevelCtx { record: &r, perks: &perks, books: &books };
+        let done = up(Skill::Sneak, &[(903, Detail::None), (901, Detail::None)]).check(&ctx).unwrap();
+        assert!(done.perks.contains(&(903, 1)) && done.perks.contains(&(901, 1)));
+        assert_eq!(done.reading_state(&perks[7], 3), ReadingState::Learned);
+
+        // not learned: it's forgotten, the book isn't
+        r.level = 4;
+        assert!(options(&r).contains(&901) && !options(&r).contains(&903));
+        assert_eq!(r.reading_state(&perks[7], 3), ReadingState::Forgotten);
+        assert_eq!(r.reading_state(&perks[1], 1), ReadingState::Open);
     }
 
     #[test]

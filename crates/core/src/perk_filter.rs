@@ -17,6 +17,8 @@ pub struct PerkFilter {
     pub attributes: [bool; 7],
     /// The `X` box: perks without any attribute requirement.
     pub no_requirement: bool,
+    /// Include perks from magazines they haven't read. There are many.
+    pub unread_magazines: bool,
 }
 
 impl Default for PerkFilter {
@@ -28,6 +30,7 @@ impl Default for PerkFilter {
             only_flagged: false,
             attributes: [true; 7],
             no_requirement: true,
+            unread_magazines: false,
         }
     }
 }
@@ -70,6 +73,9 @@ impl PerkFilter {
         if self.only_flagged && !flagged {
             return false;
         }
+        if !self.unread_magazines && perk.from_magazine() && !eligible && taken_ranks == 0 && !flagged {
+            return false;
+        }
         let required = perk.required_attributes();
         if required.is_empty() {
             self.no_requirement
@@ -95,6 +101,16 @@ mod tests {
             sourcebook_id: 1,
             ..PerkRow::default()
         })
+    }
+
+    #[test]
+    fn unread_magazines_are_out_of_the_way() {
+        let (mut f, p) = (PerkFilter::default(), perk("[\"Magazine\"]"));
+        assert!(!f.matches(&p, 0, false, false));
+        assert!(f.matches(&p, 0, true, false) && f.matches(&p, 1, false, false) && f.matches(&p, 0, false, true));
+        assert!(f.matches(&perk("[Book]"), 0, false, false));
+        f.unread_magazines = true;
+        assert!(f.matches(&p, 0, false, false));
     }
 
     #[test]

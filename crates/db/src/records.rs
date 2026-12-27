@@ -16,12 +16,12 @@ pub const INJURY_COLUMNS: [&str; INJURY_SLOTS] = [
     "a1_inj", "a2_inj", "a3_inj", "thrust_inj", "lt_inj", "rt_inj", "wheel_inj",
 ];
 /// Tables holding what a `CharacterRecord` carries, by `character_id`.
-const CHILD_TABLES: [&str; 21] = [
+const CHILD_TABLES: [&str; 22] = [
     "character_traits", "character_special", "character_special_boosts", "character_skills", "character_skill_tags",
     "character_skilled_choices", "character_perks", "flagged_perks", "character_perk_choices", "character_weapons",
     "character_apparel", "character_robot_modules", "character_consumables", "character_gear", "character_ammo",
     "character_carried_weapon_mods", "character_carried_apparel_mods", "character_addictions", "character_diseases",
-    "character_recipes", "character_materials",
+    "character_recipes", "character_reading", "character_materials",
 ];
 const NEED_COLUMNS: [&str; 8] =
     ["hunger", "thirst", "sleep", "exposure", "hunger_fatigue", "thirst_fatigue", "sleep_fatigue", "dehydration"];
@@ -405,6 +405,13 @@ impl Db {
         {
             record.recipes.push(int(r, "recipe_id")?);
         }
+        for r in &sqlx::query("SELECT perk_id, level FROM character_reading WHERE character_id = ?1 ORDER BY perk_id")
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        {
+            record.reading.push((int(r, "perk_id")?, int(r, "level")?.max(0) as u32));
+        }
         // what their diseases and active effects say: some change maximum HP
         let said: Vec<Option<String>> = sqlx::query_scalar(
             "SELECT d.eff FROM character_diseases c JOIN diseases d ON d.id = c.disease_id WHERE c.character_id = ?1",
@@ -747,6 +754,14 @@ impl Db {
             sqlx::query("INSERT OR IGNORE INTO character_recipes (character_id, recipe_id) SELECT ?1, id FROM recipes WHERE id = ?2")
                 .bind(id)
                 .bind(*recipe)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (perk, level) in &record.reading {
+            sqlx::query("INSERT OR REPLACE INTO character_reading (character_id, perk_id, level) SELECT ?1, id, ?3 FROM perks WHERE id = ?2")
+                .bind(id)
+                .bind(*perk)
+                .bind(i64::from(*level))
                 .execute(&mut *tx)
                 .await?;
         }
@@ -1504,6 +1519,24 @@ impl Db {
                 .execute(&self.pool)
                 .await?;
         }
+        Ok(())
+    }
+
+    /// They read what teaches this perk, at this level; `None` when they didn't.
+    pub async fn set_read(&self, id: &str, perk_id: i64, level: Option<u32>) -> Result<(), DbError> {
+        match level {
+            Some(level) => {
+                sqlx::query("INSERT OR REPLACE INTO character_reading (character_id, perk_id, level) VALUES (?1, ?2, ?3)")
+                    .bind(id)
+                    .bind(perk_id)
+                    .bind(i64::from(level))
+                    .execute(&self.pool)
+                    .await?
+            }
+            None => {
+                sqlx::query("DELETE FROM character_reading WHERE character_id = ?1 AND perk_id = ?2").bind(id).bind(perk_id).execute(&self.pool).await?
+            }
+        };
         Ok(())
     }
 

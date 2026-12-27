@@ -29,6 +29,9 @@ pub enum Requirement {
     Attribute(Attribute, i32),
     /// The perk's book must have been read (stored as the bare word `Book`).
     Book,
+    /// The magazine must have been read since the last level (stored as
+    /// `Magazine`).
+    Magazine,
     /// Anything we could not understand; kept so nothing is silently lost.
     Other(String),
 }
@@ -93,6 +96,9 @@ fn parse_requirement(text: &str) -> Requirement {
     let t = text.trim();
     if t.eq_ignore_ascii_case("book") {
         return Requirement::Book;
+    }
+    if t.eq_ignore_ascii_case("magazine") {
+        return Requirement::Magazine;
     }
     if let Some((name, value)) = t.split_once(':') {
         if let (Some(attribute), Ok(n)) = (Attribute::parse(name), value.trim().parse::<i32>()) {
@@ -166,6 +172,17 @@ impl Perk {
         self.requirements.contains(&Requirement::Book)
     }
 
+    /// Learned from a magazine: it's forgotten when it isn't taken at the next
+    /// level up (core rulebook p. 172).
+    pub fn from_magazine(&self) -> bool {
+        self.requirements.contains(&Requirement::Magazine)
+    }
+
+    /// Something has to be read before it can be taken.
+    pub fn is_read(&self) -> bool {
+        self.needs_book() || self.from_magazine()
+    }
+
     /// Perks that need the player to make a decision when taken or dropped.
     pub fn needs_choice(&self) -> bool {
         perk_kind(self.id) != PerkKind::Plain
@@ -210,6 +227,7 @@ pub enum Blocker {
     LevelTooLow { needed: u32, have: u32 },
     AttributeTooLow { attribute: Attribute, needed: i32, have: i32 },
     BookNotRead,
+    MagazineNotRead,
     NotForRobots,
     NotForGhouls,
     NotForRadImmune,
@@ -230,6 +248,7 @@ impl fmt::Display for Blocker {
                 write!(f, "needs {} {needed} (has {have})", attribute.name())
             }
             Blocker::BookNotRead => write!(f, "requires its book to have been read"),
+            Blocker::MagazineNotRead => write!(f, "requires its magazine to have been read since the last level up"),
             Blocker::NotForRobots => write!(f, "not available to robots"),
             Blocker::NotForGhouls => write!(f, "not available to ghouls"),
             Blocker::NotForRadImmune => write!(f, "not available to characters immune to radiation"),
@@ -276,6 +295,11 @@ pub fn check_take(perk: &Perk, facts: &CharacterFacts, enabled_sourcebooks: &Has
             Requirement::Book => {
                 if !facts.book_perks_unlocked.contains(&perk.id) {
                     blockers.push(Blocker::BookNotRead);
+                }
+            }
+            Requirement::Magazine => {
+                if !facts.magazine_perks_unlocked.contains(&perk.id) {
+                    blockers.push(Blocker::MagazineNotRead);
                 }
             }
             Requirement::Other(_) => {}
@@ -529,6 +553,13 @@ mod tests {
         let mut f = facts(5, [5; 7]);
         assert_eq!(check_take(&p, &f, &enabled()), vec![Blocker::BookNotRead]);
         f.book_perks_unlocked.insert(177);
+        assert!(check_take(&p, &f, &enabled()).is_empty());
+        // a magazine read long ago doesn't count
+        let p = Perk::from_row(row(205, "[\"Magazine\"]", "[]"));
+        assert!(p.is_read() && p.from_magazine() && !p.needs_book());
+        f.book_perks_unlocked.insert(205);
+        assert_eq!(check_take(&p, &f, &enabled()), vec![Blocker::MagazineNotRead]);
+        f.magazine_perks_unlocked.insert(205);
         assert!(check_take(&p, &f, &enabled()).is_empty());
     }
 

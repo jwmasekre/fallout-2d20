@@ -512,6 +512,7 @@ pub fn filter_list(f: &fallout_core::PerkFilter) -> Vec<(String, bool)> {
         items.push((format!("{} requirements", a.name()), f.attribute(a)));
     }
     items.push(("no attribute requirement".to_string(), f.no_requirement));
+    items.push(("unread magazines".to_string(), f.unread_magazines));
     items
 }
 
@@ -526,6 +527,7 @@ pub fn toggle(f: &mut fallout_core::PerkFilter, i: usize) {
             f.set_attribute(a, !f.attribute(a));
         }
         11 => f.no_requirement = !f.no_requirement,
+        12 => f.unread_magazines = !f.unread_magazines,
         _ => {}
     }
 }

@@ -64,8 +64,9 @@ loads rows and builds a `CharacterFacts`; frontends call into it.
   ranks as needed (`tag_overflow`), not always 2.
 * `Perk 3` (Adrenaline Rush) is blocked at 10+ STR with a reason string.
 * Books: `Requirement::Book` is checked against
-  `CharacterFacts::book_perks_unlocked`. Nothing in the db links a
-  publication to a perk yet.
+  `CharacterFacts::book_perks_unlocked`. `Requirement::Magazine`
+  is checked against `magazine_perks_unlocked` (8.4.0): only what was read at the
+  level they're at.
 * Origins with several trait rows (Survivor 6, NCR 11, Tribal 15) make the
   player pick two (confirmed). See `origin_traits`. A ghoul (checkbox or the
   Ghoul origin) gets the ghoul trait *instead of* the origin's traits, so there

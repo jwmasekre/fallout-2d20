@@ -87,6 +87,17 @@ pub fn base_damage_resistance(f: &CharacterFacts) -> DamageResistance {
         dr.energy += agility_bonus;
     }
     dr.energy += f.perk_rank(perk::REFRACTOR) as i32;
+    // learned from magazines
+    for (id, by, what) in [
+        (perk::MAD_RUSSIANS_REVENGE, 2, &mut dr.poison),
+        (perk::GIANT_INSECTS_INVADE, 2, &mut dr.radiation),
+        (perk::SCIENCE_GONE_MAD, 2, &mut dr.energy),
+        (perk::ADVICE_FROM_MARRIED_MEN, 1, &mut dr.physical),
+    ] {
+        if f.perk_rank(id) > 0 {
+            *what += by;
+        }
+    }
     dr
 }
 
@@ -117,7 +128,8 @@ pub fn full_health(f: &CharacterFacts) -> i32 {
     let endurance = f.special[Attribute::Endurance];
     let luck = f.special[Attribute::Luck];
     let levels = f.level.saturating_sub(1) as i32;
-    endurance + luck + levels + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + f.conditions.max_health
+    let friends = i32::from(f.perk_rank(perk::LIFE_LONG_BEST_FRIENDS) > 0);
+    endurance + luck + levels + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + friends + f.conditions.max_health
 }
 
 /// The most HP they can have now: radiation takes 1 off for each point

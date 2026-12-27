@@ -105,6 +105,10 @@ pub fn export_character(r: &CharacterRecord, player: &str, party: &str) -> Strin
             "dehydration": r.needs.symptoms,
         }
     });
+    // (characters who have read nothing stay as they were in older files)
+    if !r.reading.is_empty() {
+        doc["character"]["reading"] = r.reading.iter().map(|(perk, level)| json!([perk, level])).collect();
+    }
     if let Some(effects) = &r.effects {
         doc["character"]["effects"] = effects
             .iter()
@@ -309,6 +313,11 @@ pub fn import_character(text: &str) -> Result<CharacterRecord, DbError> {
     // found recipes arrived in 3.5.0
     r.recipes = if c.get("recipes").is_some() { ints(c, "recipes")? } else { Vec::new() };
 
+    // what they've read arrived in 8.4.0
+    if c.get("reading").is_some() {
+        r.reading = pair_list(c, "reading")?;
+    }
+
     // active effects arrived in 8.0.0; older files don't say
     if c.get("effects").is_some() {
         let mut effects = Vec::new();
@@ -408,6 +417,7 @@ mod tests {
         r.junk = [1, 2, 3];
         r.materials = [(fallout_core::junk::Material::named("Acid").unwrap(), 2)].into();
         r.recipes = vec![4, 9];
+        r.reading = vec![(205, 2), (177, 1)];
         r.notes = "line one\nline two".into();
         r.luck_points = 4;
         r.current_health = 11;

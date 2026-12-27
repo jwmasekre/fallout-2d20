@@ -30,7 +30,7 @@ impl ActiveEffect {
 impl Db {
     /// Every consumable's healing, radiation, effects and duration.
     pub async fn load_consumables(&self) -> Result<HashMap<i64, ConsumableInfo>, DbError> {
-        let rows = sqlx::query("SELECT id, name, heals, eff, rads, duration, addiction FROM consumables")
+        let rows = sqlx::query("SELECT id, name, heals, eff, rads, duration, addiction, p.perk_id FROM consumables c LEFT JOIN publication_perks p ON p.consumable_id = c.id")
             .fetch_all(&self.pool)
             .await?;
         let mut out = HashMap::new();
@@ -49,6 +49,7 @@ impl Db {
                         .collect(),
                     duration: r.try_get::<Option<String>, _>("duration")?.unwrap_or_default(),
                     addiction: r.try_get::<Option<i64>, _>("addiction")?.unwrap_or(0),
+                    teaches: r.try_get("perk_id")?,
                 },
             );
         }

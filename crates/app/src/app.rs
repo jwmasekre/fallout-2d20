@@ -987,12 +987,13 @@ mod tests {
         app: App,
         ctx: egui::Context,
         text: Vec<(String, egui::Pos2)>,
+        tall: f32,
     }
 
     impl User {
         fn frame(&mut self, events: Vec<egui::Event>) {
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 1100.0))),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, self.tall))),
                 events,
                 ..Default::default()
             };
@@ -1037,6 +1038,43 @@ mod tests {
         }
     }
 
+    /// Reading a magazine and a book, on the sheet.
+    #[test]
+    #[ignore]
+    fn reading_publications() {
+        let path = std::env::temp_dir().join(format!("fallout_reading_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(fallout_db::migrate(&path)).unwrap();
+        let (file, mut settings) = SettingsFile::open(None);
+        settings.db_path = path.to_string_lossy().into_owned();
+        // (so everything on the sheet is in the window)
+        let mut u = User { app: App::with(file, settings), ctx: egui::Context::default(), text: Vec::new(), tall: 9000.0 };
+        let db = u.db();
+        let sample = u.app.runtime.block_on(db.list_characters()).unwrap().into_iter().find(|c| c.accepted).unwrap();
+        let mut r = u.app.runtime.block_on(db.load_character(&sample.id)).unwrap();
+        (r.id, r.name, r.player_id, r.consumables) = ("55555555-5555-4555-8555-555555555555".into(), "Book Worm".into(), fallout_db::NIL_ID.into(), vec![(231, 1)]);
+        r.reading = Vec::new();
+        r.perks.retain(|(id, _)| ![188, 226].contains(id));
+        u.app.runtime.block_on(db.insert_character(&r)).unwrap();
+        let read = |u: &User| u.app.runtime.block_on(db.load_character(&r.id)).unwrap().reading;
+
+        u.app.creation = Some(crate::creation::Creation::from_record(&u.app.runtime, &db, r.clone()).unwrap());
+        u.app.screen = Screen::NewCharacter;
+        assert!(u.sees("Boxing Times") && u.sees("publications read: 0"));
+        u.click("use");
+        assert_eq!(read(&u), [(226, r.level)]);
+        assert!(u.sees("its perk can be learned at the next level up"));
+        u.click("publications read: 1");
+        assert!(u.sees("something they've read already"));
+        u.click("remove");
+        assert!(read(&u).is_empty() && u.sees("nothing read yet"));
+        u.click("add");
+        assert_eq!(read(&u).len(), 1);
+        u.click("close");
+        assert!(!u.sees("something they've read already"));
+        let _ = std::fs::remove_file(path);
+    }
+
     /// A GM's evening on a copy of the database in FALLOUT_DB: the party is
     /// remembered, sheets lead back to where they were opened, whoever joins
     /// can be added to an open fight, and shooting uses ammunition.
@@ -1048,7 +1086,7 @@ mod tests {
         tokio::runtime::Runtime::new().unwrap().block_on(fallout_db::migrate(&path)).unwrap();
         let (file, mut settings) = SettingsFile::open(None);
         settings.db_path = path.to_string_lossy().into_owned();
-        let mut u = User { app: App::with(file, settings), ctx: egui::Context::default(), text: Vec::new() };
+        let mut u = User { app: App::with(file, settings), ctx: egui::Context::default(), text: Vec::new(), tall: 1100.0 };
         let db = u.db();
         let run = |u: &User, what: &str, id: &str| -> fallout_core::CharacterRecord {
             u.app.runtime.block_on(db.load_character(id)).unwrap_or_else(|e| panic!("{what}: {e}"))

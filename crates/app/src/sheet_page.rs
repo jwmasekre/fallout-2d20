@@ -94,6 +94,8 @@ pub enum SheetAction {
     OpenFatigue,
     OpenAddictions,
     OpenDiseases,
+    /// The publications they've read.
+    OpenReading,
     /// Open the mods window for this weapon (index into the record's weapons).
     EditWeaponMods(usize),
     /// Open the mods window for this piece of apparel (index into the record's apparel).
@@ -1035,7 +1037,13 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             }
         }
     });
-    ui.label(egui::RichText::new("perks").heading());
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new("perks").heading());
+        let read = ui.button(format!("publications read: {}", r.reading.len()));
+        if read.on_hover_text("books and magazines, and the perks they teach").clicked() {
+            action = SheetAction::OpenReading;
+        }
+    });
     if r.perks.is_empty() {
         ui.label("no perks");
     }

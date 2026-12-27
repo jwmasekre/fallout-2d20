@@ -152,6 +152,11 @@ impl Rulebook {
             if !open && !up {
                 continue;
             }
+            // (there are many)
+            let unread = p.from_magazine() && working.facts.perk_rank(p.id) == 0 && !r.flagged.contains(&p.id);
+            if !open && unread {
+                continue;
+            }
             let mut why: Vec<String> = Vec::new();
             if !open {
                 why = check_take(p, &working.facts, books).iter().map(|b| b.to_string()).collect();

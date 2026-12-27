@@ -39,6 +39,7 @@ pub(crate) fn requirement_text(perk: &Perk) -> String {
         .map(|r| match r {
             Requirement::Attribute(a, n) => format!("{} {}", a.abbreviation(), n),
             Requirement::Book => "book read".to_string(),
+            Requirement::Magazine => "magazine read since the last level".to_string(),
             Requirement::Other(text) => text.clone(),
         })
         .collect();
@@ -140,6 +141,7 @@ pub fn filter_ui(ui: &mut egui::Ui, filter: &mut PerkFilter) {
         }
         ui.checkbox(&mut filter.only_eligible, "only eligible");
         ui.checkbox(&mut filter.only_flagged, "only flagged");
+        ui.checkbox(&mut filter.unread_magazines, "unread magazines").on_hover_text("perks from magazines they haven't read since the last level");
     });
     ui.horizontal_wrapped(|ui| {
         ui.label("requires:");

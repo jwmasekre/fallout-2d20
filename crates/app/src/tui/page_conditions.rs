@@ -23,6 +23,9 @@ pub enum Act {
     Roll,
     ApplyRolled,
     PickDisease,
+    /// The perk of something they've read.
+    Read(i64),
+    PickReading,
     Info,
     Close,
 }
@@ -33,6 +36,7 @@ pub enum Out {
     Confirm(String, ConditionAction),
     PickAddiction,
     PickDisease,
+    PickReading,
     Close,
 }
 
@@ -41,6 +45,7 @@ pub fn title(window: &ConditionsWindow) -> &'static str {
         ConditionsWindow::Fatigue => "fatigue",
         ConditionsWindow::Addictions { .. } => "addictions",
         ConditionsWindow::Diseases { .. } => "diseases",
+        ConditionsWindow::Reading { .. } => "publications read",
     }
 }
 
@@ -54,6 +59,7 @@ pub fn rows(view: &ConditionsView, window: &ConditionsWindow, width: usize) -> V
         ConditionsWindow::Fatigue => fatigue_rows(&mut out, view, width),
         ConditionsWindow::Addictions { .. } => addiction_rows(&mut out, view, width),
         ConditionsWindow::Diseases { rolled, .. } => disease_rows(&mut out, view, *rolled, width),
+        ConditionsWindow::Reading { .. } => reading_rows(&mut out, view, width),
     }
     out.push(Item::blank());
     out.push(button("close", Act::Close));
@@ -194,6 +200,22 @@ fn disease_rows(out: &mut Vec<Item<Act>>, view: &ConditionsView, rolled: Option<
     out.push(button("or pick one...", Act::PickDisease));
 }
 
+fn reading_rows(out: &mut Vec<Item<Act>>, view: &ConditionsView, width: usize) {
+    out.extend(ui::para(super::READING_HELP, width, 0, ui::dim()));
+    out.push(Item::blank());
+    let read = fallout_db::play::reading(view.perks, view.consumables, view.record);
+    if read.is_empty() {
+        out.push(Item::styled("nothing read yet", ui::dim()));
+    }
+    for x in read {
+        let line = Line::from(vec![Span::styled(x.name.clone(), ui::strong()), Span::styled("  [ remove ]", ui::accent())]);
+        out.push(Item::act(line, Act::Read(x.id)).detail(format!("{}\n\n{}\n\n{}", x.name, x.text, x.says)));
+        out.extend(ui::para(&x.says, width, 2, ui::dim()));
+    }
+    out.push(Item::blank());
+    out.push(button("add something they've read (again)...", Act::PickReading));
+}
+
 pub fn act(view: &ConditionsView, window: &mut ConditionsWindow, act: Act, key: Key) -> Out {
     let activate = matches!(key, Key::Activate);
     let needs = view.record.needs;
@@ -291,6 +313,14 @@ pub fn act(view: &ConditionsView, window: &mut ConditionsWindow, act: Act, key: 
             Out::None
         }
         Act::PickDisease if activate => Out::PickDisease,
+        Act::PickReading if activate => Out::PickReading,
+        Act::Read(id) if activate => {
+            let read = fallout_db::play::reading(view.perks, view.consumables, view.record);
+            match read.into_iter().find(|x| x.id == id) {
+                Some(x) => Out::Confirm(format!("remove {} from what they've read", x.name), ConditionAction::Read(id, false)),
+                None => Out::None,
+            }
+        }
         _ => Out::None,
     }
 }
@@ -305,6 +335,13 @@ pub fn addictive(view: &ConditionsView) -> Vec<(i64, String)> {
         .collect();
     list.sort_by(|a, b| a.1.cmp(&b.1));
     list
+}
+
+/// What they could have read, and whether that would add anything.
+pub fn reading_options(view: &ConditionsView) -> Vec<(i64, String, bool)> {
+    let read = fallout_db::play::reading(view.perks, view.consumables, view.record);
+    let have = |id: i64| read.iter().any(|x| x.id == id && x.state != fallout_core::ReadingState::Forgotten);
+    fallout_db::play::publications(view.perks, view.consumables).into_iter().map(|x| (x.id, x.name, !have(x.id))).collect()
 }
 
 /// Every disease, and whether the character could catch it (not had now).

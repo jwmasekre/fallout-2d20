@@ -949,9 +949,10 @@ impl Db {
         Ok(out)
     }
 
-    /// Perks as abilities (special abilities "can include copies of perks").
+    /// Perks as abilities (special abilities "can include copies of perks"),
+    /// without the many from magazines.
     pub async fn perk_library(&self) -> Result<Vec<NamedText>, DbError> {
-        let rows = sqlx::query("SELECT name, description FROM perks ORDER BY name").fetch_all(self.pool()).await?;
+        let rows = sqlx::query("SELECT name, description FROM perks WHERE id NOT IN (SELECT m.perk_id FROM publication_perks m JOIN consumables c ON c.id = m.consumable_id WHERE c.sourcebook_id = 1) ORDER BY name").fetch_all(self.pool()).await?;
         Ok(rows
             .iter()
             .map(|r| NamedText { name: r.get("name"), text: r.get::<Option<String>, _>("description").unwrap_or_default() })

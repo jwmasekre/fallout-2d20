@@ -1,5 +1,6 @@
 //! Fatigue, addictions and diseases: the three windows opened from the
-//! buttons on the SPECIAL line, and the addiction roll after using an
+//! buttons on the SPECIAL line, what they've read (8.4.0, from the perks),
+//! and the addiction roll after using an
 //! addictive consumable. They only say what the player asked for; the
 //! caller writes it.
 
@@ -20,6 +21,8 @@ pub enum ConditionAction {
     AddDisease(i64),
     /// Index into the record's diseases.
     RemoveDisease(usize),
+    /// They read what teaches this perk, or didn't.
+    Read(i64, bool),
 }
 
 /// Which window is open.
@@ -27,11 +30,14 @@ pub enum ConditionsWindow {
     Fatigue,
     Addictions { pick: Option<i64> },
     Diseases { rolled: Option<(u32, i64)>, pick: Option<i64> },
+    Reading { find: String },
 }
 
 pub struct ConditionsView<'a> {
     pub record: &'a CharacterRecord,
     pub conditions: &'a Conditions,
+    pub perks: &'a [fallout_core::Perk],
+    pub consumables: &'a std::collections::HashMap<i64, fallout_core::ConsumableInfo>,
     pub names: &'a ItemNames,
     pub effects: &'a [ActiveEffect],
     /// Fatigue from diseases (Sludge Lung), while they last.
@@ -44,6 +50,7 @@ pub fn show(ctx: &egui::Context, view: &ConditionsView, window: &mut ConditionsW
         ConditionsWindow::Fatigue => "fatigue",
         ConditionsWindow::Addictions { .. } => "addictions",
         ConditionsWindow::Diseases { .. } => "diseases",
+        ConditionsWindow::Reading { .. } => "publications read",
     };
     let screen = ctx.screen_rect().height();
     let mut open = true;
@@ -62,6 +69,7 @@ pub fn show(ctx: &egui::Context, view: &ConditionsView, window: &mut ConditionsW
                     ConditionsWindow::Fatigue => fatigue_ui(ui, view, action),
                     ConditionsWindow::Addictions { pick } => addictions_ui(ui, view, pick, action),
                     ConditionsWindow::Diseases { rolled, pick } => diseases_ui(ui, view, rolled, pick, action),
+                    ConditionsWindow::Reading { find } => reading_ui(ui, view, find, action),
                 });
             ui.add_space(px(ui, 6.0));
             if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
@@ -361,6 +369,52 @@ fn diseases_ui(
     if let Some(d) = pick.and_then(disease) {
         ui.label(egui::RichText::new(format!("{} (duration {})", d.effect, d.duration)).weak());
         crate::books::line(ui, "diseases", d.id);
+    }
+}
+
+// ---------------------------------------------------------------- publications
+
+pub(crate) const READING_HELP: &str = "using a publication from the inventory adds it here. A magazine's perk can be learned at the next level up, or it's forgotten; a rare book's at any level up after it, from the level it asks for";
+
+fn reading_ui(ui: &mut egui::Ui, view: &ConditionsView, find: &mut String, action: &mut Option<ConditionAction>) {
+    ui.label(egui::RichText::new(READING_HELP).weak());
+    let read = fallout_db::play::reading(view.perks, view.consumables, view.record);
+    if read.is_empty() {
+        ui.label("nothing read yet");
+    }
+    for x in &read {
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(&x.name).strong());
+                ui.label(egui::RichText::new(&x.says).weak());
+                if x.state == fallout_core::ReadingState::Forgotten && ui.small_button("read again").clicked() {
+                    *action = Some(ConditionAction::Read(x.id, true));
+                }
+                if ui.small_button("remove").clicked() {
+                    *action = Some(ConditionAction::Read(x.id, false));
+                }
+            });
+            ui.label(&x.text);
+            crate::books::line(ui, "perks", x.id);
+        });
+    }
+    ui.add_space(px(ui, 6.0));
+    ui.label(egui::RichText::new("something they've read already").strong());
+    ui.horizontal(|ui| {
+        ui.label("search");
+        ui.add(egui::TextEdit::singleline(find).desired_width(px(ui, 220.0)));
+    });
+    for x in fallout_db::play::publications(view.perks, view.consumables) {
+        if read.iter().any(|r| r.id == x.id) || !fallout_core::rules::matches(find, &[&x.name, &x.text]) {
+            continue;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.small_button("add").clicked() {
+                *action = Some(ConditionAction::Read(x.id, true));
+            }
+            ui.label(&x.name).on_hover_text(&x.text);
+        });
     }
 }
 
