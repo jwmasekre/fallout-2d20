@@ -110,6 +110,15 @@ impl EncounterTab {
         }
     }
 
+    /// A player changed their companion: an open fight has it too.
+    pub fn refresh_npcs(&mut self, runtime: &Runtime, db: &Db) {
+        if let Some(t) = &mut self.tracker {
+            if let Ok(npcs) = runtime.block_on(db.party_npcs(&t.enc.party_id)) {
+                t.party_npcs = npcs;
+            }
+        }
+    }
+
     /// A result from the random encounter tables: open it as an encounter.
     pub fn receive(&mut self, runtime: &Runtime, db: &Db, ctx: &mut Ctx, fight: crate::encounter_tables_page::Fight) {
         let made = runtime.block_on(async {

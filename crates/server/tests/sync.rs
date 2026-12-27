@@ -458,3 +458,102 @@ fn stores_and_trades_both_ways() {
     assert_eq!(told["trades"][0]["message"], "the store has closed");
     assert_eq!(have(&here(&p), "Rope"), 11);
 }
+
+#[test]
+#[ignore]
+fn companions_and_vehicles_go_along() {
+    use fallout_core::store::Stock;
+    use fallout_core::vehicle::Vehicle;
+    use fallout_db::{companion_text, NpcDraft, NpcKind, NpcRole, PartyNpc};
+    let mut p = Pair::new("companions");
+    let who = p.one();
+    p.rt.block_on(sqlx::query("DELETE FROM party_npcs WHERE party_id = ?1").bind(&p.party).execute(p.desk.pool())).unwrap();
+    p.rt.block_on(sqlx::query("DELETE FROM party_vehicles WHERE party_id = ?1").bind(&p.party).execute(p.desk.pool())).unwrap();
+    let party = p.party.clone();
+    let npc = |name: &str, role, owner: Option<&String>| {
+        let mut d = NpcDraft::new(NpcKind::Creature);
+        (d.name, d.level, d.body, d.mind) = (name.into(), 1, 5, 4);
+        d.apply_derived();
+        PartyNpc { notes: "a synth".into(), ..PartyNpc::new(&party, d, Some("Dogmeat".into()), role, owner.cloned()) }
+    };
+    let rex = npc("Rex", NpcRole::Companion, Some(&who.id));
+    let boss = npc("Kellogg", NpcRole::Npc, None);
+    let save = |p: &Pair, n: &PartyNpc| p.rt.block_on(p.desk.save_party_npc(n)).unwrap();
+    let here = |p: &Pair| p.rt.block_on(p.desk.party_npc(&rex.id)).unwrap();
+    let there = |p: &Pair, id: &str| p.rt.block_on(p.web().companion(id)).ok();
+    let same = |p: &Pair| there(p, &rex.id).is_some_and(|t| companion_text(&t) == companion_text(&here(p)));
+    let max = rex.max_health();
+
+    // it goes up without the GM's notes; the ones that follow nobody stay
+    save(&p, &boss);
+    save(&p, &rex);
+    p.until("the dog", same);
+    assert_eq!(there(&p, &rex.id).unwrap().notes, "");
+    assert!(there(&p, &boss.id).is_none());
+
+    // hit on the web
+    let sheet = format!("/api/characters/{}/sheet", who.id);
+    let hit = |p: &Pair, n: i64| p.ask("POST", &sheet, json!({"changes": [{"do": "companion_health", "id": rex.id, "by": -n}]}));
+    hit(&p, 1);
+    p.until("the hit here", |p| here(p).current_health == max - 1);
+    assert_eq!((here(&p).notes.as_str(), here(&p).source.as_deref()), ("a synth", Some("Dogmeat")));
+
+    // while the GM is away both sides change
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    hit(&p, 1);
+    let mut n = here(&p);
+    (n.current_health, n.draft.name) = (n.current_health - 2, "Rexie".into());
+    save(&p, &n);
+    p.connect();
+    p.until("both changes", |p| here(p).current_health == max - 4 && same(p));
+    assert_eq!(there(&p, &rex.id).unwrap().name(), "Rexie");
+    // and only once
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(here(&p).current_health, max - 4);
+
+    // two companions change places at once
+    let (all, second) = (p.online(&p.desk), npc("Dora", NpcRole::Ally, Some(&who.id)));
+    save(&p, &second);
+    p.until("the second", |p| there(p, &second.id).is_some());
+    let mut n = here(&p);
+    n.role = NpcRole::Ally;
+    save(&p, &n);
+    let mut two = p.rt.block_on(p.desk.party_npc(&second.id)).unwrap();
+    two.role = NpcRole::Companion;
+    save(&p, &two);
+    p.until("changed places", |p| there(p, &second.id).is_some_and(|t| t.role == NpcRole::Companion) && there(p, &rex.id).is_some_and(|t| t.role == NpcRole::Ally));
+    p.until("no trouble", |p| p.sync.as_ref().unwrap().state().error.is_none());
+
+    // one that follows somebody else now, if there is somebody; or nobody
+    if let Some(o) = all.iter().find(|c| c.id != who.id) {
+        n.owner_id = Some(o.id.clone());
+        save(&p, &n);
+        p.until("the other owner", |p| there(p, &rex.id).is_some_and(|t| t.owner_id.as_ref() == Some(&o.id)));
+    }
+    (n.role, n.owner_id) = (NpcRole::Npc, None);
+    save(&p, &n);
+    p.until("gone there", |p| there(p, &rex.id).is_none());
+    assert_eq!(here(&p).current_health, max - 4);
+
+    // a vehicle the players see, and one they don't
+    let make = |name: &str| p.rt.block_on(p.desk.create_party_vehicle(&p.party, name, Vehicle { name: "Buggy".into(), ..Vehicle::blank() })).unwrap();
+    let mut car = make("Old Betsy");
+    let mut hidden = make("The surprise");
+    hidden.visible = false;
+    p.rt.block_on(p.desk.save_party_vehicle(&hidden)).unwrap();
+    (car.owner_id, car.state.notes, car.state.fuel) = (Some(who.id.clone()), "rigged".into(), 3);
+    car.state.injuries = vec!["Engine".into()];
+    p.rt.block_on(p.desk.save_party_vehicle(&car)).unwrap();
+    let mut trunk = p.rt.block_on(p.desk.store(&car.id)).unwrap();
+    trunk.stock = vec![Stock { kind: "text".into(), label: "Rope".into(), quantity: 2, ..Default::default() }];
+    p.rt.block_on(p.desk.save_store(&trunk)).unwrap();
+    let shown = |p: &Pair| p.ask("GET", &sheet, Value::Null)["vehicles"].clone();
+    p.until("the car", |p| shown(p)[0]["trunk"][0] == "Rope x2");
+    let v = shown(&p);
+    assert_eq!((v.as_array().unwrap().len(), v[0]["name"].as_str(), v[0]["owner"].as_str(), v[0]["fuel"].as_i64()), (1, Some("Old Betsy"), Some(who.name.as_str()), Some(3)));
+    assert!(v[0]["places"].as_array().unwrap().iter().any(|x| x["name"] == "Engine" && x["injured"].is_string()));
+    assert!(!v.to_string().contains("rigged"));
+    p.rt.block_on(p.desk.delete_party_vehicle(&car.id)).unwrap();
+    p.until("no car", |p| shown(p) == json!([]));
+}

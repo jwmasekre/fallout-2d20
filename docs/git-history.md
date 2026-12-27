@@ -1074,3 +1074,11 @@ $ git commit -m "8.7.0: stores and trades on the web"
 $ cd ../fallout_2d20
 $ git merge --ff-only new-version
 $ git push origin main
+
+## 2026-12-27: 8.8.0, companions and vehicles on the web
+
+$ git add -A
+$ git commit -m "8.8.0: companions and vehicles on the web"
+$ cd ../fallout_2d20
+$ git merge --ff-only new-version
+$ git push origin main

@@ -24,11 +24,7 @@ use fallout_db::{
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 
-/// Hit locations to pick injuries from (people, creatures, robots).
-pub const INJURY_LOCATIONS: [&str; 13] = [
-    "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Optics", "Body", "Arm 1", "Arm 2", "Arm 3",
-    "Thruster", "Wheel",
-];
+pub use fallout_db::INJURY_LOCATIONS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Panel {

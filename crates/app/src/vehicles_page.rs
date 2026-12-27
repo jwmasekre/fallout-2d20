@@ -27,17 +27,6 @@ pub(crate) struct Doing<'a> {
     pub driven: &'a Driven,
 }
 
-/// "3 CD", "Enclosed", "none".
-pub(crate) fn cover_text(v: &Vehicle) -> String {
-    if v.has("Enclosed") {
-        "Enclosed".into()
-    } else if v.cover > 0 {
-        format!("{} CD", v.cover)
-    } else {
-        "none".into()
-    }
-}
-
 pub(crate) fn block_ui(ui: &mut egui::Ui, v: &Vehicle, book: &str, page: Option<(i64, i64)>, doing: Option<Doing>) {
     ui.label(egui::RichText::new(v.name.to_uppercase()).heading().strong());
     match page {
@@ -60,7 +49,7 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, v: &Vehicle, book: &str, page: Option<
         ),
         None => (v.health.to_string(), v.speed.to_string(), v.max_fuel.to_string()),
     };
-    stat_table(ui, "veh_main", &["SCALE", "HP", "COVER", "IMPACT"], &[v.scale.to_string(), hp, cover_text(v), format!("{} CD", v.impact)]);
+    stat_table(ui, "veh_main", &["SCALE", "HP", "COVER", "IMPACT"], &[v.scale.to_string(), hp, v.cover_text(), format!("{} CD", v.impact)]);
     stat_table(ui, "veh_move", &["SPEED", "OVERLAND", "PASSENGERS", "FUEL"], &[speed, format!("{} mph", v.mph), v.passengers.to_string(), fuel]);
     if !v.passengers_note.trim().is_empty() {
         ui.label(egui::RichText::new(format!("passengers: {}", v.passengers_note.trim())).italics());

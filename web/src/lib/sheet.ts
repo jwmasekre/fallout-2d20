@@ -120,7 +120,9 @@ export type Amount =
 	| { do: 'piece'; at: number; id: number; by: number }
 	| { do: 'stack'; kind: 'consumable' | 'gear'; id: number; by: number }
 	| { do: 'carried_mod'; kind: ModKind; id: number; for_id: number | null; by: number }
-	| { do: 'material'; name: string; by: number };
+	| { do: 'material'; name: string; by: number }
+	| { do: 'companion_health' | 'companion_luck'; id: string; by: number }
+	| { do: 'companion_injury'; id: string; place: string; by: number };
 export type Change =
 	| Amount
 	| { do: 'load'; at: number; id: number; ammo: number }
@@ -142,7 +144,10 @@ export type Change =
 	| { do: 'guess'; slot: number }
 	| { do: 'break_down'; at: number; text: string; way: number }
 	| { do: 'level'; from: number; change: LevelChange }
-	| { do: 'flag' | 'read'; id: number; on: boolean };
+	| { do: 'flag' | 'read'; id: number; on: boolean }
+	| { do: 'companion_level'; id: string }
+	| { do: 'companion_attribute' | 'companion_skill'; id: string; at: number }
+	| { do: 'companion_perk'; id: string; name: string };
 
 export type Addictive = {
 	id: number;
@@ -155,7 +160,54 @@ export type Addictive = {
 };
 export type Rolled = { id: number; faces: string[]; effects: number; addicted: boolean };
 export type Played = { notes: string[]; refused: string | null; addictive: Addictive | null; rolled: Rolled | null; cure_one: boolean; at: number | null };
-export type Shown = { rev: string; sheet: Sheet };
+export type Shown = { rev: string; sheet: Sheet; companions: Companion[]; vehicles: Vehicle[] };
+
+// ---- who and what goes along (crates/db/src/company.rs)
+export type Point = { at: number; name: string; value: number; tagged: boolean; open: boolean };
+export type Companion = {
+	id: string;
+	name: string;
+	role: string;
+	line: string;
+	about: string;
+	health: number;
+	max_health: number;
+	luck: number;
+	injuries: string[];
+	places: string[];
+	attributes: Point[];
+	skills: Point[];
+	facts: Told[];
+	remarks: string[];
+	attacks: Told[];
+	abilities: Told[];
+	items: string;
+	level_to: number | null;
+	attribute_points: number;
+	skill_points: number;
+	perk_points: number;
+	perks: Told[];
+};
+export type Vehicle = {
+	id: string;
+	name: string;
+	owner: string | null;
+	kind: string;
+	about: string[];
+	wrecked: boolean;
+	health: number;
+	max_health: number;
+	fuel: number;
+	max_fuel: number;
+	facts: Told[];
+	places: { d20: string; name: string; physical: number; energy: number; injured: string | null }[];
+	qualities: Told[];
+	weapons: Told[];
+	mods: Told[];
+	reach: number;
+	trunk: string[];
+};
+
 export type Answered = Shown & { played: Played[]; problem: string | null };
 
 /** What an amount is of, without how much. */

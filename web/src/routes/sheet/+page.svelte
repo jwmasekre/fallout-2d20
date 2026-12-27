@@ -7,14 +7,15 @@
 	import Dialog from '#lib/Dialog.svelte';
 	import ItemWindow, { type Opened } from '#lib/Item.svelte';
 	import Level from '#lib/Level.svelte';
+	import Party from '#lib/Party.svelte';
 	import Reading from '#lib/Reading.svelte';
 	import { Play } from '#lib/play.svelte.ts';
 	import { catalog, type Addictive, type Amount, type Carried, type Change, type Piece, type Played, type Rolled, type Stack, type Told, type Worn } from '#lib/sheet.ts';
 
 	const id = page.url.searchParams.get('id') ?? '';
 	const rarities = ['common', 'uncommon', 'rare'];
-	const tabs = ['fight', 'skills', 'things', 'about'] as const;
-	let tab = $state<(typeof tabs)[number]>('fight');
+	type Tab = 'fight' | 'skills' | 'things' | 'party' | 'about';
+	let picked = $state<Tab>('fight');
 
 	// an addictive one was used: the roll
 	let addictive = $state<Addictive | null>(null);
@@ -48,6 +49,10 @@
 		}
 	});
 	const s = $derived(play.sheet);
+	// (only when somebody or something goes along)
+	const along = $derived(play.companions.length + play.vehicles.length > 0);
+	const tabs = $derived<Tab[]>(along ? ['fight', 'skills', 'things', 'party', 'about'] : ['fight', 'skills', 'things', 'about']);
+	const tab = $derived(tabs.includes(picked) ? picked : 'fight');
 	const eaten = $derived(s?.consumables.find((c) => c.id === consumable));
 
 	onMount(() => {
@@ -171,7 +176,7 @@
 		</div>
 		<div class="tabs" role="tablist">
 			{#each tabs as t (t)}
-				<button role="tab" aria-selected={tab === t} class={{ main: tab === t }} onclick={() => (tab = t)}>{t}</button>
+				<button role="tab" aria-selected={tab === t} class={{ main: tab === t }} onclick={() => (picked = t)}>{t}</button>
 			{/each}
 		</div>
 	</div>
@@ -425,6 +430,8 @@
 			{/each}
 		{/if}
 		<p class="dim">Tap a name for its mods and more. Crafting is in the <a data-sveltekit-reload href="/app/#{s.id}">full sheet</a>.</p>
+	{:else if tab === 'party'}
+		<Party {play} />
 	{:else}
 		<div class="row">
 			<Count label="xp" value={now(s.xp, { do: 'xp', by: 0 })} change={by({ do: 'xp', by: 0 })} />
@@ -479,8 +486,8 @@
 	.vitals { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; margin-bottom: 0.4rem; }
 	section h2 { margin-top: 0; }
 	.special { display: flex; flex-wrap: wrap; gap: 0 0.9rem; margin: 0.4rem 0; }
-	.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3rem; }
-	.tabs button { padding: 0.3rem; }
+	.tabs { display: flex; gap: 0.25rem; }
+	.tabs button { flex: 1 1 auto; padding: 0.3rem 0.15rem; }
 	.facts { display: flex; flex-wrap: wrap; gap: 0 1.2rem; }
 	.limbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 0.6rem; }
 	.limbs .card { margin: 0; }

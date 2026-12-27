@@ -287,7 +287,7 @@ impl GarageTab {
                     ui.selectable_value(&mut v.owner_id, Some(m.record.id.clone()), m.record.name.as_str());
                 }
             });
-            ui.checkbox(&mut v.visible, "players see it").on_hover_text("in a hosted game: its stat block, condition, mods, trunk and what you write for them; not your notes");
+            ui.checkbox(&mut v.visible, "players see it").on_hover_text("in a hosted game and on the web: its stat block, condition, mods, trunk and what you write for them; not your notes");
         });
         ui.separator();
         let (full, height) = (ui.available_width(), ui.available_height());

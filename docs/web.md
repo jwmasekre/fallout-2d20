@@ -197,6 +197,16 @@ decides. What was traded is in the desktop app's store within a few seconds, or
 the next time it's connected, together with what you changed there meanwhile.
 Players never get a store's notes, nor the ones that are closed.
 
+"Party" on the sheet (8.8.0) is there when somebody or something goes along: the
+character's companion and allies, and the vehicles with "players see it" on in
+the desktop app. Players change the HP, luck and injuries of the ones that follow
+them. A companion goes up to its owner's level there too, with its attributes,
+skills and perks to choose. That's in the desktop app within a few seconds, or
+the next time it's connected, together with what you did there meanwhile; if you
+changed the stat block itself in that time, yours stays. Players don't get your
+notes on them. Adding one, and putting armor on a dog, is in the desktop app.
+Vehicles are to look at: condition, fuel, trunk and stat block.
+
 "Full sheet" is the app itself, for everything else: crafting, the
 effects of your own kinds of ammunition.
 
@@ -205,7 +215,7 @@ theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Settlements, factions, vehicles, companions, the party's action
+Settlements, factions, the party's action
 points and your own PDFs. Hosting on your own network still has what it had.
 The GM's tools are in the desktop app.
 

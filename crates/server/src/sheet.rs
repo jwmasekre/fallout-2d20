@@ -7,10 +7,12 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use fallout_core::{CharacterRecord, LevelChange, Rng};
+use fallout_db::company::{vehicle_sheet, CompanionSheet, VehicleSheet};
 use fallout_db::play::{Change, Played, Rulebook, Sheet};
 use fallout_db::items::{Catalog, Fits};
 use fallout_db::level::Levelling;
 use fallout_db::{sync_text, Db, ModKind, NIL_ID};
+use fallout_net::web::PartyPage;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
@@ -38,18 +40,29 @@ pub async fn rulebook(app: &App, db: &Db) -> Answer<Arc<Rulebook>> {
 
 #[derive(Serialize)]
 pub struct Shown {
-    /// Of the sheet: ask with it, and the answer is `null` until it's another.
+    /// Of all this: ask with it, and the answer is `null` until it's another.
     rev: String,
     sheet: Sheet,
+    /// Their companion and allies, and the party's vehicles (8.8.0).
+    companions: Vec<CompanionSheet>,
+    vehicles: Vec<VehicleSheet>,
 }
 
-async fn shown(db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
+/// The vehicles the GM shows this character's party.
+async fn vehicles(app: &App, r: &CharacterRecord) -> Answer<Vec<VehicleSheet>> {
+    let page: Option<String> = sqlx::query_scalar("SELECT page FROM party_pages WHERE party_id = ?1").bind(&r.party_id).fetch_optional(&app.accounts).await?;
+    let page: PartyPage = page.map(|p| serde_json::from_str(&p)).transpose().map_err(crate::broken)?.unwrap_or_default();
+    Ok(page.vehicles.iter().map(|v| vehicle_sheet(&v.id, &v.name, v.owner.as_deref(), &v.state, &v.trunk)).collect())
+}
+
+async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
     let effects = db.load_effects(&r.id).await?;
     let player = db.load_players().await?.into_iter().find(|p| p.id == r.player_id && p.id != NIL_ID).map(|p| p.username);
     let party = db.load_parties().await?.into_iter().find(|p| p.id == r.party_id && p.id != NIL_ID).map(|p| p.name);
     let sheet = book.sheet(r, &effects, &player.unwrap_or_default(), &party.unwrap_or_default())?;
-    let rev = secrets::hash(&serde_json::to_string(&sheet).map_err(crate::broken)?)[..22].to_string();
-    Ok(Shown { rev, sheet })
+    let mut now = Shown { rev: String::new(), sheet, companions: db.companions(r).await?, vehicles: vehicles(app, r).await? };
+    now.rev = secrets::hash(&serde_json::to_string(&now).map_err(crate::broken)?)[..22].to_string();
+    Ok(now)
 }
 
 pub fn finished(r: &CharacterRecord) -> Answer<()> {
@@ -65,7 +78,7 @@ pub struct Known {
 pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<String>, Query(known): Query<Known>) -> Answer<Json<Option<Shown>>> {
     let (db, r) = open(&app, &user, &id).await?;
     finished(&r)?;
-    let now = shown(&db, &*rulebook(&app, &db).await?, &r).await?;
+    let now = shown(&app, &db, &*rulebook(&app, &db).await?, &r).await?;
     Ok(Json((now.rev != known.rev).then_some(now)))
 }
 
@@ -129,7 +142,7 @@ pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>,
     if !p.once.is_empty() {
         let known = app.played.lock().await.iter().find(|(o, ..)| *o == once).cloned();
         if let Some((_, played, problem)) = known {
-            return Ok(Json(Answered { shown: shown(&db, &book, &before).await?, played, problem }));
+            return Ok(Json(Answered { shown: shown(&app, &db, &book, &before).await?, played, problem }));
         }
     }
     // whatever changed it without a note, such as an update of the server
@@ -155,5 +168,5 @@ pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>,
     }
     let after = db.load_character(&id).await?;
     note_version(&app, &id, &sync_text(&after), &user.signature(), user.gm).await?;
-    Ok(Json(Answered { shown: shown(&db, &book, &after).await?, played, problem }))
+    Ok(Json(Answered { shown: shown(&app, &db, &book, &after).await?, played, problem }))
 }

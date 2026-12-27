@@ -92,6 +92,16 @@ pub enum Change {
     Flag { id: i64, on: bool },
     /// They've read what teaches this perk (8.4.0), just now; or not.
     Read { id: i64, on: bool },
+    // ---- their companion and allies (8.8.0), by the NPC's id: `company.rs`
+    CompanionHealth { id: String, by: i64 },
+    CompanionLuck { id: String, by: i64 },
+    CompanionInjury { id: String, place: String, by: i64 },
+    /// Up to its owner's level.
+    CompanionLevel { id: String },
+    /// `CompanionSheet::attributes`
+    CompanionAttribute { id: String, at: usize },
+    CompanionSkill { id: String, at: usize },
+    CompanionPerk { id: String, name: String },
 }
 
 /// Things kept one by one.
@@ -147,7 +157,7 @@ const MOST_THINGS: usize = 500;
 /// How long the text of an own thing can be.
 const MISC_LENGTH: usize = 300;
 
-fn count(have: i64, by: i64, max: i64) -> i64 {
+pub(crate) fn count(have: i64, by: i64, max: i64) -> i64 {
     adjust(have, by.clamp(-MOST, MOST), 0, max)
 }
 
@@ -295,6 +305,13 @@ impl Db {
                 rules.perks.iter().find(|p| p.id == *perk && p.is_read()).ok_or_else(gone)?;
                 self.set_read(id, *perk, on.then_some(r.level)).await?;
             }
+            Change::CompanionHealth { .. }
+            | Change::CompanionLuck { .. }
+            | Change::CompanionInjury { .. }
+            | Change::CompanionLevel { .. }
+            | Change::CompanionAttribute { .. }
+            | Change::CompanionSkill { .. }
+            | Change::CompanionPerk { .. } => self.play_companion(&r, change, &mut out).await?,
             other => self.pack(&r, rules, rng, other, &mut out).await?,
         }
         Ok(out)

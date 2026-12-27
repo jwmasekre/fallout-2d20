@@ -175,6 +175,22 @@ pub struct NpcBlock {
     pub caps: Option<String>,
 }
 
+impl NpcBlock {
+    /// "Level 3, Mutated Mammal, Normal Creature (17 XP)"
+    pub fn level_line(&self) -> String {
+        let s = &self.summary;
+        let mut line = format!("Level {}", s.level);
+        if !s.keywords.is_empty() {
+            line.push_str(&format!(", {}", s.keywords.join(" ")));
+        }
+        line.push_str(&format!(", {}", s.rank));
+        if let Some(xp) = self.xp {
+            line.push_str(&format!(" ({xp} XP)"));
+        }
+        line
+    }
+}
+
 /// A DR value for the stat block: "Immune" for 255.
 pub fn dr_text(v: i64) -> String {
     if v >= IMMUNE {

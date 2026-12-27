@@ -9,8 +9,8 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
-use fallout_db::{record_from_sync, store_from_text, store_rev, store_text, sync_text, Db, DbError, NIL_ID};
-use fallout_net::web::{CharacterDoc, Owners, Placed, Save, Saved, ServerInfo, StoreDoc, SyncLine, SyncList};
+use fallout_db::{record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
+use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedDoc, SyncLine, SyncList};
 use serde_json::{json, Value};
 use sqlx::Row;
 
@@ -120,6 +120,10 @@ pub async fn owners(State(app): State<Shared>, _: Key, Json(o): Json<Owners>) ->
         }
     }
     tx.commit().await?;
+    let pages: Vec<String> = sqlx::query_scalar("SELECT party_id FROM party_pages").fetch_all(&app.accounts).await?;
+    for id in pages.iter().filter(|id| !o.parties.iter().any(|p| p.id == **id)) {
+        sqlx::query("DELETE FROM party_pages WHERE party_id = ?1").bind(id).execute(&app.accounts).await?;
+    }
     Ok(Json(json!({})))
 }
 
@@ -151,6 +155,10 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     }
     for p in db.load_parties().await? {
         out.stores.extend(db.stores(&p.id).await?.iter().map(|s| (s.id.clone(), store_rev(&store_text(s)))));
+        out.companions.extend(db.party_npcs(&p.id).await?.iter().map(|n| (n.id.clone(), store_rev(&companion_text(n)))));
+    }
+    for (id, page) in sqlx::query_as::<_, (String, String)>("SELECT party_id, page FROM party_pages").fetch_all(&app.accounts).await? {
+        out.pages.push((id, store_rev(&page)));
     }
     out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
@@ -204,16 +212,16 @@ pub async fn remove(State(app): State<Shared>, _: Key, Path(id): Path<String>) -
 // ------------------------------------------------------------ stores (8.7.0)
 
 fn changed() -> Error {
-    Error(StatusCode::CONFLICT, "the store changed in the meantime".into())
+    Error(StatusCode::CONFLICT, "it changed in the meantime".into())
 }
 
-pub async fn store(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<StoreDoc>> {
+pub async fn store(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
     let text = store_text(&app.game().await?.store(&id).await?);
-    Ok(Json(StoreDoc { base_rev: Some(store_rev(&text)), text }))
+    Ok(Json(SharedDoc { base_rev: Some(store_rev(&text)), text }))
 }
 
 /// The GM's store, unless something was traded here that it doesn't have yet.
-pub async fn put_store(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<StoreDoc>) -> Answer<Json<Value>> {
+pub async fn put_store(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
     let _writing = app.writing.lock().await;
     let db = app.game().await?;
     let mut new = store_from_text(&s.text)?;
@@ -251,5 +259,58 @@ pub async fn close_store(State(app): State<Shared>, _: Key, Path((id, rev)): Pat
 /// The GM's answer, from the desktop app.
 pub async fn trade(State(app): State<Shared>, _: Key, Path(id): Path<i64>, Json(d): Json<shops::Decision>) -> Answer<Json<Value>> {
     shops::decide(&app, id, &d, AUTHOR).await?;
+    Ok(Json(json!({})))
+}
+
+// --------------------------------------------- companions and vehicles (8.8.0)
+
+pub async fn companion(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
+    let text = companion_text(&app.game().await?.companion(&id).await?);
+    Ok(Json(SharedDoc { base_rev: Some(store_rev(&text)), text }))
+}
+
+/// The GM's companion, unless its player changed something here that the GM's
+/// app doesn't have yet.
+pub async fn put_companion(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let new = companion_from_text(&s.text)?;
+    if new.id != id {
+        return Err(bad("that's another companion"));
+    }
+    let owner = db.list_characters().await?.into_iter().any(|c| new.owner_id.as_ref() == Some(&c.id) && c.party_id == new.party_id && c.party_id != NIL_ID);
+    if !owner || new.role == NpcRole::Npc {
+        return Err(bad("the server doesn't have the character it follows"));
+    }
+    let there = match db.companion(&id).await {
+        Ok(n) => Some(store_rev(&companion_text(&n))),
+        Err(DbError::NotFound(_)) => None,
+        Err(e) => return Err(e.into()),
+    };
+    if there != s.base_rev {
+        return Err(changed());
+    }
+    db.put_party_npc(&new).await?;
+    Ok(Json(json!({})))
+}
+
+pub async fn remove_companion(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    if store_rev(&companion_text(&db.companion(&id).await?)) != rev {
+        return Err(changed());
+    }
+    // (not `remove_party_npc`: a dog keeps its armor, it only leaves the web)
+    sqlx::query("DELETE FROM party_npcs WHERE id = ?1").bind(&id).execute(db.pool()).await?;
+    Ok(Json(json!({})))
+}
+
+/// What a party sees that only the GM changes.
+pub async fn put_page(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(p): Json<PartyPage>) -> Answer<Json<Value>> {
+    if id == NIL_ID || !app.game().await?.load_parties().await?.iter().any(|p| p.id == id) {
+        return Err(bad("the server doesn't have that party"));
+    }
+    let page = serde_json::to_string(&p).map_err(crate::broken)?;
+    sqlx::query("INSERT INTO party_pages (party_id, page) VALUES (?1, ?2) ON CONFLICT (party_id) DO UPDATE SET page = ?2").bind(&id).bind(page).execute(&app.accounts).await?;
     Ok(Json(json!({})))
 }

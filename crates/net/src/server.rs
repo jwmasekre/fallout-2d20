@@ -138,13 +138,13 @@ pub fn shop_view(store: &Store, goods: &Goods) -> ShopView {
 }
 
 /// What players see of a vehicle: everything but the GM's notes.
-fn vehicle_view(v: fallout_db::PartyVehicle, stock: &[Stock], goods: &Goods, cards: &[PartyCard]) -> VehicleView {
+pub(crate) fn vehicle_view(v: fallout_db::PartyVehicle, stock: &[Stock], goods: &Goods, name_of: impl Fn(&str) -> Option<String>) -> VehicleView {
     let mut trunk: Vec<String> = stock.iter().filter(|s| s.quantity > 0).map(|s| format!("{} x{}", goods.stock_name(s), s.quantity)).collect();
     trunk.sort_by_key(|t| t.to_lowercase());
     VehicleView {
         id: v.id,
         name: v.name,
-        owner: v.owner_id.and_then(|id| cards.iter().find(|c| c.id == id).map(|c| c.name.clone())),
+        owner: v.owner_id.and_then(|id| name_of(&id)),
         state: fallout_core::vehicle::Owned { notes: String::new(), ..v.state },
         trunk,
     }
@@ -759,7 +759,10 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
             npc.injuries = injuries;
             npc.notes = notes;
             match db.save_party_npc(&npc).await {
-                Ok(()) => Response::Done,
+                Ok(()) => {
+                    crate::mark_changed(&owner);
+                    Response::Done
+                }
                 Err(e) => db_err(e),
             }
         }
@@ -966,7 +969,7 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
     let mut vehicles = Vec::new();
     for v in db.party_vehicles(party).await?.into_iter().filter(|v| v.visible) {
         let stock = db.store(&v.id).await.map(|s| s.stock).unwrap_or_default();
-        vehicles.push(vehicle_view(v, &stock, goods, &cards));
+        vehicles.push(vehicle_view(v, &stock, goods, |id| cards.iter().find(|c| c.id == id).map(|c| c.name.clone())));
     }
     let shops = db.stores(party).await?.iter().filter(|s| s.visible).map(|s| shop_view(s, goods)).collect();
     let trades = {

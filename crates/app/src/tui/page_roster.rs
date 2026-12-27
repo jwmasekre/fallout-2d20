@@ -65,7 +65,7 @@ fn button(text: &str, act: Act) -> Item<Act> {
 /// The NPC's stat block as text, for the detail pane.
 pub fn block_text(block: &NpcBlock) -> String {
     let opt = |v: Option<i64>| v.map(|x| x.to_string()).unwrap_or_else(|| "-".into());
-    let mut t = format!("{}\n{}\n", block.summary.name.to_uppercase(), crate::npc_page::level_line(block));
+    let mut t = format!("{}\n{}\n", block.summary.name.to_uppercase(), block.level_line());
     match &block.stats {
         NpcStats::Creature { body, mind, melee, guns, other } => {
             t.push_str(&format!(

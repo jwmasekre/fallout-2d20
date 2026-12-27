@@ -63,6 +63,12 @@ pub const REPUTATION_RANKS: [(&str, &str); 6] = [
 
 pub const DEFAULT_REPUTATION: i64 = 2;
 
+/// Hit locations to pick injuries from (people, creatures, robots).
+pub const INJURY_LOCATIONS: [&str; 13] = [
+    "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Optics", "Body", "Arm 1", "Arm 2", "Arm 3",
+    "Thruster", "Wheel",
+];
+
 /// A piece of armor a party's dog wears, with the numbers it had when it was
 /// put on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -363,7 +369,7 @@ fn to_json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
-fn row_to_npc(r: &sqlx::sqlite::SqliteRow) -> Result<PartyNpc, DbError> {
+pub(crate) fn row_to_npc(r: &sqlx::sqlite::SqliteRow) -> Result<PartyNpc, DbError> {
     let draft_text: String = r.try_get("draft")?;
     let draft: NpcDraft = serde_json::from_str(&draft_text)
         .map_err(|e| DbError::Invalid(format!("party NPC data can't be read: {e}")))?;
@@ -476,6 +482,19 @@ impl Db {
     /// Insert or update a party NPC.
     pub async fn save_party_npc(&self, npc: &PartyNpc) -> Result<(), DbError> {
         self.check_party_npc(npc).await?;
+        self.put_party_npc(npc).await
+    }
+
+    /// The same without a look at whom it follows: it was checked where it
+    /// comes from, or that didn't change.
+    pub async fn put_party_npc(&self, npc: &PartyNpc) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        Self::save_npc_in(&mut tx, npc).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn save_npc_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, npc: &PartyNpc) -> Result<(), DbError> {
         let mut draft = npc.draft.clone();
         draft.id = None;
         sqlx::query(
@@ -501,7 +520,7 @@ impl Db {
         .bind(npc.pending_skills)
         .bind(npc.sort)
         .bind(if npc.armor.is_empty() { None } else { Some(to_json(&npc.armor)) })
-        .execute(self.pool())
+        .execute(&mut **tx)
         .await?;
         Ok(())
     }

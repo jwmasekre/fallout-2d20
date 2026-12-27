@@ -2038,6 +2038,10 @@ impl Creation {
             if let Some(id) = &self.character_id {
                 if fallout_net::changed_after(id, self.sync_generation) {
                     self.sheet = None;
+                    // (also said when it was one of their companions)
+                    if let Some(w) = &mut self.allies_window {
+                        w.refresh();
+                    }
                 }
             }
             self.sync_generation = generation;

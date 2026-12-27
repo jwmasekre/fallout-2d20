@@ -12,7 +12,7 @@ use fallout_core::Skill;
 
 use super::*;
 use crate::hints::{describe, hint};
-use crate::vehicles_page::{block_ui as vehicle_block, cover_text, weapon_ui, Doing};
+use crate::vehicles_page::{block_ui as vehicle_block, weapon_ui, Doing};
 
 /// Damage rolled for someone, waiting to be applied.
 #[derive(Debug, Clone)]
@@ -307,11 +307,11 @@ impl Tracker {
             }
         });
         if d.vehicle.has("Exposed") {
-            describe(ui.weak(format!("exposed: can be attacked (cover {}) and can use their own weapons", cover_text(&d.vehicle))), &["vq_exposed", "v_passenger"]);
+            describe(ui.weak(format!("exposed: can be attacked (cover {}) and can use their own weapons", d.vehicle.cover_text())), &["vq_exposed", "v_passenger"]);
         } else if d.vehicle.has("Enclosed") {
             describe(ui.weak("enclosed: can't be attacked from outside, or use their own weapons on anyone out there"), &["vq_enclosed"]);
         } else {
-            ui.weak(format!("neither exposed nor enclosed: the GM says who can be hit (cover {})", cover_text(&d.vehicle)));
+            ui.weak(format!("neither exposed nor enclosed: the GM says who can be hit (cover {})", d.vehicle.cover_text()));
         }
         if d.rough {
             ui.colored_label(WARN, "driven hard: tests by anyone aboard are +1 difficulty until the pilot's next turn");
@@ -509,7 +509,7 @@ impl Tracker {
         Some(if d.vehicle.has("Enclosed") {
             "inside an enclosed vehicle: can't be attacked from outside".into()
         } else {
-            format!("aboard: 2 AP after hitting the vehicle; cover {}", cover_text(&d.vehicle))
+            format!("aboard: 2 AP after hitting the vehicle; cover {}", d.vehicle.cover_text())
         })
     }
 

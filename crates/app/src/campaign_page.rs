@@ -497,6 +497,13 @@ impl CampaignPage {
                     self.players = players;
                 }
                 self.reread(runtime, db);
+                // (also said when it was one of their companions)
+                if let Some(r) = &mut self.roster {
+                    r.refresh();
+                }
+                if let Some(e) = &mut self.encounters {
+                    e.refresh_npcs(runtime, db);
+                }
             }
         }
 

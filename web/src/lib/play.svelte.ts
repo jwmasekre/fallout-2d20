@@ -1,5 +1,5 @@
 import { api, ApiError, words } from '#lib/api.ts';
-import { thing, type Amount, type Answered, type Change, type Played, type Sheet, type Shown } from '#lib/sheet.ts';
+import { thing, type Amount, type Answered, type Change, type Companion, type Played, type Sheet, type Shown, type Vehicle } from '#lib/sheet.ts';
 
 /** Taps within this many ms go together. */
 const TOGETHER = 400;
@@ -15,6 +15,8 @@ const name = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
  */
 export class Play {
 	sheet = $state<Sheet | null>(null);
+	companions = $state<Companion[]>([]);
+	vehicles = $state<Vehicle[]>([]);
 	error = $state('');
 	/** Things to tell the player. */
 	notes = $state<string[]>([]);
@@ -69,6 +71,8 @@ export class Play {
 	private take(now: Shown) {
 		this.rev = now.rev;
 		this.sheet = now.sheet;
+		this.companions = now.companions;
+		this.vehicles = now.vehicles;
 	}
 
 	/** What's tapped but not in the sheet yet. */

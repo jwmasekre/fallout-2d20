@@ -207,6 +207,10 @@ async fn every_route_refuses_whoever_it_should() {
         ("PUT", "/api/sync/stores/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/stores/none/none", Value::Null),
         ("POST", "/api/sync/trades/1", json!({"deal": null})),
+        ("GET", "/api/sync/companions/none", Value::Null),
+        ("PUT", "/api/sync/companions/none", json!({"text": "", "base_rev": null})),
+        ("DELETE", "/api/sync/companions/none/none", Value::Null),
+        ("PUT", "/api/sync/pages/none", json!({"vehicles": []})),
     ] {
         for who in [&nobody, &other, &owner, &gm] {
             let (status, value) = s.ask(who, method, path, body.clone()).await;
@@ -1293,4 +1297,90 @@ async fn the_inventory_is_changed() {
     assert!(!now["sheet"]["misc"][0]["ways"].as_array().unwrap().is_empty());
     let now = fine(json!({"do": "break_down", "at": 0, "text": item, "way": 0})).await;
     assert!(now["sheet"]["misc"] == json!([]) && now["played"][0]["notes"][0].is_string(), "{now}");
+}
+
+#[tokio::test]
+#[ignore]
+async fn companions_go_with_their_character() {
+    use fallout_db::{NpcDraft, NpcKind, NpcRole, PartyNpc};
+    let s = Site::new("companions", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), (b, his)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let other = s.player(&gm, &b, "other").await;
+    let party = s.db.load_parties().await.unwrap().into_iter().find(|p| p.id != NIL_ID).unwrap().id;
+    for (who, c) in [(&a, &id), (&b, &his)] {
+        s.ok(&gm, "PUT", &format!("/api/gm/characters/{c}/place"), json!({"player_id": who, "party_id": party})).await;
+    }
+    sqlx::query("DELETE FROM party_npcs WHERE owner_id IN (?1, ?2)").bind(&id).bind(&his).execute(s.db.pool()).await.unwrap();
+    sqlx::query("UPDATE characters SET level = 5 WHERE id = ?1").bind(&id).execute(s.db.pool()).await.unwrap();
+    let npc = |name: &str, kind, role, owner: Option<&String>| {
+        let mut d = NpcDraft::new(kind);
+        (d.name, d.level, d.body, d.mind) = (name.into(), 1, 5, 4);
+        d.apply_derived();
+        PartyNpc { notes: "a synth".into(), ..PartyNpc::new(&party, d, None, role, owner.cloned()) }
+    };
+    let dog = npc("Rex", NpcKind::Creature, NpcRole::Companion, Some(&id));
+    let ally = npc("Preston", NpcKind::Character, NpcRole::Ally, Some(&id));
+    let theirs = npc("Codsworth", NpcKind::Character, NpcRole::Companion, Some(&his));
+    let boss = npc("Kellogg", NpcKind::Character, NpcRole::Npc, None);
+    for n in [&dog, &ally, &theirs, &boss] {
+        s.db.save_party_npc(n).await.unwrap();
+    }
+
+    // only their own, without the GM's notes
+    let sheet = format!("/api/characters/{id}/sheet");
+    let now = s.ok(&owner, "GET", &sheet, Value::Null).await;
+    let names: Vec<&str> = now["companions"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"Rex") && names.contains(&"Preston"));
+    assert!(!now["companions"].to_string().contains("synth"));
+    assert_eq!(now["vehicles"], json!([]));
+
+    let play = |who: Browser, path: String, once: &'static str, changes: Value| {
+        let s = &s;
+        async move { s.ok(&who, "POST", &path, json!({"once": once, "changes": changes})).await }
+    };
+    let rex = |v: &Value| v["companions"].as_array().unwrap().iter().find(|c| c["name"] == "Rex").unwrap().clone();
+    let max = dog.max_health();
+    let hurt = json!([{"do": "companion_health", "id": dog.id, "by": -2}, {"do": "companion_luck", "id": dog.id, "by": 1},
+        {"do": "companion_injury", "id": dog.id, "place": "Head", "by": 1}]);
+    // sent again it counts once
+    for _ in 0..2 {
+        let now = play(owner.clone(), sheet.clone(), "one", hurt.clone()).await;
+        assert!(now["problem"].is_null(), "{now}");
+        let r = rex(&now);
+        assert_eq!((r["health"].as_i64(), r["luck"].as_i64(), &r["injuries"]), (Some(max - 2), Some(dog.luck_points + 1), &json!(["Head"])));
+        assert_eq!(r["level_to"], 5);
+    }
+    // the page hears of it by the revision
+    let rev = s.ok(&owner, "GET", &sheet, Value::Null).await["rev"].as_str().unwrap().to_string();
+    assert!(s.ok(&owner, "GET", &format!("{sheet}?rev={rev}"), Value::Null).await.is_null());
+    let healed = play(owner.clone(), sheet.clone(), "two", json!([{"do": "companion_injury", "id": dog.id, "place": "Head", "by": -1}, {"do": "companion_health", "id": dog.id, "by": 50}])).await;
+    assert_eq!((rex(&healed)["health"].as_i64(), &rex(&healed)["injuries"]), (Some(max), &json!([])));
+    assert_ne!(healed["rev"], rev.as_str());
+
+    // up to its owner's level, and what that brings
+    let up = play(owner.clone(), sheet.clone(), "three", json!([{"do": "companion_level", "id": dog.id}, {"do": "companion_level", "id": dog.id}])).await;
+    let r = rex(&up);
+    assert_eq!((r["max_health"].as_i64(), r["attribute_points"].as_i64(), r["perk_points"].as_i64()), (Some(max + 4), Some(2), Some(1)));
+    let perk = r["perks"][0]["name"].clone();
+    let spend = json!([{"do": "companion_attribute", "id": dog.id, "at": 1}, {"do": "companion_attribute", "id": dog.id, "at": 1}, {"do": "companion_attribute", "id": dog.id, "at": 1},
+        {"do": "companion_perk", "id": dog.id, "name": perk}, {"do": "companion_perk", "id": dog.id, "name": perk}]);
+    let spent = play(owner.clone(), sheet.clone(), "four", spend).await;
+    let refused: Vec<bool> = spent["played"].as_array().unwrap().iter().map(|p| p["refused"].is_string()).collect();
+    assert_eq!(refused, [false, false, true, false, true]);
+    assert_eq!((rex(&spent)["attributes"][1]["value"].as_i64(), rex(&spent)["perks"].clone()), (Some(6), json!([])));
+    let kept = s.db.party_npc(&dog.id).await.unwrap();
+    assert_eq!((kept.notes.as_str(), kept.companion_perks.len()), ("a synth", 1));
+
+    // an ally doesn't level; nobody else's can be touched, whoever asks
+    let no = play(owner.clone(), sheet.clone(), "five", json!([{"do": "companion_level", "id": ally.id}])).await;
+    assert!(no["played"][0]["refused"].is_string());
+    for n in [&theirs.id, &boss.id, &"none".to_string()] {
+        let no = play(owner.clone(), sheet.clone(), "", json!([{"do": "companion_health", "id": n, "by": -1}])).await;
+        assert!(no["problem"].as_str().unwrap().contains("isn't with them"), "{no}");
+    }
+    assert_eq!(s.db.party_npc(&theirs.id).await.unwrap(), theirs);
+    assert_eq!(s.ask(&other, "POST", &sheet, json!({"changes": [{"do": "companion_health", "id": dog.id, "by": -1}]})).await.0, 404);
 }

@@ -586,19 +586,6 @@ fn opt(v: Option<i64>) -> String {
 }
 
 /// "Level 5, Mutated Insect, Normal Creature (38 XP)"
-pub fn level_line(block: &NpcBlock) -> String {
-    let s = &block.summary;
-    let mut line = format!("Level {}", s.level);
-    if !s.keywords.is_empty() {
-        line.push_str(&format!(", {}", s.keywords.join(" ")));
-    }
-    line.push_str(&format!(", {}", s.rank));
-    if let Some(xp) = block.xp {
-        line.push_str(&format!(" ({xp} XP)"));
-    }
-    line
-}
-
 /// A DR table cell wrapped narrow like the book's, so four of them fit side
 /// by side.
 fn dr_lines(overall: Option<i64>, by_location: &fallout_db::LocationDr) -> String {
@@ -653,7 +640,7 @@ fn named_lines(ui: &mut egui::Ui, entries: &[NamedText]) {
 pub(crate) fn block_ui(ui: &mut egui::Ui, block: &NpcBlock) {
     let s = &block.summary;
     ui.label(egui::RichText::new(s.name.to_uppercase()).heading().strong());
-    ui.label(egui::RichText::new(level_line(block)).italics().strong());
+    ui.label(egui::RichText::new(block.level_line()).italics().strong());
     let kind = match s.kind {
         NpcKind::Creature => "npc_creatures",
         NpcKind::Character => "npc_characters",

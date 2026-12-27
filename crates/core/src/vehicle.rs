@@ -172,6 +172,17 @@ impl Vehicle {
         self.places.iter().find(|p| p.name == name)
     }
 
+    /// "3 CD", "Enclosed", "none".
+    pub fn cover_text(&self) -> String {
+        if self.has("Enclosed") {
+            "Enclosed".into()
+        } else if self.cover > 0 {
+            format!("{} CD", self.cover)
+        } else {
+            "none".into()
+        }
+    }
+
     /// Damage from one hit that injures it.
     pub fn critical_at(&self) -> i64 {
         CRITICAL_DAMAGE + self.scale

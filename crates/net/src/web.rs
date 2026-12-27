@@ -3,6 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::VehicleView;
+
 /// Who is signed in, and what the front page has to know before that.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Me {
@@ -148,6 +151,12 @@ pub struct SyncList {
     /// The stores it has, and which version (`fallout_db::store_rev`).
     #[serde(default)]
     pub stores: Vec<(String, String)>,
+    /// The companions and allies it has, and which version.
+    #[serde(default)]
+    pub companions: Vec<(String, String)>,
+    /// The `PartyPage` of each party, and which version.
+    #[serde(default)]
+    pub pages: Vec<(String, String)>,
     /// Trades waiting for the GM, oldest first.
     #[serde(default)]
     pub trades: Vec<WebTrade>,
@@ -170,9 +179,19 @@ pub struct WebTrade {
     pub summary: String,
 }
 
-/// A store as the GM's app has it (`fallout_db::store_text`).
+/// What players see of their party that only the GM changes (8.8.0). (The app
+/// in a browser has nothing of the LAN's, which this is made of.)
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PartyPage {
+    #[serde(default)]
+    pub vehicles: Vec<VehicleView>,
+}
+
+/// A store as the GM's app has it (`fallout_db::store_text`), or a companion
+/// (`fallout_db::companion_text`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreDoc {
+pub struct SharedDoc {
     pub text: String,
     /// The version on the server that this replaces; `None` for a new one.
     pub base_rev: Option<String>,

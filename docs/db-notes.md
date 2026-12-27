@@ -373,3 +373,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `web_stores.agreed` is the store as both sides last had it. `with_trades` adds what differs there since then (caps, and how many of each thing) to the store as it is here; everything else is the GM's. It's saved together with the new `agreed`, so nothing counts twice.
 - Settlements' stockpiles and vehicles' trunks don't go up: `Db::stores` leaves them out.
 - Tests on a real database: `players_trade_in_stores` and `stores_and_trades_both_ways` on the server.
+
+## Companions on the web (8.8.0): migration 0082, `web_companions.rs`
+
+- The server has its own copy of the NPCs that follow a character online. `companion_text` is what goes there: not the notes, nor which codex NPC it was.
+- `web_companions.agreed` is one as both sides last had it. `with_play` adds the HP lost or healed, Luck and injuries since then to the one here. Level, stat block, perks and points to spend go together: taken over, unless they changed here too.
+- Vehicles have nothing to bring back, so they go up as they look to players (`fallout_net::web::PartyPage`), into `party_pages` in the server's `accounts.db`.
+- Tests on a real database: `companions_go_with_their_character` and `companions_and_vehicles_go_along` on the server.

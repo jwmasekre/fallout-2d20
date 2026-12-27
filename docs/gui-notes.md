@@ -819,3 +819,15 @@ what you see.
   answer doesn't buy twice.
 * Requests are in `accounts.db` (`trades`). Answers show for a day and are kept
   for thirty.
+
+## Companions and vehicles on the web (8.8.0)
+
+* `crates/db/src/company.rs` makes both into plain values, and has the players'
+  changes: they're `Change`s like the rest of the sheet, so taps add up, and one
+  sent twice counts once. The rules are `PartyNpc`'s own.
+* `web/src/lib/Party.svelte` is the sheet's "party" tab, there only when there's
+  something in it.
+* `web_sync.rs`: stores and companions go the same way (`Both`): take over what
+  was done there, then send what's here. What isn't theirs any more goes first.
+* A companion changed by its player marks its owner as changed, on the web and on
+  the LAN: an open sheet, the party's list and a fight read it again.
