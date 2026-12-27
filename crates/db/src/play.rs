@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use fallout_core::store::Goods;
 use fallout_core::junk::{self, Known, Material};
 use fallout_core::derived::{full_health, health_with_rads, xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
@@ -585,6 +586,7 @@ impl Db {
             special_info: self.load_special_info().await?,
             skill_info: self.load_skill_info().await?,
             tables: self.load_loot_tables().await?,
+            goods: self.load_goods().await?,
         })
     }
 }
@@ -605,6 +607,8 @@ pub struct Rulebook {
     pub special_info: Vec<SpecialRow>,
     pub skill_info: Vec<SkillRow>,
     pub tables: LootTables,
+    // (for trading)
+    pub goods: Goods,
 }
 
 // ------------------------------------------------------------------ the sheet

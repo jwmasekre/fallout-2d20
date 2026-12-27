@@ -804,3 +804,18 @@ what you see.
   used to send its own over that; now `remote_links` has the player and party both
   sides last agreed on, and whichever side changed counts. When both did, the
   desktop does. A party that isn't online there is never taken over.
+
+## Stores on the web (8.7.0)
+
+* `crates/server/src/shops.rs` uses what the LAN host does: `shop_view`,
+  `trade_summary`, `quote`, `settle`, `Db::trade`. What a character brings to
+  haggling is `trade::haggler`, for the app's `Review` and the web's page.
+* A trade is made on the server, also when the desktop app answers it
+  (`WebSync::answer_trade`), so there's one place where goods can't be sold twice.
+  `TradeDesk` takes a `Counter`: this network, or the web. With requests at both,
+  the ones at the table come first.
+* The page asks the server for the sum, and sends the caps it showed: a purchase
+  at another price is refused. `once` is the page's name for a trade, so a lost
+  answer doesn't buy twice.
+* Requests are in `accounts.db` (`trades`). Answers show for a day and are kept
+  for thirty.

@@ -187,6 +187,16 @@ player for a character they make. Your desktop app takes that over the next time
 it's connected, if you didn't move the character there yourself in the meantime.
 Both need 8.6: an older desktop app puts its own player and party back.
 
+"Stores" is on the sheet's "things" and beside a character under "more" (8.7.0):
+the stores that are "open to players" in the desktop app, of the parties that are
+online. Pick what to buy and sell, and ask. Where "they can buy without asking"
+is on, buying goes through at once; selling always waits for the GM. The request
+shows up over any page of the desktop app, with the haggling, and on "trades" at
+the top of the site for a GM away from the computer: whoever answers first
+decides. What was traded is in the desktop app's store within a few seconds, or
+the next time it's connected, together with what you changed there meanwhile.
+Players never get a store's notes, nor the ones that are closed.
+
 "Full sheet" is the app itself, for everything else: crafting, the
 effects of your own kinds of ammunition.
 
@@ -195,7 +205,7 @@ theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Shops and trades, settlements, factions, vehicles, companions, the party's action
+Settlements, factions, vehicles, companions, the party's action
 points and your own PDFs. Hosting on your own network still has what it had.
 The GM's tools are in the desktop app.
 

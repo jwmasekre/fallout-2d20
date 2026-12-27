@@ -172,6 +172,12 @@ async fn every_route_refuses_whoever_it_should() {
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "from": his}), [401, 404, 200, 200]),
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "player_id": a}), [401, 400, 400, 200]),
         ("GET", "/api/gm/players".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", format!("{c}/stores"), Value::Null, [401, 404, 200, 200]),
+        ("GET", format!("{c}/stores/none"), Value::Null, [401, 404, 404, 404]),
+        ("POST", format!("{c}/stores/none"), json!({"buy": [], "sell": []}), [401, 404, 404, 404]),
+        ("DELETE", format!("{c}/trades/1"), Value::Null, [401, 404, 409, 409]),
+        ("GET", "/api/gm/trades".into(), Value::Null, [401, 403, 403, 200]),
+        ("POST", "/api/gm/trades/1".into(), json!({"caps": null}), [401, 403, 403, 409]),
         ("GET", format!("/api/gm/characters/{his}/outside/{NIL_ID}"), Value::Null, [401, 403, 403, 200]),
         ("PUT", format!("/api/gm/characters/{his}/place"), json!({"player_id": a, "party_id": NIL_ID}), [401, 403, 403, 200]),
         ("POST", format!("{c}/revisions/999999/restore"), Value::Null, [401, 404, 404, 404]),
@@ -195,6 +201,18 @@ async fn every_route_refuses_whoever_it_should() {
         ("DELETE", c.clone(), Value::Null, [401, 404, 200, 404]),
         ("POST", "/api/logout".into(), Value::Null, [401, 200, 200, 200]),
     ];
+    // the desktop app's routes take its key: signing in isn't enough
+    for (method, path, body) in [
+        ("GET", "/api/sync/stores/none", Value::Null),
+        ("PUT", "/api/sync/stores/none", json!({"text": "", "base_rev": null})),
+        ("DELETE", "/api/sync/stores/none/none", Value::Null),
+        ("POST", "/api/sync/trades/1", json!({"deal": null})),
+    ] {
+        for who in [&nobody, &other, &owner, &gm] {
+            let (status, value) = s.ask(who, method, path, body.clone()).await;
+            assert_eq!((status.as_u16(), value["error"].as_str()), (401, Some("the server doesn't know that key")), "{method} {path}");
+        }
+    }
     for (method, path, body, want) in &table {
         for (name, who, want) in [("nobody", &nobody, want[0]), ("other", &other, want[1]), ("owner", &owner, want[2]), ("gm", &gm, want[3])] {
             let (status, value) = s.ask(who, method, path, body.clone()).await;
@@ -626,6 +644,106 @@ async fn a_new_version_and_another_player() {
     s.ok(&other, "GET", &format!("/api/characters/{new}/sheet"), Value::Null).await;
     assert_eq!(s.ask(&gm, "PUT", &format!("/api/gm/characters/{}/place", fallout_db::new_id()), json!({"player_id": b, "party_id": NIL_ID})).await.0, 404);
     assert_eq!(s.ok(&gm, "GET", &format!("/api/gm/characters/{new}/outside/{NIL_ID}"), Value::Null).await, json!([]));
+}
+
+#[tokio::test]
+#[ignore]
+async fn players_trade_in_stores() {
+    use fallout_core::store::{Stock, StoreKind, StoreSize};
+    use fallout_db::Store;
+    let s = Site::new("trades", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), (b, his)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let other = s.player(&gm, &b, "other").await;
+    let party = s.db.load_parties().await.unwrap().into_iter().find(|p| p.id != NIL_ID).unwrap().id;
+    s.ok(&gm, "PUT", &format!("/api/gm/characters/{id}/place"), json!({"player_id": a, "party_id": party})).await;
+    s.ok(&gm, "PUT", &format!("/api/gm/characters/{his}/place"), json!({"player_id": b, "party_id": NIL_ID})).await;
+    sqlx::query("UPDATE characters SET caps = 100 WHERE id = ?1").bind(&id).execute(s.db.pool()).await.unwrap();
+    let good = |label: &str, quantity, price| Stock { kind: "text".into(), label: label.into(), quantity, price: Some(price), ..Default::default() };
+    let stim: i64 = sqlx::query_scalar("SELECT id FROM consumables WHERE name = 'Stimpak'").fetch_one(s.db.pool()).await.unwrap();
+    let mut moe = Store::new(&party, "Moe's", StoreKind::General, StoreSize::Shop);
+    (moe.visible, moe.free, moe.caps, moe.notes) = (true, true, 200, "Moe is a synth".into());
+    moe.stock = vec![good("Rope", 5, 10), Stock { kind: "consumables".into(), item: Some(stim), quantity: 3, price: Some(20), ..Default::default() }];
+    let hidden = Store { visible: false, ..Store::new(&party, "Back room", StoreKind::General, StoreSize::Shop) };
+    s.db.save_store(&moe).await.unwrap();
+    s.db.save_store(&hidden).await.unwrap();
+
+    // only what's open to the party, without the GM's notes
+    let base = format!("/api/characters/{id}");
+    let list = s.ok(&owner, "GET", &format!("{base}/stores"), Value::Null).await;
+    assert_eq!(list["stores"].as_array().unwrap().iter().filter(|x| x["name"] == "Moe's").count(), 1);
+    assert!(!list.to_string().contains("Back room"));
+    let shop = format!("{base}/stores/{}", moe.id);
+    let inside = s.ok(&owner, "GET", &shop, Value::Null).await;
+    assert!(!inside.to_string().contains("synth"));
+    assert_eq!(s.ask(&owner, "GET", &format!("{base}/stores/{}", hidden.id), Value::Null).await.0, 404);
+    assert_eq!(s.ask(&owner, "POST", &format!("{base}/stores/{}", hidden.id), json!({"buy": [], "once": "x"})).await.0, 404);
+    // another party's
+    assert_eq!(s.ask(&other, "GET", &format!("/api/characters/{his}/stores/{}", moe.id), Value::Null).await.0, 404);
+
+    // looking at the sum changes nothing; buying does, and once
+    let (rope, stimpak) = (moe.stock[0].key(), moe.stock[1].key());
+    let caps = || async { s.db.load_character(&id).await.unwrap().caps };
+    let sum = s.ok(&owner, "POST", &shop, json!({"buy": [[rope, 2]]})).await;
+    let pay = sum["caps"].as_i64().unwrap();
+    assert!(sum["free"] == true && sum["trade"].is_null() && (18..=20).contains(&pay), "{sum}");
+    assert_eq!(caps().await, 100);
+    let buy = json!({"buy": [[rope, 1], [rope, 1]], "once": "one", "caps": pay});
+    for _ in 0..2 {
+        assert_eq!(s.ok(&owner, "POST", &shop, buy.clone()).await["trade"]["state"], "approved");
+        assert_eq!(caps().await, 100 - pay);
+        assert_eq!(s.db.store(&moe.id).await.unwrap().stock[0].quantity, 3);
+    }
+    // another price than was shown, too much, more than there is, a name that isn't one
+    assert_eq!(s.ask(&owner, "POST", &shop, json!({"buy": [[rope, 1]], "once": "two", "caps": 1})).await.0, 409);
+    let dear = json!({"buy": [[rope, 3], [stimpak, 3]]});
+    assert_eq!(s.ok(&owner, "POST", &shop, dear.clone()).await["problem"], "not enough caps");
+    let mut bought = dear;
+    bought["once"] = json!("three");
+    assert_eq!(s.ask(&owner, "POST", &shop, bought).await.0, 400);
+    for list in [json!([[rope, 4]]), json!([[rope, u32::MAX], [rope, u32::MAX]]), json!([["nothing", 1]])] {
+        assert_eq!(s.ask(&owner, "POST", &shop, json!({"buy": list, "once": "four", "caps": 0})).await.0, 409);
+    }
+    assert_eq!(s.ask(&owner, "POST", &shop, json!({"buy": [], "once": "five"})).await.0, 400);
+    assert_eq!(caps().await, 100 - pay);
+
+    // selling waits for the GM; asking again replaces it
+    s.db.play(&id, &s.db.load_rulebook().await.unwrap().rules(), &mut fallout_core::Rng::new(1), &serde_json::from_value(json!({"do": "stack", "kind": "consumable", "id": stim, "by": 2})).unwrap()).await.unwrap();
+    let mine = s.ok(&owner, "GET", &shop, Value::Null).await["mine"].clone();
+    let sold = mine.as_array().unwrap().iter().find(|m| m["name"] == "Stimpak").unwrap()["key"].clone();
+    for once in ["six", "seven"] {
+        let asked = s.ok(&owner, "POST", &shop, json!({"sell": [[sold, 1]], "note": "it's  clean\n", "once": once})).await;
+        assert_eq!((asked["trade"]["state"].as_str(), asked["free"].as_bool()), (Some("pending"), Some(false)));
+    }
+    let waiting = s.ok(&gm, "GET", "/api/gm/trades", Value::Null).await;
+    let [t] = waiting.as_array().unwrap().as_slice() else { panic!("{waiting}") };
+    assert_eq!((t["store"].as_str(), t["note"].as_str(), t["prices"].as_array().unwrap().len()), (Some("Moe's"), Some("it's  clean"), 4));
+    let (answer, number) = (format!("/api/gm/trades/{}", t["id"]), t["id"].clone());
+    assert_eq!(s.ask(&owner, "POST", &answer, json!({"caps": -5})).await.0, 403);
+    // (more than the store has)
+    assert_eq!(s.ask(&gm, "POST", &answer, json!({"caps": -5000})).await.0, 400);
+    let before = caps().await;
+    s.ok(&gm, "POST", &answer, json!({"caps": -12, "message": "deal"})).await;
+    assert_eq!(caps().await, before + 12);
+    assert_eq!(s.ask(&gm, "POST", &answer, json!({"caps": -12})).await.0, 409);
+    assert_eq!(s.ask(&owner, "DELETE", &format!("{base}/trades/{number}"), Value::Null).await.0, 409);
+    let told = s.ok(&owner, "GET", &format!("{base}/stores"), Value::Null).await["trades"][0].clone();
+    assert_eq!((told["state"].as_str(), told["caps"].as_i64(), told["message"].as_str()), (Some("approved"), Some(-12), Some("deal")));
+
+    // taken back, and declined
+    let ask = |once: &str| json!({"sell": [[sold, 1]], "once": once});
+    let back = s.ok(&owner, "POST", &shop, ask("eight")).await["trade"]["id"].clone();
+    assert_eq!(s.ask(&other, "DELETE", &format!("/api/characters/{his}/trades/{back}"), Value::Null).await.0, 409);
+    s.ok(&owner, "DELETE", &format!("{base}/trades/{back}"), Value::Null).await;
+    assert_eq!(s.ok(&gm, "GET", "/api/gm/trades", Value::Null).await, json!([]));
+    let no = s.ok(&owner, "POST", &shop, ask("nine")).await["trade"]["id"].clone();
+    s.ok(&gm, "POST", &format!("/api/gm/trades/{no}"), json!({"message": "no"})).await;
+    assert_eq!(s.ok(&owner, "GET", &shop, Value::Null).await["trades"][0]["state"], "declined");
+    assert_eq!(caps().await, before + 12);
+    // both sides of it are among the character's versions
+    let versions = s.ok(&owner, "GET", &format!("{base}/revisions"), Value::Null).await;
+    assert!(versions.as_array().unwrap().len() >= 3, "{versions}");
 }
 
 #[tokio::test]

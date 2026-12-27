@@ -379,3 +379,82 @@ fn only_with_a_key_and_the_same_version() {
     p.rt.block_on(async { sqlx::query("DELETE FROM sync_keys").execute(&p.app.accounts).await }).unwrap();
     p.until("the key", |p| p.sync.as_ref().unwrap().state().error.is_some_and(|e| e.contains("key")));
 }
+
+#[test]
+#[ignore]
+fn stores_and_trades_both_ways() {
+    use fallout_core::store::{Stock, StoreKind, StoreSize};
+    use fallout_db::{Deal, Store};
+    let mut p = Pair::new("stores");
+    let who = p.one();
+    let caps = |p: &Pair, n: i64| p.rt.block_on(sqlx::query("UPDATE characters SET caps = ?1 WHERE id = ?2").bind(n).bind(&who.id).execute(p.desk.pool())).map(|_| ()).unwrap();
+    caps(&p, 100);
+    let line = |label: &str, quantity| Stock { kind: "text".into(), label: label.into(), quantity, price: Some(10), ..Default::default() };
+    let mut moe = Store::new(&p.party, "Moe's", StoreKind::General, StoreSize::Shop);
+    (moe.caps, moe.notes, moe.free) = (50, "a synth".into(), true);
+    moe.stock = vec![line("Rope", 5), line("Lamp", 2)];
+    let save = |p: &Pair, s: &Store| p.rt.block_on(p.desk.save_store(s)).unwrap();
+    let here = |p: &Pair| p.rt.block_on(p.desk.store(&moe.id)).unwrap();
+    let there = |p: &Pair| p.rt.block_on(p.web().store(&moe.id)).ok();
+    let have = |s: &Store, label: &str| s.stock.iter().filter(|l| l.label == label).map(|l| l.quantity).sum::<u32>();
+    let same = |p: &Pair| there(p).is_some_and(|t| fallout_db::store_text(&t) == fallout_db::store_text(&here(p)));
+
+    // one that's closed stays here; opened, it goes up without the notes
+    save(&p, &moe);
+    p.until("the caps", |p| p.settled());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(there(&p).is_none());
+    save(&p, &Store { visible: true, ..here(&p) });
+    p.until("the store", same);
+    assert_eq!(there(&p).unwrap().notes, "");
+
+    // bought on the web
+    let shop = format!("/api/characters/{}/stores/{}", who.id, moe.id);
+    let buy = |p: &Pair, n: u32, once: &str| {
+        let list = json!([[line("Rope", 1).key(), n]]);
+        let sum = p.ask("POST", &shop, json!({"buy": list}));
+        p.ask("POST", &shop, json!({"buy": list, "once": once, "caps": sum["caps"]}));
+        sum["caps"].as_i64().unwrap()
+    };
+    let paid = buy(&p, 2, "a");
+    p.until("the trade here", |p| have(&here(p), "Rope") == 3 && p.here(&who.id).caps == 100 - paid);
+    assert_eq!((here(&p).caps, here(&p).notes.as_str()), (50 + paid, "a synth"));
+
+    // while the GM is away both sides change
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    let more = buy(&p, 1, "b");
+    let mut s = here(&p);
+    (s.caps, s.stock) = (s.caps - 20, vec![line("Rope", 13), line("Hat", 1)]);
+    save(&p, &s);
+    p.connect();
+    p.until("both changes", |p| have(&here(p), "Rope") == 12 && same(p));
+    let now = here(&p);
+    assert_eq!((now.caps, have(&now, "Lamp"), have(&now, "Hat")), (50 + paid + more - 20, 0, 1));
+    // and only once
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(here(&p), now);
+
+    // asked for on the web, answered in the app
+    save(&p, &Store { free: false, ..here(&p) });
+    p.until("no longer free", |p| there(p).is_some_and(|t| !t.free));
+    let ask = |p: &Pair, once: &str| p.ask("POST", &shop, json!({"buy": [[line("Rope", 1).key(), 1]], "once": once, "note": "please"}));
+    ask(&p, "c");
+    p.until("the request", |p| !p.sync.as_ref().unwrap().pending_trades().is_empty());
+    let t = p.sync.as_ref().unwrap().pending_trades().remove(0);
+    assert_eq!((t.character_id.as_str(), t.note.as_str(), t.store.as_str()), (who.id.as_str(), "please", "Moe's"));
+    let had = p.here(&who.id).caps;
+    let deal = Deal { store_id: moe.id.clone(), character_id: who.id.clone(), buy: t.buy.clone(), sell: vec![], caps: 7 };
+    let answer = |p: &Pair, id, deal: Option<&Deal>| p.sync.as_ref().unwrap().answer_trade(&p.rt, id, deal, "fine");
+    answer(&p, t.id, Some(&deal)).unwrap();
+    assert!(answer(&p, t.id, Some(&deal)).unwrap_err().contains("answered"));
+    p.until("the answer here", |p| have(&here(p), "Rope") == 11 && p.here(&who.id).caps == had - 7);
+
+    // closed: gone there, what waited is declined, and still here
+    ask(&p, "d");
+    save(&p, &Store { visible: false, ..here(&p) });
+    p.until("closed", |p| there(p).is_none());
+    let told = p.ask("GET", &format!("/api/characters/{}/stores", who.id), Value::Null);
+    assert_eq!(told["trades"][0]["message"], "the store has closed");
+    assert_eq!(have(&here(&p), "Rope"), 11);
+}

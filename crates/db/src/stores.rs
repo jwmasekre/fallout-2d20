@@ -223,7 +223,7 @@ impl Db {
         Ok(rev)
     }
 
-    async fn save_store_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, s: &Store) -> Result<i64, DbError> {
+    pub(crate) async fn save_store_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, s: &Store) -> Result<i64, DbError> {
         let done = sqlx::query(
             "INSERT INTO stores (id, party_id, name, keeper, kind, size, office, max_rarity, caps, price_percent, notes, \
              visible, free, haggle_target, haggle_critical, master_trader, keeper_npc, rev) \

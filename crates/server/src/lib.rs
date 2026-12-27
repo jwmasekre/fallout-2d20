@@ -19,6 +19,7 @@ pub mod pages;
 pub mod secrets;
 pub mod session;
 pub mod sheet;
+pub mod shops;
 pub mod store;
 pub mod sync;
 
@@ -163,6 +164,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/characters/{id}/making", get(making::read).post(making::go_on))
         .route("/api/characters/{id}/again", get(making::again))
         .route("/api/characters/{id}/sheet", get(sheet::read).post(sheet::play))
+        .route("/api/characters/{id}/stores", get(shops::list))
+        .route("/api/characters/{id}/stores/{store}", get(shops::read).post(shops::ask))
+        .route("/api/characters/{id}/trades/{trade}", delete(shops::cancel))
         .route("/api/characters/{id}/revisions", get(characters::revisions))
         .route("/api/characters/{id}/revisions/{revision}/restore", post(characters::restore))
         .route("/api/gm/accounts", get(gm::accounts))
@@ -173,6 +177,8 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/keys", post(gm::new_key))
         .route("/api/gm/keys/{id}", delete(gm::delete_key))
         .route("/api/gm/players", get(gm::players))
+        .route("/api/gm/trades", get(shops::requests))
+        .route("/api/gm/trades/{id}", post(shops::answer))
         .route("/api/gm/characters/{id}/place", put(gm::place))
         .route("/api/gm/characters/{id}/outside/{party}", get(gm::outside))
         .route("/api/gm/deleted", get(gm::deleted))
@@ -187,6 +193,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/characters", get(sync::list))
         .route("/api/sync/characters/{id}", get(sync::read).put(sync::save).delete(sync::remove))
         .route("/api/sync/characters/{id}/place", put(sync::place))
+        .route("/api/sync/stores/{id}", get(sync::store).put(sync::put_store))
+        .route("/api/sync/stores/{id}/{rev}", delete(sync::close_store))
+        .route("/api/sync/trades/{id}", post(sync::trade))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     Router::new()
         .merge(api)

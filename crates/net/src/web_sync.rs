@@ -7,6 +7,9 @@
 //! `web:<address>`. The server puts changes from both sides together, and the
 //! GM's win. Nothing is deleted here because of the web: a character that was
 //! deleted there moves to "no party".
+//!
+//! The stores that are open to players go up too (8.7.0). Players trade on the
+//! server; what that changed comes back as differences (`with_trades`).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -16,9 +19,10 @@ use serde::{de::DeserializeOwned, Serialize};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
-use fallout_db::{fingerprint, record_from_sync, sync_text, CharacterSummary, Db, RemoteLink, NIL_ID};
+use fallout_db::{fingerprint, record_from_sync, store_from_text, store_rev, store_text, sync_text, with_trades, CharacterSummary, Db, DbError, Deal, RemoteLink, Store, NIL_ID};
 
 use crate::web::*;
+use crate::{Trade, TradeState};
 
 pub const EVERY: Duration = Duration::from_secs(5);
 /// Rounds between looks at whether the game data changed, which reads all of it.
@@ -34,6 +38,8 @@ pub struct WebState {
     /// On the server and not here, though they were once: (id, name). Someone
     /// has to say whether that was meant.
     pub missing: Vec<(String, String)>,
+    /// Trades players asked for on the web.
+    pub trades: Vec<WebTrade>,
 }
 
 impl WebState {
@@ -63,6 +69,8 @@ pub struct WebSync {
     shared: Arc<Shared>,
     stop: watch::Sender<bool>,
     pub address: String,
+    http: reqwest::Client,
+    key: String,
 }
 
 impl Drop for WebSync {
@@ -106,6 +114,7 @@ impl WebSync {
             .map_err(|e| e.to_string())?;
         let shared = Arc::new(Shared { state: Default::default(), parties: Mutex::new(parties), decided: Default::default() });
         let (stop, mut stopped) = watch::channel(false);
+        let (ours, own_key) = (http.clone(), key.trim().to_string());
         let mut worker = Worker { db, http, address: address.clone(), key: key.trim().to_string(), shared: shared.clone(), owners: None, game_looked: None, every };
         runtime.spawn(async move {
             loop {
@@ -130,7 +139,7 @@ impl WebSync {
                 }
             }
         });
-        Ok(WebSync { shared, stop, address })
+        Ok(WebSync { shared, stop, address, http: ours, key: own_key })
     }
 
     pub fn state(&self) -> WebState {
@@ -144,6 +153,51 @@ impl WebSync {
     pub fn decide(&self, id: &str, what: Missing) {
         self.shared.decided.lock().unwrap_or_else(|e| e.into_inner()).push((id.to_string(), what));
         self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).missing.retain(|(m, _)| m != id);
+    }
+
+    /// Trades waiting for the GM, oldest first.
+    pub fn pending_trades(&self) -> Vec<Trade> {
+        let s = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.trades
+            .iter()
+            .cloned()
+            .map(|t| Trade {
+                id: t.id,
+                party_id: t.party_id,
+                store_id: t.store_id,
+                store: t.store,
+                character_id: t.character_id,
+                character: t.character,
+                player_id: t.player_id,
+                player: t.player,
+                buy: t.buy,
+                sell: t.sell,
+                note: t.note,
+                summary: t.summary,
+                state: TradeState::Pending,
+                caps: 0,
+                message: String::new(),
+                decided: None,
+            })
+            .collect()
+    }
+
+    /// The GM's answer: what changes hands, or `None` to decline. The server
+    /// makes the trade, and both sides hear of it with the next round.
+    pub fn answer_trade(&self, runtime: &Runtime, id: u64, deal: Option<&Deal>, message: &str) -> Result<(), String> {
+        let deal = deal.map(|d| (&d.buy, &d.sell, d.caps));
+        let request = self.http.post(format!("{}/api/sync/trades/{id}", self.address)).bearer_auth(&self.key).timeout(Duration::from_secs(10));
+        let request = request.json(&serde_json::json!({ "deal": deal, "message": message }));
+        runtime.block_on(async {
+            let answer = request.send().await.map_err(|e| format!("can't reach the server: {}", e.without_url()))?;
+            let status = answer.status();
+            if status.is_success() {
+                return Ok(());
+            }
+            Err(answer.json::<Problem>().await.map(|p| p.error).unwrap_or_else(|_| format!("the server answered {}", status.as_u16())))
+        })?;
+        self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).trades.retain(|t| t.id != id);
+        Ok(())
     }
 }
 
@@ -216,7 +270,91 @@ impl Worker {
         self.game_data().await?;
         self.send_owners(&online).await?;
         let list: SyncList = self.get("/characters").await?;
-        self.characters(&online, list).await
+        self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).trades = list.trades.clone();
+        let stores = list.stores.clone();
+        // (one kind of trouble shouldn't hold up the other)
+        let characters = self.characters(&online, list).await;
+        self.stores(&online, &stores).await.and(characters)
+    }
+
+    /// The stores that are open to the players of the parties online.
+    async fn stores(&self, online: &HashSet<String>, there: &[(String, String)]) -> Result<(), String> {
+        let host = self.host();
+        let agreed = self.db.agreed_stores(&host).await.map_err(text)?;
+        let mut open = HashSet::new();
+        let mut trouble = Ok(());
+        for party in online {
+            for s in self.db.stores(party).await.map_err(text)?.into_iter().filter(|s| s.visible) {
+                let rev = there.iter().find(|(id, _)| *id == s.id).map(|(_, rev)| rev.as_str());
+                let done = self.one_store(&s, rev, agreed.get(&s.id).map(String::as_str), &host).await;
+                trouble = trouble.and(done.map_err(|e| format!("{}: {e}", s.name)));
+                open.insert(s.id);
+            }
+        }
+        for (id, rev) in there.iter().filter(|(id, _)| !open.contains(id)) {
+            // closed here: first what was still traded there
+            let done = match self.db.store(id).await {
+                Ok(s) => match self.take_trades(&s, rev, agreed.get(id).map(String::as_str), &host).await {
+                    // the GM is saving it: the next round
+                    Err(e) if e == DbError::Conflict.to_string() => continue,
+                    done => done.map(|_| ()),
+                },
+                Err(DbError::NotFound(_)) => Ok(()),
+                Err(e) => Err(e.to_string()),
+            };
+            let done = match done {
+                Ok(()) => match self.send::<serde_json::Value>(self.http.delete(self.url(&format!("/stores/{id}/{rev}")))).await {
+                    Ok(_) | Err(Trouble::Gone) => self.db.forget_agreed(id, &host).await.map_err(text),
+                    // traded just now: the next round has it
+                    Err(Trouble::Conflict) => Ok(()),
+                    Err(e) => Err(e.into()),
+                },
+                e => e,
+            };
+            trouble = trouble.and(done);
+        }
+        trouble
+    }
+
+    /// Takes over what was traded on the web since both sides agreed. The store
+    /// as it is here now, and as it was there; `None` when there's nothing new.
+    async fn take_trades(&self, s: &Store, rev: &str, agreed: Option<&str>, host: &str) -> Result<Option<(Store, String)>, String> {
+        if agreed.is_some_and(|a| store_rev(a) == rev) || store_rev(&store_text(s)) == rev {
+            return Ok(None);
+        }
+        let doc: StoreDoc = self.get(&format!("/stores/{}", s.id)).await?;
+        let there = store_from_text(&doc.text).map_err(text)?;
+        // when nobody remembers, what's in the store on the web is what's left
+        let was = agreed.and_then(|a| store_from_text(a).ok()).unwrap_or_else(|| s.clone());
+        let mut now = with_trades(s, &was, &there);
+        self.db.agree_store(&s.id, host, &doc.text, Some(&now)).await.map_err(text)?;
+        now.rev += 1;
+        crate::mark_changed(&s.id);
+        self.note(format!("{}: took over what was traded on the web", s.name));
+        Ok(Some((now, doc.text)))
+    }
+
+    async fn one_store(&self, s: &Store, rev: Option<&str>, agreed: Option<&str>, host: &str) -> Result<(), String> {
+        let (mut now, mut base) = (store_text(s), rev.map(String::from));
+        if let Some(rev) = rev {
+            match self.take_trades(s, rev, agreed, host).await {
+                Ok(Some((taken, there))) => (now, base) = (store_text(&taken), Some(store_rev(&there))),
+                Ok(None) => {}
+                // the GM is saving it: the next round
+                Err(e) if e == DbError::Conflict.to_string() => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
+        if base.as_deref() != Some(store_rev(&now).as_str()) {
+            let doc = StoreDoc { text: now.clone(), base_rev: base };
+            match self.put::<serde_json::Value>(&format!("/stores/{}", s.id), &doc).await {
+                Err(Trouble::Conflict) => return Ok(()),
+                other => other?,
+            };
+        } else if agreed == Some(now.as_str()) {
+            return Ok(());
+        }
+        self.db.agree_store(&s.id, host, &now, None).await.map_err(text)
     }
 
     async fn game_data(&mut self) -> Result<(), String> {

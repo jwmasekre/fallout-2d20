@@ -350,7 +350,7 @@
 				<span class={{ bad: s.weight > s.max_weight }}>{s.weight} / {s.max_weight}</span>
 			</li>
 		</ul>
-		<p><button class="main" onclick={() => (adding = true)}>add things</button></p>
+		<p class="row"><button class="main" onclick={() => (adding = true)}>add things</button> <a class="button" href="/stores?id={s.id}">stores</a></p>
 		{#if s.specific_junk}
 			<h2>junk</h2>
 			<ul class="steps">

@@ -475,7 +475,7 @@ impl StoreTab {
             if store.kind == StoreKind::Medical && fallout_core::clinic::clinic(store.size).is_some() && ui.button("treat someone").on_hover_text("healing, rads and addictions, for caps").clicked() {
                 self.clinic = Some(Default::default());
             }
-            ui.checkbox(&mut store.visible, "open to players").on_hover_text("players in a hosted game see it and can ask to trade");
+            ui.checkbox(&mut store.visible, "open to players").on_hover_text("players in a hosted game, and on the web, see it and can ask to trade");
             ui.add_enabled(store.visible, egui::Checkbox::new(&mut store.free, "they can buy without asking"))
                 .on_hover_text("purchases go through at the listed prices, without haggling; selling still comes to you");
         });

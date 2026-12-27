@@ -136,7 +136,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.5.0 - character creation on the web, a step at a time, saved on the way: one begun there can be finished in the app, and the other way round
     * 8.5.1 - the pages' theme, on the account page: the five the app has, kept with the account
     * 8.6.0 - "new version" of a finished character on the web, and a gm chooses the player: for a character they make, and later for any (with its party). The desktop app takes that over instead of undoing it
-    * later: shops, settlements, factions, vehicles and companions for players, then the gm's tools
+    * 8.7.0 - stores on the web: players visit the ones open to their party, buy and sell, and the gm answers on the web or in the desktop app (without the lan). What's traded there comes back to the gm's stores
+    * later: settlements, factions, vehicles and companions for players, then the gm's tools
 
 ## app flow
 

@@ -206,7 +206,7 @@ pub fn settlement_view(s: &SettlementRecord, stock: &[Stock], goods: &Goods, org
 }
 
 /// "2 Stimpak, .38 x10 for Pipe Gun"
-fn trade_summary(stock: &[Stock], owned: &[Stock], goods: &Goods, buy: &[(String, u32)], sell: &[(String, u32)]) -> String {
+pub fn trade_summary(stock: &[Stock], owned: &[Stock], goods: &Goods, buy: &[(String, u32)], sell: &[(String, u32)]) -> String {
     let list = |from: &[Stock], want: &[(String, u32)]| {
         want.iter()
             .filter_map(|(key, n)| from.iter().find(|s| s.key() == *key).map(|s| (goods.stock_name(s), *n)))

@@ -145,6 +145,37 @@ pub struct SyncList {
     pub characters: Vec<SyncLine>,
     /// Deleted on the web: (id, by whom).
     pub deleted: Vec<(String, String)>,
+    /// The stores it has, and which version (`fallout_db::store_rev`).
+    #[serde(default)]
+    pub stores: Vec<(String, String)>,
+    /// Trades waiting for the GM, oldest first.
+    #[serde(default)]
+    pub trades: Vec<WebTrade>,
+}
+
+/// A trade a player asked for on the web (8.7.0). Goods by `Stock::key`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebTrade {
+    pub id: u64,
+    pub party_id: String,
+    pub store_id: String,
+    pub store: String,
+    pub character_id: String,
+    pub character: String,
+    pub player_id: String,
+    pub player: String,
+    pub buy: Vec<(String, u32)>,
+    pub sell: Vec<(String, u32)>,
+    pub note: String,
+    pub summary: String,
+}
+
+/// A store as the GM's app has it (`fallout_db::store_text`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreDoc {
+    pub text: String,
+    /// The version on the server that this replaces; `None` for a new one.
+    pub base_rev: Option<String>,
 }
 
 /// A character from the GM's app: new to the server, or moved to another

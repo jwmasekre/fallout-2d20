@@ -9,13 +9,13 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
-use fallout_db::{record_from_sync, sync_text, Db, NIL_ID};
-use fallout_net::web::{CharacterDoc, Owners, Placed, Save, Saved, ServerInfo, SyncLine, SyncList};
+use fallout_db::{record_from_sync, store_from_text, store_rev, store_text, sync_text, Db, DbError, NIL_ID};
+use fallout_net::web::{CharacterDoc, Owners, Placed, Save, Saved, ServerInfo, StoreDoc, SyncLine, SyncList};
 use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::store::now;
-use crate::{bad, characters, merge, secrets, store, Answer, App, Error, Shared};
+use crate::{bad, characters, merge, secrets, shops, store, Answer, App, Error, Shared};
 
 /// How the GM's changes from the desktop are signed.
 const AUTHOR: &str = "the GM's app";
@@ -149,6 +149,10 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     for r in sqlx::query("SELECT character_id, author FROM deleted_characters").fetch_all(&app.accounts).await? {
         out.deleted.push((r.try_get("character_id")?, r.try_get("author")?));
     }
+    for p in db.load_parties().await? {
+        out.stores.extend(db.stores(&p.id).await?.iter().map(|s| (s.id.clone(), store_rev(&store_text(s)))));
+    }
+    out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
 }
 
@@ -194,5 +198,58 @@ pub async fn remove(State(app): State<Shared>, _: Key, Path(id): Path<String>) -
     let db = app.game().await?;
     let r = db.load_character(&id).await?;
     characters::delete(&app, &db, &r, AUTHOR).await?;
+    Ok(Json(json!({})))
+}
+
+// ------------------------------------------------------------ stores (8.7.0)
+
+fn changed() -> Error {
+    Error(StatusCode::CONFLICT, "the store changed in the meantime".into())
+}
+
+pub async fn store(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<StoreDoc>> {
+    let text = store_text(&app.game().await?.store(&id).await?);
+    Ok(Json(StoreDoc { base_rev: Some(store_rev(&text)), text }))
+}
+
+/// The GM's store, unless something was traded here that it doesn't have yet.
+pub async fn put_store(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<StoreDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let mut new = store_from_text(&s.text)?;
+    if new.id != id {
+        return Err(bad("that's another store"));
+    }
+    if !db.load_parties().await?.iter().any(|p| p.id == new.party_id) {
+        return Err(bad("the server doesn't have that store's party"));
+    }
+    let there = match db.store(&id).await {
+        Ok(t) => Some(t),
+        Err(DbError::NotFound(_)) => None,
+        Err(e) => return Err(e.into()),
+    };
+    if there.as_ref().map(|t| store_rev(&store_text(t))) != s.base_rev {
+        return Err(changed());
+    }
+    new.rev = there.map_or(0, |t| t.rev);
+    db.save_store(&new).await?;
+    Ok(Json(json!({})))
+}
+
+/// Closed to the players, or gone.
+pub async fn close_store(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    if store_rev(&store_text(&db.store(&id).await?)) != rev {
+        return Err(changed());
+    }
+    shops::close(&app, &id).await?;
+    db.delete_store(&id).await?;
+    Ok(Json(json!({})))
+}
+
+/// The GM's answer, from the desktop app.
+pub async fn trade(State(app): State<Shared>, _: Key, Path(id): Path<i64>, Json(d): Json<shops::Decision>) -> Answer<Json<Value>> {
+    shops::decide(&app, id, &d, AUTHOR).await?;
     Ok(Json(json!({})))
 }

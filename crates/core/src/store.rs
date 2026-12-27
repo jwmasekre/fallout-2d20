@@ -177,6 +177,7 @@ impl Good {
 
 /// A line of a store's stock.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Stock {
     /// As `Good::kind`, or "text" (`label`).
     pub kind: String,

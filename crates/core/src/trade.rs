@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::store::{Goods, Stock};
-use crate::CharacterRecord;
+use crate::{effective_facts, Attribute, CharacterRecord, Skill};
 
 /// Perks that matter to a trade (`perks.id`).
 pub const CAP_COLLECTOR: i64 = 17;
@@ -41,6 +41,39 @@ pub fn haggle(character: u32, trader: u32) -> i64 {
         n if n >= 0 => 10,
         n if n > -2 => 0,
         _ => -10,
+    }
+}
+
+/// What a character brings to haggling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Haggler {
+    /// CHA + Barter, and the highest roll that's a critical.
+    pub target: i64,
+    pub critical: i64,
+    /// Cap Collector: 10% better, after haggling.
+    pub collector: bool,
+    /// Junktown Jerky Vendor: the difficulty is 1 lower.
+    pub ease: bool,
+    /// The perks that matter, in words.
+    pub perks: Vec<&'static str>,
+}
+
+pub fn haggler(r: &CharacterRecord) -> Haggler {
+    let has = |id: i64| r.perks.iter().any(|(p, _)| *p == id);
+    let rank = r.skill_ranks.as_ref().map(|s| s[Skill::Barter]).unwrap_or(0);
+    let tagged = r.tags.iter().any(|(s, _)| *s == Skill::Barter);
+    let charisma = r.facts(|_| None).map(|f| effective_facts(&f).special[Attribute::Charisma]).unwrap_or(5);
+    let perks = [
+        (CAP_COLLECTOR, "Cap Collector: 10% better after haggling"),
+        (JERKY_VENDOR, "Junktown Jerky Vendor: difficulty 1 lower"),
+        (SMOOTH_TALKER, "Smooth Talker: re-roll 1d20"),
+    ];
+    Haggler {
+        target: i64::from(charisma + rank),
+        critical: if tagged { i64::from(rank) } else { 1 },
+        collector: has(CAP_COLLECTOR),
+        ease: has(JERKY_VENDOR),
+        perks: perks.into_iter().filter(|(id, _)| has(*id)).map(|(_, text)| text).collect(),
     }
 }
 

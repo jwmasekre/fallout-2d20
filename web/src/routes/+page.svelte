@@ -64,6 +64,7 @@
 				<details>
 					<summary>more</summary>
 					<div class="row">
+						{#if c.ready}<a class="button" href="/stores?id={c.id}">stores</a>{/if}
 						{#if c.ready}<a class="button" href="/new?from={c.id}">new version</a>{/if}
 						{#if user.gm}<button onclick={() => (placing = c)}>player / party</button>{/if}
 						<a class="button" href="/history?id={c.id}">history</a>

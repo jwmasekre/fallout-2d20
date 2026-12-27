@@ -109,6 +109,8 @@ pub struct App {
     web: crate::web_page::WebPage,
     join_page: crate::lan_page::JoinPage,
     trades: crate::trade_ui::TradeDesk,
+    #[cfg(computer)]
+    web_trades: crate::trade_ui::TradeDesk,
     /// What happened when the terminal version was last opened.
     tui_note: Option<String>,
     rules: crate::rules_page::RulesPage,
@@ -158,6 +160,8 @@ impl App {
             web: Default::default(),
             join_page: Default::default(),
             trades: Default::default(),
+            #[cfg(computer)]
+            web_trades: Default::default(),
             tui_note: None,
             rules: Default::default(),
             updates: Default::default(),
@@ -719,6 +723,8 @@ impl App {
         self.loot.forget();
         self.crafting.forget();
         self.trades.forget();
+        #[cfg(computer)]
+        self.web_trades.forget();
         self.dice.forget(ctx);
     }
 
@@ -820,7 +826,14 @@ impl App {
         crate::books::notice_ui(ctx);
         self.dice.show(ctx, &mut self.topbar.dice_open);
         if let (DbState::Ready(db), Some(host)) = (&self.db, &self.host_page.host) {
-            self.trades.show(ctx, &self.runtime, db, host);
+            self.trades.show(ctx, &self.runtime, db, crate::trade_ui::Counter::Lan(host));
+        }
+        // one at a time: those at the table first
+        #[cfg(computer)]
+        if self.host_page.host.as_ref().is_none_or(|h| h.pending_trades().is_empty()) {
+            if let (DbState::Ready(db), Some(web)) = (&self.db, self.web.sync()) {
+                self.web_trades.show(ctx, &self.runtime, db, crate::trade_ui::Counter::Web(web));
+            }
         }
         if self.topbar.about_open {
             let (updates, runtime, on) = (&mut self.updates, &self.runtime, &mut self.settings.check_updates);

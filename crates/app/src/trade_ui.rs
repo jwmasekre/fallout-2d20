@@ -8,8 +8,8 @@ use std::sync::Arc;
 use eframe::egui;
 use fallout_core::dice_pool::{d20s, Test};
 use fallout_core::store::{Goods, Stock};
-use fallout_core::trade::{haggle, sell_value, sellables, settle, CAP_COLLECTOR, JERKY_VENDOR, SMOOTH_TALKER};
-use fallout_core::{effective_facts, Attribute, CharacterRecord, Rng, Skill};
+use fallout_core::trade::{haggle, haggler, sell_value, sellables, settle};
+use fallout_core::{CharacterRecord, Rng};
 use fallout_db::{Db, Deal, Store};
 use fallout_net::{shop_view, Host, ShopView, Trade};
 use tokio::runtime::Runtime;
@@ -254,20 +254,7 @@ pub enum Answer {
 
 impl Review {
     pub fn new(trade: Option<Trade>, store: &Store, record: &CharacterRecord, goods: &Goods) -> Review {
-        let has = |id: i64| record.perks.iter().any(|(p, _)| *p == id);
-        let rank = record.skill_ranks.as_ref().map(|s| s[Skill::Barter]).unwrap_or(0);
-        let tagged = record.tags.iter().any(|(s, _)| *s == Skill::Barter);
-        let charisma = record.facts(|_| None).map(|f| effective_facts(&f).special[Attribute::Charisma]).unwrap_or(5);
-        let mut perks = Vec::new();
-        if has(CAP_COLLECTOR) {
-            perks.push("Cap Collector: 10% better after haggling");
-        }
-        if has(JERKY_VENDOR) {
-            perks.push("Junktown Jerky Vendor: difficulty 1 lower");
-        }
-        if has(SMOOTH_TALKER) {
-            perks.push("Smooth Talker: re-roll 1d20");
-        }
+        let them = haggler(record);
         let (shop, mine) = (shop_view(store, goods), owned(record, goods));
         let mut basket = Basket::default();
         if let Some(t) = &trade {
@@ -286,14 +273,14 @@ impl Review {
             character_id: record.id.clone(),
             who: record.name.clone(),
             caps: record.caps,
-            test: test(i64::from(charisma + rank), if tagged { i64::from(rank) } else { 1 }),
+            test: test(them.target, them.critical),
             trader: test(store.haggle_target, store.haggle_critical),
             master: store.master_trader,
             haggle: 0,
             own_price: None,
-            collector: has(CAP_COLLECTOR),
-            perks,
-            ease: has(JERKY_VENDOR),
+            collector: them.collector,
+            perks: them.perks,
+            ease: them.ease,
             count: 2,
             dice: Vec::new(),
             trader_dice: Vec::new(),
@@ -474,12 +461,51 @@ impl Review {
     }
 }
 
+/// Where requests come from: this network, or the web server (8.7.0).
+#[derive(Clone, Copy)]
+pub enum Counter<'a> {
+    Lan(&'a Host),
+    #[cfg(computer)]
+    Web(&'a fallout_net::web_sync::WebSync),
+}
+
+impl Counter<'_> {
+    fn pending(self) -> Vec<Trade> {
+        match self {
+            Counter::Lan(h) => h.pending_trades(),
+            #[cfg(computer)]
+            Counter::Web(w) => w.pending_trades(),
+        }
+    }
+
+    fn approve(self, runtime: &Runtime, id: u64, deal: &Deal, goods: &Goods, message: &str) -> Result<(), String> {
+        match self {
+            Counter::Lan(h) => h.approve_trade(runtime, id, deal, goods, message),
+            #[cfg(computer)]
+            Counter::Web(w) => w.answer_trade(runtime, id, Some(deal), message),
+        }
+    }
+
+    fn decline(self, runtime: &Runtime, id: u64, message: &str) -> Result<(), String> {
+        match self {
+            Counter::Lan(h) => {
+                h.decline_trade(id, message);
+                Ok(())
+            }
+            #[cfg(computer)]
+            Counter::Web(w) => w.answer_trade(runtime, id, None, message),
+        }
+    }
+}
+
 /// Players' requests, shown over any page while hosting.
 #[derive(Default)]
 pub struct TradeDesk {
     goods: Option<Arc<Goods>>,
     review: Option<Review>,
     rng: Option<Rng>,
+    /// Why the last answer didn't arrive.
+    error: Option<String>,
 }
 
 impl TradeDesk {
@@ -488,10 +514,10 @@ impl TradeDesk {
         *self = TradeDesk::default();
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db, host: &Host) {
+    pub fn show(&mut self, ctx: &egui::Context, runtime: &Runtime, db: &Db, host: Counter) {
         // requests come in while nothing else happens
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
-        let pending = host.pending_trades();
+        let pending = host.pending();
         let gone = self.review.as_ref().and_then(|r| r.trade.as_ref()).is_some_and(|t| !pending.iter().any(|p| p.id == t.id));
         if gone {
             // taken back, or asked again with other goods
@@ -522,14 +548,14 @@ impl TradeDesk {
                 .show(ctx, |ui| answer = review.ui(ui, rng));
             let id = review.trade.as_ref().map(|t| t.id).unwrap_or(0);
             match answer {
-                Some(Answer::Approve(deal)) => match host.approve_trade(runtime, id, &deal, &goods, &review.message) {
+                Some(Answer::Approve(deal)) => match host.approve(runtime, id, &deal, &goods, &review.message) {
                     Ok(()) => self.review = None,
                     Err(e) => review.error = Some(e),
                 },
-                Some(Answer::Decline) => {
-                    host.decline_trade(id, &review.message);
-                    self.review = None;
-                }
+                Some(Answer::Decline) => match host.decline(runtime, id, &review.message) {
+                    Ok(()) => self.review = None,
+                    Err(e) => review.error = Some(e),
+                },
                 Some(Answer::Close) => self.review = None,
                 None => {}
             }
@@ -543,6 +569,9 @@ impl TradeDesk {
             .anchor(egui::Align2::RIGHT_BOTTOM, [-px_ctx(ctx, 12.0), -px_ctx(ctx, 12.0)])
             .show(ctx, |ui| {
                 ui.set_max_width(px(ui, 340.0));
+                if let Some(e) = &self.error {
+                    ui.colored_label(WARN, e);
+                }
                 for t in &pending {
                     ui.label(egui::RichText::new(format!("{} at {}", t.character, t.store)).strong());
                     ui.weak(&t.summary);
@@ -557,14 +586,15 @@ impl TradeDesk {
                 }
             });
         if let Some(id) = decline {
-            host.decline_trade(id, "");
+            self.error = host.decline(runtime, id, "").err();
         }
         if let Some(t) = open {
+            self.error = None;
             let read = runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.store(&t.store_id).await?, db.load_character(&t.character_id).await?)) });
             match read {
                 Ok((store, record)) => self.review = Some(Review::new(Some(t), &store, &record, &goods)),
                 // the store or the character was deleted
-                Err(e) => host.decline_trade(t.id, &e.to_string()),
+                Err(e) => self.error = host.decline(runtime, t.id, &e.to_string()).err(),
             }
         }
     }

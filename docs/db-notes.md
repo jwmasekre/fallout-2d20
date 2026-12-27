@@ -366,3 +366,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `character_reading` (character, perk, level read at) replaces `character_publications_read`, which nothing ever used. A rare book stays read. A magazine counts only while they're at that level, so nothing has to be cleared when they go up, and going back down brings it back.
 - In character files it's `reading`, left out when it's empty.
 - Tests on a real database: `publications_teach_and_are_remembered`, and `publications_are_read_and_learned` on the server.
+
+## Stores on the web (8.7.0): migration 0081, `web_stores.rs`
+
+- The server has its own copy of the stores open to players. `store_text` is what goes there: not the notes, the npc behind the counter, or sold-out lines.
+- `web_stores.agreed` is the store as both sides last had it. `with_trades` adds what differs there since then (caps, and how many of each thing) to the store as it is here; everything else is the GM's. It's saved together with the new `agreed`, so nothing counts twice.
+- Settlements' stockpiles and vehicles' trunks don't go up: `Db::stores` leaves them out.
+- Tests on a real database: `players_trade_in_stores` and `stores_and_trades_both_ways` on the server.

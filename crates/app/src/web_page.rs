@@ -56,6 +56,10 @@ impl WebPage {
         }
     }
 
+    pub fn sync(&self) -> Option<&WebSync> {
+        self.sync.as_ref()
+    }
+
     /// "online" for the main menu.
     pub fn summary(&self) -> Option<String> {
         let s = self.sync.as_ref()?.state();
