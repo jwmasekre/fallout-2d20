@@ -5,7 +5,7 @@ use fallout_db::{BackgroundRow, Db};
 use ratatui::text::{Line, Span};
 use tokio::runtime::Runtime;
 
-use super::{chosen_items, found_label, name_of, offered, BackgroundPage, BackgroundView, APPAREL, CONSUMABLES, MODULES, WEAPONS};
+use super::{name_of, offered, rolled_label, BackgroundPage, BackgroundView, PART_NAMES};
 use crate::tui::ui::{self, Item, Key, Picker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,54 +118,29 @@ pub fn rows(page: &BackgroundPage, view: &BackgroundView, origin_id: i64, trait_
     };
     let names = view.names;
     out.push(Item::blank());
-    out.extend(ui::para(&d.row.description, width, 0, ui::dim()));
+    out.extend(ui::para(&d.kit.row.description, width, 0, ui::dim()));
     out.push(Item::blank());
     out.push(Item::styled("you start with", ui::strong()));
-    out.push(Item::text(format!("  {} caps", d.row.caps)));
-    for text in &d.row.misc {
+    out.push(Item::text(format!("  {} caps", d.kit.row.caps)));
+    for text in &d.kit.row.misc {
         out.push(Item::text(format!("  {text}")));
     }
-    if d.row.junk > 0 {
-        out.push(Item::text(format!("  {} junk", d.row.junk)));
+    if d.kit.row.junk > 0 {
+        out.push(Item::text(format!("  {} junk", d.kit.row.junk)));
     }
-    for gear_id in &d.extras.gear {
+    for gear_id in &d.kit.extras.gear {
         out.push(Item::text(format!("  {}", name_of(&names.gear, *gear_id, "gear"))));
     }
-    let extras = &d.extras;
-    let weapon_label = |item: &ChoiceItem| -> String {
-        let mut text = name_of(&names.weapons, item.item_id, "weapon");
-        for row in &item.row_ids {
-            if let Some(mod_id) = extras.weapon_mods.get(row) {
-                text.push_str(&format!(" ({})", name_of(&names.weapon_mods, *mod_id, "mod")));
-            }
-        }
-        text
-    };
-    let apparel_label = |item: &ChoiceItem| name_of(&names.apparel, item.item_id, "apparel");
-    let consumable_label =
-        |item: &ChoiceItem| format!("{} x{}", name_of(&names.consumables, item.item_id, "consumable"), item.quantity);
-    let module_label = |item: &ChoiceItem| name_of(&names.robot_modules, item.item_id, "module");
-    choice_rows(&mut out, "weapons", WEAPONS, &d.weapons, &d.picks[WEAPONS], &weapon_label);
-    choice_rows(&mut out, "apparel", APPAREL, &d.apparel, &d.picks[APPAREL], &apparel_label);
-    choice_rows(&mut out, "consumables", CONSUMABLES, &d.consumables, &d.picks[CONSUMABLES], &consumable_label);
-    choice_rows(&mut out, "robot modules", MODULES, &d.modules, &d.picks[MODULES], &module_label);
-
-    let mut ammo_lines: Vec<String> = Vec::new();
-    if let Some(weapons) = chosen_items(d, WEAPONS) {
-        for item in &weapons {
-            for row in &item.row_ids {
-                for (i, (ammo_id, expr)) in d.extras.weapon_ammo.get(row).into_iter().flatten().enumerate() {
-                    let quantity = page.ammo_rolls.get(&(*row, i)).copied().unwrap_or(0);
-                    ammo_lines.push(format!("  {} {} (rolled from {})", quantity, name_of(&names.ammo, *ammo_id, "ammo"), expr));
-                }
-            }
-        }
+    for (which, title) in PART_NAMES.into_iter().enumerate() {
+        choice_rows(&mut out, title, which, &d.kit.parts[which], &d.picks[which], &|item| d.kit.label(names, which, item));
     }
+
+    let ammo_lines = page.ammo_lines(names);
     if !ammo_lines.is_empty() {
         out.push(Item::blank());
         out.push(Item::styled("ammo for your weapons", ui::strong()));
         for line in ammo_lines {
-            out.push(Item::text(line));
+            out.push(Item::text(format!("  {line}")));
         }
     }
     if !d.slots.is_empty() {
@@ -176,14 +151,7 @@ pub fn rows(page: &BackgroundPage, view: &BackgroundView, origin_id: i64, trait_
         }
         for (i, slot) in d.slots.iter().enumerate() {
             let what = match &slot.rolled {
-                Some(rolled) => {
-                    let found: Vec<String> = rolled.found.iter().map(|f| found_label(names, f)).collect();
-                    if found.is_empty() {
-                        format!("rolled {}: nothing", rolled.value)
-                    } else {
-                        format!("rolled {}: {}", rolled.value, found.join(", "))
-                    }
-                }
+                Some(rolled) => rolled_label(names, rolled),
                 None => "not rolled yet".to_string(),
             };
             let button = if slot.rolled.is_some() { "reroll" } else { "roll" };

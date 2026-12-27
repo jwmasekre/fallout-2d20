@@ -170,7 +170,8 @@ export type Fits = { name: string; slots: { id: number; name: string; needs: str
 
 // ---- a level up or down (crates/db/src/level.rs)
 /** A decision is sent back as it came. */
-export type LevelChange = { up: boolean; skill: string | null; picks: { id: number; detail: unknown }[] };
+export type Pick = { id: number; detail: unknown };
+export type LevelChange = { up: boolean; skill: string | null; picks: Pick[] };
 export type PerkCard = {
 	id: number;
 	name: string;
@@ -208,3 +209,67 @@ function once<T>(path: string): Promise<T> {
 }
 export const catalog = () => once<Catalog>('/api/items');
 export const fits = (kind: ModKind, id: number) => once<Fits>(`/api/items/${kind}/${id}`);
+
+// ---- making a character (crates/db/src/making.rs)
+export const steps = ['origin', 'special', 'skills', 'perks', 'background', 'review'] as const;
+export type Step = (typeof steps)[number];
+/** What was chosen; the server drops what doesn't go together. */
+export type Draft = {
+	name: string;
+	level: number;
+	origin: number | null;
+	ghoul: boolean;
+	traits: number[];
+	mode: string;
+	values: (number | null)[];
+	gifted: string[];
+	tags: (string | null)[];
+	ranks: Record<string, number>;
+	picks: Pick[];
+	flagged: number[];
+	background: { id: number; kept: boolean; picks: (number | null)[][]; rolls: (number | null)[]; ammo: number } | null;
+};
+export type Offer = { id: number; name: string; book: string; allowed: boolean };
+export type OriginView = {
+	at: 'origin';
+	origins: Offer[];
+	text: string;
+	can_ghoul: boolean;
+	given: Told[];
+	picks: number;
+	options: (Told & { id: number; pack: string[] })[];
+	problem: string | null;
+};
+export type SpecialView = {
+	at: 'special';
+	modes: { key: string; name: string; values: number[] }[];
+	left: number[];
+	points: number | null;
+	lines: { key: string; name: string; text: string; options: number[]; min: number; max: number; bonus: number; result: number | null; best: number }[];
+	gifted: number;
+};
+export type SkillsView = {
+	at: 'skills';
+	slots: { name: string; fixed: boolean; locked: boolean; options: { key: string; name: string }[] }[];
+	points: number;
+	lines: { key: string; name: string; attribute: string; value: number; text: string; max: number; tagged: boolean; bonus: number }[];
+};
+export type PerksView = { at: 'perks'; count: number; picked: string[]; cards: PerkCard[]; problem: string | null };
+export type BackgroundView = {
+	at: 'background';
+	list: Offer[];
+	text: string;
+	given: string[];
+	choices: { part: number; at: number; name: string; options: string[] }[];
+	ammo: string[];
+	rolls: { name: string; result: string | null }[];
+};
+export type ReviewView = { at: 'review'; sheet: Sheet };
+export type Making = {
+	draft: Draft;
+	/** Of the steps before the review. */
+	done: boolean[];
+	notes: string[];
+	saved: boolean;
+	step: OriginView | SpecialView | SkillsView | PerksView | BackgroundView | ReviewView | { at: 'early' };
+};

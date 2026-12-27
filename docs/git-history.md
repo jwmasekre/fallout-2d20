@@ -1040,3 +1040,12 @@ $ git commit -m "8.4.1: a perk filter for publications"
 $ cd ../fallout_2d20
 $ git merge --ff-only publications
 $ git push origin main
+
+## 2026-12-26: 8.5.0, character creation on the web
+
+$ git switch -c creation
+$ git add -A
+$ git commit -m "8.5.0: character creation on the web"
+$ cd ../fallout_2d20
+$ git merge --ff-only creation
+$ git push origin main

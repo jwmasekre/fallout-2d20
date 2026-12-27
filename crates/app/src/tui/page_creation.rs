@@ -385,8 +385,8 @@ impl CreationTui {
                     for id in options.options {
                         if let Some(row) = self.c.catalog.backgrounds.iter().find(|b| b.trait_id == Some(id)).cloned() {
                             if !self.c.pack_summaries.contains_key(&row.id) {
-                                let lines = crate::background_page::equipment_summary(runtime, db, &row, &self.c.catalog.names)
-                                    .unwrap_or_else(|e| vec![format!("could not load the pack: {e}")]);
+                                let kit = runtime.block_on(db.load_kit(&row));
+                                let lines = kit.map_or_else(|e| vec![format!("could not load the pack: {e}")], |k| k.summary(&self.c.catalog.names));
                                 self.c.pack_summaries.insert(row.id, lines);
                             }
                         }

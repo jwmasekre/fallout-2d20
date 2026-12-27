@@ -8,14 +8,14 @@ use fallout_core::junk::{self, Known, Material};
 use fallout_core::derived::{full_health, health_with_rads, xp_for_level, xp_to_next_level, IMMUNE};
 use fallout_core::{
     adjust, can_equip, defenses, derive, effective_facts, ids, ApparelKind, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, ConsumableInfo, Limb,
-    LevelChange, LevelCtx, OriginKind, OwnedApparel, Perk, ReadingState, Rng, Skill,
+    LevelChange, LevelCtx, LootTables, OriginKind, OriginTraitRow, OwnedApparel, Perk, ReadingState, Rng, Skill,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{self, INJURY_SLOT_NAMES};
 use crate::items::{self, Carried, Item, MaterialLine, Misc, Slot};
 use crate::catalog::PerkStep;
-use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, ModChange, ModKind, OriginRow, StackKind, TraitRow, NIL_ID};
+use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, ModChange, ModKind, OriginRow, SkillRow, SourcebookRow, SpecialRow, StackKind, TraitRow, NIL_ID};
 
 /// The part of the game data that changes are decided by.
 #[derive(Clone, Copy)]
@@ -580,6 +580,11 @@ impl Db {
             details: self.load_item_details().await?,
             consumables: self.load_consumables().await?,
             conditions: self.load_conditions().await?,
+            sourcebooks: self.load_sourcebooks().await?,
+            origin_traits: self.load_all_origin_traits().await?,
+            special_info: self.load_special_info().await?,
+            skill_info: self.load_skill_info().await?,
+            tables: self.load_loot_tables().await?,
         })
     }
 }
@@ -594,6 +599,12 @@ pub struct Rulebook {
     pub details: ItemDetails,
     pub consumables: HashMap<i64, ConsumableInfo>,
     pub conditions: Conditions,
+    // (for making characters)
+    pub sourcebooks: Vec<SourcebookRow>,
+    pub origin_traits: HashMap<i64, Vec<OriginTraitRow>>,
+    pub special_info: Vec<SpecialRow>,
+    pub skill_info: Vec<SkillRow>,
+    pub tables: LootTables,
 }
 
 // ------------------------------------------------------------------ the sheet

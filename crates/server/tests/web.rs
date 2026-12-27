@@ -165,6 +165,9 @@ async fn every_route_refuses_whoever_it_should() {
         // (they may see it, but haven't the xp)
         ("POST", format!("{c}/level"), json!({"up": true, "skill": null, "picks": []}), [401, 404, 400, 400]),
         ("POST", format!("{c}/sheet"), json!({"changes": [{"do": "caps", "by": 1}]}), [401, 404, 200, 200]),
+        // (finished already)
+        ("GET", format!("{c}/making"), Value::Null, [401, 404, 400, 400]),
+        ("POST", format!("{c}/making"), json!({"party_id": NIL_ID, "draft": {}, "step": "origin"}), [401, 404, 400, 400]),
         ("POST", format!("{c}/revisions/999999/restore"), Value::Null, [401, 404, 404, 404]),
         ("POST", "/api/characters".into(), new, [401, 400, 400, 400]),
         ("GET", "/api/gm/accounts".into(), Value::Null, [401, 403, 403, 200]),
@@ -430,6 +433,100 @@ async fn making_deleting_and_bringing_back() {
     assert_eq!(s.ok(&gm, "GET", "/api/gm/deleted", Value::Null).await[0]["id"], new.as_str());
     s.ok(&gm, "POST", &format!("/api/gm/deleted/{new}/restore"), Value::Null).await;
     assert_eq!(s.ok(&owner, "GET", &format!("/api/characters/{new}"), Value::Null).await["rev"], made["rev"]);
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_character_is_made() {
+    let s = Site::new("created", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), (b, _)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let other = s.player(&gm, &b, "other").await;
+    let new = fallout_db::new_id();
+    let path = format!("/api/characters/{new}/making");
+    // a finished one's choices are a draft for everything but its background
+    let record = s.db.load_character(&id).await.unwrap();
+    let mut draft = serde_json::to_value(s.db.load_rulebook().await.unwrap().draft_of(&record)).unwrap();
+    draft["background"] = Value::Null;
+    let body = |draft: &Value, step: &str, keep: &str| json!({"party_id": NIL_ID, "draft": draft, "step": step, "keep": keep, "roll": []});
+
+    // looking saves nothing, and neither does a draft with no origin
+    let first = s.ok(&owner, "POST", &path, body(&json!({}), "origin", "unfinished")).await;
+    assert_eq!((first["saved"].as_bool(), first["done"][0].as_bool()), (Some(false), Some(false)));
+    assert!(first["step"]["origins"].as_array().unwrap().len() > 15);
+    // (the perks it doesn't have yet)
+    loop {
+        let at = s.ok(&owner, "POST", &path, body(&draft, "perks", "nothing")).await;
+        let (count, picked) = (at["step"]["count"].as_u64().unwrap() as usize, at["draft"]["picks"].as_array().unwrap().len());
+        draft = at["draft"].clone();
+        if picked >= count {
+            break;
+        }
+        let card = at["step"]["cards"].as_array().unwrap().iter().find(|c| c["ask"].is_null() && c["why"] == json!([])).unwrap();
+        draft["picks"].as_array_mut().unwrap().push(json!({"id": card["id"], "detail": "none"}));
+    }
+    let seen = s.ok(&owner, "POST", &path, body(&draft, "background", "nothing")).await;
+    assert_eq!(seen["done"], json!([true, true, true, true, false]), "{}", seen["notes"]);
+    assert_eq!(s.ask(&owner, "GET", &path, Value::Null).await.0, 404);
+    // not before every step is done, and not in a party they aren't in
+    assert_eq!(s.ask(&owner, "POST", &path, body(&draft, "review", "finished")).await.0, 400);
+    let mine = s.ok(&owner, "GET", "/api/parties", Value::Null).await;
+    if let Some(p) = s.db.load_parties().await.unwrap().into_iter().find(|p| !mine.to_string().contains(&p.id)) {
+        let mut there = body(&draft, "origin", "nothing");
+        there["party_id"] = json!(p.id);
+        assert_eq!(s.ask(&owner, "POST", &path, there).await.0, 400);
+    }
+    for bad in ["nonsense", NIL_ID] {
+        assert_eq!(s.ask(&owner, "POST", &format!("/api/characters/{bad}/making"), body(&draft, "origin", "unfinished")).await.0, 400);
+    }
+
+    // no perk past its last rank, and none that isn't there
+    let mut wrong = draft.clone();
+    wrong["level"] = json!(30);
+    wrong["picks"] = json!([{"id": 6, "detail": "none"}, {"id": 999999, "detail": "none"}]);
+    wrong["picks"].as_array_mut().unwrap().extend(vec![json!({"id": 6, "detail": "none"}); 9]);
+    let back = s.ok(&owner, "POST", &path, body(&wrong, "origin", "nothing")).await;
+    let most = s.db.load_rulebook().await.unwrap().perks.iter().find(|p| p.id == 6).unwrap().ranks as usize;
+    assert_eq!((back["draft"]["picks"].as_array().unwrap().len(), back["notes"].as_array().unwrap().len()), (most, 11 - most));
+
+    // saved on the way: only its player and a GM can go on
+    assert_eq!(s.ok(&owner, "POST", &path, body(&draft, "background", "unfinished")).await["saved"], true);
+    assert_eq!(s.db.load_character(&new).await.unwrap().player_id, a);
+    assert_eq!(s.ask(&other, "GET", &path, Value::Null).await.0, 404);
+    assert_eq!(s.ask(&other, "POST", &path, body(&draft, "background", "unfinished")).await.0, 404);
+    assert_eq!(s.ask(&owner, "GET", &format!("/api/characters/{new}/sheet"), Value::Null).await.0, 400);
+    draft = s.ok(&gm, "GET", &path, Value::Null).await["draft"].clone();
+
+    // the background: rolls stay as they are until they're made again
+    let offers = seen["step"]["list"].as_array().unwrap().iter().filter(|o| o["allowed"] == true);
+    draft["background"] = json!({"id": offers.last().unwrap()["id"]});
+    let mut rolling = body(&draft, "background", "nothing");
+    rolling["roll"] = json!((0..60).collect::<Vec<_>>());
+    let mut at = s.ok(&owner, "POST", &path, rolling).await;
+    for c in at["step"]["choices"].as_array().unwrap().clone() {
+        at["draft"]["background"]["picks"][c["part"].as_u64().unwrap() as usize][c["at"].as_u64().unwrap() as usize] = json!(0);
+    }
+    let again = s.ok(&owner, "POST", &path, body(&at["draft"], "background", "nothing")).await;
+    assert_eq!(again["step"]["rolls"], at["step"]["rolls"]);
+    let review = s.ok(&owner, "POST", &path, body(&again["draft"], "review", "unfinished")).await;
+    assert_eq!(review["done"], json!([true, true, true, true, true]));
+
+    // reopened, its equipment is there; the GM finishing it doesn't take it over
+    let open = s.ok(&owner, "GET", &path, Value::Null).await;
+    assert_eq!(open["draft"]["background"]["kept"], true);
+    s.ok(&gm, "POST", &path, body(&open["draft"], "review", "finished")).await;
+    let sheet = s.ok(&owner, "GET", &format!("/api/characters/{new}/sheet"), Value::Null).await["sheet"].clone();
+    for part in ["special", "skills", "weapons", "consumables", "caps", "max_health", "perks"] {
+        assert_eq!(sheet[part], review["step"]["sheet"][part], "{part}");
+    }
+    assert_eq!(s.db.load_character(&new).await.unwrap().player_id, a);
+    assert_eq!(s.ask(&owner, "POST", &path, body(&open["draft"], "review", "finished")).await.0, 400);
+    // and it can be gone back to
+    assert!(s.ok(&owner, "GET", &format!("/api/characters/{new}/revisions"), Value::Null).await.as_array().unwrap().len() > 1);
+    // a deleted one doesn't come back
+    s.ok(&owner, "DELETE", &format!("/api/characters/{new}"), Value::Null).await;
+    assert_eq!(s.ask(&owner, "POST", &path, body(&open["draft"], "origin", "unfinished")).await.0, 410);
 }
 
 #[tokio::test]

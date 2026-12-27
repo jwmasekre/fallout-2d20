@@ -56,7 +56,7 @@
 						<a class="button main" href="/sheet?id={c.id}">open</a>
 						<a class="button" data-sveltekit-reload href="/app/#{c.id}">full sheet</a>
 					{:else}
-						<a class="button main" data-sveltekit-reload href="/app/#{c.id}">go on</a>
+						<a class="button main" href="/new?id={c.id}">go on</a>
 					{/if}
 					<a class="button" href="/history?id={c.id}">history</a>
 					<button onclick={() => remove(c)}>delete</button>
@@ -66,7 +66,7 @@
 			<p class="dim">no characters yet</p>
 		{/each}
 	</ul>
-	<p><a class="button" data-sveltekit-reload href="/app/#new">new character</a></p>
+	<p><a class="button" href="/new">new character</a></p>
 {:else if !error}
 	<p class="dim">loading...</p>
 {/if}

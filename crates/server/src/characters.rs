@@ -183,16 +183,40 @@ pub async fn save(State(app): State<Shared>, user: User, Path(id): Path<String>,
 /// Enough for anyone, and not enough to fill the disk.
 const CHARACTERS_EACH: usize = 100;
 
-pub async fn create(State(app): State<Shared>, user: User, Json(n): Json<NewCharacter>) -> Answer<Json<Saved>> {
-    let id = uuid::Uuid::parse_str(&n.id).ok().filter(|u| !u.is_nil()).ok_or_else(|| bad("that isn't a character's id"))?.to_string();
-    let owner = match &user.player_id {
-        Some(p) => p.clone(),
-        None if user.gm => NIL_ID.to_string(),
-        None => return Err(bad("your account has no player yet: ask your GM")),
-    };
-    if !my_parties(&app, &user).await?.iter().any(|p| p.id == n.party_id) {
-        return Err(bad("you aren't in that party"));
+/// An id a page made up, as it's stored.
+pub fn new_id(id: &str) -> Answer<String> {
+    Ok(uuid::Uuid::parse_str(id).ok().filter(|u| !u.is_nil()).ok_or_else(|| bad("that isn't a character's id"))?.to_string())
+}
+
+/// Whose the characters are that someone makes.
+pub fn owner_of(user: &User) -> Answer<String> {
+    match &user.player_id {
+        Some(p) => Ok(p.clone()),
+        None if user.gm => Ok(NIL_ID.to_string()),
+        None => Err(bad("your account has no player yet: ask your GM")),
     }
+}
+
+pub async fn in_party(app: &App, user: &User, party: &str) -> Answer<()> {
+    if my_parties(app, user).await?.iter().any(|p| p.id == party) { Ok(()) } else { Err(bad("you aren't in that party")) }
+}
+
+/// Whether there can be another one of theirs, with this id.
+pub async fn room_for(app: &App, user: &User, all: &[fallout_db::CharacterSummary], id: &str, owner: &str) -> Answer<()> {
+    let deleted: Option<i64> = sqlx::query_scalar("SELECT deleted FROM deleted_characters WHERE character_id = ?1").bind(id).fetch_optional(&app.accounts).await?;
+    if deleted.is_some() {
+        return Err(Error(StatusCode::GONE, "that character was deleted".into()));
+    }
+    if !user.gm && all.iter().filter(|c| c.player_id == owner).count() >= CHARACTERS_EACH {
+        return Err(bad("you have too many characters: delete one first"));
+    }
+    Ok(())
+}
+
+pub async fn create(State(app): State<Shared>, user: User, Json(n): Json<NewCharacter>) -> Answer<Json<Saved>> {
+    let id = new_id(&n.id)?;
+    let owner = owner_of(&user)?;
+    in_party(&app, &user, &n.party_id).await?;
     let _writing = app.writing.lock().await;
     let db = app.game().await?;
     let all = db.list_characters().await?;
@@ -204,13 +228,7 @@ pub async fn create(State(app): State<Shared>, user: User, Json(n): Json<NewChar
         }
         return Err(Error(StatusCode::CONFLICT, "that id is taken".into()));
     }
-    let deleted: Option<i64> = sqlx::query_scalar("SELECT deleted FROM deleted_characters WHERE character_id = ?1").bind(&id).fetch_optional(&app.accounts).await?;
-    if deleted.is_some() {
-        return Err(Error(StatusCode::GONE, "that character was deleted".into()));
-    }
-    if !user.gm && all.iter().filter(|c| c.player_id == owner).count() >= CHARACTERS_EACH {
-        return Err(bad("you have too many characters: delete one first"));
-    }
+    room_for(&app, &user, &all, &id, &owner).await?;
     let record = record_from_sync(&n.text, &id, &owner, &n.party_id)?;
     write(db.insert_character(&record).await)?;
     let after = sync_text(&db.load_character(&id).await?);

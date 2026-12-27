@@ -133,29 +133,17 @@ fn ask(up: bool, id: i64, w: &Working) -> Option<Ask> {
 }
 
 impl Rulebook {
-    /// What there is to choose after `change`. `Err` is why they can't change
-    /// level at all.
-    pub fn levelling(&self, r: &CharacterRecord, books: &HashSet<i64>, change: &LevelChange) -> Result<Levelling, String> {
-        may_change_level(r, change.up)?;
-        if change.picks.len() > MOST_PICKS {
-            return Err("that's too many perks".into());
-        }
-        let ctx = LevelCtx { record: r, perks: &self.perks, books };
-        let (plan, skills) = change.skills(r).ok_or("no skills or SPECIAL saved")?;
-        let (up, by) = (change.up, if change.up { 1 } else { -1 });
-        let broken = change.apply(r).err();
-        let working = change.working(&ctx).ok_or("no skills or SPECIAL saved")?;
-        let picking = !change.done_picking(r);
-        let named = |id: i64| self.perks.iter().find(|p| p.id == id).map_or_else(|| format!("perk {id}"), |p| p.name.clone());
-
+    /// The perks to choose from next: all of them on the way up, with why not;
+    /// those that can go on the way down.
+    pub(crate) fn cards(&self, up: bool, working: &Working, flagged: &[i64], books: &HashSet<i64>) -> Vec<PerkCard> {
         let mut perks = Vec::new();
-        for p in self.perks.iter().filter(|_| picking) {
+        for p in &self.perks {
             let open = working.options.contains(&p.id);
             if !open && !up {
                 continue;
             }
             // (there are many)
-            let unread = p.from_magazine() && working.facts.perk_rank(p.id) == 0 && !r.flagged.contains(&p.id);
+            let unread = p.from_magazine() && working.facts.perk_rank(p.id) == 0 && !flagged.contains(&p.id);
             if !open && unread {
                 continue;
             }
@@ -174,13 +162,32 @@ impl Rulebook {
                 text: p.description.clone(),
                 rank,
                 ranks: p.ranks,
-                flagged: r.flagged.contains(&p.id),
+                flagged: flagged.contains(&p.id),
                 read: p.is_read(),
                 needs: p.required_attributes().into_iter().map(|a| a.abbreviation()).collect(),
                 why,
-                ask: Some(p.id).filter(|_| open).and_then(|id| ask(up, id, &working)),
+                ask: Some(p.id).filter(|_| open).and_then(|id| ask(up, id, working)),
             });
         }
+        perks
+    }
+
+    /// What there is to choose after `change`. `Err` is why they can't change
+    /// level at all.
+    pub fn levelling(&self, r: &CharacterRecord, books: &HashSet<i64>, change: &LevelChange) -> Result<Levelling, String> {
+        may_change_level(r, change.up)?;
+        if change.picks.len() > MOST_PICKS {
+            return Err("that's too many perks".into());
+        }
+        let ctx = LevelCtx { record: r, perks: &self.perks, books };
+        let (plan, skills) = change.skills(r).ok_or("no skills or SPECIAL saved")?;
+        let (up, by) = (change.up, if change.up { 1 } else { -1 });
+        let broken = change.apply(r).err();
+        let working = change.working(&ctx).ok_or("no skills or SPECIAL saved")?;
+        let picking = !change.done_picking(r);
+        let named = |id: i64| self.perks.iter().find(|p| p.id == id).map_or_else(|| format!("perk {id}"), |p| p.name.clone());
+
+        let perks = if picking { self.cards(up, &working, &r.flagged, books) } else { Vec::new() };
 
         let (mut changes, mut problem) = (Vec::new(), broken);
         if problem.is_none() && !picking && change.skill.is_some() {

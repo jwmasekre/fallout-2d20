@@ -175,8 +175,13 @@ taken at a level up: "only publications" above the perks finds it (8.4.1), when
 there is one. The list is on "about", under the perks: add what they read
 before this version there.
 
+"New character" makes one a step at a time (8.5.0): origin, SPECIAL, skills, perks,
+background, and a look at all of it before it's finished. Each step is saved when
+you go to another one, so "go on" in the list continues it, also when it was
+begun in the app.
+
 "Full sheet" is the app itself, for everything else: crafting, the
-effects of your own kinds of ammunition. A character that isn't finished goes on there too.
+effects of your own kinds of ammunition, a new version of a finished character.
 
 ## What isn't on the web yet
 
@@ -205,6 +210,8 @@ The GM's tools are in the desktop app.
 - Levelling up asks the server after each choice what's next
   (`crates/db/src/level.rs`); the rules are `crates/core/src/level_change.rs`, and
   the app's windows use them too.
+- Making a character works the same way (`making.rs`, with the rules in
+  `crates/db/src/making.rs`): the page sends what was chosen so far.
 - `characters::may_touch` is the one place that decides who may touch a character.
 - The app in the browser has its database in memory. Changes go to the server
   within a second; what couldn't be sent is kept in the browser until the next

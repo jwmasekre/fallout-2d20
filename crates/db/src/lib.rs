@@ -15,6 +15,7 @@
 extern crate fallout_sqlx_web as sqlx;
 
 mod campaigns;
+pub mod background;
 mod catalog;
 mod clinic;
 mod conditions;
@@ -41,6 +42,7 @@ mod npcs;
 mod party_npcs;
 pub mod items;
 pub mod level;
+pub mod making;
 pub mod play;
 mod robots;
 pub mod rows;

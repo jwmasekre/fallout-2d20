@@ -598,8 +598,8 @@ impl Creation {
             return;
         };
         if !self.pack_summaries.contains_key(&row.id) {
-            let lines = crate::background_page::equipment_summary(runtime, db, &row, &self.catalog.names)
-                .unwrap_or_else(|e| vec![format!("could not load the pack: {e}")]);
+            let kit = runtime.block_on(db.load_kit(&row));
+            let lines = kit.map_or_else(|e| vec![format!("could not load the pack: {e}")], |k| k.summary(&self.catalog.names));
             self.pack_summaries.insert(row.id, lines);
         }
         egui::CollapsingHeader::new(format!("equipment: {}", row.name))
@@ -1211,7 +1211,7 @@ impl Creation {
                 Page::Special => {
                     let info = &self.catalog.special_info;
                     if let Some(special) = self.special.as_mut() {
-                        special.show(ui, info);
+                        crate::special_page::show(special, ui, info);
                     }
                     self.show_error(ui);
                 }
@@ -3476,6 +3476,134 @@ mod tests {
         c.source.as_mut().unwrap().keep = false;
         c.background.carry(None);
         assert!(!c.background_valid(), "a background's choices are made again");
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Characters made the web's way (`fallout_db::making`), of every origin:
+    /// the app finds nothing wrong with them, and finishes them the same.
+    #[test]
+    #[ignore]
+    fn made_on_the_web() {
+        use fallout_db::making::{Chosen, Draft, Settled, Step, StepView};
+        let from = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB");
+        let path = std::env::temp_dir().join(format!("fallout_making_{}.db", std::process::id()));
+        std::fs::copy(from, &path).unwrap();
+        let rt = Runtime::new().unwrap();
+        rt.block_on(fallout_db::migrate(&path)).unwrap();
+        let db = rt.block_on(Db::open(&path)).unwrap();
+        let book = rt.block_on(db.load_rulebook()).unwrap();
+        let party = rt.block_on(db.create_party("everything", &book.sourcebooks.iter().map(|b| b.id).collect::<Vec<_>>())).unwrap();
+        let books = rt.block_on(db.perk_books(&party)).unwrap();
+        let mut rng = fallout_core::Rng::new(5);
+        let mut looked = 0;
+        for (n, origin) in book.origins.iter().enumerate() {
+            let level = 1 + n as u32 % 9;
+            let ghoul = origin.can_ghoul && n % 2 == 0;
+            let mut d = Draft { name: format!(" {} ", origin.name), level, origin: Some(origin.id), ghoul, mode: fallout_core::SpecialMode::ALL[n % 4], ..Draft::default() };
+            let mut ask = |d: Draft, step: Step, roll: &[usize]| {
+                let s: Settled = rt.block_on(book.settle(&db, d, &books, None, roll, &mut rng)).unwrap();
+                s.view(step).unwrap()
+            };
+            let m = ask(d, Step::Origin, &[]);
+            d = m.draft;
+            let StepView::Origin(v) = m.step else { panic!() };
+            d.traits = v.options.iter().rev().take(v.picks).map(|o| o.id).collect();
+
+            let mut next = 0;
+            loop {
+                let m = ask(d.clone(), Step::Special, &[]);
+                assert!(m.done[0], "{}", origin.name);
+                let StepView::Special(v) = m.step else { panic!() };
+                d = m.draft;
+                if m.done[1] {
+                    break;
+                }
+                let free = v.lines.iter().position(|l| if v.points.is_some() { d.values[l.key.index()].unwrap() < l.max } else { d.values[l.key.index()].is_none() && !l.options.is_empty() });
+                match free {
+                    Some(i) if v.points.is_some() && d.values.iter().flatten().sum::<i32>() < 40 => *d.values[i].as_mut().unwrap() += 1,
+                    // (the ones with a low maximum first)
+                    Some(_) if v.points.is_none() => {
+                        let l = v.lines.iter().filter(|l| d.values[l.key.index()].is_none()).min_by_key(|l| l.max).unwrap();
+                        d.values[l.key.index()] = l.options.first().copied();
+                    }
+                    _ => {
+                        d.gifted.push(Attribute::ALL[next]);
+                        next += 1;
+                    }
+                }
+            }
+
+            let mut around = 0;
+            loop {
+                around += 1;
+                assert!(around < 200, "{}: {d:?}", origin.name);
+                let m = ask(d.clone(), Step::Skills, &[]);
+                let StepView::Skills(v) = m.step else { panic!() };
+                d = m.draft;
+                if let Some(i) = d.tags.iter().position(Option::is_none) {
+                    d.tags[i] = Some(v.slots[i].options[0].key);
+                    continue;
+                }
+                let left = v.points - d.ranks.values().sum::<i32>();
+                if left > 0 {
+                    let l = v.lines.iter().find(|l| d.ranks[&l.key] < l.max).unwrap();
+                    *d.ranks.get_mut(&l.key).unwrap() += 1;
+                    continue;
+                }
+                assert!(m.done[2] && left == 0);
+                let m = ask(d.clone(), Step::Perks, &[]);
+                let StepView::Perks(v) = m.step else { panic!() };
+                if m.done[3] {
+                    break;
+                }
+                // the ones with a decision to make first
+                let card = v.cards.iter().filter(|c| c.why.is_empty()).max_by_key(|c| (c.ask.is_some() && c.rank == 0, -c.id)).unwrap_or_else(|| panic!("{:?}", v.problem));
+                let detail = card.ask.as_ref().map_or(fallout_core::Detail::None, |a| a.choices[0].detail);
+                d.picks.push(fallout_core::Pick { id: card.id, detail });
+            }
+
+            let m = ask(d.clone(), Step::Background, &[]);
+            let StepView::Background(v) = m.step else { panic!() };
+            d = m.draft;
+            if d.background.is_none() {
+                let offers: Vec<_> = v.list.iter().filter(|o| o.allowed).collect();
+                d.background = Some(Chosen { id: offers[n % offers.len()].id, ..Chosen::default() });
+            }
+            let m = ask(d.clone(), Step::Background, &(0..50).collect::<Vec<_>>());
+            let StepView::Background(v) = m.step else { panic!() };
+            d = m.draft;
+            for c in &v.choices {
+                d.background.as_mut().unwrap().picks[c.part][c.at] = Some(c.options.len() - 1);
+            }
+            let settle = |d: &Draft, old| rt.block_on(book.settle(&db, d.clone(), &books, old, &[], &mut fallout_core::Rng::new(1))).unwrap();
+            assert!(matches!(settle(&d, None).view(Step::Review).unwrap(), m if m.done == [true; 5] && m.notes.is_empty()), "{}", origin.name);
+
+            // unfinished: the app has every page done, and accepts it
+            let ids = [new_id(), new_id()];
+            let mut half = settle(&d, None).record(&ids[0], NIL_ID, &party, false).unwrap();
+            rt.block_on(db.replace_character(&half)).unwrap();
+            half = rt.block_on(db.load_character(&ids[0])).unwrap();
+            assert!(!half.accepted && half.name == origin.name);
+            let mut c = Creation::from_record(&rt, &db, half.clone()).unwrap();
+            let open: Vec<_> = Page::ALL.iter().filter(|p| **p != Page::Review && !c.page_done(**p)).map(|p| p.label()).collect();
+            assert!(open.is_empty(), "{} level {level}: still open {open:?}", origin.name);
+            c.ensure_review_cache();
+            assert!(c.accept(&rt, &db), "{:?}", c.error);
+            let by_the_app = rt.block_on(db.load_character(&ids[0])).unwrap();
+
+            // finished here, from what was saved
+            let again = book.draft_of(&half);
+            let done = settle(&again, Some(&half));
+            assert!(done.notes.is_empty(), "{}: {:?}", origin.name, done.notes);
+            rt.block_on(db.replace_character(&done.record(&ids[1], NIL_ID, &party, true).unwrap())).unwrap();
+            let mut here = rt.block_on(db.load_character(&ids[1])).unwrap();
+            here.id = ids[0].clone();
+            assert_eq!(here, by_the_app, "{}", origin.name);
+            assert!(here.current_health > 0 && here.accepted);
+            looked += 1;
+        }
+        println!("{looked} origins");
+        assert!(looked > 15);
         let _ = std::fs::remove_file(path);
     }
 

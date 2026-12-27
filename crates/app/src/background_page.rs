@@ -2,23 +2,17 @@
 //! either/or items, and roll on its loot tables. The either/or logic lives in
 //! `fallout_core::choices`, the tables in `fallout_core::loot`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use eframe::egui;
 
 use crate::scale::px;
 use fallout_core::choices::{ChoiceItem, ResolvedChoices};
-use fallout_core::{roll_quantity, Found, Inventory, LootTables, RollTable, Rolled, Rng};
-use fallout_db::{
-    BackgroundExtras, BackgroundItems, BackgroundRow, Db, DbError, ItemNames, SourcebookRow,
-};
+use fallout_core::{roll_quantity, Inventory, LootTables, RollTable, Rolled, Rng};
+pub use fallout_db::background::offered;
+use fallout_db::background::{name_of, only_pack, rolled_label, Kit, Picks, PART_NAMES};
+use fallout_db::{BackgroundRow, Db, ItemNames, SourcebookRow};
 use tokio::runtime::Runtime;
-
-/// Indexes into `Loaded::picks`.
-const WEAPONS: usize = 0;
-const APPAREL: usize = 1;
-const CONSUMABLES: usize = 2;
-const MODULES: usize = 3;
 
 struct Slot {
     table: RollTable,
@@ -26,14 +20,8 @@ struct Slot {
 }
 
 struct Loaded {
-    row: BackgroundRow,
-    weapons: ResolvedChoices,
-    apparel: ResolvedChoices,
-    consumables: ResolvedChoices,
-    modules: ResolvedChoices,
-    extras: BackgroundExtras,
-    /// One entry per choice group of each category.
-    picks: [Vec<Option<usize>>; 4],
+    kit: Kit,
+    picks: Picks,
     slots: Vec<Slot>,
 }
 
@@ -41,7 +29,7 @@ struct Loaded {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BackgroundSnapshot {
     selected: Option<i64>,
-    picks: [Vec<Option<usize>>; 4],
+    picks: Picks,
     rolls: Vec<Option<Rolled>>,
     ammo: BTreeMap<(i64, usize), u32>,
 }
@@ -66,122 +54,6 @@ pub struct BackgroundPage {
     restored: Option<Inventory>,
     /// They keep this, whichever background they pick (8.0.3).
     carried: Option<Inventory>,
-}
-
-fn name_of(map: &HashMap<i64, String>, id: i64, kind: &str) -> String {
-    map.get(&id).cloned().unwrap_or_else(|| format!("{kind} {id}"))
-}
-
-fn found_label(names: &ItemNames, found: &Found) -> String {
-    match found {
-        Found::Text(text) => text.clone(),
-        Found::Consumable { id, quantity } => {
-            format!("{} x{}", name_of(&names.consumables, *id, "consumable"), quantity)
-        }
-        Found::Gear { id, quantity } => format!("{} x{}", name_of(&names.gear, *id, "gear"), quantity),
-        Found::Ammo { id, quantity, note } => {
-            let mut text = format!("{} {}", quantity, name_of(&names.ammo, *id, "ammo"));
-            if !note.is_empty() {
-                text.push_str(&format!(" ({note})"));
-            }
-            text
-        }
-        Found::Money { prewar: false, amount } => format!("{amount} caps"),
-        Found::Money { prewar: true, amount } => format!("pre-war money: {amount}"),
-        Found::RobotModule(id) => name_of(&names.robot_modules, *id, "module"),
-        Found::Weapon(id) => name_of(&names.weapons, *id, "weapon"),
-        Found::Apparel(id) => name_of(&names.apparel, *id, "apparel"),
-    }
-}
-
-fn chosen_items(d: &Loaded, which: usize) -> Option<Vec<ChoiceItem>> {
-    let resolved = match which {
-        WEAPONS => &d.weapons,
-        APPAREL => &d.apparel,
-        CONSUMABLES => &d.consumables,
-        _ => &d.modules,
-    };
-    let picks: Option<Vec<usize>> = d.picks[which].iter().copied().collect();
-    resolved.apply(&picks?).ok()
-}
-
-/// A background is offered for the origin, and, when it is tied to a trait,
-/// only to characters with that trait.
-pub fn offered(b: &BackgroundRow, origin_id: i64, trait_ids: &[i64]) -> bool {
-    b.origin_id == origin_id && b.trait_id.map(|t| trait_ids.contains(&t)).unwrap_or(true)
-}
-
-/// What a background gives, one line per item or choice, for showing before
-/// it is picked ("one of: A / B and C").
-pub fn equipment_summary(runtime: &Runtime, db: &Db, row: &BackgroundRow, names: &ItemNames) -> Result<Vec<String>, DbError> {
-    let (weapons, apparel, consumables, modules, extras) = runtime.block_on(async {
-        Ok::<_, DbError>((
-            db.load_background_choices(BackgroundItems::Weapons, row.id).await?,
-            db.load_background_choices(BackgroundItems::Apparel, row.id).await?,
-            db.load_background_choices(BackgroundItems::Consumables, row.id).await?,
-            db.load_background_choices(BackgroundItems::RobotModules, row.id).await?,
-            db.load_background_extras(row.id).await?,
-        ))
-    })?;
-    let weapon_text = |item: &ChoiceItem| {
-        let mut text = name_of(&names.weapons, item.item_id, "weapon");
-        for r in &item.row_ids {
-            if let Some(m) = extras.weapon_mods.get(r) {
-                text = format!("{text} ({})", name_of(&names.weapon_mods, *m, "mod"));
-            }
-            for (ammo, q) in extras.weapon_ammo.get(r).into_iter().flatten() {
-                text.push_str(&format!(" with {q} {}", name_of(&names.ammo, *ammo, "ammo")));
-            }
-        }
-        text
-    };
-    fn plain<'m>(map: &'m HashMap<i64, String>, kind: &'static str) -> impl Fn(&ChoiceItem) -> String + 'm {
-        move |item: &ChoiceItem| {
-            let name = name_of(map, item.item_id, kind);
-            if item.quantity > 1 { format!("{name} x{}", item.quantity) } else { name }
-        }
-    }
-    let mut lines = Vec::new();
-    let mut add = |resolved: &ResolvedChoices, text: &dyn Fn(&ChoiceItem) -> String| {
-        for item in &resolved.fixed {
-            lines.push(text(item));
-        }
-        for group in &resolved.groups {
-            let options: Vec<String> = group
-                .options
-                .iter()
-                .map(|o| o.items.iter().map(text).collect::<Vec<_>>().join(" and "))
-                .collect();
-            lines.push(format!("one of: {}", options.join(" / ")));
-        }
-    };
-    add(&weapons, &weapon_text);
-    add(&apparel, &plain(&names.apparel, "apparel"));
-    add(&consumables, &plain(&names.consumables, "consumable"));
-    add(&modules, &plain(&names.robot_modules, "module"));
-    for g in &extras.gear {
-        lines.push(name_of(&names.gear, *g, "gear"));
-    }
-    if row.caps > 0 {
-        lines.push(format!("{} caps", row.caps));
-    }
-    lines.extend(row.misc.iter().cloned());
-    for (count, table) in [
-        (row.trinket, "trinket"),
-        (row.food, "food"),
-        (row.forage, "forage"),
-        (row.beverage, "beverage"),
-        (row.chem, "chem"),
-        (row.ammo, "ammo"),
-        (row.aid, "aid"),
-        (row.odd, "oddity"),
-        (row.outcast, "outcast"),
-    ] {
-        if count > 0 {
-            lines.push(format!("{count} {table} roll{}", if count > 1 { "s" } else { "" }));
-        }
-    }
-    Ok(lines)
 }
 
 impl BackgroundPage {
@@ -233,50 +105,10 @@ impl BackgroundPage {
             self.restored = Some(inventory.clone());
             return;
         }
-        let loaded = runtime.block_on(async {
-            Ok::<_, DbError>((
-                db.load_background_choices(BackgroundItems::Weapons, row.id).await?,
-                db.load_background_choices(BackgroundItems::Apparel, row.id).await?,
-                db.load_background_choices(BackgroundItems::Consumables, row.id).await?,
-                db.load_background_choices(BackgroundItems::RobotModules, row.id).await?,
-                db.load_background_extras(row.id).await?,
-            ))
-        });
-        match loaded {
-            Ok((weapons, apparel, consumables, modules, extras)) => {
-                let counts = [
-                    (RollTable::Trinket, row.trinket),
-                    (RollTable::Food, row.food),
-                    (RollTable::Forage, row.forage),
-                    (RollTable::Beverage, row.beverage),
-                    (RollTable::Chem, row.chem),
-                    (RollTable::Ammo, row.ammo),
-                    (RollTable::Aid, row.aid),
-                    (RollTable::Odd, row.odd),
-                    (RollTable::Outcast, row.outcast),
-                ];
-                let mut slots = Vec::new();
-                for (table, count) in counts {
-                    for _ in 0..count {
-                        slots.push(Slot { table, rolled: None });
-                    }
-                }
-                let picks = [
-                    vec![None; weapons.groups.len()],
-                    vec![None; apparel.groups.len()],
-                    vec![None; consumables.groups.len()],
-                    vec![None; modules.groups.len()],
-                ];
-                self.data = Some(Loaded {
-                    row: row.clone(),
-                    weapons,
-                    apparel,
-                    consumables,
-                    modules,
-                    extras,
-                    picks,
-                    slots,
-                });
+        match runtime.block_on(db.load_kit(row)) {
+            Ok(kit) => {
+                let slots = kit.rolls().into_iter().map(|table| Slot { table, rolled: None }).collect();
+                self.data = Some(Loaded { picks: kit.no_picks(), kit, slots });
                 self.selected = Some(row.id);
                 self.restored = None;
                 self.ammo_rolls.clear();
@@ -289,23 +121,8 @@ impl BackgroundPage {
     /// Weapons that come with ammo get their quantity rolled once, when the
     /// weapon becomes part of the final selection.
     fn ensure_ammo_rolls(&mut self) {
-        let mut wanted: Vec<((i64, usize), String)> = Vec::new();
-        if let Some(d) = self.data.as_ref() {
-            if let Some(weapons) = chosen_items(d, WEAPONS) {
-                for item in &weapons {
-                    for row in &item.row_ids {
-                        for (i, (_, expr)) in d.extras.weapon_ammo.get(row).into_iter().flatten().enumerate() {
-                            wanted.push(((*row, i), expr.clone()));
-                        }
-                    }
-                }
-            }
-        }
-        for (key, expr) in wanted {
-            if !self.ammo_rolls.contains_key(&key) {
-                let quantity = roll_quantity(&mut self.rng, &expr);
-                self.ammo_rolls.insert(key, quantity);
-            }
+        for with in self.data.iter().flat_map(|d| d.kit.ammo(&d.picks)) {
+            self.ammo_rolls.entry(with.key).or_insert_with(|| roll_quantity(&mut self.rng, &with.quantity));
         }
     }
 
@@ -342,46 +159,7 @@ impl BackgroundPage {
             return self.restored.clone();
         }
         let d = self.data.as_ref()?;
-        let weapons = chosen_items(d, WEAPONS)?;
-        let apparel = chosen_items(d, APPAREL)?;
-        let consumables = chosen_items(d, CONSUMABLES)?;
-        let modules = chosen_items(d, MODULES)?;
-
-        let mut inv = Inventory {
-            caps: d.row.caps,
-            misc: d.row.misc.clone(),
-            junk: d.row.junk,
-            ..Inventory::default()
-        };
-        for item in &weapons {
-            for row in &item.row_ids {
-                inv.add_weapon(item.item_id, d.extras.weapon_mods.get(row).copied());
-                for (i, (ammo_id, _)) in d.extras.weapon_ammo.get(row).into_iter().flatten().enumerate() {
-                    let quantity = self.ammo_rolls.get(&(*row, i)).copied().unwrap_or(0);
-                    inv.add_ammo(*ammo_id, quantity);
-                }
-            }
-        }
-        for item in &apparel {
-            inv.apparel.push(item.item_id);
-        }
-        for item in &consumables {
-            inv.add_consumable(item.item_id, item.quantity);
-        }
-        for item in &modules {
-            inv.robot_modules.push(item.item_id);
-        }
-        for gear_id in &d.extras.gear {
-            inv.add_gear(*gear_id, 1);
-        }
-        for slot in &d.slots {
-            if let Some(rolled) = &slot.rolled {
-                for found in &rolled.found {
-                    inv.add_found(found);
-                }
-            }
-        }
-        Some(inv)
+        d.kit.inventory(&d.picks, d.slots.iter().filter_map(|s| s.rolled.as_ref()), |key| self.ammo_rolls.get(&key).copied().unwrap_or(0))
     }
 
     /// A pack tied to a trait (a Three Families pack) is the only one
@@ -398,13 +176,22 @@ impl BackgroundPage {
                     self.ammo_rolls.clear();
                 }
             }
-            if self.selected.is_none() && available.len() == 1 && available[0].trait_id.is_some() {
-                let row = available[0].clone();
-                if view.party_books.contains(&row.sourcebook_id) {
-                    self.select(runtime, db, &row);
+            if self.selected.is_none() {
+                if let Some(row) = only_pack(view.backgrounds, |book| view.party_books.contains(&book), origin_id, trait_ids) {
+                    self.select(runtime, db, row);
                 }
             }
         }
+    }
+
+    /// The ammunition of the weapons chosen, as rolled.
+    fn ammo_lines(&self, names: &ItemNames) -> Vec<String> {
+        let list = self.data.iter().flat_map(|d| d.kit.ammo(&d.picks));
+        list.map(|with| {
+            let n = self.ammo_rolls.get(&with.key).copied().unwrap_or(0);
+            format!("{n} {} (rolled from {})", name_of(&names.ammo, with.ammo_id, "ammo"), with.quantity)
+        })
+        .collect()
     }
 
     // ------------------------------------------------------------------ UI
@@ -494,66 +281,34 @@ impl BackgroundPage {
         self.ensure_ammo_rolls();
 
         let names = view.names;
+        let ammo_lines = self.ammo_lines(names);
         let Some(d) = self.data.as_mut() else {
             return;
         };
         ui.add_space(px(ui, 8.0));
-        ui.label(d.row.description.as_str());
-        crate::books::line(ui, "backgrounds", d.row.id);
+        ui.label(d.kit.row.description.as_str());
+        crate::books::line(ui, "backgrounds", d.kit.row.id);
 
         // ---- money and loose items
         ui.add_space(px(ui, 8.0));
         ui.label(egui::RichText::new("you start with").strong());
-        ui.label(format!("{} caps", d.row.caps));
-        for text in &d.row.misc {
+        ui.label(format!("{} caps", d.kit.row.caps));
+        for text in &d.kit.row.misc {
             ui.label(text.as_str());
         }
-        if d.row.junk > 0 {
-            ui.label(format!("{} junk", d.row.junk));
+        if d.kit.row.junk > 0 {
+            ui.label(format!("{} junk", d.kit.row.junk));
         }
-        for gear_id in &d.extras.gear {
+        for gear_id in &d.kit.extras.gear {
             ui.label(name_of(&names.gear, *gear_id, "gear"));
         }
 
         // ---- items, with the either/or choices
-        let extras = &d.extras;
-        let weapon_label = |item: &ChoiceItem| -> String {
-            let mut text = name_of(&names.weapons, item.item_id, "weapon");
-            for row in &item.row_ids {
-                if let Some(mod_id) = extras.weapon_mods.get(row) {
-                    text.push_str(&format!(" ({})", name_of(&names.weapon_mods, *mod_id, "mod")));
-                }
-            }
-            text
-        };
-        let apparel_label = |item: &ChoiceItem| name_of(&names.apparel, item.item_id, "apparel");
-        let consumable_label = |item: &ChoiceItem| {
-            format!("{} x{}", name_of(&names.consumables, item.item_id, "consumable"), item.quantity)
-        };
-        let module_label = |item: &ChoiceItem| name_of(&names.robot_modules, item.item_id, "module");
-
-        choice_section(ui, "weapons", &d.weapons, &mut d.picks[WEAPONS], &weapon_label);
-        choice_section(ui, "apparel", &d.apparel, &mut d.picks[APPAREL], &apparel_label);
-        choice_section(ui, "consumables", &d.consumables, &mut d.picks[CONSUMABLES], &consumable_label);
-        choice_section(ui, "robot modules", &d.modules, &mut d.picks[MODULES], &module_label);
+        for (which, title) in PART_NAMES.into_iter().enumerate() {
+            choice_section(ui, title, &d.kit.parts[which], &mut d.picks[which], &|item| d.kit.label(names, which, item));
+        }
 
         // ---- ammo that comes with the chosen weapons
-        let mut ammo_lines: Vec<String> = Vec::new();
-        if let Some(weapons) = chosen_items(d, WEAPONS) {
-            for item in &weapons {
-                for row in &item.row_ids {
-                    for (i, (ammo_id, expr)) in d.extras.weapon_ammo.get(row).into_iter().flatten().enumerate() {
-                        let quantity = self.ammo_rolls.get(&(*row, i)).copied().unwrap_or(0);
-                        ammo_lines.push(format!(
-                            "{} {} (rolled from {})",
-                            quantity,
-                            name_of(&names.ammo, *ammo_id, "ammo"),
-                            expr
-                        ));
-                    }
-                }
-            }
-        }
         if !ammo_lines.is_empty() {
             ui.add_space(px(ui, 6.0));
             ui.label(egui::RichText::new("ammo for your weapons").strong());
@@ -577,13 +332,7 @@ impl BackgroundPage {
                 }
                 match &slot.rolled {
                     Some(rolled) => {
-                        let found: Vec<String> = rolled.found.iter().map(|f| found_label(names, f)).collect();
-                        let text = if found.is_empty() {
-                            format!("rolled {}: nothing", rolled.value)
-                        } else {
-                            format!("rolled {}: {}", rolled.value, found.join(", "))
-                        };
-                        ui.label(text);
+                        ui.label(rolled_label(names, rolled));
                     }
                     None => {
                         ui.label(egui::RichText::new("not rolled yet").weak());

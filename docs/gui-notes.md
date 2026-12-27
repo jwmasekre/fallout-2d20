@@ -769,3 +769,23 @@ what you see.
 * Learned perks that always count are in the numbers: `derived.rs` (damage
   resistance, maximum health) and `perk_effects.rs` (combat dice). Those for the
   whole party only change the one who learned them: the others add theirs by hand.
+## Character creation on the web (8.5.0)
+
+* What the special and background pages decide moved out of the app, and both
+  sides use it: `SpecialDraft` in `core/src/special.rs`, and `Kit` in
+  `crates/db/src/background.rs` (choices, rolls, ammunition, the inventory). The
+  egui and terminal pages only draw them.
+* `crates/db/src/making.rs` has the web's side. The page holds a `Draft`, which is
+  only what was chosen; each answer is worked out from it from the start, and
+  what no longer goes together is dropped, with a note for perks and skill points.
+* Rolls are kept in the draft as seeds, so they stay the same between answers and
+  their results come from the server's tables.
+* Perks are chosen as for a level up from the level below with none taken
+  (`LevelChange`). A perk can add skill points, so the skills step can be open
+  again after it.
+* An unfinished character is saved like the app's, with the steps that are done.
+  Reopened, its background says "chosen and saved" (`Chosen::kept`): the record
+  has the things, not the choices.
+* `creation::tests::made_on_the_web` (ignored) makes one of every origin that way,
+  opens it in the app with every page done, and compares what both make of it.
+* "New version" is still only in the full app.

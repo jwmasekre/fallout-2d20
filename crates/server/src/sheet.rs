@@ -23,7 +23,7 @@ const AT_ONCE: usize = 50;
 
 /// The game data as sheets need it; read again when the GM's app has sent
 /// something else.
-async fn rulebook(app: &App, db: &Db) -> Answer<Arc<Rulebook>> {
+pub async fn rulebook(app: &App, db: &Db) -> Answer<Arc<Rulebook>> {
     let rev = format!("{}-{}", db.version().await?, db.game_data_rev().await?);
     let mut kept = app.rulebook.lock().await;
     if let Some((of, book)) = &*kept {
@@ -53,7 +53,7 @@ async fn shown(db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
 }
 
 fn finished(r: &CharacterRecord) -> Answer<()> {
-    if r.accepted { Ok(()) } else { Err(bad("this character isn't finished yet: go on with it in the app")) }
+    if r.accepted { Ok(()) } else { Err(bad("this character isn't finished yet: go on making it first")) }
 }
 
 #[derive(Deserialize)]

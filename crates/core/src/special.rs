@@ -12,6 +12,7 @@ pub const ASSIGN_MAX: i32 = 10;
 pub const GIFTED_PICKS: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum SpecialMode {
     Balanced,
     Focused,
@@ -333,6 +334,162 @@ pub fn can_boost(current_final: i32, a: Attribute, limits: &AttributeLimits) -> 
     current_final < limits.final_max(a)
 }
 
+/// What was saved, to tell later whether the page changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecialSaved {
+    assignment: SpecialAssignment,
+    gifted: Vec<Attribute>,
+}
+
+/// The whole step: the assignment, and what the Gifted trait and Intense
+/// Training add to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecialDraft {
+    pub assignment: SpecialAssignment,
+    pub gifted: Vec<Attribute>,
+    /// Intense Training boosts, one per rank. The perk page manages these.
+    trained: Vec<Attribute>,
+    kind: OriginKind,
+    pub has_gifted: bool,
+}
+
+impl SpecialDraft {
+    pub fn new(kind: OriginKind, has_gifted: bool) -> SpecialDraft {
+        SpecialDraft {
+            assignment: SpecialAssignment::new(SpecialMode::Balanced, AttributeLimits::for_origin(kind)),
+            gifted: Vec::new(),
+            trained: Vec::new(),
+            kind,
+            has_gifted,
+        }
+    }
+
+    /// Rebuilds a saved page. The array the values came from is not stored,
+    /// so the assignment comes back as custom values (every valid assignment
+    /// is a valid custom one). `None` when the saved numbers cannot be
+    /// explained (for example a boost that was skipped at a maximum).
+    pub fn restored(
+        kind: OriginKind,
+        has_gifted: bool,
+        final_special: &Special,
+        gifted: &[Attribute],
+        trained: &[Attribute],
+    ) -> Option<SpecialDraft> {
+        let mut page = SpecialDraft::new(kind, has_gifted);
+        let limits = page.limits();
+        let mut values = [0i32; 7];
+        for a in Attribute::ALL {
+            let boosts = gifted.iter().chain(trained.iter()).filter(|x| **x == a).count() as i32;
+            values[a.index()] = final_special[a] - limits.bonus(a) - boosts;
+        }
+        page.assignment.set_custom_values(values).ok()?;
+        page.gifted = gifted.to_vec();
+        page.trained = trained.to_vec();
+        Some(page)
+    }
+
+    /// The same assignment under another origin's limits, as near as they
+    /// allow. Training belongs to the perks.
+    pub fn carried(kind: OriginKind, has_gifted: bool, from: &SpecialDraft) -> SpecialDraft {
+        let mut page = SpecialDraft::new(kind, has_gifted);
+        if let Some(base) = from.assignment.base_special() {
+            let mut wanted = base;
+            for a in Attribute::ALL {
+                wanted[a] += page.limits().bonus(a);
+            }
+            page.suggest(&wanted);
+        }
+        if has_gifted {
+            page.gifted = from.gifted.clone();
+        }
+        page
+    }
+
+    /// Starts from someone else's SPECIAL, as near as the rules allow.
+    pub fn suggest(&mut self, wanted: &Special) {
+        self.assignment.suggest(wanted);
+    }
+
+    /// The page was built for this origin kind and trait set. A different
+    /// origin means different limits, so it starts over.
+    pub fn matches(&self, kind: OriginKind, has_gifted: bool) -> bool {
+        self.kind == kind && self.has_gifted == has_gifted
+    }
+
+    pub fn limits(&self) -> AttributeLimits {
+        *self.assignment.limits()
+    }
+
+    pub fn mods(&self) -> SpecialModifiers {
+        SpecialModifiers {
+            gifted: self.gifted.clone(),
+            trained: self.trained.clone(),
+        }
+    }
+
+    /// Everything assigned, and the gifted picks made when the trait is there.
+    pub fn is_complete(&self) -> bool {
+        self.assignment.is_complete() && (!self.has_gifted || self.gifted.len() == GIFTED_PICKS)
+    }
+
+    pub fn snapshot(&self) -> SpecialSaved {
+        SpecialSaved {
+            assignment: self.assignment.clone(),
+            gifted: self.gifted.clone(),
+        }
+    }
+
+    pub fn gifted(&self) -> &[Attribute] {
+        &self.gifted
+    }
+
+    /// One entry per rank of Intense Training.
+    pub fn trained(&self) -> &[Attribute] {
+        &self.trained
+    }
+
+    /// Can one more Intense Training rank go into this attribute?
+    pub fn can_train(&self, a: Attribute) -> bool {
+        match self.final_special() {
+            Some(current) => current[a] < self.limits().final_max(a),
+            None => false,
+        }
+    }
+
+    pub fn add_training(&mut self, a: Attribute) -> bool {
+        if self.can_train(a) {
+            self.trained.push(a);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Takes back one rank of Intense Training from this attribute.
+    pub fn remove_training(&mut self, a: Attribute) -> bool {
+        match self.trained.iter().position(|x| *x == a) {
+            Some(pos) => {
+                self.trained.remove(pos);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn clear_training(&mut self) {
+        self.trained.clear();
+    }
+
+    /// The final SPECIAL, once complete.
+    pub fn final_special(&self) -> Option<Special> {
+        if !self.is_complete() {
+            return None;
+        }
+        let base = self.assignment.base_special()?;
+        Some(final_special(&base, &self.limits(), &self.mods()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,5 +637,40 @@ mod tests {
         let out = final_special(&base, &limits, &SpecialModifiers::default());
         assert_eq!(out[Attribute::Strength], 12);
         assert_eq!(out[Attribute::Endurance], 12);
+    }
+
+    #[test]
+    fn a_saved_special_page_comes_back_with_the_same_numbers() {
+        let mut page = SpecialDraft::new(OriginKind::Human, true);
+        page.assignment.set_custom_values([9, 8, 5, 5, 5, 4, 4]).unwrap();
+        page.gifted = vec![Attribute::Luck, Attribute::Agility];
+        page.trained = vec![Attribute::Strength];
+        let saved = page.final_special().unwrap();
+
+        let restored = SpecialDraft::restored(
+            OriginKind::Human,
+            true,
+            &saved,
+            page.gifted(),
+            page.trained(),
+        )
+        .unwrap();
+        assert!(restored.is_complete());
+        assert_eq!(restored.final_special(), Some(saved));
+    }
+
+    #[test]
+    fn super_mutant_bonuses_are_taken_out_before_restoring() {
+        let mut page = SpecialDraft::new(OriginKind::SuperMutant, false);
+        page.assignment.set_custom_values([6, 6, 6, 5, 5, 6, 6]).unwrap();
+        let saved = page.final_special().unwrap();
+        let restored = SpecialDraft::restored(OriginKind::SuperMutant, false, &saved, &[], &[]).unwrap();
+        assert_eq!(restored.final_special(), Some(saved));
+    }
+
+    #[test]
+    fn numbers_that_cannot_be_explained_are_not_restored() {
+        let bad = Special::new([1, 1, 1, 1, 1, 1, 1]);
+        assert!(SpecialDraft::restored(OriginKind::Human, false, &bad, &[], &[]).is_none());
     }
 }

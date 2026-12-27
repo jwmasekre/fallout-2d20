@@ -14,6 +14,7 @@ pub mod characters;
 pub mod config;
 pub mod gm;
 pub mod google;
+pub mod making;
 pub mod pages;
 pub mod secrets;
 pub mod session;
@@ -158,6 +159,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/items", get(sheet::items))
         .route("/api/items/{kind}/{id}", get(sheet::fits))
         .route("/api/characters/{id}/level", post(sheet::level))
+        .route("/api/characters/{id}/making", get(making::read).post(making::go_on))
         .route("/api/characters/{id}/sheet", get(sheet::read).post(sheet::play))
         .route("/api/characters/{id}/revisions", get(characters::revisions))
         .route("/api/characters/{id}/revisions/{revision}/restore", post(characters::restore))
