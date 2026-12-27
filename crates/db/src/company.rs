@@ -8,7 +8,7 @@ use fallout_core::CharacterRecord;
 use serde::Serialize;
 
 use crate::play::{Change, Played, Told};
-use crate::{damage_type_name, dr_cell, dr_text, Db, DbError, NamedText, NpcRole, NpcStats, PartyNpc, INJURY_LOCATIONS, SKILL_COLUMNS, SPECIAL_NAMES};
+use crate::{damage_type_name, dr_cell, dr_text, Db, DbError, NamedText, NpcRole, NpcStats, PartyNpc, SKILL_COLUMNS, SPECIAL_NAMES};
 
 /// More Luck points, or injuries in one place, than anyone has.
 const MOST: i64 = 99;
@@ -135,6 +135,7 @@ fn sheet(n: &PartyNpc, owner: &CharacterRecord, perks: &[NamedText]) -> Companio
         told("poison DR", block.pois_dr.map_or("-".into(), dr_text)),
     ]);
     let mut remarks: Vec<String> = block.dr_note.iter().cloned().collect();
+    remarks.extend(block.hits.special_injuries());
     remarks.extend(block.health_note.iter().map(|t| format!("HP {t}")));
     remarks.extend(match &block.stats {
         NpcStats::Character { special_note, .. } => special_note.clone(),
@@ -151,7 +152,7 @@ fn sheet(n: &PartyNpc, owner: &CharacterRecord, perks: &[NamedText]) -> Companio
         max_health: n.max_health(),
         luck: n.luck_points,
         injuries: n.injuries.clone(),
-        places: INJURY_LOCATIONS.to_vec(),
+        places: n.draft.hits().locations(),
         attributes,
         skills,
         facts,
@@ -280,7 +281,7 @@ impl Db {
             Change::CompanionInjury { place, by, .. } => {
                 let here = |n: &PartyNpc| n.injuries.iter().filter(|i| *i == place).count() as i64;
                 // (a place of the GM's own can be treated, not added to)
-                let most = if INJURY_LOCATIONS.contains(&place.as_str()) { MOST } else { here(&n) };
+                let most = if n.draft.hits().locations().contains(&place.as_str()) { MOST } else { here(&n) };
                 let want = crate::play::count(here(&n), *by, most);
                 while here(&n) < want {
                     n.injuries.push(place.clone());

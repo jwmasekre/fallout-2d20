@@ -14,7 +14,6 @@ use eframe::egui;
 use tokio::runtime::Runtime;
 
 use crate::npc_page::block_ui;
-use crate::party_roster::INJURY_LOCATIONS;
 use crate::scale::px;
 use crate::trade_ui::{basket_ui, caps_text, owned, sum_text, Basket};
 use crate::widgets::header;
@@ -791,8 +790,12 @@ impl JoinPage {
                                     changed.injuries.remove(k);
                                 }
                             }
+                            let places = c.draft.hits().locations();
+                            if !places.contains(&self.injury_pick.as_str()) {
+                                self.injury_pick = places[0].into();
+                            }
                             egui::ComboBox::from_id_salt(("lan_inj", &c.id)).selected_text(self.injury_pick.as_str()).show_ui(ui, |ui| {
-                                for l in INJURY_LOCATIONS {
+                                for l in places {
                                     ui.selectable_value(&mut self.injury_pick, l.to_string(), l);
                                 }
                             });

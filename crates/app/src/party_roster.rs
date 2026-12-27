@@ -24,7 +24,6 @@ use fallout_db::{
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 
-pub use fallout_db::INJURY_LOCATIONS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Panel {
@@ -444,24 +443,28 @@ impl Roster {
             let mut injuries = npc.injuries.clone();
             let mut remove = None;
             for (k, inj) in injuries.iter().enumerate() {
-                if ui.small_button(format!("{inj} x")).on_hover_text("treated: remove").clicked() {
+                if ui.small_button(format!("{inj} x")).on_hover_text(format!("{}\n(click once treated)", fallout_core::combat::injury_effect(inj))).clicked() {
                     remove = Some(k);
                 }
             }
             if let Some(k) = remove {
                 injuries.remove(k);
             }
+            let places = npc.draft.hits().locations();
             let pick = self.injury_pick.entry(id.clone()).or_insert(0);
+            if *pick >= places.len() {
+                *pick = 0;
+            }
             egui::ComboBox::from_id_salt(("injury", &id))
-                .selected_text(INJURY_LOCATIONS[*pick])
+                .selected_text(places[*pick])
                 .width(px(ui, 110.0))
                 .show_ui(ui, |ui| {
-                    for (k, loc) in INJURY_LOCATIONS.iter().enumerate() {
+                    for (k, loc) in places.iter().enumerate() {
                         ui.selectable_value(pick, k, *loc);
                     }
                 });
             if ui.small_button("add injury").clicked() {
-                injuries.push(INJURY_LOCATIONS[*pick].to_string());
+                injuries.push(places[*pick].to_string());
             }
             let hp = hp.clamp(0, max);
             let luck = luck.max(0);

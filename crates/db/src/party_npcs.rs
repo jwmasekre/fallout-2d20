@@ -63,12 +63,6 @@ pub const REPUTATION_RANKS: [(&str, &str); 6] = [
 
 pub const DEFAULT_REPUTATION: i64 = 2;
 
-/// Hit locations to pick injuries from (people, creatures, robots).
-pub const INJURY_LOCATIONS: [&str; 13] = [
-    "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Optics", "Body", "Arm 1", "Arm 2", "Arm 3",
-    "Thruster", "Wheel",
-];
-
 /// A piece of armor a party's dog wears, with the numbers it had when it was
 /// put on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -9,7 +9,7 @@ use fallout_db::{
 use ratatui::text::{Line, Span};
 use tokio::runtime::Runtime;
 
-use super::{Op, Roster, INJURY_LOCATIONS};
+use super::{Op, Roster};
 use crate::tui::ui::{self, Item, Key, Picker, Prompt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,7 +285,8 @@ pub fn act(roster: &mut Roster, act: Act, key: Key, runtime: &Runtime, db: &Db) 
             }
         }
         Act::AddInjury(i) if activate => {
-            let options = INJURY_LOCATIONS.iter().map(|l| (l.to_string(), true)).collect();
+            let Some(n) = npc(i) else { return Out::None };
+            let options = n.draft.hits().locations().iter().map(|l| (l.to_string(), true)).collect();
             return Out::Pick(Picker::new("injured where?", options), Pick::Injury(i));
         }
         Act::Notes(i) if activate => {
@@ -377,9 +378,11 @@ pub fn picked(roster: &mut Roster, pick: Pick, k: usize, runtime: &Runtime, db: 
             roster.add(runtime, db);
         }
         Pick::Injury(i) => {
-            if let (Some(mut n), Some(loc)) = (roster.npcs.get(i).cloned(), INJURY_LOCATIONS.get(k)) {
-                n.injuries.push(loc.to_string());
-                ops = save(n);
+            if let Some(mut n) = roster.npcs.get(i).cloned() {
+                if let Some(loc) = n.draft.hits().locations().get(k) {
+                    n.injuries.push(loc.to_string());
+                    ops = save(n);
+                }
             }
         }
         Pick::Attribute(i) => {

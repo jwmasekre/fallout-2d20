@@ -380,3 +380,9 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `web_companions.agreed` is one as both sides last had it. `with_play` adds the HP lost or healed, Luck and injuries since then to the one here. Level, stat block, perks and points to spend go together: taken over, unless they changed here too.
 - Vehicles have nothing to bring back, so they go up as they look to players (`fallout_net::web::PartyPage`), into `party_pages` in the server's `accounts.db`.
 - Tests on a real database: `companions_go_with_their_character` and `companions_and_vehicles_go_along` on the server.
+
+## Hit locations (8.8.1): migration 0083, `hit_table`
+
+- `npc_creatures` and `npc_characters` say what kind of body one has, by `HitTable::name`. The books' all have one (`every_npc_has_a_body` checks it); the GM's own can be NULL, which is guessed from name, group and keywords (`NpcDraft::hits`). Copies made before 8.8.1 (party NPCs, fights) are guessed too.
+- Humanoid, quadruped and flying insect are core p. 28, Mister Handy core p. 54, Securitron the Settler's Guide. The books have none for the rest: those are ours.
+- `InjuryKind::of` says what an injury there does (claws, stinger and limbs as arms; wings, fins and tails as legs; face, eye and sensor as the head). `special_injury` has ours: antennae (a frenzy) and a fusion core (the Self-Destruct).

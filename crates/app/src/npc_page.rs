@@ -733,6 +733,10 @@ pub(crate) fn block_ui(ui: &mut egui::Ui, block: &NpcBlock) {
     if let Some(n) = &block.dr_note {
         ui.label(egui::RichText::new(n).italics());
     }
+    ui.label(format!("Hit locations: {}", block.hits.text()));
+    for rule in block.hits.special_injuries() {
+        ui.label(rule);
+    }
 
     section(ui, "attacks");
     if block.attacks.is_empty() {

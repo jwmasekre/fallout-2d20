@@ -4,11 +4,12 @@
 
 use std::collections::BTreeSet;
 
+use fallout_core::combat::HitTable;
 use fallout_core::npc_rules::{self as rules, NpcType};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
-use crate::npcs::{LocationDr, NamedText, NpcAttack, NpcBlock, NpcKind, NpcStats, NpcSummary, SKILL_COLUMNS};
+use crate::npcs::{guess_hits, LocationDr, NamedText, NpcAttack, NpcBlock, NpcKind, NpcStats, NpcSummary, SKILL_COLUMNS};
 use crate::{Db, DbError};
 
 /// The Custom sourcebook.
@@ -99,6 +100,9 @@ pub struct NpcDraft {
     pub rads_loc: LocationDr,
     #[serde(default)]
     pub dr_note: Option<String>,
+    /// Its body, for hit locations (`HitTable::name`); None is a guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit_table: Option<String>,
     #[serde(default)]
     pub attacks: Vec<NpcAttack>,
     #[serde(default)]
@@ -180,6 +184,7 @@ impl NpcDraft {
             enrg_loc: [None; 6],
             rads_loc: [None; 6],
             dr_note: None,
+            hit_table: None,
             attacks: Vec::new(),
             abilities: Vec::new(),
             options: Vec::new(),
@@ -201,6 +206,15 @@ impl NpcDraft {
 
     pub fn is_creature(&self) -> bool {
         self.kind == NpcKind::Creature
+    }
+
+    /// Where it can be hit.
+    pub fn hits(&self) -> HitTable {
+        self.hit_table.as_deref().and_then(HitTable::named).unwrap_or_else(|| self.guessed_hits())
+    }
+
+    pub fn guessed_hits(&self) -> HitTable {
+        guess_hits(&self.name, self.family.as_deref(), &self.keywords, &self.abilities, self.is_creature())
     }
 
     pub fn npc_type(&self) -> NpcType {
@@ -475,6 +489,7 @@ impl NpcDraft {
             enrg_by_location: self.enrg_loc,
             rads_by_location: self.rads_loc,
             dr_note: blank(&self.dr_note).map(String::from),
+            hits: self.hits(),
             attacks: self.attacks.clone(),
             abilities: self.abilities.clone(),
             options: self.options.clone(),
@@ -599,6 +614,7 @@ impl Db {
                 d.rads_dr = r.get("rads_dr");
                 d.pois_dr = r.get("pois_dr");
                 d.dr_note = r.get("dr_note");
+                d.hit_table = r.get("hit_table");
                 d.attacks = json_list(r.get("attacks"));
                 d.abilities = json_list(r.get("abilities"));
                 d.options = json_list(r.get("options"));
@@ -639,6 +655,7 @@ impl Db {
                     d.rads_loc[i] = r.get::<Option<i64>, _>(format!("{loc}_rads_dr").as_str());
                 }
                 d.dr_note = r.get("dr_note");
+                d.hit_table = r.get("hit_table");
                 d.attacks = json_list(r.get("attacks"));
                 d.abilities = json_list(r.get("abilities"));
                 d.options = json_list(r.get("options"));
@@ -703,15 +720,15 @@ impl Db {
                     other = ?9, defense = ?10, initiative = ?11, health = ?12, phys_dr = ?13, enrg_dr = ?14, rads_dr = ?15, \
                     pois_dr = ?16, attacks = ?17, abilities = ?18, butcher = ?19, salvage = ?20, caps = ?21, junk = ?22, \
                     inventory = ?23, sourcebook_id = ?24, xp = ?25, description = ?26, family = ?27, family_text = ?28, \
-                    defense_note = ?29, dr_note = ?30, options = ?31, items = ?32, rank = ?33, templates = ?34";
+                    defense_note = ?29, dr_note = ?30, options = ?31, items = ?32, rank = ?33, templates = ?34, hit_table = ?35";
                 let query = match &existing {
-                    Some(_) => format!("UPDATE npc_creatures SET {sql_cols} WHERE id = ?35"),
+                    Some(_) => format!("UPDATE npc_creatures SET {sql_cols} WHERE id = ?36"),
                     None => "INSERT INTO npc_creatures (name, lvl, type, keywords, body, mind, melee, guns, other, defense, \
                         initiative, health, phys_dr, enrg_dr, rads_dr, pois_dr, attacks, abilities, butcher, salvage, caps, junk, \
                         inventory, sourcebook_id, xp, description, family, family_text, defense_note, dr_note, options, items, rank, \
-                        templates) \
+                        templates, hit_table) \
                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, \
-                        ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34)"
+                        ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35)"
                         .to_string(),
                 };
                 let mut q = sqlx::query(&query)
@@ -748,7 +765,8 @@ impl Db {
                     .bind(json(&draft.options))
                     .bind(json(&draft.items))
                     .bind(blank(&draft.rank_override))
-                    .bind(templates_json(&draft.templates));
+                    .bind(templates_json(&draft.templates))
+                    .bind(blank(&draft.hit_table));
                 if let Some(id) = &existing {
                     q = q.bind(id.parse::<i64>().unwrap_or(-1));
                 }
@@ -770,7 +788,7 @@ impl Db {
                     "id", "name", "lvl", "type", "keywords", "rads_dr", "poison_dr", "phys_dr", "enrg_dr", "attacks",
                     "abilities", "caps", "inventory", "sourcebook_id", "xp", "description", "family", "family_text", "health",
                     "initiative", "defense", "defense_note", "dr_note", "carry_weight", "melee_bonus", "luck_points",
-                    "tag_skills", "salvage", "loot_note", "options", "special_note", "health_note", "templates",
+                    "tag_skills", "salvage", "loot_note", "options", "special_note", "health_note", "templates", "hit_table",
                 ]
                 .into_iter()
                 .map(String::from)
@@ -817,7 +835,8 @@ impl Db {
                     .bind(json(&draft.options))
                     .bind(blank(&draft.special_note))
                     .bind(blank(&draft.health_note))
-                    .bind(templates_json(&draft.templates));
+                    .bind(templates_json(&draft.templates))
+                    .bind(blank(&draft.hit_table));
                 for i in 0..6 {
                     q = q.bind(draft.phys_loc[i]).bind(draft.enrg_loc[i]).bind(draft.rads_loc[i]);
                 }

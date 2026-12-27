@@ -34,7 +34,7 @@ use crate::npc_page::block_ui;
 use crate::review_page::weapons_table;
 use crate::scale::px;
 use crate::widgets::header;
-use fallout_core::combat::{dying_test, injuries_from_hit, resolve_hit, HitTable, InjuryKind, RangeBand};
+use fallout_core::combat::{dying_test, injuries_from_hit, injury_effect, resolve_hit, special_injury, HitTable, RangeBand};
 use fallout_core::dice::Rng;
 use fallout_core::encounter_tables::difficulty_text;
 use fallout_core::{adjust, Attribute, defenses, derive, effective_facts, Limb};
@@ -566,7 +566,7 @@ impl Tracker {
     }
 
     fn hit_table(&self, c: &Combatant, ctx: &Ctx) -> HitTable {
-        if let Some(t) = c.hit_table.as_deref().and_then(|n| HitTable::ALL.into_iter().find(|t| t.name() == n)) {
+        if let Some(t) = c.hit_table.as_deref().and_then(HitTable::named) {
             return t;
         }
         if let Some(m) = Self::member(ctx, c) {
@@ -577,13 +577,7 @@ impl Tracker {
             }
             return HitTable::Human;
         }
-        match self.draft(c) {
-            Some(d) => {
-                let abilities: Vec<String> = d.abilities.iter().filter_map(|a| a.name.clone()).collect();
-                HitTable::guess(&d.keywords, &abilities, d.is_creature())
-            }
-            None => HitTable::Human,
-        }
+        self.draft(c).map_or(HitTable::Human, |d| d.hits())
     }
 
     /// Damage resistance at a location: (value, immune).
@@ -1168,7 +1162,7 @@ impl Tracker {
                     for inj in &live.injuries {
                         if ui
                             .small_button(format!("{inj} x"))
-                            .on_hover_text(format!("{}\n(click once treated)", InjuryKind::of(inj).effect()))
+                            .on_hover_text(format!("{}\n(click once treated)", injury_effect(inj)))
                             .clicked()
                         {
                             ops.push(Op::RemoveInjury(c.id.clone(), inj.clone()));
@@ -1193,6 +1187,12 @@ impl Tracker {
                         ops.push(Op::AddInjury(c.id.clone(), pick.clone()));
                     }
                 });
+                // what the GM has to play differently from now on
+                let mut told: Vec<&str> = live.injuries.iter().filter_map(|i| special_injury(i)).collect();
+                told.dedup();
+                for rule in told {
+                    ui.colored_label(WARN, rule);
+                }
                 if self.expanded.contains(&c.id) {
                     ui.separator();
                     self.stats_ui(ui, &c, ctx);
@@ -1799,7 +1799,7 @@ impl Tracker {
             self.change_injury(runtime, db, ctx, &c.id, &location, true)?;
         }
         if hit.critical {
-            text.push_str(&format!(". Critical hit: {}", InjuryKind::of(&location).effect()));
+            text.push_str(&format!(". Critical hit: {}", injury_effect(&location)));
         }
         if injuries > 0 {
             text.push_str(&format!(". +{injuries} injur{}", if injuries == 1 { "y" } else { "ies" }));

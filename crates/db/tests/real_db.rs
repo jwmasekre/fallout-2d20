@@ -982,6 +982,39 @@ async fn the_codex_lists_and_loads_every_npc() {
 
 #[tokio::test]
 #[ignore]
+async fn every_npc_has_a_body() {
+    use fallout_core::combat::HitTable;
+    let path = temp_copy("bodies");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let mut by_table: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
+    for s in db.list_npcs().await.unwrap() {
+        let d = db.npc_draft(s.kind, &s.id).await.unwrap();
+        let block = db.npc_block(&s).await.unwrap();
+        assert_eq!(block.hits, d.hits(), "{}", s.name);
+        if s.sourcebook_id == 2 {
+            continue;
+        }
+        let stored = d.hit_table.as_deref().and_then(HitTable::named).unwrap_or_else(|| panic!("{}: {:?}", s.name, d.hit_table));
+        by_table.entry(stored.name()).or_default().push(s.name.clone());
+        // copies from before 8.8.1 don't say, and are guessed: only these differ
+        if d.guessed_hits() != stored {
+            let known = ["Snallygaster", "ED-E", "Liberator", "Ahab", "Eliza's Dragon", "Rudy", "Mr. Frothy", "Victor", "Yes Man"];
+            assert!(known.contains(&s.name.as_str()), "{} is a {}, but guessed as {}", s.name, stored.name(), d.guessed_hits().name());
+        }
+    }
+    for (table, names) in &by_table {
+        if *table != "humanoid" {
+            println!("{table}: {}", names.join(", "));
+        }
+    }
+    println!("humanoid creatures: {}", by_table["humanoid"].len());
+    assert_eq!(by_table.len(), HitTable::ALL.len(), "a table nobody uses");
+    assert!(by_table["quadruped"].iter().any(|n| n == "Dogmeat"));
+}
+
+#[tokio::test]
+#[ignore]
 async fn every_npc_copies_into_a_custom_npc_and_back() {
     use fallout_db::{export_npcs, parse_npc_file, NpcKind};
     let path = temp_copy("npc_builder");

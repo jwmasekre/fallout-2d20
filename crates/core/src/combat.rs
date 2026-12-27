@@ -74,96 +74,185 @@ pub const IN_REACH_PENALTY: i64 = 2;
 /// Damage (after resistance) in one hit that makes a critical hit.
 pub const CRITICAL_DAMAGE: i64 = 5;
 
-/// Which hit location table a combatant uses.
+/// Which hit location table a combatant uses: what kind of body it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitTable {
+    // core p. 28
     Human,
     Quadruped,
     FlyingInsect,
     /// Mister Handy style robots (optics, three arms, thruster).
     MisterHandy,
+    /// Settler's Guide
+    Securitron,
+    // the books have none for these (8.8.1)
+    Radscorpion,
+    Mirelurk,
+    HermitCrab,
+    Ant,
+    Centipede,
+    /// Snakes and floaters: what isn't the head is the torso.
+    Limbless,
+    Fish,
+    /// The Devil of the Depths: each injury costs it a limb.
+    ManyLimbs,
+    Scorchbeast,
+    Swarm,
+    Eyebot,
+    SentryBot,
+    Turret,
 }
 
-impl HitTable {
-    pub const ALL: [HitTable; 4] = [HitTable::Human, HitTable::Quadruped, HitTable::FlyingInsect, HitTable::MisterHandy];
+type Rows = &'static [(u32, &'static str)];
 
+impl HitTable {
+    pub const ALL: [HitTable; 18] = [
+        HitTable::Human,
+        HitTable::Quadruped,
+        HitTable::FlyingInsect,
+        HitTable::Ant,
+        HitTable::Centipede,
+        HitTable::Radscorpion,
+        HitTable::Mirelurk,
+        HitTable::HermitCrab,
+        HitTable::Limbless,
+        HitTable::Fish,
+        HitTable::ManyLimbs,
+        HitTable::Scorchbeast,
+        HitTable::Swarm,
+        HitTable::MisterHandy,
+        HitTable::Securitron,
+        HitTable::Eyebot,
+        HitTable::SentryBot,
+        HitTable::Turret,
+    ];
+
+    /// Also what's stored (`hit_table`): these stay as they are.
     pub fn name(self) -> &'static str {
         match self {
             HitTable::Human => "humanoid",
             HitTable::Quadruped => "quadruped",
             HitTable::FlyingInsect => "flying insect",
             HitTable::MisterHandy => "Mister Handy",
+            HitTable::Securitron => "Securitron",
+            HitTable::Radscorpion => "radscorpion",
+            HitTable::Mirelurk => "mirelurk",
+            HitTable::HermitCrab => "hermit crab",
+            HitTable::Ant => "ant",
+            HitTable::Centipede => "centipede",
+            HitTable::Limbless => "snake or floater",
+            HitTable::Fish => "fish",
+            HitTable::ManyLimbs => "many limbs",
+            HitTable::Scorchbeast => "scorchbeast",
+            HitTable::Swarm => "swarm",
+            HitTable::Eyebot => "eyebot",
+            HitTable::SentryBot => "sentry bot",
+            HitTable::Turret => "turret",
         }
     }
 
+    pub fn named(name: &str) -> Option<HitTable> {
+        HitTable::ALL.into_iter().find(|t| t.name() == name)
+    }
+
     /// (lowest d20, location) rows, lowest first.
-    pub fn rows(self) -> [(u32, &'static str); 6] {
+    pub fn rows(self) -> Rows {
         match self {
-            HitTable::Human => [
-                (1, "Head"),
-                (3, "Torso"),
-                (9, "Left Arm"),
-                (12, "Right Arm"),
-                (15, "Left Leg"),
-                (18, "Right Leg"),
-            ],
-            HitTable::Quadruped => [
-                (1, "Head"),
-                (3, "Torso"),
-                (9, "Left Front Leg"),
-                (12, "Right Front Leg"),
-                (15, "Left Hind Leg"),
-                (18, "Right Hind Leg"),
-            ],
-            HitTable::FlyingInsect => [
-                (1, "Head"),
-                (3, "Torso"),
-                (9, "Left Wing"),
-                (12, "Right Wing"),
-                (15, "Legs"),
-                (18, "Legs"),
-            ],
-            HitTable::MisterHandy => [
-                (1, "Optics"),
-                (3, "Body"),
-                (9, "Arm 1"),
-                (12, "Arm 2"),
-                (15, "Arm 3"),
-                (18, "Thruster"),
-            ],
+            HitTable::Human => &[(1, "Head"), (3, "Torso"), (9, "Left Arm"), (12, "Right Arm"), (15, "Left Leg"), (18, "Right Leg")],
+            HitTable::Quadruped => {
+                &[(1, "Head"), (3, "Torso"), (9, "Left Front Leg"), (12, "Right Front Leg"), (15, "Left Hind Leg"), (18, "Right Hind Leg")]
+            }
+            HitTable::FlyingInsect => &[(1, "Head"), (3, "Torso"), (9, "Left Wing"), (12, "Right Wing"), (15, "Legs")],
+            HitTable::MisterHandy => &[(1, "Optics"), (3, "Body"), (9, "Arm 1"), (12, "Arm 2"), (15, "Arm 3"), (18, "Thruster")],
+            HitTable::Securitron => &[(1, "Head"), (3, "Torso"), (12, "Left Arm"), (15, "Right Arm"), (18, "Wheel")],
+            HitTable::Radscorpion => &[(1, "Head"), (3, "Torso"), (9, "Stinger"), (12, "Left Claw"), (15, "Right Claw"), (18, "Legs")],
+            HitTable::Mirelurk => &[(1, "Face"), (3, "Torso"), (9, "Left Claw"), (12, "Right Claw"), (15, "Left Leg"), (18, "Right Leg")],
+            HitTable::HermitCrab => &[(1, "Head"), (3, "Torso"), (9, "Left Claw"), (12, "Right Claw"), (15, "Legs")],
+            HitTable::Ant => &[(1, "Head"), (3, "Torso"), (9, "Antennae"), (12, "Torso"), (15, "Left Legs"), (18, "Right Legs")],
+            HitTable::Centipede => &[(1, "Head"), (3, "Body"), (9, "Legs")],
+            HitTable::Limbless => &[(1, "Head"), (3, "Torso")],
+            HitTable::Fish => &[(1, "Head"), (3, "Torso"), (9, "Left Fin"), (12, "Right Fin"), (15, "Tail")],
+            HitTable::ManyLimbs => &[(1, "Limb")],
+            HitTable::Scorchbeast => &[(1, "Head"), (3, "Torso"), (9, "Left Wing"), (12, "Right Wing"), (15, "Left Leg"), (18, "Right Leg")],
+            HitTable::Swarm => &[(1, "Swarm")],
+            HitTable::Eyebot => &[(1, "Eye"), (3, "Body")],
+            HitTable::SentryBot => &[(1, "Head"), (3, "Body"), (9, "Fusion Core"), (12, "Left Arm"), (15, "Right Arm"), (18, "Legs")],
+            HitTable::Turret => &[(1, "Sensor"), (3, "Body")],
         }
     }
 
     /// The location a d20 roll hits.
     pub fn location(self, d20: u32) -> &'static str {
         let rows = self.rows();
-        rows.iter().rev().find(|(low, _)| d20 >= *low).map(|(_, l)| *l).unwrap_or(rows[0].1)
+        rows.iter().rev().find(|(low, _)| d20 >= *low).map_or(rows[0].1, |(_, l)| *l)
     }
 
-    /// Every location on the table, once each, in table order.
+    /// Every location on the table once, in table order.
     pub fn locations(self) -> Vec<&'static str> {
         let mut out: Vec<&'static str> = Vec::new();
         for (_, l) in self.rows() {
-            if !out.contains(&l) {
+            if !out.contains(l) {
                 out.push(l);
             }
         }
         out
     }
 
-    /// A good guess from an NPC's keywords and abilities.
-    pub fn guess(keywords: &[String], abilities: &[String], creature: bool) -> HitTable {
+    /// "Head 1-2, Torso 3-8, ..."
+    pub fn text(self) -> String {
+        let rows = self.rows();
+        let high = |i: usize| rows.get(i + 1).map_or(20, |(low, _)| low - 1);
+        let rolls = |place: &str| {
+            let each = rows.iter().enumerate().filter(|(_, r)| r.1 == place).map(|(i, (low, _))| format!("{low}-{}", high(i)));
+            each.collect::<Vec<_>>().join(" and ")
+        };
+        self.locations().into_iter().map(|l| format!("{l} {}", rolls(l))).collect::<Vec<_>>().join(", ")
+    }
+
+    /// What an injury does that's particular to this body: "injured Antennae: ...".
+    pub fn special_injuries(self) -> Vec<String> {
+        self.locations().into_iter().filter_map(|l| Some(format!("injured {l}: {}", special_injury(l)?))).collect()
+    }
+
+    /// A good guess, for an NPC that doesn't say (`hit_table`): from its name
+    /// and group, keywords and abilities.
+    pub fn guess(names: &[&str], keywords: &[String], abilities: &[String], creature: bool) -> HitTable {
+        let names = names.join(" ").to_lowercase();
+        let called = |w: &str| names.contains(w);
+        let word = |w: &str| names.split(|c: char| !c.is_alphanumeric()).any(|n| n == w);
         let has = |w: &str| keywords.iter().chain(abilities.iter()).any(|k| k.to_lowercase().contains(w));
-        if has("mister handy") || has("mr. handy") || has("gutsy") || has("jet propulsion") {
-            HitTable::MisterHandy
-        } else if !creature || has("robot") || has("human") || has("mutant") || has("synth") {
-            HitTable::Human
-        } else if has("insect") || has("flying") || has("fly") {
-            HitTable::FlyingInsect
-        } else if has("mammal") || has("dog") || has("canine") || has("animal") {
-            HitTable::Quadruped
-        } else {
-            HitTable::Human
+        let is = |w: &str| keywords.iter().any(|k| k.to_lowercase().contains(w));
+        if called("mister handy") || called("mr. handy") || called("gutsy") || called("miss nanny") || has("mister handy") || has("mr. handy") || has("gutsy") || has("jet propulsion") {
+            return HitTable::MisterHandy;
+        }
+        if is("robot") {
+            return match () {
+                _ if called("securitron") => HitTable::Securitron,
+                _ if called("eyebot") => HitTable::Eyebot,
+                _ if called("sentry bot") => HitTable::SentryBot,
+                _ if called("turret") => HitTable::Turret,
+                // (cyberdogs)
+                _ if is("mammal") => HitTable::Quadruped,
+                _ => HitTable::Human,
+            };
+        }
+        if !creature || is("human") || is("mutant") || is("synth") {
+            return HitTable::Human;
+        }
+        match () {
+            _ if called("scorchbeast") => HitTable::Scorchbeast,
+            _ if word("swarm") => HitTable::Swarm,
+            _ if called("mirelurk") => HitTable::Mirelurk,
+            _ if is("crustacean") || word("crab") => HitTable::HermitCrab,
+            _ if is("arachnid") || called("radscorpion") => HitTable::Radscorpion,
+            _ if is("centipede") || called("gigapede") => HitTable::Centipede,
+            _ if word("ant") || word("ants") => HitTable::Ant,
+            _ if ["snake", "rattler", "rattlesnake", "serpent", "floater"].into_iter().any(word) => HitTable::Limbless,
+            _ if is("fish") || word("shark") => HitTable::Fish,
+            _ if is("mollusc") => HitTable::ManyLimbs,
+            _ if has("insect") || has("flying") => HitTable::FlyingInsect,
+            _ if ["mammal", "dog", "canine", "feline", "animal"].into_iter().any(has) => HitTable::Quadruped,
+            _ => HitTable::Human,
         }
     }
 }
@@ -182,11 +271,14 @@ impl InjuryKind {
 
     pub fn of(location: &str) -> InjuryKind {
         let l = location.to_lowercase();
-        if l.contains("head") || l.contains("optic") {
+        let any = |words: &[&str]| words.iter().any(|w| l.contains(w));
+        if l == "swarm" {
+            InjuryKind::Torso
+        } else if l == "eye" || any(&["head", "optic", "face", "sensor", "antenna"]) {
             InjuryKind::Head
-        } else if l.contains("arm") || l.contains("claw") {
+        } else if any(&["arm", "claw", "stinger", "limb"]) {
             InjuryKind::Arm
-        } else if l.contains("leg") || l.contains("wing") || l.contains("thrust") || l.contains("wheel") || l.contains("track") {
+        } else if any(&["leg", "wing", "thrust", "wheel", "track", "fin", "tail"]) {
             InjuryKind::Leg
         } else {
             InjuryKind::Torso
@@ -207,6 +299,20 @@ impl InjuryKind {
             }
         }
     }
+}
+
+/// Injuries with a rule of their own (ours, 8.8.1), instead of `InjuryKind`'s.
+pub fn special_injury(location: &str) -> Option<&'static str> {
+    match location {
+        "Antennae" => Some("in a frenzy: for the rest of the encounter it attacks the nearest creature or character, friend or foe"),
+        "Fusion Core" => Some("self-destructs: on its next turn it moves to the nearest enemy and uses its major action to blow itself up"),
+        _ => None,
+    }
+}
+
+/// What an injury at a location does.
+pub fn injury_effect(location: &str) -> &'static str {
+    special_injury(location).unwrap_or_else(|| InjuryKind::of(location).effect())
 }
 
 /// The result of one hit.
@@ -279,6 +385,43 @@ mod tests {
         assert_eq!(InjuryKind::of("Left Wing"), InjuryKind::Leg);
         assert_eq!(InjuryKind::of("Optics"), InjuryKind::Head);
         assert_eq!(InjuryKind::of("Body"), InjuryKind::Torso);
+        assert_eq!(InjuryKind::of("Swarm"), InjuryKind::Torso);
+        assert_eq!(InjuryKind::of("Fusion Core"), InjuryKind::Torso);
+        assert_eq!(InjuryKind::of("Face"), InjuryKind::Head);
+        assert_eq!(InjuryKind::of("Stinger"), InjuryKind::Arm);
+    }
+
+    #[test]
+    fn every_kind_of_body() {
+        for t in HitTable::ALL {
+            let rows = t.rows();
+            assert_eq!(rows[0].0, 1, "{}", t.name());
+            assert!(rows.windows(2).all(|w| w[0].0 < w[1].0) && rows.iter().all(|r| r.0 <= 20), "{}", t.name());
+            assert!(rows.windows(2).all(|w| w[0].1 != w[1].1), "{}: rows to join", t.name());
+            assert_eq!(HitTable::named(t.name()), Some(t));
+        }
+        assert_eq!(HitTable::Quadruped.locations(), ["Head", "Torso", "Left Front Leg", "Right Front Leg", "Left Hind Leg", "Right Hind Leg"]);
+        assert_eq!(HitTable::Ant.text(), "Head 1-2, Torso 3-8 and 12-14, Antennae 9-11, Left Legs 15-17, Right Legs 18-20");
+        assert!(HitTable::Ant.special_injuries()[0].starts_with("injured Antennae: in a frenzy"));
+        assert!(injury_effect("Fusion Core").starts_with("self-destructs"));
+        assert_eq!(injury_effect("Left Wing"), InjuryKind::Leg.effect());
+        assert!(HitTable::Human.special_injuries().is_empty());
+        assert_eq!(HitTable::Limbless.location(20), "Torso");
+        assert_eq!(HitTable::Securitron.location(11), "Torso");
+        assert_eq!(HitTable::Radscorpion.text(), "Head 1-2, Torso 3-8, Stinger 9-11, Left Claw 12-14, Right Claw 15-17, Legs 18-20");
+    }
+
+    #[test]
+    fn bodies_are_guessed() {
+        let guess = |name: &str, keywords: &[&str], creature| HitTable::guess(&[name], &keywords.iter().map(|k| k.to_string()).collect::<Vec<_>>(), &[], creature);
+        assert_eq!(guess("Nick", &["Mammal", "Companion"], true), HitTable::Quadruped);
+        assert_eq!(guess("Rex", &["Robotic", "Mammal"], true), HitTable::Quadruped);
+        assert_eq!(guess("Fire Ant", &["Mutated", "Insect"], true), HitTable::Ant);
+        assert_eq!(guess("Giant Mantis", &["Mutated", "Insect"], true), HitTable::FlyingInsect);
+        assert_eq!(guess("Rusty Eyebot", &["Robot"], true), HitTable::Eyebot);
+        assert_eq!(guess("Protectron", &["Robot"], true), HitTable::Human);
+        assert_eq!(guess("Colonel Gutsy", &["Robot"], false), HitTable::MisterHandy);
+        assert_eq!(guess("Ant Queen's Keeper", &["Human"], false), HitTable::Human);
     }
 
     #[test]

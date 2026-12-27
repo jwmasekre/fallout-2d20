@@ -2,6 +2,7 @@
 //! characters (`npc_characters` with their SPECIAL and skills). Attacks,
 //! abilities and notes are stored as JSON (see db-notes, 0026-0029).
 
+use fallout_core::combat::HitTable;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
@@ -166,6 +167,8 @@ pub struct NpcBlock {
     pub enrg_by_location: LocationDr,
     pub rads_by_location: LocationDr,
     pub dr_note: Option<String>,
+    /// Where it can be hit.
+    pub hits: HitTable,
     pub attacks: Vec<NpcAttack>,
     pub abilities: Vec<NamedText>,
     pub options: Vec<NamedText>,
@@ -173,6 +176,19 @@ pub struct NpcBlock {
     /// Butchery, salvage, scavenging, junk and loot notes, in that order.
     pub loot: Vec<NamedText>,
     pub caps: Option<String>,
+}
+
+/// The hit locations of an NPC that doesn't say.
+pub(crate) fn guess_hits(name: &str, family: Option<&str>, keywords: &[String], abilities: &[NamedText], creature: bool) -> HitTable {
+    let abilities: Vec<String> = abilities.iter().filter_map(|a| a.name.clone()).collect();
+    HitTable::guess(&[name, family.unwrap_or_default()], keywords, &abilities, creature)
+}
+
+impl NpcSummary {
+    fn hits(&self, stored: Option<String>, abilities: &[NamedText]) -> HitTable {
+        let guess = || guess_hits(&self.name, self.family.as_deref(), &self.keywords, abilities, self.kind == NpcKind::Creature);
+        stored.as_deref().and_then(HitTable::named).unwrap_or_else(guess)
+    }
 }
 
 impl NpcBlock {
@@ -369,6 +385,7 @@ impl Db {
             enrg_by_location: [None; 6],
             rads_by_location: [None; 6],
             dr_note: r.get("dr_note"),
+            hits: summary.hits(r.get("hit_table"), &json_list(r.get("abilities"))),
             attacks: json_list(r.get("attacks")),
             abilities: json_list(r.get("abilities")),
             options: json_list(r.get("options")),
@@ -447,6 +464,7 @@ impl Db {
             enrg_by_location: locs("enrg"),
             rads_by_location: locs("rads"),
             dr_note: r.get("dr_note"),
+            hits: summary.hits(r.get("hit_table"), &json_list(r.get("abilities"))),
             attacks: json_list(r.get("attacks")),
             abilities: json_list(r.get("abilities")),
             options: json_list(r.get("options")),

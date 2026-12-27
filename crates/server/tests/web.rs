@@ -1317,6 +1317,7 @@ async fn companions_go_with_their_character() {
     let npc = |name: &str, kind, role, owner: Option<&String>| {
         let mut d = NpcDraft::new(kind);
         (d.name, d.level, d.body, d.mind) = (name.into(), 1, 5, 4);
+        d.hit_table = (kind == NpcKind::Creature).then(|| "quadruped".into());
         d.apply_derived();
         PartyNpc { notes: "a synth".into(), ..PartyNpc::new(&party, d, None, role, owner.cloned()) }
     };
@@ -1358,6 +1359,10 @@ async fn companions_go_with_their_character() {
     assert!(s.ok(&owner, "GET", &format!("{sheet}?rev={rev}"), Value::Null).await.is_null());
     let healed = play(owner.clone(), sheet.clone(), "two", json!([{"do": "companion_injury", "id": dog.id, "place": "Head", "by": -1}, {"do": "companion_health", "id": dog.id, "by": 50}])).await;
     assert_eq!((rex(&healed)["health"].as_i64(), &rex(&healed)["injuries"]), (Some(max), &json!([])));
+    // a dog has no arms (8.8.1)
+    assert_eq!(rex(&healed)["places"], json!(["Head", "Torso", "Left Front Leg", "Right Front Leg", "Left Hind Leg", "Right Hind Leg"]));
+    let odd = play(owner.clone(), sheet.clone(), "arm", json!([{"do": "companion_injury", "id": dog.id, "place": "Left Arm", "by": 1}])).await;
+    assert_eq!(rex(&odd)["injuries"], json!([]));
     assert_ne!(healed["rev"], rev.as_str());
 
     // up to its owner's level, and what that brings

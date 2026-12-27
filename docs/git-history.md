@@ -1082,3 +1082,11 @@ $ git commit -m "8.8.0: companions and vehicles on the web"
 $ cd ../fallout_2d20
 $ git merge --ff-only new-version
 $ git push origin main
+
+## 2026-12-27: 8.8.1, hit locations by kind of body
+
+$ git add -A
+$ git commit -m "8.8.1: hit locations by kind of body"
+$ cd ../fallout_2d20
+$ git merge --ff-only new-version
+$ git push origin main

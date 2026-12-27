@@ -8,6 +8,7 @@ use eframe::egui;
 use crate::npc_page::block_ui;
 use crate::scale::px;
 use crate::widgets::header;
+use fallout_core::combat::HitTable;
 use fallout_core::npc_rules::{LevelUpGains, NpcType};
 use fallout_db::{
     damage_type_name, skill_attribute, Db, LegendaryAbility, NamedText, NpcAttack, NpcDraft, NpcKind, PartyNpc, Template,
@@ -481,6 +482,27 @@ impl Builder {
                     .desired_width(px(ui, 280.0))
                     .hint_text("comma separated, e.g. Mutated, Insect"),
             );
+            ui.end_row();
+            ui.label("hit locations");
+            // (the keywords are still being typed)
+            let guess = NpcDraft { keywords: split_list(&self.keywords_text, ','), hit_table: None, ..self.draft.clone() }.hits();
+            let current = self.draft.hit_table.as_deref().and_then(HitTable::named);
+            let auto = format!("by its keywords ({})", guess.name());
+            egui::ComboBox::from_id_salt("b_hits")
+                .selected_text(current.map_or(auto.clone(), |t| t.name().into()))
+                .height(px(ui, 400.0))
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_none(), &auto).clicked() {
+                        self.draft.hit_table = None;
+                    }
+                    for t in HitTable::ALL {
+                        if ui.selectable_label(current == Some(t), t.name()).on_hover_text(t.text()).clicked() {
+                            self.draft.hit_table = Some(t.name().into());
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(current.unwrap_or(guess).text());
             ui.end_row();
             ui.label("group");
             ui.horizontal(|ui| {

@@ -138,6 +138,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.6.0 - "new version" of a finished character on the web, and a gm chooses the player: for a character they make, and later for any (with its party). The desktop app takes that over instead of undoing it
     * 8.7.0 - stores on the web: players visit the ones open to their party, buy and sell, and the gm answers on the web or in the desktop app (without the lan). What's traded there comes back to the gm's stores
     * 8.8.0 - companions and vehicles on the web: "party" on the sheet. players keep their companion's and allies' hp, luck and injuries there, and level a companion up; what they did comes back to the gm's party. the party's vehicles are there to look at
+    * 8.8.1 - hit locations by kind of body: companions and allies, the web, the lan and fights use the same tables, and the ones the books don't have (radscorpions, mirelurks, ants, sentry bots, ...). An npc of your own can be given one in the builder
     * later: settlements and factions for players, then the gm's tools
 
 ## app flow
