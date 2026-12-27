@@ -52,7 +52,7 @@ async fn load(app: &App, id: &str) -> Answer<Fight> {
     Ok(fight_from_text(&text)?)
 }
 
-async fn party_name(db: &Db, id: &str) -> Answer<String> {
+pub async fn party_name(db: &Db, id: &str) -> Answer<String> {
     db.load_parties().await?.into_iter().find(|p| p.id == id && id != NIL_ID).map(|p| p.name).ok_or_else(not_found)
 }
 
@@ -90,7 +90,7 @@ pub async fn list(State(app): State<Shared>, _: Gm, Path(party): Path<String>) -
     Ok(Json(out))
 }
 
-fn named(text: &str, else_: String) -> Answer<String> {
+pub fn named(text: &str, else_: String) -> Answer<String> {
     let name = text.trim();
     if name.chars().count() > NAME {
         return Err(bad("that name is too long"));
@@ -103,27 +103,54 @@ pub struct New {
     name: String,
 }
 
-pub async fn create(State(app): State<Shared>, _: Gm, Path(party): Path<String>, Json(n): Json<New>) -> Answer<Json<Value>> {
-    let _writing = app.writing.lock().await;
-    party_name(&app.game().await?, &party).await?;
-    let (there, created): (i64, String) = sqlx::query_as("SELECT (SELECT COUNT(*) FROM fights WHERE party_id = ?1 AND fight <> ''), datetime('now')").bind(&party).fetch_one(&app.accounts).await?;
+/// A new one that nobody's in yet.
+async fn empty(app: &App, party: String, name: String, notes: String) -> Answer<Fight> {
+    let created: String = sqlx::query_scalar("SELECT datetime('now')").fetch_one(&app.accounts).await?;
     let enc = Encounter {
         id: fallout_db::new_id(),
         party_id: party,
-        name: named(&n.name, format!("encounter {}", there + 1))?,
+        name,
         round: 0,
         current: None,
         initiator: None,
         range_mode: RangeMode::Zones,
         ended: false,
-        notes: String::new(),
+        notes,
         created,
         variable_initiative: false,
         advantage: None,
         haul: Value::Null,
     };
-    let id = enc.id.clone();
-    store(&app, &Fight { enc, combatants: Vec::new(), zones: Vec::new(), ranges: Default::default() }).await?;
+    Ok(Fight { enc, combatants: Vec::new(), zones: Vec::new(), ranges: Default::default() })
+}
+
+/// One with the whole party, and NPCs by the codex's name: (that, what it's
+/// called, how many). The caller holds `writing`.
+pub async fn set_up(app: &App, user: &User, party: &str, name: String, notes: String, with: &[(&str, &str, i64)]) -> Answer<String> {
+    let f = empty(app, party.into(), name, notes).await?;
+    store(app, &f).await?;
+    let mut stage = Stage::set(app, &f.enc.id).await?;
+    let who = stage.people.iter().map(|p| p.r.id.clone()).collect();
+    stage.act(user, &Act::AddCharacters { who, followers: true }).await?;
+    let codex = npcs(app).await?;
+    for (npc, called, n) in with {
+        let Some(npc) = codex.iter().find(|x| x.draft.name == *npc) else { continue };
+        for name in fight::names_for(&stage.fight.combatants, called, *n) {
+            let draft = fallout_db::NpcDraft { name: name.clone(), ..npc.draft.clone() };
+            stage.join(Combatant::for_npc(&f.enc.id, draft, &name));
+        }
+    }
+    store(app, &stage.fight).await?;
+    Ok(f.enc.id)
+}
+
+pub async fn create(State(app): State<Shared>, _: Gm, Path(party): Path<String>, Json(n): Json<New>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    party_name(&app.game().await?, &party).await?;
+    let there: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM fights WHERE party_id = ?1 AND fight <> ''").bind(&party).fetch_one(&app.accounts).await?;
+    let f = empty(&app, party, named(&n.name, format!("encounter {}", there + 1))?, String::new()).await?;
+    store(&app, &f).await?;
+    let id = f.enc.id;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -164,15 +191,15 @@ pub async fn codex(State(app): State<Shared>, _: Gm) -> Answer<Json<Vec<CodexLin
 // ------------------------------------------------------------ who's fighting
 
 /// A character of the party, as the rules see them.
-struct Person {
-    r: CharacterRecord,
-    facts: CharacterFacts,
+pub struct Person {
+    pub r: CharacterRecord,
+    pub facts: CharacterFacts,
     plan: SkillPlan,
     worn: Vec<ApparelPiece>,
 }
 
 impl Person {
-    fn of(book: &Rulebook, r: CharacterRecord) -> Option<Person> {
+    pub fn of(book: &Rulebook, r: CharacterRecord) -> Option<Person> {
         let facts = book.rules().facts(&r).ok().filter(|_| r.accepted)?;
         Some(Person { plan: r.plan()?, worn: book.details.worn_set(&r.apparel), facts, r })
     }

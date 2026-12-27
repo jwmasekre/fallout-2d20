@@ -9,7 +9,7 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
-use fallout_db::{fight_from_text, CodexNpc, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
+use fallout_db::{faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, CodexNpc, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
 use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList, DELETED};
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -159,6 +159,17 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
         }
         out.stores.extend(db.stores(&p.id).await?.iter().map(|s| (s.id.clone(), store_rev(&store_text(s)))));
         out.companions.extend(db.party_npcs(&p.id).await?.iter().map(|n| (n.id.clone(), store_rev(&companion_text(n)))));
+    }
+    for p in db.load_parties().await?.iter().filter(|p| p.id != NIL_ID) {
+        for s in db.settlements(&p.id).await? {
+            let text = town_text(&db.town(&s.id).await?);
+            out.settlements.push((s.id, p.id.clone(), store_rev(&text)));
+        }
+        out.factions.extend(db.factions(&p.id).await?.iter().map(|f| (f.id.clone(), p.id.clone(), store_rev(&faction_text(f)))));
+    }
+    for (id, party, kind) in sqlx::query_as::<_, (String, String, String)>("SELECT id, party_id, kind FROM deleted_places").fetch_all(&app.accounts).await? {
+        let list = if kind == PlaceKind::Faction.key() { &mut out.factions } else { &mut out.settlements };
+        list.push((id, party, DELETED.into()));
     }
     for (id, page) in sqlx::query_as::<_, (String, String)>("SELECT party_id, page FROM party_pages").fetch_all(&app.accounts).await? {
         out.pages.push((id, store_rev(&page)));
@@ -370,6 +381,100 @@ pub async fn remove_fight(State(app): State<Shared>, _: Key, Path((id, rev)): Pa
     }
     sqlx::query("DELETE FROM fights WHERE id = ?1").bind(&id).execute(&app.accounts).await?;
     Ok(Json(json!({})))
+}
+
+// ------------------------------------------- settlements and factions (8.12.0)
+
+/// The text of one, if it's there.
+async fn place_text(db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>> {
+    let text = match kind {
+        PlaceKind::Settlement => db.town(id).await.map(|t| town_text(&t)),
+        PlaceKind::Faction => db.faction(id).await.map(|f| faction_text(&f)),
+    };
+    match text {
+        Ok(t) => Ok(Some(t)),
+        Err(DbError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Which version there is; `DELETED` for one that was deleted here.
+async fn place_rev(app: &App, db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>> {
+    if let Some(text) = place_text(db, kind, id).await? {
+        return Ok(Some(store_rev(&text)));
+    }
+    let gone: Option<String> = sqlx::query_scalar("SELECT id FROM deleted_places WHERE id = ?1").bind(id).fetch_optional(&app.accounts).await?;
+    Ok(gone.map(|_| DELETED.into()))
+}
+
+async fn read_place(app: &App, kind: PlaceKind, id: &str) -> Answer<Json<SharedDoc>> {
+    let text = place_text(&app.game().await?, kind, id).await?.ok_or_else(crate::not_found)?;
+    Ok(Json(SharedDoc { base_rev: Some(store_rev(&text)), text }))
+}
+
+/// Before one is written: the same version still, and a party that's here.
+async fn may_put(app: &App, db: &Db, kind: PlaceKind, id: &str, new: (&str, &str), base: &Option<String>) -> Answer<()> {
+    if new.0 != id {
+        return Err(bad("that's another one"));
+    }
+    if !has_party(db, new.1).await? {
+        return Err(bad("the server doesn't have that party"));
+    }
+    if place_rev(app, db, kind, id).await? != *base {
+        return Err(changed());
+    }
+    sqlx::query("DELETE FROM deleted_places WHERE id = ?1").bind(id).execute(&app.accounts).await?;
+    Ok(())
+}
+
+/// Deleted in the GM's app, or it knows that it was here.
+async fn remove_place(app: &App, kind: PlaceKind, id: &str, rev: &str) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    if place_rev(app, &db, kind, id).await?.ok_or_else(crate::not_found)? != rev {
+        return Err(changed());
+    }
+    sqlx::query("DELETE FROM deleted_places WHERE id = ?1").bind(id).execute(&app.accounts).await?;
+    match kind {
+        PlaceKind::Settlement => db.delete_settlement(id).await?,
+        PlaceKind::Faction => db.delete_faction(id).await?,
+    }
+    Ok(Json(json!({})))
+}
+
+pub async fn settlement(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
+    read_place(&app, PlaceKind::Settlement, &id).await
+}
+
+pub async fn put_settlement(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let mut new = town_from_text(&s.text)?;
+    may_put(&app, &db, PlaceKind::Settlement, &id, (&new.s.id, &new.s.party_id), &s.base_rev).await?;
+    new.stock.rev = db.town(&id).await.map_or(0, |t| t.stock.rev);
+    db.save_town(&new).await?;
+    Ok(Json(json!({})))
+}
+
+pub async fn remove_settlement(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    remove_place(&app, PlaceKind::Settlement, &id, &rev).await
+}
+
+pub async fn faction(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
+    read_place(&app, PlaceKind::Faction, &id).await
+}
+
+pub async fn put_faction(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let new = faction_from_text(&s.text)?;
+    may_put(&app, &db, PlaceKind::Faction, &id, (&new.id, &new.party_id), &s.base_rev).await?;
+    db.save_faction(&new).await?;
+    Ok(Json(json!({})))
+}
+
+pub async fn remove_faction(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    remove_place(&app, PlaceKind::Faction, &id, &rev).await
 }
 
 /// The NPCs of the codex, for the GM's pages only.

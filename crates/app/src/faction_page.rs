@@ -9,7 +9,7 @@ use fallout_core::dice_pool::{d20s, Test};
 use fallout_core::faction::{Deed, Faction, RepTest, KNOWN, RATINGS};
 use fallout_core::settlement::REPUTATION;
 use fallout_core::{effective_facts, Attribute, Rng, Skill};
-use fallout_db::{Db, DbError, FactionRecord};
+use fallout_db::{with_deeds, Db, DbError, FactionRecord};
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -143,13 +143,55 @@ impl FactionTab {
         self.list[i] = f.clone();
         // not in the middle of a drag
         if changed && (close || !ui.input(|i| i.pointer.any_down())) {
-            let r = runtime.block_on(db.save_faction(&f));
-            self.done(r);
-            self.saved = Some(f);
+            self.store(i, runtime, db);
         }
         if close {
             self.open = None;
         }
+    }
+
+    /// Saves one, with what was done to it on the web since it was read.
+    fn store(&mut self, i: usize, runtime: &Runtime, db: &Db) {
+        let f = self.list[i].clone();
+        let was = self.saved.clone().filter(|w| w.id == f.id);
+        let done = runtime.block_on(async {
+            let there = db.faction(&f.id).await?;
+            let now = match &was {
+                Some(was) if *was != there => with_deeds(&f, was, &there),
+                _ => f.clone(),
+            };
+            db.save_faction(&now).await?;
+            Ok::<_, DbError>(now)
+        });
+        match done {
+            Ok(now) => {
+                self.saved = Some(now.clone());
+                self.list[i] = now;
+            }
+            Err(DbError::NotFound(_)) => {
+                self.list.remove(i);
+                (self.open, self.saved) = (None, None);
+                self.message = Some((false, format!("{} was deleted on the web", f.name)));
+            }
+            Err(e) => self.done(Err(e)),
+        }
+    }
+
+    /// Something changed on the web: reads them all again, and keeps what isn't
+    /// saved yet.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        if let Some(i) = self.open {
+            self.store(i, runtime, db);
+        }
+        let open = self.open.map(|i| self.list[i].id.clone());
+        match runtime.block_on(db.factions(&self.party_id)) {
+            Ok(list) => {
+                self.open = list.iter().position(|f| Some(&f.id) == open.as_ref());
+                self.list = list;
+            }
+            Err(e) => self.done(Err(e)),
+        }
+        self.rolled.clear();
     }
 
     // --------------------------------------------------------------- list

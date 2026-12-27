@@ -9,13 +9,14 @@ use eframe::egui;
 use fallout_core::dice_pool::{d20s, Test};
 use fallout_core::loot::LootTables;
 use fallout_core::settlement::{
-    missing, object, DayEnd, Group, Object, Project, Resident, Settlement, Today, Trip, ACTIONS, COMMUNITY_ORGANIZER, CONTRACTOR, OBJECTS, REPUTATION,
+    missing, object, DayEnd, Group, Resident, Settlement, Today, ACTIONS, COMMUNITY_ORGANIZER, CONTRACTOR, OBJECTS, REPUTATION,
     RUINS, SPECIALTIES, TASKS,
 };
 use fallout_core::store::{add_stock, Goods, Stock, StoreKind, StoreSize};
 use fallout_core::trade::sellables;
 use fallout_core::{effective_facts, roll_quantity, Attribute, CharacterRecord, Perk, Rng, Skill};
-use fallout_db::{Db, DbError, Deal, Gift, ItemDetails, NpcSummary, SettlementRecord, Store};
+use fallout_db::settle::{self, plural, Plan, Trading};
+use fallout_db::{with_days, Db, DbError, Deal, Gift, ItemDetails, NpcSummary, SettlementRecord, Store};
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -27,8 +28,6 @@ use crate::widgets::header;
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
-
-const FERTILIZER: &str = "Fertilizer";
 
 pub struct SettlementTab {
     party_id: String,
@@ -92,35 +91,6 @@ enum Ask {
     CashOut,
     Attack,
     Storefront(usize),
-}
-
-fn plural(n: i32, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
-}
-
-/// Pounds in a stockpile or a trunk.
-pub(crate) fn stock_weight(stock: &[Stock], weights: &fallout_db::ItemDetails) -> i64 {
-    let of = |map: &HashMap<i64, i64>, id: i64| map.get(&id).copied().unwrap_or(0);
-    let known: i64 = stock.iter().filter_map(|s| Some(s.material()?.tenths() * i64::from(s.quantity))).sum();
-    let rest: i64 = stock
-        .iter()
-        .filter(|s| s.material().is_none())
-        .map(|s| {
-            let id = s.item.unwrap_or(-1);
-            let each = match s.kind.as_str() {
-                "weapons" => weights.weapons.get(&id).map(|w| w.weight).unwrap_or(0) + s.mods.iter().filter_map(|m| weights.mods.get(m)).map(|m| m.weight).sum::<i64>(),
-                "apparel" => of(&weights.apparel_weight, id),
-                "consumables" => of(&weights.consumable_weight, id),
-                "gear" => of(&weights.gear_weight, id),
-                "ammo" => of(&weights.ammo_weight, id),
-                "robot_modules" => of(&weights.module_weight, id),
-                "materials" => i64::from(fallout_core::JUNK_WEIGHT),
-                _ => 0,
-            };
-            each * i64::from(s.quantity)
-        })
-        .sum();
-    rest + (known + 9) / 10
 }
 
 /// What's in a stockpile or a trunk (`out`), or what a character could put in
@@ -230,22 +200,61 @@ impl SettlementTab {
         }
     }
 
+    /// Saves it, with what was done to it on the web since it was read.
     fn store(&mut self, s: &SettlementRecord, runtime: &Runtime, db: &Db) {
-        match runtime.block_on(db.save_settlement(s)) {
-            Ok(()) => {
+        let was = self.saved.clone().filter(|w| w.id == s.id);
+        let done = runtime.block_on(async {
+            let there = db.settlement(&s.id).await?;
+            let now = match &was {
+                Some(was) if *was != there => with_days(s, was, &there),
+                _ => s.clone(),
+            };
+            db.save_settlement(&now).await?;
+            Ok::<_, DbError>(now)
+        });
+        match done {
+            Ok(now) => {
                 if let Some(old) = self.list.iter_mut().find(|x| x.id == s.id) {
-                    *old = s.clone();
+                    *old = now.clone();
                 }
+                if self.open.as_ref().is_some_and(|o| o.id == s.id) {
+                    self.open = Some(now.clone());
+                }
+                self.saved = Some(now);
+            }
+            Err(DbError::NotFound(_)) => {
+                self.list.retain(|x| x.id != s.id);
+                (self.open, self.saved) = (None, None);
+                self.say(false, format!("{} was deleted on the web", s.name));
             }
             Err(e) => self.say(false, format!("not saved: {e}")),
         }
     }
 
+    /// Something changed on the web: reads it all again, and keeps what isn't
+    /// saved yet.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        self.loaded = false;
+        let Some(s) = self.open.clone() else { return };
+        self.store(&s, runtime, db);
+        if let Ok(store) = runtime.block_on(db.store(&s.id)) {
+            self.stock = store.stock;
+        }
+        if let Some(who) = &self.with {
+            self.bag = runtime.block_on(db.load_character(who)).ok();
+        }
+    }
+
     /// Changes the stockpile, from what it is now.
     fn restock(&mut self, runtime: &Runtime, db: &Db, change: impl FnOnce(&mut Vec<Stock>)) {
-        let Some(id) = self.open.as_ref().map(|s| s.id.clone()) else { return };
+        if let Some(id) = self.open.as_ref().map(|s| s.id.clone()) {
+            self.restock_of(&id, runtime, db, change);
+        }
+    }
+
+    fn restock_of(&mut self, id: &str, runtime: &Runtime, db: &Db, change: impl FnOnce(&mut Vec<Stock>)) {
         let done = runtime.block_on(async {
-            let mut store: Store = db.store(&id).await?;
+            let mut store: Store = db.store(id).await?;
             change(&mut store.stock);
             store.stock.retain(|s| s.quantity > 0);
             db.save_store(&store).await?;
@@ -257,31 +266,17 @@ impl SettlementTab {
         }
     }
 
-    fn material(&self, slot: i64) -> u32 {
-        self.stock.iter().filter(|s| s.kind == "materials" && s.item == Some(slot)).map(|s| s.quantity).sum()
-    }
-
-    fn fertilizer(&self) -> u32 {
-        self.stock.iter().filter(|s| s.label == FERTILIZER).map(|s| s.quantity).sum()
-    }
-
-    /// Food (2) or drink (3) in the stockpile, the cheapest first and what's
-    /// irradiated last: (key, how many, irradiated).
-    fn edible(&self, class: i64) -> Vec<(String, u32, bool)> {
-        let mut list: Vec<(bool, i64, String, u32)> = self
-            .stock
-            .iter()
-            .filter_map(|s| {
-                let g = self.goods.of(s).filter(|g| g.kind == "consumables" && g.class == class)?;
-                Some((class == 3 && self.irradiated.contains(&g.id), g.cost, s.key(), s.quantity))
-            })
-            .collect();
-        list.sort();
-        list.into_iter().map(|(rads, _, key, n)| (key, n, rads)).collect()
+    /// Changes the settlement that's open, and its stockpile as it is now.
+    fn with_stock<T>(&mut self, runtime: &Runtime, db: &Db, change: impl FnOnce(&mut Settlement, &mut Vec<Stock>) -> T) -> Option<T> {
+        let mut s = self.open.take()?;
+        let mut done = None;
+        self.restock_of(&s.id.clone(), runtime, db, |stock| done = Some(change(&mut s.state, stock)));
+        self.open = Some(s);
+        done
     }
 
     fn weight(&self) -> i64 {
-        stock_weight(&self.stock, &self.weights)
+        settle::stock_weight(&self.stock, &self.weights)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member], perks: &[Perk]) -> Option<Fight> {
@@ -306,7 +301,6 @@ impl SettlementTab {
         if let Some(s) = self.open.clone() {
             if self.saved.as_ref() != Some(&s) && !ui.input(|i| i.pointer.any_down()) {
                 self.store(&s, runtime, db);
-                self.saved = Some(s);
             }
         }
         fight
@@ -524,15 +518,7 @@ impl SettlementTab {
 
     /// What one character does today.
     fn character_ui(&self, ui: &mut egui::Ui, s: &mut Settlement, id: &str, name: &str) {
-        let has = |who: &[String]| who.iter().any(|w| w == id);
-        let project = |p: &Project| format!("build: {}", object(&p.object).map(|o| o.name.to_lowercase()).unwrap_or_default());
-        let now = s
-            .jobs
-            .iter()
-            .find(|j| has(&j.who))
-            .and_then(|j| ACTIONS.iter().find(|a| a.key == j.action))
-            .map(|a| a.name.to_lowercase())
-            .or_else(|| s.projects.iter().find(|p| has(&p.who)).map(project));
+        let now = settle::doing(s, id);
         // None: nothing; an action; a project
         let mut to: Option<(Option<&'static str>, Option<usize>)> = None;
         egui::ComboBox::from_id_salt("does").selected_text(now.clone().unwrap_or_else(|| "-".into())).width(px(ui, 200.0)).show_ui(ui, |ui| {
@@ -545,38 +531,15 @@ impl SettlementTab {
                 }
             }
             for (i, p) in s.projects.iter().enumerate() {
-                if ui.selectable_label(false, project(p)).clicked() {
+                if ui.selectable_label(false, settle::project_name(p)).clicked() {
                     to = Some((None, Some(i)));
                 }
             }
         });
         ui.label(name);
         if let Some((action, project)) = to {
-            for j in &mut s.jobs {
-                j.who.retain(|w| w != id);
-            }
-            for p in &mut s.projects {
-                p.who.retain(|w| w != id);
-            }
-            if let Some(a) = action {
-                s.job_mut(a).who.push(id.to_string());
-            }
-            if let Some(p) = project.and_then(|i| s.projects.get_mut(i)) {
-                p.who.push(id.to_string());
-            }
+            settle::does(s, id, action, project);
         }
-    }
-
-    /// What this costs: materials for each kind.
-    fn cost(&self, o: &Object) -> [u32; 3] {
-        o.materials.map(|m| {
-            let m = m * self.count.max(1) as u32;
-            if self.half && m > 0 {
-                (m / 2).max(1)
-            } else {
-                m
-            }
-        })
     }
 
     fn building_ui(&mut self, ui: &mut egui::Ui, s: &mut Settlement, members: &[Member], perks: &[Perk], ask: &mut Option<Ask>) {
@@ -627,24 +590,9 @@ impl SettlementTab {
             }
             books::page_link(ui, 3, o.page);
         });
-        let cost = self.cost(o);
-        let mut needs: Vec<String> = Vec::new();
-        let mut short = false;
-        for (slot, name) in ["common", "uncommon", "rare"].iter().enumerate() {
-            if cost[slot] > 0 {
-                let have = self.material(slot as i64);
-                short |= have < cost[slot];
-                needs.push(format!("{} {name} (has {have})", cost[slot]));
-            }
-        }
-        if !o.also.is_empty() {
-            needs.push(o.also.to_string());
-        }
-        if o.caps > 0 {
-            needs.push(format!("{} caps", o.caps));
-        }
-        ui.weak(format!("{}; {} of work", needs.join(", "), plural(Self::days(o, self.count), "day")));
-        let effect = Self::effect(o);
+        let (needs, short) = Plan { object: o, label: &self.label, count: self.count, half: self.half }.needs(&self.stock);
+        ui.weak(needs);
+        let effect = settle::effect(o);
         if !effect.is_empty() {
             ui.weak(effect);
         }
@@ -668,49 +616,6 @@ impl SettlementTab {
                 *ask = Some(Ask::Build);
             }
         });
-    }
-
-    /// Crops go in on one day, however many.
-    fn days(o: &Object, count: i32) -> i32 {
-        if o.key == "crop" {
-            1
-        } else {
-            o.days as i32 * count.max(1)
-        }
-    }
-
-    /// "+4 beds, happiness -1; ..."
-    fn effect(o: &Object) -> String {
-        let mut out = Vec::new();
-        for (n, name) in [(o.gives_rooms, "room"), (o.beds, "bed")] {
-            if n > 0 {
-                out.push(format!("+{}", plural(n, name)));
-            }
-        }
-        for (n, name) in [(o.power, "Power"), (o.water, "Water"), (o.defense, "Defense")] {
-            if n > 0 {
-                out.push(format!("+{n} {name}"));
-            }
-        }
-        if o.happiness != 0 {
-            out.push(format!("happiness {:+}", o.happiness));
-        }
-        if o.income > 0 {
-            out.push(format!("Income {} for every 5 people when minded", o.income));
-        }
-        if o.storage > 0 {
-            out.push(format!("holds {} lbs", o.storage));
-        }
-        if o.uses_power > 0 {
-            out.push(format!("uses {} Power", o.uses_power));
-        }
-        if o.takes_rooms > 0 {
-            out.push("takes up a room".into());
-        }
-        if !o.note.is_empty() {
-            out.push(o.note.into());
-        }
-        out.join(", ")
     }
 
     fn trade_ui(&mut self, ui: &mut egui::Ui, s: &mut Settlement, t: &Today, ask: &mut Option<Ask>) {
@@ -794,7 +699,7 @@ impl SettlementTab {
                             l if g == Group::Store => format!(" ({})", specialty(l)),
                             l => format!(" ({l})"),
                         };
-                        ui.label(format!("{}{label}{many}", o.name)).on_hover_text(Self::effect(o));
+                        ui.label(format!("{}{label}{many}", o.name)).on_hover_text(settle::effect(o));
                         if t.dark.contains(&i) {
                             ui.colored_label(WARN, "not enough power");
                         }
@@ -898,14 +803,14 @@ impl SettlementTab {
             } else {
                 ui.weak(text);
             }
-            let sum = |list: Vec<(String, u32, bool)>| list.iter().map(|x| x.1).sum::<u32>();
-            if ui.add_enabled(sum(self.edible(2)) >= 2, egui::Button::new("eat 2: +1 Food")).on_hover_text("the cheapest first").clicked() {
+            let some = |drink| settle::edible(&self.stock, &self.goods, &self.irradiated, drink).iter().map(|x| x.1).sum::<u32>() >= 2;
+            if ui.add_enabled(some(false), egui::Button::new("eat 2: +1 Food")).on_hover_text("the cheapest first").clicked() {
                 *ask = Some(Ask::Eat);
             }
-            if self.fertilizer() > 0 && ui.button("fertilize 6 crops").on_hover_text("1 fertilizer: they give twice the Food").clicked() {
+            if settle::fertilizer(&self.stock) > 0 && ui.button("fertilize 6 crops").on_hover_text("1 fertilizer: they give twice the Food").clicked() {
                 *ask = Some(Ask::Fertilize);
             }
-            if ui.add_enabled(sum(self.edible(3)) >= 2, egui::Button::new("drink 2: +1 Water")).on_hover_text("clean and cheap first; anything irradiated costs 1 happiness").clicked() {
+            if ui.add_enabled(some(true), egui::Button::new("drink 2: +1 Water")).on_hover_text("clean and cheap first; anything irradiated costs 1 happiness").clicked() {
                 *ask = Some(Ask::Drink);
             }
         });
@@ -937,7 +842,7 @@ impl SettlementTab {
         // anything the GM wants in it
         ui.horizontal_wrapped(|ui| {
             ui.weak("materials found elsewhere:");
-            for (slot, name) in ["common", "uncommon", "rare"].iter().enumerate() {
+            for (slot, name) in settle::MATERIALS.iter().enumerate() {
                 if ui.small_button(format!("+10 {name}")).clicked() {
                     *ask = Some(Ask::Move { out: false, key: format!("+{slot}"), n: 10 });
                 }
@@ -1048,7 +953,7 @@ impl SettlementTab {
                 if let Some(s) = self.open.take() {
                     self.store(&s, runtime, db);
                 }
-                self.saved = None;
+                (self.open, self.saved) = (None, None);
             }
             Ask::Create => {
                 let state = if self.start == 0 { Settlement::default() } else { (RUINS[self.start - 1].make)() };
@@ -1076,63 +981,15 @@ impl SettlementTab {
             }
             Ask::EndDay => {
                 let organizer = perk_rank(members, COMMUNITY_ORGANIZER);
-                let mut rng = self.rng.clone();
-                let s = self.open.as_mut()?;
-                let end = s.state.end_day(organizer, &mut rng);
-                let mut new: Vec<Stock> = Vec::new();
-                for (slot, n) in [(0, end.common), (1, end.uncommon)] {
-                    new.push(Stock { kind: "materials".into(), item: Some(slot), quantity: n, ..Default::default() });
-                }
-                for _ in 0..end.forage {
-                    for d in self.loot.outcome("core_foraging", &mut rng).drops {
-                        new.push(Stock { kind: d.row.kind.clone(), item: d.row.item, label: d.row.label.clone(), quantity: d.quantity.max(1), ..Default::default() });
-                    }
-                }
-                for (name, n) in [("Purified Water", end.purified_water), ("Brahmin Milk", end.milk)] {
-                    if let Some(g) = self.goods.list.iter().find(|g| g.kind == "consumables" && g.name == name) {
-                        new.push(Stock::of(g, n));
-                    }
-                }
-                new.push(Stock { kind: "text".into(), label: FERTILIZER.into(), quantity: end.fertilizer, ..Default::default() });
+                let (loot, goods, mut rng) = (self.loot.clone(), self.goods.clone(), self.rng.clone());
+                self.last = self.with_stock(runtime, db, |s, stock| settle::end_day(s, stock, organizer, &loot, &goods, &mut rng));
                 self.rng = rng;
-                self.last = Some(end);
-                self.restock(runtime, db, |stock| new.into_iter().filter(|n| n.quantity > 0).for_each(|n| add_stock(stock, n)));
             }
             Ask::Build => {
-                let o = object(self.pick)?;
-                let cost = self.cost(o);
-                let s = self.open.as_mut()?;
-                if self.half {
-                    s.state.happiness = (s.state.happiness - 2).max(1);
-                }
-                s.state.projects.push(Project {
-                    object: o.key.into(),
-                    label: self.label.trim().to_string(),
-                    count: self.count,
-                    days: Self::days(o, self.count),
-                    ..Default::default()
-                });
-                let fertilizer = if o.key == "garden_plot" { self.count as u32 } else { 0 };
-                let mut crop = (o.key == "crop").then(|| (self.label.trim().to_lowercase(), self.count as u32));
-                let goods = self.goods.clone();
-                self.restock(runtime, db, |stock| {
-                    for x in stock.iter_mut() {
-                        if x.kind == "materials" {
-                            let want = cost.get(x.item.unwrap_or(9) as usize).copied().unwrap_or(0);
-                            x.quantity = x.quantity.saturating_sub(want);
-                        } else if x.label == FERTILIZER {
-                            x.quantity = x.quantity.saturating_sub(fertilizer);
-                        } else if let Some((name, n)) = &mut crop {
-                            if goods.stock_name(x).to_lowercase() == *name {
-                                let used = x.quantity.min(*n);
-                                x.quantity -= used;
-                                *n -= used;
-                            }
-                        }
-                    }
-                });
-                if o.caps > 0 {
-                    self.say(true, format!("don't forget the {} caps it costs: someone has to pay them", o.caps * self.count as u32));
+                let (object, label, count, half, goods) = (object(self.pick)?, self.label.clone(), self.count, self.half, self.goods.clone());
+                let note = self.with_stock(runtime, db, |s, stock| Plan { object, label: &label, count, half }.begin(s, stock, &goods)).flatten();
+                if let Some(note) = note {
+                    self.say(true, note);
                 }
                 self.count = 1;
             }
@@ -1141,75 +998,20 @@ impl SettlementTab {
             }
             Ask::Remove(i) => self.open.as_mut()?.state.remove_built(i),
             Ask::Fertilize => {
-                let s = &mut self.open.as_mut()?.state;
-                s.fertilized = (s.fertilized + 6).min(s.count("crop").max(0));
-                self.restock(runtime, db, |stock| {
-                    if let Some(x) = stock.iter_mut().find(|x| x.label == FERTILIZER) {
-                        x.quantity = x.quantity.saturating_sub(1);
-                    }
-                });
+                self.with_stock(runtime, db, settle::fertilize);
             }
             Ask::Eat | Ask::Drink => {
                 let drink = matches!(ask, Ask::Drink);
-                let mut left = 2;
-                let mut take: HashMap<String, u32> = HashMap::new();
-                let mut rads = false;
-                for (key, n, bad) in self.edible(if drink { 3 } else { 2 }) {
-                    let used = n.min(left);
-                    if used > 0 {
-                        left -= used;
-                        rads |= bad;
-                        take.insert(key, used);
-                    }
-                }
-                if left > 0 {
-                    return None;
-                }
-                let s = self.open.as_mut()?;
-                if drink {
-                    s.state.water_today += 1;
-                    if rads {
-                        s.state.happiness = (s.state.happiness - 1).max(1);
-                    }
-                } else {
-                    s.state.food_today += 1;
-                }
-                self.restock(runtime, db, |stock| {
-                    for x in stock.iter_mut() {
-                        x.quantity -= take.get(&x.key()).copied().unwrap_or(0).min(x.quantity);
-                    }
-                });
-                if rads {
+                let (goods, irradiated) = (self.goods.clone(), self.irradiated.clone());
+                let rads = self.with_stock(runtime, db, |s, stock| settle::use_up(s, stock, &goods, &irradiated, drink)).flatten();
+                if rads == Some(true) {
                     self.say(false, "the water was irradiated: happiness -1");
                 }
             }
             Ask::Trade => {
                 let [food, water, for_food, for_water, days] = self.trade;
-                let mut rng = self.rng.clone();
-                let s = &mut self.open.as_mut()?.state;
-                let text = if self.away {
-                    // what goes along is gone from today
-                    s.food_today -= food;
-                    s.water_today -= water;
-                    s.income -= for_food + for_water;
-                    s.trips.push(Trip { days, food, water, for_food, for_water, who: String::new() });
-                    format!("someone sets off, back in {}", plural(days, "day"))
-                } else {
-                    let got = s.sell(food, water, &mut rng);
-                    let (f, w) = s.buy(for_food, for_water, &mut rng);
-                    let mut parts = Vec::new();
-                    if food + water > 0 {
-                        parts.push(format!("{got} Income"));
-                    }
-                    if for_food > 0 {
-                        parts.push(format!("{f} Food"));
-                    }
-                    if for_water > 0 {
-                        parts.push(format!("{w} Water"));
-                    }
-                    format!("traded for {}", parts.join(", "))
-                };
-                self.rng = rng;
+                let deal = Trading { food, water, for_food, for_water, away: self.away.then_some(days) };
+                let text = deal.make(&mut self.open.as_mut()?.state, &mut self.rng);
                 self.trade = [0, 0, 0, 0, days];
                 self.away = false;
                 self.say(true, text);
@@ -1251,12 +1053,7 @@ impl SettlementTab {
                 let m = self.with.as_ref().and_then(|id| members.iter().find(|m| m.record.id == *id))?;
                 let ranks = m.record.skill_ranks.as_ref().map(|s| i64::from(s[Skill::Barter])).unwrap_or(0);
                 let tagged = m.record.tags.iter().any(|(s, _)| *s == Skill::Barter);
-                let test = Test {
-                    target: (special(m, Attribute::Charisma) + ranks).max(0) as u32,
-                    critical: if tagged { ranks.max(1) as u32 } else { 1 },
-                    complication: 20,
-                    difficulty: (6 - self.open.as_ref()?.state.reputation).max(1) as u32,
-                };
+                let test = settle::cash_test(&self.open.as_ref()?.state, special(m, Attribute::Charisma), ranks, tagged);
                 self.cash = Some((test, d20s(&mut self.rng, self.dice)));
                 self.ap = 0;
             }
@@ -1264,7 +1061,7 @@ impl SettlementTab {
                 let who = self.with.clone()?;
                 let s = &mut self.open.as_mut()?.state;
                 let n = (1 + self.ap as i32).min(s.income);
-                let caps: i64 = d20s(&mut self.rng, n.max(0) as u32).iter().map(|d| i64::from((*d).max(s.reputation as u32))).sum();
+                let caps = settle::cash(s, n, &mut self.rng);
                 match runtime.block_on(db.give(&who, &[Gift::Caps(caps.max(0) as u32)])) {
                     Ok(()) => {
                         s.income -= n;
@@ -1278,29 +1075,9 @@ impl SettlementTab {
             Ask::Attack => {
                 let s = self.open.as_ref()?;
                 let organizer = perk_rank(members, COMMUNITY_ORGANIZER);
-                let turrets = [
-                    ("mg_turret", "Machine Gun Turret Mk I"),
-                    ("heavy_mg_turret", "Machine Gun Turret Mk V"),
-                    ("laser_turret", "Laser Turret (Wall Mount)"),
-                    ("heavy_laser_turret", "Machine Gun Turret Mk V"),
-                    ("shotgun_turret", "Shotgun Turret"),
-                ];
-                let npcs = turrets
-                    .iter()
-                    .filter_map(|(key, name)| {
-                        let n = s.state.count(key);
-                        let npc = self.npcs.iter().find(|x| x.name == *name)?;
-                        (n > 0).then(|| (npc.kind, npc.id.clone(), object(key).map(|o| o.name).unwrap_or(name).to_string(), i64::from(n)))
-                    })
-                    .collect();
-                let t = s.state.today(organizer);
-                return Some(Fight {
-                    name: format!("attack on {}", s.name),
-                    notes: format!("{} is under attack: Defense {}, {}, {}. The turrets are the settlement's (don't count their XP); add whoever attacks.", s.name, t.defense, plural(s.state.people, "settler"), plural(t.posts, "guard post")),
-                    npcs,
-                    into: None,
-                    with_party: true,
-                });
+                let (name, notes, turrets) = settle::attack(&s.name, &s.state, organizer);
+                let of = |(name, called, n): (&str, &str, i64)| self.npcs.iter().find(|x| x.name == name).map(|npc| (npc.kind, npc.id.clone(), called.to_string(), n));
+                return Some(Fight { name, notes, npcs: turrets.into_iter().filter_map(of).collect(), into: None, with_party: true });
             }
             Ask::Storefront(i) => {
                 let s = self.open.as_ref()?;

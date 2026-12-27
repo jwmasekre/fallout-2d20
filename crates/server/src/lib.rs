@@ -12,11 +12,13 @@ pub mod accounts;
 pub mod browser;
 pub mod characters;
 pub mod config;
+pub mod factions;
 pub mod fights;
 pub mod gm;
 pub mod google;
 pub mod making;
 pub mod pages;
+pub mod places;
 pub mod party;
 pub mod secrets;
 pub mod session;
@@ -183,6 +185,13 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/parties/{id}/fights", get(fights::list).post(fights::create))
         .route("/api/gm/fights/{id}", get(fights::read).post(fights::play).delete(fights::remove))
         .route("/api/gm/codex", get(fights::codex))
+        .route("/api/gm/parties/{id}/places", get(places::list))
+        .route("/api/gm/parties/{id}/settlements", post(places::create))
+        .route("/api/gm/settlements/{id}", get(places::read).post(places::play).delete(places::remove))
+        .route("/api/gm/settlements/{id}/plan", get(places::plan))
+        .route("/api/gm/settlements/{id}/bag/{character}", get(places::bag))
+        .route("/api/gm/parties/{id}/factions", post(factions::create))
+        .route("/api/gm/factions/{id}", get(factions::read).post(factions::play).delete(factions::remove))
         .route("/api/gm/trades", get(shops::requests))
         .route("/api/gm/trades/{id}", post(shops::answer))
         .route("/api/gm/characters/{id}/place", put(gm::place))
@@ -207,6 +216,10 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/ap/{id}", put(sync::put_ap))
         .route("/api/sync/fights/{id}", get(sync::fight).put(sync::put_fight))
         .route("/api/sync/fights/{id}/{rev}", delete(sync::remove_fight))
+        .route("/api/sync/settlements/{id}", get(sync::settlement).put(sync::put_settlement))
+        .route("/api/sync/settlements/{id}/{rev}", delete(sync::remove_settlement))
+        .route("/api/sync/factions/{id}", get(sync::faction).put(sync::put_faction))
+        .route("/api/sync/factions/{id}/{rev}", delete(sync::remove_faction))
         .route("/api/sync/codex", put(sync::codex).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/trades/{id}", post(sync::trade))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));

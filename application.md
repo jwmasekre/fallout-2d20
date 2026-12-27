@@ -142,7 +142,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.9.0 - settlements and factions on the web: how the party's settlements do and what they could do there, and where they stand with whom, on the sheet's "party". To look at, as on the lan: the gm runs them
     * 8.10.0 - the gm's tools on the web, first: the party at the table. every character with hp, luck, rads, injuries and companions, action points, and xp, caps and things to hand out to one or more. made for a phone or tablet; it works while the desktop app is closed, and comes back to it. players see the party's action points on their sheet
     * 8.11.0 - fights on the web, for the gm: plan one, add the party and npcs from the codex, turn order, groups, zones or range by pairs, rolls to hit and for damage, hit locations, resistance, injuries and dying. the same fight as in the desktop app, from either side. driving and hitting vehicles, and xp and loot afterwards, stay in the desktop app
-    * later: more of the gm's tools as pages for the table (running settlements and factions, loot and encounter rolls), then the desktop app's own pages in the browser for the rest
+    * 8.12.0 - running settlements and factions on the web, for the gm: who does what, the end of the day, building, trade, the stockpile, reputation and caps; and where the party stands with whom, what they did, reputation tests, asking for help. the same ones as in the desktop app, from either side. opening a store of theirs as a storefront stays in the desktop app
+    * later: more of the gm's tools as pages for the table (loot and encounter rolls), then the desktop app's own pages in the browser for the rest
 
 ## app flow
 

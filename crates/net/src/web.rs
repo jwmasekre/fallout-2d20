@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::{FactionView, SettlementView, VehicleView};
+use crate::VehicleView;
 
 /// Who is signed in, and what the front page has to know before that.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -161,6 +161,11 @@ pub struct SyncList {
     /// that was deleted on the web.
     #[serde(default)]
     pub fights: Vec<(String, String, String)>,
+    /// The settlements and factions it has (8.12.0), as the fights.
+    #[serde(default)]
+    pub settlements: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub factions: Vec<(String, String, String)>,
     /// Which version of the codex's NPCs it has, for the GM's pages.
     #[serde(default)]
     pub codex: Option<String>,
@@ -172,7 +177,7 @@ pub struct SyncList {
     pub trades: Vec<WebTrade>,
 }
 
-/// The version of a fight that isn't there any more.
+/// The version of a fight, settlement or faction that isn't there any more.
 pub const DELETED: &str = "deleted";
 
 /// A trade a player asked for on the web (8.7.0). Goods by `Stock::key`.
@@ -199,26 +204,11 @@ pub struct WebTrade {
 pub struct PartyPage {
     #[serde(default)]
     pub vehicles: Vec<VehicleView>,
-    /// (8.9.0; not there when empty, as 8.8 has it)
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub settlements: Vec<SettlementView>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub factions: Vec<PartyFaction>,
-}
-
-/// Where a party stands with a faction. The server shows each character only
-/// their own rank.
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct PartyFaction {
-    pub party: FactionView,
-    /// Characters with a rank of their own: (id, rank, meaning).
-    #[serde(default)]
-    pub own: Vec<(String, i32, String)>,
 }
 
 /// A store as the GM's app has it (`fallout_db::store_text`), or a companion
-/// (`fallout_db::companion_text`), or a fight (`fallout_db::fight_text`).
+/// (`fallout_db::companion_text`), or a fight (`fallout_db::fight_text`), a
+/// settlement or a faction (`fallout_db::town_text`, `faction_text`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SharedDoc {
     pub text: String,

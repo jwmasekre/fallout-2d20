@@ -44,6 +44,13 @@ impl Db {
     }
 
     pub async fn save_settlement(&self, s: &SettlementRecord) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        Self::save_settlement_in(&mut tx, s).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn save_settlement_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, s: &SettlementRecord) -> Result<(), DbError> {
         let state = serde_json::to_string(&s.state).map_err(|e| DbError::Invalid(e.to_string()))?;
         sqlx::query(
             "INSERT INTO settlements (id, party_id, name, visible, state) VALUES (?1, ?2, ?3, ?4, ?5) \
@@ -54,7 +61,7 @@ impl Db {
         .bind(&s.name)
         .bind(s.visible)
         .bind(state)
-        .execute(self.pool())
+        .execute(&mut **tx)
         .await?;
         Ok(())
     }

@@ -187,8 +187,19 @@ impl CampaignPage {
         if let Some(t) = &mut self.travel {
             t.refresh();
         }
+        self.refresh_shared(runtime, db);
+    }
+
+    /// What the GM also runs on the web.
+    fn refresh_shared(&mut self, runtime: &Runtime, db: &Db) {
         if let Some(e) = &mut self.encounters {
             e.refresh(runtime, db);
+        }
+        if let Some(s) = &mut self.settlements {
+            s.refresh(runtime, db);
+        }
+        if let Some(f) = &mut self.factions {
+            f.refresh(runtime, db);
         }
     }
 
@@ -196,7 +207,7 @@ impl CampaignPage {
     /// joined or left the party.
     fn party_changed(&self, runtime: &Runtime, db: &Db, since: u64) -> bool {
         let Some(party) = &self.party_id else { return false };
-        // (the party's own id: its action points and fights, on the web)
+        // (the party's own id: its action points, fights and places, on the web)
         if fallout_net::changed_after(party, since) || self.members.iter().any(|m| fallout_net::changed_after(&m.record.id, since)) {
             return true;
         }
@@ -499,9 +510,7 @@ impl CampaignPage {
                 if let Some(r) = &mut self.roster {
                     r.refresh();
                 }
-                if let Some(e) = &mut self.encounters {
-                    e.refresh(runtime, db);
-                }
+                self.refresh_shared(runtime, db);
             }
         }
 

@@ -206,7 +206,7 @@ pub fn settlement_view(s: &SettlementRecord, stock: &[Stock], goods: &Goods, org
 }
 
 /// The settlements a party's players see.
-pub(crate) async fn settlement_views(db: &Db, party: &str, goods: &Goods) -> Result<Vec<SettlementView>, DbError> {
+pub async fn settlement_views(db: &Db, party: &str, goods: &Goods) -> Result<Vec<SettlementView>, DbError> {
     let mut open = db.settlements(party).await?;
     open.retain(|s| s.visible);
     if open.is_empty() {
@@ -225,7 +225,7 @@ pub(crate) async fn settlement_views(db: &Db, party: &str, goods: &Goods) -> Res
 
 /// Where the party stands, without the characters' own ranks: those are for
 /// their players.
-pub(crate) fn faction_view(f: &FactionRecord) -> FactionView {
+pub fn faction_view(f: &FactionRecord) -> FactionView {
     let rank = f.state.party.rank.clamp(0, 5);
     FactionView { name: f.name.clone(), place: f.state.place, about: f.state.about.clone(), rank, meaning: f.state.meaning(rank).into(), own: Vec::new() }
 }

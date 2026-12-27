@@ -12,9 +12,9 @@ use fallout_db::company::{vehicle_sheet, CompanionSheet, VehicleSheet};
 use fallout_db::play::{Change, Played, Rulebook, Sheet};
 use fallout_db::items::{Catalog, Fits};
 use fallout_db::level::Levelling;
-use fallout_db::{sync_text, Db, ModKind, NIL_ID};
-use fallout_net::web::{PartyFaction, PartyPage};
-use fallout_net::SettlementView;
+use fallout_db::{sync_text, Db, FactionRecord, ModKind, NIL_ID};
+use fallout_net::web::PartyPage;
+use fallout_net::{faction_view, settlement_views, SettlementView};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
@@ -78,13 +78,10 @@ struct Reputation {
     own: Option<Rank>,
 }
 
-fn reputation(f: &PartyFaction, r: &CharacterRecord) -> Reputation {
-    Reputation {
-        name: f.party.name.clone(),
-        about: f.party.about.clone(),
-        party: ranked(f.party.rank, &f.party.meaning),
-        own: f.own.iter().find(|(id, ..)| *id == r.id).map(|(_, rank, meaning)| ranked(*rank, meaning)),
-    }
+fn reputation(f: &FactionRecord, r: &CharacterRecord) -> Reputation {
+    let party = faction_view(f);
+    let own = f.state.has_own(&r.id).then(|| f.state.standing(Some(&r.id)).rank.clamp(0, 5));
+    Reputation { party: ranked(party.rank, &party.meaning), own: own.map(|rank| ranked(rank, f.state.meaning(rank))), name: party.name, about: party.about }
 }
 
 /// What the GM shows this character's party.
@@ -99,13 +96,15 @@ async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answ
     let party = db.load_parties().await?.into_iter().find(|p| p.id == r.party_id && p.id != NIL_ID).map(|p| p.name);
     let sheet = book.sheet(r, &effects, &player.unwrap_or_default(), &party.unwrap_or_default())?;
     let page = party_page(app, r).await?;
+    let in_party = r.party_id != NIL_ID;
     let mut now = Shown {
         rev: String::new(),
         sheet,
         companions: db.companions(r).await?,
         vehicles: page.vehicles.iter().map(|v| vehicle_sheet(&v.id, &v.name, v.owner.as_deref(), &v.state, &v.trunk)).collect(),
-        factions: page.factions.iter().map(|f| reputation(f, r)).collect(),
-        settlements: page.settlements,
+        // (from what's here, so also while the GM's app is off: 8.12.0)
+        factions: if in_party { db.factions(&r.party_id).await?.iter().filter(|f| f.visible).map(|f| reputation(f, r)).collect() } else { Vec::new() },
+        settlements: if in_party { settlement_views(db, &r.party_id, &book.goods).await? } else { Vec::new() },
         ap: if r.party_id == NIL_ID { None } else { Some((db.load_party_ap(&r.party_id).await?.0, db.party_ap_max(&r.party_id).await?)) },
     };
     now.rev = secrets::hash(&serde_json::to_string(&now).map_err(crate::broken)?)[..22].to_string();

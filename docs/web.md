@@ -242,12 +242,28 @@ app, and so are XP and loot afterwards. Players see nothing of it. For this
 the codex and the party NPCs who follow nobody go to the server as well, where only
 GMs get them.
 
+"Places" is for the GM as well (8.12.0): the party's settlements, and where it
+stands with factions and other places. For a settlement, set the settlers to work,
+say what the characters do, build, trade, move things between the stockpile and a
+character, and "end the day": it works out what the desktop app does, and tells you
+what happened. When they're attacked, it sets up the fight. For a faction, note
+what was done for and against it, roll the reputation test, and ask for help.
+Nothing changes by a roll until you say "make it".
+
+They're the same on both sides, as fights are. While they're apart, people, income
+and materials add up, and for anything else changed in both places the desktop app's
+counts; if a day ended in both, the desktop app's days count. One deleted on
+one side stays if it went on in the other. Those that players don't see are on the
+server too, where only GMs get them. Opening a settlement's store as a storefront
+is in the desktop app.
+
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Your own PDFs, and most of the GM's tools: those are in the desktop app. Hosting on
+Your own PDFs, and the rest of the GM's tools: loot, encounter and scavenging rolls,
+travel, making NPCs and items, and more. Those are in the desktop app. Hosting on
 your own network still has what it had.
 
 ## What is where

@@ -38,6 +38,13 @@ impl Db {
     }
 
     pub async fn save_faction(&self, f: &FactionRecord) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        Self::save_faction_in(&mut tx, f).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn save_faction_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, f: &FactionRecord) -> Result<(), DbError> {
         let state = serde_json::to_string(&f.state).map_err(|e| DbError::Invalid(e.to_string()))?;
         sqlx::query(
             "INSERT INTO factions (id, party_id, name, visible, state) VALUES (?1, ?2, ?3, ?4, ?5) \
@@ -48,7 +55,7 @@ impl Db {
         .bind(&f.name)
         .bind(f.visible)
         .bind(state)
-        .execute(self.pool())
+        .execute(&mut **tx)
         .await?;
         Ok(())
     }

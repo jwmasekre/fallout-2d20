@@ -402,3 +402,10 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `Db::codex` is every NPC, for the server's `codex` table. It's not in the game data, which players get.
 - Party NPCs who follow nobody go up as well now, without an owner. `companions` on a sheet only has a character's own.
 - Tests on a real database: `the_gm_runs_a_fight` and `fights_both_ways` on the server.
+
+## Settlements and factions on the web (8.12.0): migration 0086, `settle.rs`, `web_places.rs`
+
+- `settle.rs` has what the settlement page does around `fallout_core::settlement`: the end of a day with its loot, eating from the stockpile, what building takes, trading, cashing out, the attack. The desktop app and the server use it.
+- A `Town` is a settlement with its stockpile. On the server both are in `game.db`, in the tables they have here; `settlements`, `factions` and `stores` never go into players' game data. One deleted there is in `deleted_places` of `accounts.db` until the desktop app has heard.
+- `web_places.agreed` is one as both sides last had it. `with_news` and `with_deeds` add what was done there since, with `pieces::merged` as for fights. If a day ended on both sides, the one here counts, since a day changes nearly everything.
+- Tests on a real database: `the_gm_runs_a_settlement`, `the_gm_runs_a_faction` and `places_both_ways` on the server.

@@ -578,7 +578,7 @@ fn settlements_and_factions_go_along() {
     let sheet = format!("/api/characters/{}/sheet", who.id);
     let shown = |p: &Pair| p.ask("GET", &sheet, Value::Null);
 
-    // a settlement the players see, and one they don't
+    // a settlement the players see, and one they don't (both are on the server)
     let resident = |name: &str, about: &str| Resident { name: name.into(), about: about.into() };
     let state = Settlement {
         about: "By the river.".into(),
@@ -626,6 +626,11 @@ fn settlements_and_factions_go_along() {
     for secret in ["synth", "attack_in", "stranger", "ambush", "spy", "Institute", "somebody-else"] {
         assert!(!format!("{t}{f0}").contains(secret), "{secret}: {all}");
     }
+
+    // the hidden ones are there for the GM
+    p.until("the hidden ones", |p| p.rt.block_on(p.web().town(&hidden.id)).is_ok() && p.rt.block_on(p.web().faction(&secret.id)).is_ok());
+    let s = shown(&p);
+    assert_eq!((s["settlements"].as_array().unwrap().len(), s["factions"].as_array().unwrap().len()), (1, 1));
 
     // nothing's sent again while nothing changes, and a day later it's there
     let rev = s["rev"].clone();
@@ -743,4 +748,78 @@ fn fights_both_ways() {
     assert_eq!(p.ask("GET", &list, Value::Null), json!([]));
     assert!(p.sync.as_ref().unwrap().state().error.is_none());
     assert!(p.rt.block_on(p.desk.agreed_fights(&format!("web:{}", p.address))).unwrap().is_empty());
+}
+
+#[test]
+#[ignore]
+fn places_both_ways() {
+    use fallout_core::faction::Faction;
+    use fallout_core::settlement::Settlement;
+    use fallout_db::settle::{material, materials};
+    use fallout_db::{FactionRecord, PlaceKind};
+    let mut p = Pair::new("both_places");
+    for table in ["settlements", "factions"] {
+        p.rt.block_on(sqlx::query(&format!("DELETE FROM {table} WHERE party_id = ?1")).bind(&p.party).execute(p.desk.pool())).unwrap();
+    }
+    let gm = format!("/api/gm/parties/{}", p.party);
+    let act = |p: &Pair, what: &str, id: &str, changes: Value| {
+        let now = p.ask("POST", &format!("/api/gm/{what}/{id}"), json!({"changes": changes}));
+        assert!(now["problem"].is_null() && now["played"].as_array().unwrap().iter().all(|d| d["refused"].is_null()), "{now}");
+    };
+    let town = |p: &Pair, db: &fallout_db::Db, id: &str| p.rt.block_on(db.town(id)).ok();
+    let faction = |p: &Pair, db: &fallout_db::Db, id: &str| p.rt.block_on(db.faction(id)).ok();
+    // the same on both sides, stockpile and all
+    let same = |p: &Pair, id: &str| {
+        let text = |db| town(p, db, id).map(|t| fallout_db::town_text(&t));
+        text(&p.desk).is_some() && text(&p.desk) == text(&p.web())
+    };
+
+    // one of each made here, and there
+    let here = p.rt.block_on(p.desk.create_settlement(&p.party, "Drumlin", &Settlement { people: 5, income: 4, ..Default::default() })).unwrap().id;
+    let mut f = FactionRecord::new(&p.party, "Raiders", Faction::custom(false));
+    p.rt.block_on(p.desk.save_faction(&f)).unwrap();
+    p.until("up", |p| same(p, &here) && faction(p, &p.web(), &f.id).is_some());
+    let there = p.ask("POST", &format!("{gm}/settlements"), json!({"name": "The farm", "start": 1}))["id"].as_str().unwrap().to_string();
+    let club = p.ask("POST", &format!("{gm}/factions"), json!({"key": "", "name": "The club", "place": true}))["id"].as_str().unwrap().to_string();
+    act(&p, "settlements", &there, json!([{"do": "materials", "slot": 0, "by": 10}]));
+    p.until("down", |p| same(p, &there) && faction(p, &p.desk, &club).is_some());
+    assert_eq!(material(&town(&p, &p.desk, &there).unwrap().stock.stock, 0), 10);
+    assert!(fallout_net::changed_after(&p.party, 0));
+
+    // apart: a day passes there, and here they earn something and get materials
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    act(&p, "settlements", &here, json!([{"do": "materials", "slot": 0, "by": 7}, {"do": "number", "what": "income", "by": 2}, {"do": "end_day", "day": 1}]));
+    act(&p, "factions", &f.id, json!([{"do": "deed", "good": true, "what": "paid", "who": null}, {"do": "rank", "who": null, "to": 4}]));
+    let web = town(&p, &p.web(), &here).unwrap();
+    let mut mine = town(&p, &p.desk, &here).unwrap();
+    mine.s.state.income += 3;
+    mine.s.name = "Drumlin Diner".into();
+    mine.stock.stock.push(materials(0, 5));
+    p.rt.block_on(p.desk.save_town(&mine)).unwrap();
+    f.state.deeds.push(fallout_core::faction::Deed { good: false, what: "stole".into(), who: None });
+    p.rt.block_on(p.desk.save_faction(&f)).unwrap();
+    p.connect();
+    p.until("both", |p| same(p, &here) && town(p, &p.desk, &here).unwrap().s.state.day == 2);
+    let now = town(&p, &p.desk, &here).unwrap();
+    assert_eq!((now.s.name.as_str(), now.s.state.income, material(&now.stock.stock, 0)), ("Drumlin Diner", web.s.state.income + 3, material(&web.stock.stock, 0) + 5));
+    p.until("the faction", |p| faction(p, &p.desk, &f.id) == faction(p, &p.web(), &f.id));
+    let now = faction(&p, &p.desk, &f.id).unwrap().state;
+    assert_eq!((now.deeds.len(), now.party.rank), (2, 4));
+
+    // deleted on either side
+    p.ask("DELETE", &format!("/api/gm/settlements/{there}"), Value::Null);
+    p.ask("DELETE", &format!("/api/gm/factions/{club}"), Value::Null);
+    p.until("gone here", |p| town(p, &p.desk, &there).is_none() && faction(p, &p.desk, &club).is_none());
+    p.rt.block_on(p.desk.delete_settlement(&here)).unwrap();
+    p.rt.block_on(p.desk.delete_faction(&f.id)).unwrap();
+    p.until("gone there", |p| town(p, &p.web(), &here).is_none() && faction(p, &p.web(), &f.id).is_none());
+    std::thread::sleep(Duration::from_millis(400));
+    let host = format!("web:{}", p.address);
+    for kind in [PlaceKind::Settlement, PlaceKind::Faction] {
+        assert!(p.rt.block_on(p.desk.agreed_places(kind, &host)).unwrap().is_empty());
+    }
+    let left: i64 = p.rt.block_on(sqlx::query_scalar("SELECT COUNT(*) FROM deleted_places").fetch_one(&p.app.accounts)).unwrap();
+    assert_eq!(left, 0);
+    assert!(p.sync.as_ref().unwrap().state().error.is_none());
 }

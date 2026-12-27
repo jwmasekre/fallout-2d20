@@ -13,9 +13,10 @@ use std::collections::{BTreeMap, HashMap};
 use fallout_core::combat::RangeBand;
 use fallout_core::vehicle::Driven;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::encounters::{pair, Combatant, Encounter, RangeMode, Ranges, Source, Zone};
+use crate::pieces::{merged, Kinds};
 use crate::{Db, DbError, NpcDraft, NpcKind};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -217,58 +218,13 @@ pub fn fight_from_text(text: &str) -> Result<Fight, DbError> {
     Ok(Fight { enc, combatants, zones, ranges })
 }
 
-/// Changed as a whole: half of one side's turn makes no sense with half of the
-/// other's.
-const WHOLE: [&str; 4] = ["turn", "draft", "driven", "haul"];
-
-/// `here`, with what became of `was` in `there`. `None`: it isn't there.
-fn merged(name: &str, here: Option<&Value>, was: Option<&Value>, there: Option<&Value>) -> Option<Value> {
-    if there == was || here == there {
-        return here.cloned();
-    }
-    if here == was {
-        return there.cloned();
-    }
-    let (here, there) = (here?, there?);
-    match (here, there) {
-        (Value::Object(h), Value::Object(t)) if !WHOLE.contains(&name) => {
-            let empty = Map::new();
-            let w = was.and_then(Value::as_object).unwrap_or(&empty);
-            let mut keys: Vec<&String> = h.keys().chain(t.keys()).collect();
-            keys.sort();
-            keys.dedup();
-            Some(Value::Object(keys.into_iter().filter_map(|k| Some((k.clone(), merged(k, h.get(k), w.get(k), t.get(k))?))).collect()))
-        }
-        (Value::Number(h), Value::Number(t)) if name == "health" || name == "luck" => {
-            let of = |n: &serde_json::Number| n.as_i64().unwrap_or(0);
-            let was = was.and_then(Value::as_i64).unwrap_or(of(h));
-            Some((of(h) + of(t) - was).max(0).into())
-        }
-        (Value::Array(h), Value::Array(t)) if name == "injuries" => {
-            let mut out = h.clone();
-            let mut gone = was.and_then(Value::as_array).cloned().unwrap_or_default();
-            for place in t {
-                match gone.iter().position(|x| x == place) {
-                    Some(i) => drop(gone.remove(i)),
-                    None => out.push(place.clone()),
-                }
-            }
-            for place in gone {
-                if let Some(i) = out.iter().position(|x| *x == place) {
-                    out.remove(i);
-                }
-            }
-            Some(Value::Array(out))
-        }
-        _ => Some(here.clone()),
-    }
-}
+const KINDS: Kinds = Kinds { whole: &["turn", "draft", "driven", "haul"], sums: &["health", "luck"], lists: &["injuries"] };
 
 /// `here`, with what was done on the web between `was` and `there`.
 pub fn with_moves(here: &Fight, was: &Fight, there: &Fight) -> Fight {
     let value = |f: &Fight| serde_json::from_str::<Value>(&fight_text(f)).ok();
     let (h, w, t) = (value(here), value(was), value(there));
-    merged("", h.as_ref(), w.as_ref(), t.as_ref()).and_then(|v| fight_from_text(&v.to_string()).ok()).unwrap_or_else(|| here.clone())
+    merged(&KINDS, "", h.as_ref(), w.as_ref(), t.as_ref()).and_then(|v| fight_from_text(&v.to_string()).ok()).unwrap_or_else(|| here.clone())
 }
 
 impl Db {

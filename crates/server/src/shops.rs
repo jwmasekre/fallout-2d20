@@ -178,7 +178,7 @@ fn short(text: &str) -> String {
 
 /// Makes the trade, with the character before and after it among their
 /// versions. The caller holds `writing`.
-async fn make(app: &App, db: &Db, goods: &Goods, deal: &Deal, author: &str, by_gm: bool) -> Answer<()> {
+pub async fn make(app: &App, db: &Db, goods: &Goods, deal: &Deal, author: &str, by_gm: bool) -> Answer<()> {
     let id = &deal.character_id;
     note_version(app, id, &sync_text(&db.load_character(id).await?), "the server", true).await?;
     db.trade(deal, goods).await?;

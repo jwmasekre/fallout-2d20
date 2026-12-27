@@ -38,7 +38,7 @@ pub use client::{ask_address, discover, trade_line, Found, Session};
 #[cfg(not(target_arch = "wasm32"))]
 pub use protocol::*;
 #[cfg(not(target_arch = "wasm32"))]
-pub use server::{settlement_view, shop_view, trade_summary, Host, HostState, OfferState, Trade, TradeState};
+pub use server::{faction_view, settlement_view, settlement_views, shop_view, trade_summary, Host, HostState, OfferState, Trade, TradeState};
 
 #[cfg(not(target_arch = "wasm32"))]
 /// This computer's address on the local network, as players would type it

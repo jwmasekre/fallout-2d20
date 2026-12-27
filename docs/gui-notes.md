@@ -834,11 +834,11 @@ what you see.
 
 ## Settlements and factions on the web (8.9.0)
 
-* They're in `PartyPage` with the vehicles, made by what the LAN host uses
-  (`settlement_views`, `faction_view`), so both show the same.
-* The page the desktop sends has every character's own rank with a faction, by
-  id. `reputation` in the server's `sheet.rs` picks this character's: the others'
-  never leave the server.
+* The server makes them with what the LAN host uses (`settlement_views`,
+  `faction_view`), so both show the same. Since 8.12.0 from its own database, not
+  from what the desktop app sends in `PartyPage`.
+* `reputation` in the server's `sheet.rs` picks this character's own rank: the
+  others' never leave the server.
 
 ## The party page (8.10.0)
 
@@ -858,3 +858,14 @@ what you see.
   form; nothing is taken off anybody until "apply".
 * The desktop app's fight page reads the fight again before each change, since the
   web can change it in the meantime.
+
+## The places page (8.12.0)
+
+* `crates/server/src/places.rs` and `factions.rs`, with a `Stage` as for fights.
+  `act` does one thing, and it's saved after each, since taking something from the
+  stockpile changes a character too.
+* `end_day` says which day it saw, so two devices don't end two. Text says what it
+  was before, and is refused if somebody else wrote there meanwhile.
+* Things in a list are said by their place in it and what should be there.
+* The desktop app's pages keep `saved`, the one they read. `store` adds what the
+  web did since (`with_days`, `with_deeds`), and `refresh` runs when it did.
