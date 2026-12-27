@@ -475,15 +475,24 @@ impl Worker {
         self.both_sides(open, there).await
     }
 
-    /// What the parties online see and only the GM changes (8.8.0).
+    /// What the parties online see and only the GM changes (8.8.0): vehicles, and
+    /// settlements and factions (8.9.0).
     async fn pages(&mut self, online: &HashSet<String>, there: &[(String, String)]) -> Result<(), String> {
         for party in online {
             let mut page = PartyPage::default();
+            if self.goods.is_none() {
+                self.goods = Some(self.db.load_goods().await.map_err(text)?);
+            }
+            let Some(goods) = &self.goods else { continue };
+            page.settlements = crate::server::settlement_views(&self.db, party, goods).await.map_err(text)?;
+            for f in self.db.factions(party).await.map_err(text)?.iter().filter(|f| f.visible) {
+                let own = f.state.own.iter().map(|(id, s)| {
+                    let rank = s.rank.clamp(0, 5);
+                    (id.clone(), rank, f.state.meaning(rank).into())
+                });
+                page.factions.push(PartyFaction { party: crate::server::faction_view(f), own: own.collect() });
+            }
             for v in self.db.party_vehicles(party).await.map_err(text)?.into_iter().filter(|v| v.visible) {
-                let goods = match &self.goods {
-                    Some(g) => g,
-                    None => self.goods.insert(self.db.load_goods().await.map_err(text)?),
-                };
                 let trunk = self.db.store(&v.id).await.map(|s| s.stock).unwrap_or_default();
                 let characters = self.db.list_characters().await.map_err(text)?;
                 page.vehicles.push(crate::server::vehicle_view(v, &trunk, goods, |id| characters.iter().find(|c| c.id == id).map(|c| c.name.clone())));

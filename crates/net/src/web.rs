@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::VehicleView;
+use crate::{FactionView, SettlementView, VehicleView};
 
 /// Who is signed in, and what the front page has to know before that.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -186,6 +186,22 @@ pub struct WebTrade {
 pub struct PartyPage {
     #[serde(default)]
     pub vehicles: Vec<VehicleView>,
+    /// (8.9.0; not there when empty, as 8.8 has it)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settlements: Vec<SettlementView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub factions: Vec<PartyFaction>,
+}
+
+/// Where a party stands with a faction. The server shows each character only
+/// their own rank.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PartyFaction {
+    pub party: FactionView,
+    /// Characters with a rank of their own: (id, rank, meaning).
+    #[serde(default)]
+    pub own: Vec<(String, i32, String)>,
 }
 
 /// A store as the GM's app has it (`fallout_db::store_text`), or a companion

@@ -1,8 +1,8 @@
 <script lang="ts">
-	// their companion and allies, and the party's vehicles
+	// their companion and allies, and the party's vehicles, settlements and reputation
 	import Count from '#lib/Count.svelte';
 	import type { Play } from '#lib/play.svelte.ts';
-	import type { Amount, Companion, Told } from '#lib/sheet.ts';
+	import type { Amount, Companion, Rank, Told } from '#lib/sheet.ts';
 
 	let { play }: { play: Play } = $props();
 	/** What's picked, by companion. */
@@ -160,6 +160,57 @@
 	</section>
 {/each}
 {#if play.vehicles.length}<p class="dim">The GM looks after the vehicles.</p>{/if}
+
+{#if play.settlements.length}<h2>settlements</h2>{/if}
+{#each play.settlements as p (p.id)}
+	<section class="card" aria-label={p.name}>
+		<div class="row"><b>{p.name}</b> <span class="dim push">day {p.day}</span></div>
+		<p class="dim">{p.leader ? `led by ${p.leader}, ` : ''}you're {p.reputation} here</p>
+		{#if p.about}<p class="text">{p.about}</p>{/if}
+		<p class="facts">
+			{#each p.numbers as [name, value, short] (name)}<span class={{ bad: short }}>{name.toLowerCase()} <b>{value}</b></span>{/each}
+		</p>
+		{#each p.building as b, i (i)}<p>under construction: {b}</p>{/each}
+		{#each p.actions.filter((a) => a.who.length) as a (a.name)}<p>today: {a.who.join(', ')} on {a.name.toLowerCase()}</p>{/each}
+		<details>
+			<summary>what you can do there</summary>
+			<p class="dim">One a day: tell the GM.</p>
+			{#each p.actions as a (a.name)}
+				<p><b>{a.name}</b>: {a.what}{#if a.people > 0}{' '}<span class="dim">({a.people} settler{a.people === 1 ? '' : 's'} on it)</span>{/if}</p>
+			{/each}
+			{#if p.tasks.length}
+				<h3>odd jobs for friends</h3>
+				{#each p.tasks as [name, attribute, what] (name)}<p><b>{name}</b> ({attribute}): {what}</p>{/each}
+			{/if}
+		</details>
+		<details>
+			<summary>what's there, and who</summary>
+			<h3>built</h3>
+			<p>{p.built.join(', ') || 'nothing'}</p>
+			<h3>stockpile</h3>
+			<p>{p.stockpile.join(', ') || 'nothing'}</p>
+			{#if p.residents.length}<h3>people</h3>{/if}
+			{#each p.residents as [name, about], i (i)}<p><b>{name}</b>{about ? `: ${about}` : ''}</p>{/each}
+		</details>
+	</section>
+{/each}
+
+{#snippet standing(whose: string, r: Rank)}
+	<p><span class="dim">{whose}</span> <b class={{ bad: r.rank < 2 }}>{r.rank} {r.word}</b>: {r.meaning}</p>
+{/snippet}
+
+{#if play.factions.length}
+	<h2>reputation</h2>
+	<p class="dim">When they know of you, you can ask to roll an attribute + your rank (0 to 5) instead of a skill.</p>
+{/if}
+{#each play.factions as f, i (i)}
+	<section class="card" aria-label={f.name}>
+		<div><b>{f.name}</b></div>
+		{#if f.own}{@render standing('you:', f.own)}{/if}
+		{@render standing('the party:', f.party)}
+		{#if f.about}<p class="text">{f.about}</p>{/if}
+	</section>
+{/each}
 
 <style>
 	h3 { font-size: 1rem; font-weight: normal; margin: 0.8rem 0 0.2rem; color: var(--dim); }

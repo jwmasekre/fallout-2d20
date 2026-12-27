@@ -15,7 +15,7 @@ use fallout_core::store::{Goods, Stock};
 use fallout_core::settlement::{object, ACTIONS, COMMUNITY_ORGANIZER, REPUTATION, TASKS};
 use fallout_core::trade::{sellables, settle, CAP_COLLECTOR};
 use fallout_core::{derive, effective_facts, Perk};
-use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, Deal, SettlementRecord, Store, NIL_ID};
+use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, Deal, FactionRecord, SettlementRecord, Store, NIL_ID};
 
 /// A session drops after this long without a poll.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
@@ -201,8 +201,33 @@ pub fn settlement_view(s: &SettlementRecord, stock: &[Stock], goods: &Goods, org
             })
             .collect(),
         stockpile: stock.iter().filter(|s| s.quantity > 0).map(|s| format!("{} x{}", goods.stock_name(s), s.quantity)).collect(),
-        residents: state.residents.iter().map(|r| (r.name.clone(), r.about.clone())).collect(),
+        residents: state.residents.iter().filter(|r| !r.name.is_empty()).map(|r| (r.name.clone(), r.about.clone())).collect(),
     }
+}
+
+/// The settlements a party's players see.
+pub(crate) async fn settlement_views(db: &Db, party: &str, goods: &Goods) -> Result<Vec<SettlementView>, DbError> {
+    let mut open = db.settlements(party).await?;
+    open.retain(|s| s.visible);
+    if open.is_empty() {
+        return Ok(Vec::new());
+    }
+    let everyone = db.list_characters().await?;
+    let organizer = db.party_perk_rank(party, COMMUNITY_ORGANIZER).await?;
+    let name = |id: &str| everyone.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
+    let mut out = Vec::new();
+    for s in &open {
+        let stock = db.store(&s.id).await.map(|s| s.stock).unwrap_or_default();
+        out.push(settlement_view(s, &stock, goods, organizer, name));
+    }
+    Ok(out)
+}
+
+/// Where the party stands, without the characters' own ranks: those are for
+/// their players.
+pub(crate) fn faction_view(f: &FactionRecord) -> FactionView {
+    let rank = f.state.party.rank.clamp(0, 5);
+    FactionView { name: f.name.clone(), place: f.state.place, about: f.state.about.clone(), rank, meaning: f.state.meaning(rank).into(), own: Vec::new() }
 }
 
 /// "2 Stimpak, .38 x10 for Pipe Gun"
@@ -933,29 +958,13 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
             .map(|o| OfferStatus { character_id: o.character_id.clone(), state: o.state.as_str().into() })
             .collect()
     };
-    let mut settlements = Vec::new();
-    let mut everyone: Option<Vec<fallout_db::CharacterSummary>> = None;
-    for s in db.settlements(party).await?.iter().filter(|s| s.visible) {
-        let everyone = match &mut everyone {
-            Some(e) => e,
-            None => everyone.insert(db.list_characters().await?),
-        };
-        let stock = db.store(&s.id).await.map(|s| s.stock).unwrap_or_default();
-        let organizer = db.party_perk_rank(party, COMMUNITY_ORGANIZER).await?;
-        let name = |id: &str| everyone.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
-        settlements.push(settlement_view(s, &stock, goods, organizer, name));
-    }
+    let settlements = settlement_views(db, party, goods).await?;
     let factions = db
         .factions(party)
         .await?
         .iter()
         .filter(|f| f.visible)
         .map(|f| FactionView {
-            name: f.name.clone(),
-            place: f.state.place,
-            about: f.state.about.clone(),
-            rank: f.state.party.rank.clamp(0, 5),
-            meaning: f.state.meaning(f.state.party.rank).into(),
             own: characters
                 .iter()
                 .filter(|c| f.state.has_own(&c.id))
@@ -964,6 +973,7 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
                     (c.name.clone(), rank, f.state.meaning(rank).into())
                 })
                 .collect(),
+            ..faction_view(f)
         })
         .collect();
     let mut vehicles = Vec::new();

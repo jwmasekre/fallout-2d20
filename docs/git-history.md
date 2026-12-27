@@ -1090,3 +1090,11 @@ $ git commit -m "8.8.1: hit locations by kind of body"
 $ cd ../fallout_2d20
 $ git merge --ff-only new-version
 $ git push origin main
+
+## 2026-12-27: 8.9.0, settlements and factions on the web
+
+$ git add -A
+$ git commit -m "8.9.0: settlements and factions on the web"
+$ cd ../fallout_2d20
+$ git merge --ff-only new-version
+$ git push origin main

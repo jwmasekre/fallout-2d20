@@ -1,5 +1,5 @@
 import { api, ApiError, words } from '#lib/api.ts';
-import { thing, type Amount, type Answered, type Change, type Companion, type Played, type Sheet, type Shown, type Vehicle } from '#lib/sheet.ts';
+import { thing, type Amount, type Answered, type Change, type Companion, type Played, type Sheet, type Reputation, type Settlement, type Shown, type Vehicle } from '#lib/sheet.ts';
 
 /** Taps within this many ms go together. */
 const TOGETHER = 400;
@@ -17,6 +17,8 @@ export class Play {
 	sheet = $state<Sheet | null>(null);
 	companions = $state<Companion[]>([]);
 	vehicles = $state<Vehicle[]>([]);
+	settlements = $state<Settlement[]>([]);
+	factions = $state<Reputation[]>([]);
 	error = $state('');
 	/** Things to tell the player. */
 	notes = $state<string[]>([]);
@@ -73,6 +75,8 @@ export class Play {
 		this.sheet = now.sheet;
 		this.companions = now.companions;
 		this.vehicles = now.vehicles;
+		this.settlements = now.settlements;
+		this.factions = now.factions;
 	}
 
 	/** What's tapped but not in the sheet yet. */

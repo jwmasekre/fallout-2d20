@@ -139,7 +139,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.7.0 - stores on the web: players visit the ones open to their party, buy and sell, and the gm answers on the web or in the desktop app (without the lan). What's traded there comes back to the gm's stores
     * 8.8.0 - companions and vehicles on the web: "party" on the sheet. players keep their companion's and allies' hp, luck and injuries there, and level a companion up; what they did comes back to the gm's party. the party's vehicles are there to look at
     * 8.8.1 - hit locations by kind of body: companions and allies, the web, the lan and fights use the same tables, and the ones the books don't have (radscorpions, mirelurks, ants, sentry bots, ...). An npc of your own can be given one in the builder
-    * later: settlements and factions for players, then the gm's tools
+    * 8.9.0 - settlements and factions on the web: how the party's settlements do and what they could do there, and where they stand with whom, on the sheet's "party". To look at, as on the lan: the gm runs them
+    * later: the gm's tools
 
 ## app flow
 

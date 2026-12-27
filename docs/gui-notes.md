@@ -831,3 +831,11 @@ what you see.
   was done there, then send what's here. What isn't theirs any more goes first.
 * A companion changed by its player marks its owner as changed, on the web and on
   the LAN: an open sheet, the party's list and a fight read it again.
+
+## Settlements and factions on the web (8.9.0)
+
+* They're in `PartyPage` with the vehicles, made by what the LAN host uses
+  (`settlement_views`, `faction_view`), so both show the same.
+* The page the desktop sends has every character's own rank with a faction, by
+  id. `reputation` in the server's `sheet.rs` picks this character's: the others'
+  never leave the server.

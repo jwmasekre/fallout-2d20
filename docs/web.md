@@ -207,6 +207,13 @@ changed the stat block itself in that time, yours stays. Players don't get your
 notes on them. Adding one, and putting armor on a dog, is in the desktop app.
 Vehicles are to look at: condition, fuel, trunk and stat block.
 
+The settlements and factions with "players see it" on are there as well (8.9.0),
+also to look at: how a settlement does, what they could do there, what's built
+and in the stockpile; and the party's rank with each faction. A character with a
+rank of their own sees that too, and nobody else does. Not your notes, the log,
+what's been done for or against a faction, or an attack on its way. New ones have
+"players see it" on, so look through yours before a party goes online.
+
 "Full sheet" is the app itself, for everything else: crafting, the
 effects of your own kinds of ammunition.
 
@@ -215,8 +222,7 @@ theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Settlements, factions, the party's action
-points and your own PDFs. Hosting on your own network still has what it had.
+The party's action points and your own PDFs. Hosting on your own network still has what it had.
 The GM's tools are in the desktop app.
 
 ## What is where

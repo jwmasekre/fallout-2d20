@@ -49,8 +49,8 @@
 		}
 	});
 	const s = $derived(play.sheet);
-	// (only when somebody or something goes along)
-	const along = $derived(play.companions.length + play.vehicles.length > 0);
+	// (only when somebody or something goes along, or knows them)
+	const along = $derived(play.companions.length + play.vehicles.length + play.settlements.length + play.factions.length > 0);
 	const tabs = $derived<Tab[]>(along ? ['fight', 'skills', 'things', 'party', 'about'] : ['fight', 'skills', 'things', 'about']);
 	const tab = $derived(tabs.includes(picked) ? picked : 'fight');
 	const eaten = $derived(s?.consumables.find((c) => c.id === consumable));

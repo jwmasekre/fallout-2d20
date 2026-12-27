@@ -370,7 +370,7 @@ impl SettlementTab {
             if ui.button(egui::RichText::new("end the day").strong()).on_hover_text("needs, work, trade, trouble, and on to the next day").clicked() {
                 *ask = Some(Ask::EndDay);
             }
-            ui.checkbox(&mut s.visible, "players see it").on_hover_text("in a hosted game: how it's doing and what their characters could do here; not your notes, the log or attacks");
+            ui.checkbox(&mut s.visible, "players see it").on_hover_text("in a hosted game and on the web: how it's doing and what their characters could do here; not your notes, the log or attacks");
         });
         self.numbers_ui(ui, &s.state, &today);
         ui.separator();

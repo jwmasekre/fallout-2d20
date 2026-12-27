@@ -557,3 +557,82 @@ fn companions_and_vehicles_go_along() {
     p.rt.block_on(p.desk.delete_party_vehicle(&car.id)).unwrap();
     p.until("no car", |p| shown(p) == json!([]));
 }
+
+#[test]
+#[ignore]
+fn settlements_and_factions_go_along() {
+    use fallout_core::faction::Faction;
+    use fallout_core::settlement::{Resident, Settlement};
+    use fallout_core::store::Stock;
+    use fallout_db::FactionRecord;
+    let mut p = Pair::new("places");
+    let who = p.one();
+    for table in ["settlements", "factions"] {
+        p.rt.block_on(sqlx::query(&format!("DELETE FROM {table} WHERE party_id = ?1")).bind(&p.party).execute(p.desk.pool())).unwrap();
+    }
+    let sheet = format!("/api/characters/{}/sheet", who.id);
+    let shown = |p: &Pair| p.ask("GET", &sheet, Value::Null);
+
+    // a settlement the players see, and one they don't
+    let resident = |name: &str, about: &str| Resident { name: name.into(), about: about.into() };
+    let state = Settlement {
+        about: "By the river.".into(),
+        notes: "the mayor is a synth".into(),
+        attack_in: Some(3),
+        people: 4,
+        reputation: 3,
+        residents: vec![resident("Trudy", "runs the diner"), resident("", "a stranger")],
+        ..Default::default()
+    };
+    let mut town = p.rt.block_on(p.desk.create_settlement(&p.party, "Drumlin", &state)).unwrap();
+    town.state.job_mut("hunt").who = vec![who.id.clone()];
+    p.rt.block_on(p.desk.save_settlement(&town)).unwrap();
+    let mut stockpile = p.rt.block_on(p.desk.store(&town.id)).unwrap();
+    stockpile.stock = vec![Stock { kind: "text".into(), label: "Rope".into(), quantity: 2, ..Default::default() }];
+    p.rt.block_on(p.desk.save_store(&stockpile)).unwrap();
+    let mut hidden = p.rt.block_on(p.desk.create_settlement(&p.party, "The ambush", &state)).unwrap();
+    hidden.visible = false;
+    p.rt.block_on(p.desk.save_settlement(&hidden)).unwrap();
+
+    // one faction knows this character, and somebody else, by themselves
+    let mut f = FactionRecord::new(&p.party, "Minutemen", Faction { key: "minutemen".into(), about: "They hold the castle.".into(), notes: "a spy among them".into(), ..Default::default() });
+    f.state.party.rank = 1;
+    f.state.set_own(&who.id, true);
+    f.state.set_own("somebody-else", true);
+    f.state.standing_mut(Some(&who.id)).rank = 4;
+    f.state.standing_mut(Some("somebody-else")).rank = 0;
+    p.rt.block_on(p.desk.save_faction(&f)).unwrap();
+    let secret = FactionRecord { visible: false, ..FactionRecord::new(&p.party, "The Institute", Faction::default()) };
+    p.rt.block_on(p.desk.save_faction(&secret)).unwrap();
+
+    p.until("both", |p| {
+        let s = shown(p);
+        s["settlements"][0]["stockpile"][0] == "Rope x2" && s["factions"][0]["own"].is_object()
+    });
+    let s = shown(&p);
+    let t = &s["settlements"];
+    assert_eq!((t.as_array().unwrap().len(), t[0]["name"].as_str(), t[0]["reputation"].as_str()), (1, Some("Drumlin"), Some("friendly")));
+    assert!(t[0]["actions"].as_array().unwrap().iter().any(|a| a["who"] == json!([who.name])));
+    assert_eq!(t[0]["residents"], json!([["Trudy", "runs the diner"]]));
+    let f0 = &s["factions"];
+    assert_eq!((f0.as_array().unwrap().len(), f0[0]["party"]["rank"].as_i64(), f0[0]["own"]["rank"].as_i64()), (1, Some(1), Some(4)));
+    assert_eq!(f0[0]["own"]["meaning"], f.state.meaning(4));
+    let all = s.to_string();
+    for secret in ["synth", "attack_in", "stranger", "ambush", "spy", "Institute", "somebody-else"] {
+        assert!(!format!("{t}{f0}").contains(secret), "{secret}: {all}");
+    }
+
+    // nothing's sent again while nothing changes, and a day later it's there
+    let rev = s["rev"].clone();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(shown(&p)["rev"], rev);
+    town.state.day += 1;
+    p.rt.block_on(p.desk.save_settlement(&town)).unwrap();
+    p.until("the next day", |p| shown(p)["settlements"][0]["day"] == town.state.day);
+
+    // hidden after all
+    (town.visible, f.visible) = (false, false);
+    p.rt.block_on(p.desk.save_settlement(&town)).unwrap();
+    p.rt.block_on(p.desk.save_faction(&f)).unwrap();
+    p.until("both gone", |p| shown(p)["settlements"] == json!([]) && shown(p)["factions"] == json!([]));
+}

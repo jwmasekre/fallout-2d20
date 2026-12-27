@@ -160,7 +160,7 @@ export type Addictive = {
 };
 export type Rolled = { id: number; faces: string[]; effects: number; addicted: boolean };
 export type Played = { notes: string[]; refused: string | null; addictive: Addictive | null; rolled: Rolled | null; cure_one: boolean; at: number | null };
-export type Shown = { rev: string; sheet: Sheet; companions: Companion[]; vehicles: Vehicle[] };
+export type Shown = { rev: string; sheet: Sheet; companions: Companion[]; vehicles: Vehicle[]; settlements: Settlement[]; factions: Reputation[] };
 
 // ---- who and what goes along (crates/db/src/company.rs)
 export type Point = { at: number; name: string; value: number; tagged: boolean; open: boolean };
@@ -207,6 +207,28 @@ export type Vehicle = {
 	reach: number;
 	trunk: string[];
 };
+
+
+// ---- where they are known (crates/net/src/protocol.rs, crates/server/src/sheet.rs)
+export type Settlement = {
+	id: string;
+	name: string;
+	about: string;
+	leader: string;
+	day: number;
+	reputation: string;
+	/** name, value, and whether it's short of what they need */
+	numbers: [string, string, boolean][];
+	actions: { name: string; what: string; who: string[]; people: number }[];
+	/** name, attribute, what */
+	tasks: [string, string, string][];
+	building: string[];
+	built: string[];
+	stockpile: string[];
+	residents: [string, string][];
+};
+export type Rank = { rank: number; word: string; meaning: string };
+export type Reputation = { name: string; about: string; party: Rank; own: Rank | null };
 
 export type Answered = Shown & { played: Played[]; problem: string | null };
 

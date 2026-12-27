@@ -6,13 +6,15 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::Json;
+use fallout_core::settlement::REPUTATION;
 use fallout_core::{CharacterRecord, LevelChange, Rng};
 use fallout_db::company::{vehicle_sheet, CompanionSheet, VehicleSheet};
 use fallout_db::play::{Change, Played, Rulebook, Sheet};
 use fallout_db::items::{Catalog, Fits};
 use fallout_db::level::Levelling;
 use fallout_db::{sync_text, Db, ModKind, NIL_ID};
-use fallout_net::web::PartyPage;
+use fallout_net::web::{PartyFaction, PartyPage};
+use fallout_net::SettlementView;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
@@ -46,13 +48,47 @@ pub struct Shown {
     /// Their companion and allies, and the party's vehicles (8.8.0).
     companions: Vec<CompanionSheet>,
     vehicles: Vec<VehicleSheet>,
+    /// How the party's settlements do, and who knows them (8.9.0).
+    settlements: Vec<SettlementView>,
+    factions: Vec<Reputation>,
 }
 
-/// The vehicles the GM shows this character's party.
-async fn vehicles(app: &App, r: &CharacterRecord) -> Answer<Vec<VehicleSheet>> {
+#[derive(Serialize)]
+struct Rank {
+    rank: i32,
+    /// "friendly"
+    word: &'static str,
+    meaning: String,
+}
+
+fn ranked(rank: i32, meaning: &str) -> Rank {
+    let rank = rank.clamp(0, 5);
+    Rank { rank, word: REPUTATION[rank as usize], meaning: meaning.into() }
+}
+
+/// Where the party stands with a faction or place, and this character when
+/// they have a rank of their own.
+#[derive(Serialize)]
+struct Reputation {
+    name: String,
+    about: String,
+    party: Rank,
+    own: Option<Rank>,
+}
+
+fn reputation(f: &PartyFaction, r: &CharacterRecord) -> Reputation {
+    Reputation {
+        name: f.party.name.clone(),
+        about: f.party.about.clone(),
+        party: ranked(f.party.rank, &f.party.meaning),
+        own: f.own.iter().find(|(id, ..)| *id == r.id).map(|(_, rank, meaning)| ranked(*rank, meaning)),
+    }
+}
+
+/// What the GM shows this character's party.
+async fn party_page(app: &App, r: &CharacterRecord) -> Answer<PartyPage> {
     let page: Option<String> = sqlx::query_scalar("SELECT page FROM party_pages WHERE party_id = ?1").bind(&r.party_id).fetch_optional(&app.accounts).await?;
-    let page: PartyPage = page.map(|p| serde_json::from_str(&p)).transpose().map_err(crate::broken)?.unwrap_or_default();
-    Ok(page.vehicles.iter().map(|v| vehicle_sheet(&v.id, &v.name, v.owner.as_deref(), &v.state, &v.trunk)).collect())
+    Ok(page.map(|p| serde_json::from_str(&p)).transpose().map_err(crate::broken)?.unwrap_or_default())
 }
 
 async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
@@ -60,7 +96,15 @@ async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answ
     let player = db.load_players().await?.into_iter().find(|p| p.id == r.player_id && p.id != NIL_ID).map(|p| p.username);
     let party = db.load_parties().await?.into_iter().find(|p| p.id == r.party_id && p.id != NIL_ID).map(|p| p.name);
     let sheet = book.sheet(r, &effects, &player.unwrap_or_default(), &party.unwrap_or_default())?;
-    let mut now = Shown { rev: String::new(), sheet, companions: db.companions(r).await?, vehicles: vehicles(app, r).await? };
+    let page = party_page(app, r).await?;
+    let mut now = Shown {
+        rev: String::new(),
+        sheet,
+        companions: db.companions(r).await?,
+        vehicles: page.vehicles.iter().map(|v| vehicle_sheet(&v.id, &v.name, v.owner.as_deref(), &v.state, &v.trunk)).collect(),
+        factions: page.factions.iter().map(|f| reputation(f, r)).collect(),
+        settlements: page.settlements,
+    };
     now.rev = secrets::hash(&serde_json::to_string(&now).map_err(crate::broken)?)[..22].to_string();
     Ok(now)
 }

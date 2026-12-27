@@ -1173,7 +1173,7 @@ fn settlement_ui(ui: &mut egui::Ui, i: usize, p: &fallout_net::SettlementView) {
             let list = |items: &[String]| if items.is_empty() { "nothing".to_string() } else { items.join(", ") };
             ui.label(format!("built: {}", list(&p.built)));
             ui.label(format!("stockpile: {}", list(&p.stockpile)));
-            for (name, about) in p.residents.iter().filter(|(n, _)| !n.is_empty()) {
+            for (name, about) in &p.residents {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(egui::RichText::new(name).strong());
                     ui.weak(about);
