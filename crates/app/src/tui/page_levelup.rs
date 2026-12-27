@@ -205,6 +205,7 @@ fn perk_rows(out: &mut Vec<Item<Act>>, flow: &mut LevelFlow, ctx: &FlowCtx, coun
             ));
         }
         if up {
+            flow.filter.offer_publications(publications(ctx, options));
             let f = &flow.filter;
             let mut on: Vec<&str> = Vec::new();
             if f.only_eligible {
@@ -215,6 +216,9 @@ fn perk_rows(out: &mut Vec<Item<Act>>, flow: &mut LevelFlow, ctx: &FlowCtx, coun
             }
             if f.only_flagged {
                 on.push("flagged only");
+            }
+            if f.only_publications {
+                on.push("publications only");
             }
             if !f.show_taken {
                 on.push("hiding taken");
@@ -491,9 +495,14 @@ pub fn picked(flow: &mut LevelFlow, which: PickFor, skill: Skill) {
     }
 }
 
+/// Can they take a perk from something they read?
+fn publications(ctx: &FlowCtx, options: &[i64]) -> bool {
+    ctx.perks.iter().any(|p| p.is_read() && options.contains(&p.id))
+}
+
 /// The filter boxes as a checklist: the labels and their state.
-pub fn filter_items(flow: &LevelFlow) -> Vec<(String, bool)> {
-    filter_list(&flow.filter)
+pub fn filter_items(flow: &LevelFlow, ctx: &FlowCtx) -> Vec<(String, bool)> {
+    filter_list(&flow.filter, flow.change.working(ctx).is_some_and(|w| publications(ctx, &w.options)))
 }
 
 pub fn toggle_filter(flow: &mut LevelFlow, i: usize) {
@@ -501,7 +510,8 @@ pub fn toggle_filter(flow: &mut LevelFlow, i: usize) {
 }
 
 /// The perk filter as checklist boxes (shared with creation's perk page).
-pub fn filter_list(f: &fallout_core::PerkFilter) -> Vec<(String, bool)> {
+/// The one for publications comes last, when there is one to take.
+pub fn filter_list(f: &fallout_core::PerkFilter, publications: bool) -> Vec<(String, bool)> {
     let mut items = vec![
         ("show taken".to_string(), f.show_taken),
         ("only taken".to_string(), f.only_taken),
@@ -513,6 +523,9 @@ pub fn filter_list(f: &fallout_core::PerkFilter) -> Vec<(String, bool)> {
     }
     items.push(("no attribute requirement".to_string(), f.no_requirement));
     items.push(("unread magazines".to_string(), f.unread_magazines));
+    if publications {
+        items.push(("only publications".to_string(), f.only_publications));
+    }
     items
 }
 
@@ -528,6 +541,7 @@ pub fn toggle(f: &mut fallout_core::PerkFilter, i: usize) {
         }
         11 => f.no_requirement = !f.no_requirement,
         12 => f.unread_magazines = !f.unread_magazines,
+        13 => f.only_publications = !f.only_publications,
         _ => {}
     }
 }

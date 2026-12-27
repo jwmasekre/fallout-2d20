@@ -178,6 +178,8 @@ export type PerkCard = {
 	rank: number;
 	ranks: number;
 	flagged: boolean;
+	/** From a book or magazine. */
+	read: boolean;
 	needs: string[];
 	why: string[];
 	ask: { text: string; choices: { name: string; detail: unknown }[]; two: { key: string; name: string }[] } | null;

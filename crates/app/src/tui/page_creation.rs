@@ -604,6 +604,12 @@ impl CreationTui {
         out
     }
 
+    /// Can they take a perk from something they read?
+    fn publications(&self) -> bool {
+        let books = self.c.enabled_books();
+        self.c.perk_facts().is_some_and(|f| self.c.catalog.perks.iter().any(|p| p.is_read() && fallout_core::check_take(p, &f, &books).is_empty()))
+    }
+
     fn perk_rows(&self, width: usize) -> Vec<Item<Act>> {
         let c = &self.c;
         let mut out: Vec<Item<Act>> = vec![Item::head("perk select"), Item::blank()];
@@ -641,8 +647,10 @@ impl CreationTui {
                 out.extend(ui::para(&format!("{} no longer qualifies: {}", perk.name, reasons.join("; ")), width, 0, ui::bad()));
             }
         }
+        let mut filter = c.perk_filter.clone();
+        filter.offer_publications(self.publications());
         out.push(Item::act(
-            Line::styled(format!("[ filters: {} ]", filter_summary(&c.perk_filter)), ui::accent()),
+            Line::styled(format!("[ filters: {} ]", filter_summary(&filter)), ui::accent()),
             Act::PerkFilters,
         ));
         out.push(Item::styled("enter: take (another rank)   left or backspace: drop a rank   f: flag", ui::dim()));
@@ -654,7 +662,7 @@ impl CreationTui {
                 let rank = c.perk_ranks.get(&perk.id).copied().unwrap_or(0);
                 let blockers = fallout_core::check_take(perk, &facts, &books);
                 let flagged = c.perk_flagged.contains(&perk.id);
-                if c.perk_filter.matches(perk, rank, blockers.is_empty(), flagged) {
+                if filter.matches(perk, rank, blockers.is_empty(), flagged) {
                     visible.push((perk, blockers, rank, flagged));
                 }
             }
@@ -1586,7 +1594,9 @@ impl CreationTui {
                 bg::act(&mut self.c.background, &view, a, key);
             }
             Act::PerkFilters if activate => {
-                let items = lv::filter_list(&self.c.perk_filter);
+                let any = self.publications();
+                self.c.perk_filter.offer_publications(any);
+                let items = lv::filter_list(&self.c.perk_filter, any);
                 self.modal = Some(Modal::Check(Checklist::new("perk filters", items), CheckFor::PerkFilter));
             }
             Act::Perk(id) => self.perk_key(id, key),
@@ -2127,8 +2137,9 @@ impl CreationTui {
             lv::Out::Note(n) => self.status = Some(n),
             lv::Out::Cancel => self.c.level_flow = None,
             lv::Out::Filters => {
-                if let Some(flow) = self.c.level_flow.as_ref() {
-                    self.modal = Some(Modal::Check(Checklist::new("perk filters", lv::filter_items(flow)), CheckFor::LevelFilter));
+                if let (Some(flow), Some(record)) = (self.c.level_flow.as_ref(), self.c.sheet.as_ref()) {
+                    let ctx = FlowCtx { record, perks: &self.c.catalog.perks, books: &books };
+                    self.modal = Some(Modal::Check(Checklist::new("perk filters", lv::filter_items(flow, &ctx)), CheckFor::LevelFilter));
                 }
             }
             lv::Out::Pick(p, which, skills) => self.modal = Some(Modal::Pick(p, PickFor::Level(which, skills))),
@@ -2209,12 +2220,13 @@ impl CreationTui {
                         }
                         CheckFor::PerkFilter => {
                             lv::toggle(&mut self.c.perk_filter, i);
-                            list.items = lv::filter_list(&self.c.perk_filter);
+                            list.items = lv::filter_list(&self.c.perk_filter, self.publications());
                         }
                         CheckFor::LevelFilter => {
-                            if let Some(flow) = self.c.level_flow.as_mut() {
+                            let books = self.c.enabled_books();
+                            if let (Some(flow), Some(record)) = (self.c.level_flow.as_mut(), self.c.sheet.as_ref()) {
                                 lv::toggle_filter(flow, i);
-                                list.items = lv::filter_items(flow);
+                                list.items = lv::filter_items(flow, &FlowCtx { record, perks: &self.c.catalog.perks, books: &books });
                             }
                         }
                     }
@@ -2606,6 +2618,9 @@ fn filter_summary(f: &fallout_core::PerkFilter) -> String {
     if f.only_flagged {
         on.push("flagged only".into());
     }
+    if f.only_publications {
+        on.push("publications only".into());
+    }
     if !f.show_taken {
         on.push("hiding taken".into());
     }
@@ -2645,7 +2660,9 @@ mod tests {
         rt.block_on(fallout_db::migrate(&path)).unwrap();
         let db = rt.block_on(Db::open(&path)).unwrap();
         let who = rt.block_on(db.list_characters()).unwrap().into_iter().find(|c| c.accepted).unwrap();
-        let r = rt.block_on(db.load_character(&who.id)).unwrap();
+        let mut r = rt.block_on(db.load_character(&who.id)).unwrap();
+        r.xp = fallout_core::derived::xp_for_level(r.level + 1);
+        rt.block_on(db.replace_character(&r)).unwrap();
         let mut t = CreationTui::new(Creation::from_record(&rt, &db, r).unwrap());
         let read = || rt.block_on(db.load_character(&who.id)).unwrap().reading.len();
         t.apply(SheetAction::OpenReading, &rt, &db);
@@ -2655,6 +2672,22 @@ mod tests {
         press(&mut t, KeyCode::Enter);
         assert_eq!(read(), 1);
         let id = t.c.sheet.as_ref().unwrap().reading[0].0;
+
+        // the level up's filters have a box for it, while it can be taken
+        let boxes = |t: &mut CreationTui| {
+            let books = t.c.enabled_books();
+            t.sheet_act(SheetAct::LevelUp, Key::Activate, &rt, &db);
+            let (flow, record) = (t.c.level_flow.take().unwrap(), t.c.sheet.as_ref().unwrap());
+            lv::filter_items(&flow, &FlowCtx { record, perks: &t.c.catalog.perks, books: &books })
+        };
+        let magazine = t.c.catalog.perks.iter().find(|p| p.from_magazine()).unwrap().id;
+        let level = t.c.sheet.as_ref().unwrap().level;
+        for (read_at, last) in [(level, "only publications"), (level - 1, "unread magazines")] {
+            t.c.sheet.as_mut().unwrap().reading = vec![(magazine, read_at)];
+            assert_eq!(boxes(&mut t).last().unwrap().0, last);
+        }
+        t.c.sheet.as_mut().unwrap().reading = vec![(id, level)];
+
         t.cond_act(cond::Act::Read(id), Key::Activate, &rt, &db);
         assert!(t.modal.is_some(), "it asks first");
         press(&mut t, KeyCode::Enter);

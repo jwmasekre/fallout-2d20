@@ -1055,6 +1055,7 @@ mod tests {
         (r.id, r.name, r.player_id, r.consumables) = ("55555555-5555-4555-8555-555555555555".into(), "Book Worm".into(), fallout_db::NIL_ID.into(), vec![(231, 1)]);
         r.reading = Vec::new();
         r.perks.retain(|(id, _)| ![188, 226].contains(id));
+        r.xp = fallout_core::derived::xp_for_level(r.level + 1);
         u.app.runtime.block_on(db.insert_character(&r)).unwrap();
         let read = |u: &User| u.app.runtime.block_on(db.load_character(&r.id)).unwrap().reading;
 
@@ -1072,6 +1073,27 @@ mod tests {
         assert_eq!(read(&u).len(), 1);
         u.click("close");
         assert!(!u.sees("something they've read already"));
+
+        // the level up has a box for what they can take of it: a magazine, but
+        // not a book for a higher level
+        let level_up = |u: &mut User, perk: i64| {
+            let mut r = r.clone();
+            r.reading = vec![(perk, r.level)];
+            u.app.runtime.block_on(db.replace_character(&r)).unwrap();
+            u.app.creation = Some(crate::creation::Creation::from_record(&u.app.runtime, &db, r).unwrap());
+            u.click("level up");
+            let skill = u.text.iter().find(|(t, _)| t.contains("(max ")).unwrap().0.clone();
+            u.click(&skill);
+            u.click("next >");
+        };
+        let offered = |u: &User| u.text.iter().filter(|(t, _)| t == "[eligible]").count();
+        assert!(r.level < 6);
+        level_up(&mut u, 226);
+        assert!(u.sees("only publications") && offered(&u) > 1);
+        u.click("only publications");
+        assert_eq!(offered(&u), 1);
+        level_up(&mut u, 188);
+        assert!(u.sees("only flagged") && !u.sees("only publications") && offered(&u) > 1);
         let _ = std::fs::remove_file(path);
     }
 

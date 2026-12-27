@@ -22,6 +22,7 @@
 	let able = $state(true);
 	let marked = $state(false);
 	let needs = $state('');
+	let read = $state(false);
 	/** Flags tapped here: the list was made before. */
 	let flags = $state<Record<number, boolean>>({});
 
@@ -55,12 +56,15 @@
 	const one = $derived(now?.skills.find((k) => k.key === skill));
 	const step = $derived(!now ? '' : !one ? 'skill' : picks.length < now.count ? 'perks' : 'review');
 	const flagged = (p: PerkCard) => flags[p.id] ?? p.flagged;
+	/** They can take a perk from something they read: only then there's a box for it. */
+	const publications = $derived(!!now?.perks.some((p) => p.read && !p.why.length));
 	const shown = $derived.by(() => {
 		const f = find.trim().toLowerCase();
 		return (now?.perks ?? []).filter(
 			(p) =>
 				(!able || !p.why.length) &&
 				(!marked || flagged(p)) &&
+				(!read || !publications || (p.read && !p.why.length)) &&
 				(!needs || (needs === 'none' ? !p.needs.length : p.needs.includes(needs))) &&
 				(!f || p.name.toLowerCase().includes(f) || p.text.toLowerCase().includes(f))
 		);
@@ -142,6 +146,7 @@
 				<div class="row">
 					<label class="check"><input type="checkbox" bind:checked={able} /> only ones you can take</label>
 					<label class="check"><input type="checkbox" bind:checked={marked} /> only flagged</label>
+					{#if publications}<label class="check"><input type="checkbox" bind:checked={read} /> only publications</label>{/if}
 					<select aria-label="attribute needed" bind:value={needs}>
 						<option value="">needs anything</option>
 						{#each special as a (a)}<option value={a}>needs {a}</option>{/each}

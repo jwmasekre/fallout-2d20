@@ -19,6 +19,8 @@ pub struct PerkFilter {
     pub no_requirement: bool,
     /// Include perks from magazines they haven't read. There are many.
     pub unread_magazines: bool,
+    /// Only perks they can take now because they read a book or magazine.
+    pub only_publications: bool,
 }
 
 impl Default for PerkFilter {
@@ -31,6 +33,7 @@ impl Default for PerkFilter {
             attributes: [true; 7],
             no_requirement: true,
             unread_magazines: false,
+            only_publications: false,
         }
     }
 }
@@ -48,6 +51,12 @@ impl PerkFilter {
         if on {
             self.show_taken = true;
         }
+    }
+
+    /// The publications box is only there while there's one to take (`any`).
+    /// Without it, it can't stay on.
+    pub fn offer_publications(&mut self, any: bool) {
+        self.only_publications &= any;
     }
 
     pub fn attribute(&self, a: Attribute) -> bool {
@@ -71,6 +80,9 @@ impl PerkFilter {
             return false;
         }
         if self.only_flagged && !flagged {
+            return false;
+        }
+        if self.only_publications && !(eligible && perk.is_read()) {
             return false;
         }
         if !self.unread_magazines && perk.from_magazine() && !eligible && taken_ranks == 0 && !flagged {
@@ -111,6 +123,21 @@ mod tests {
         assert!(f.matches(&perk("[Book]"), 0, false, false));
         f.unread_magazines = true;
         assert!(f.matches(&p, 0, false, false));
+    }
+
+    #[test]
+    fn only_what_they_read() {
+        let mut f = PerkFilter { only_publications: true, ..PerkFilter::default() };
+        for read in ["[\"Magazine\"]", "[Book]"] {
+            assert!(f.matches(&perk(read), 0, true, false));
+            assert!(!f.matches(&perk(read), 0, false, true) && !f.matches(&perk(read), 1, false, false));
+        }
+        assert!(!f.matches(&perk("[]"), 0, true, true));
+        f.offer_publications(true);
+        assert!(f.only_publications);
+        // the last one is taken: the box goes, and everything is back
+        f.offer_publications(false);
+        assert!(!f.only_publications && f.matches(&perk("[]"), 0, true, false));
     }
 
     #[test]

@@ -1032,3 +1032,11 @@ $ git commit -m "8.4.0: publications read and their perks"
 $ cd ../fallout_2d20
 $ git merge --ff-only publications
 $ git push origin main
+
+## 2026-12-26: 8.4.1, a filter for publications
+
+$ git add -A
+$ git commit -m "8.4.1: a perk filter for publications"
+$ cd ../fallout_2d20
+$ git merge --ff-only publications
+$ git push origin main

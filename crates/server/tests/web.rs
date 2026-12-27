@@ -814,6 +814,11 @@ async fn publications_are_read_and_learned() {
     let read = now["sheet"]["reading"].as_array().unwrap();
     assert_eq!(read.iter().map(|x| (x["name"].as_str().unwrap(), x["state"].as_str().unwrap())).collect::<Vec<_>>(), [("Boxing Times", "open"), ("Dress to Survive", "open")]);
 
+    // what the list's filter for publications goes by
+    let now = s.ok(&owner, "POST", &level, up(&[])).await;
+    let theirs: Vec<_> = now["perks"].as_array().unwrap().iter().filter(|p| p["read"] == json!(true) && p["why"] == json!([])).map(|p| p["id"].clone()).collect();
+    assert_eq!(theirs, [json!(BOXING_TIMES.1)]);
+
     // (they owe two perks, but it's one level) the magazine's is offered
     assert_eq!(why(BOXING_TIMES.1).await, Some(json!([])));
     let shut = why(DRESS_TO_SURVIVE.1).await.unwrap().to_string();

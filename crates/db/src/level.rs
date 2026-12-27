@@ -50,6 +50,8 @@ pub struct PerkCard {
     pub rank: u32,
     pub ranks: u32,
     pub flagged: bool,
+    /// From a book or magazine.
+    pub read: bool,
     /// The attributes it asks for.
     pub needs: Vec<&'static str>,
     /// What's in the way; nothing when it can be chosen.
@@ -173,6 +175,7 @@ impl Rulebook {
                 rank,
                 ranks: p.ranks,
                 flagged: r.flagged.contains(&p.id),
+                read: p.is_read(),
                 needs: p.required_attributes().into_iter().map(|a| a.abbreviation()).collect(),
                 why,
                 ask: Some(p.id).filter(|_| open).and_then(|id| ask(up, id, &working)),

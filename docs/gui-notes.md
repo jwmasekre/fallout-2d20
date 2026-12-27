@@ -762,6 +762,10 @@ what you see.
   `play::reading`; `ReadingState` is in `core/src/record.rs`.
 * `PerkFilter::unread_magazines` is off to start with, or 95 perks nobody can take
   would fill every list. Flagged ones are always shown. The web leaves them out.
+* "only publications" (8.4.1, `PerkFilter::only_publications`): perks they can take
+  now from something they read. The box is only there while there is one;
+  `offer_publications` switches it off when the last one goes, or the list would
+  stay empty with no box to change it.
 * Learned perks that always count are in the numbers: `derived.rs` (damage
   resistance, maximum health) and `perk_effects.rs` (combat dice). Those for the
   whole party only change the one who learned them: the others add theirs by hand.

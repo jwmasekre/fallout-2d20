@@ -90,7 +90,8 @@ pub fn show(ui: &mut egui::Ui, view: &PerkView, filter: &mut PerkFilter) -> Opti
     ui.add_space(px(ui, 6.0));
 
     // ---- filters
-    filter_ui(ui, filter);
+    let publications = view.perks.iter().any(|p| p.is_read() && check_take(p, view.facts, view.enabled_books).is_empty());
+    filter_ui(ui, filter, publications);
     legend(ui);
     ui.separator();
 
@@ -129,7 +130,9 @@ pub fn show(ui: &mut egui::Ui, view: &PerkView, filter: &mut PerkFilter) -> Opti
 }
 
 /// The filter boxes: taken / eligible / flagged, and the attribute boxes.
-pub fn filter_ui(ui: &mut egui::Ui, filter: &mut PerkFilter) {
+/// `publications`: they can take a perk from something they read.
+pub fn filter_ui(ui: &mut egui::Ui, filter: &mut PerkFilter, publications: bool) {
+    filter.offer_publications(publications);
     ui.horizontal_wrapped(|ui| {
         let mut show_taken = filter.show_taken;
         if ui.checkbox(&mut show_taken, "show taken").changed() {
@@ -141,6 +144,9 @@ pub fn filter_ui(ui: &mut egui::Ui, filter: &mut PerkFilter) {
         }
         ui.checkbox(&mut filter.only_eligible, "only eligible");
         ui.checkbox(&mut filter.only_flagged, "only flagged");
+        if publications {
+            ui.checkbox(&mut filter.only_publications, "only publications").on_hover_text("perks they can take now from the books and magazines they've read");
+        }
         ui.checkbox(&mut filter.unread_magazines, "unread magazines").on_hover_text("perks from magazines they haven't read since the last level");
     });
     ui.horizontal_wrapped(|ui| {

@@ -412,7 +412,8 @@ fn perk_cards(
     result: &mut FlowResult,
 ) {
     use crate::perk_page::{filter_ui, legend, CardState, FLAGGED_STROKE};
-    filter_ui(ui, &mut flow.filter);
+    let publications = ctx.perks.iter().any(|p| p.is_read() && options.contains(&p.id));
+    filter_ui(ui, &mut flow.filter, publications);
     legend(ui);
     ui.separator();
     let picks_left = !flow.change.done_picking(ctx.record);
