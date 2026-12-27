@@ -25,6 +25,9 @@ pub struct Account {
     pub password: bool,
     pub gm: bool,
     pub player_id: Option<String>,
+    /// The colors of the site's pages (8.5.1).
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

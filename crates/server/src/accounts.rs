@@ -23,6 +23,7 @@ impl From<User> for Account {
             password: u.has_password,
             gm: u.gm,
             player_id: u.player_id,
+            theme: u.theme,
         }
     }
 }
@@ -301,6 +302,23 @@ pub async fn change_password(State(app): State<Shared>, user: User, Json(p): Jso
         .map_err(taken)?;
     // whoever knew the old one is out
     sign_out_others(State(app), user).await
+}
+
+/// The desktop app's, without "custom". The pages have their colors
+/// (`web/src/app.css`).
+pub const THEMES: [&str; 5] = ["capital", "mojave", "commonwealth", "nuclear winter", "nuclear shadow"];
+
+#[derive(Deserialize)]
+pub struct Theme {
+    theme: String,
+}
+
+pub async fn set_theme(State(app): State<Shared>, user: User, Json(t): Json<Theme>) -> Answer<Json<serde_json::Value>> {
+    if !THEMES.contains(&t.theme.as_str()) {
+        return Err(bad("there's no such theme"));
+    }
+    sqlx::query("UPDATE users SET theme = ?1 WHERE id = ?2").bind(&t.theme).bind(&user.id).execute(&app.accounts).await?;
+    Ok(Json(json!({})))
 }
 
 pub async fn sign_out_others(State(app): State<Shared>, user: User) -> Answer<Json<serde_json::Value>> {

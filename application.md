@@ -134,6 +134,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.4.0 - publications: using a rare book or a magazine remembers that it was read, and its perk can be taken at a level up (a magazine's at the next one, or it's forgotten); a perk for each of the core rulebook's 95 issues; the list of what's been read on the desktop, terminal, phone and web
     * 8.4.1 - an "only publications" filter in the perk lists, while there's a perk they can take from something they read
     * 8.5.0 - character creation on the web, a step at a time, saved on the way: one begun there can be finished in the app, and the other way round
+    * 8.5.1 - the pages' theme, on the account page: the five the app has, kept with the account
     * later: "new version" of a finished character on the web
     * later: shops, settlements, factions, vehicles and companions for players, then the gm's tools
 

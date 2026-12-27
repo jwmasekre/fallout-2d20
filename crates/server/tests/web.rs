@@ -182,6 +182,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("POST", "/api/gm/deleted/none/restore".into(), Value::Null, [401, 403, 403, 404]),
         ("DELETE", "/api/account/sessions".into(), Value::Null, [401, 200, 200, 200]),
         ("DELETE", "/api/account/google".into(), Value::Null, [401, 200, 200, 200]),
+        ("PUT", "/api/account/theme".into(), json!({"theme": "mojave"}), [401, 200, 200, 200]),
         ("POST", "/api/account/password".into(), json!({"new": "x"}), [401, 403, 403, 403]),
         ("GET", "/api/unknown".into(), Value::Null, [404; 4]),
         // last: the owner may
@@ -433,6 +434,27 @@ async fn making_deleting_and_bringing_back() {
     assert_eq!(s.ok(&gm, "GET", "/api/gm/deleted", Value::Null).await[0]["id"], new.as_str());
     s.ok(&gm, "POST", &format!("/api/gm/deleted/{new}/restore"), Value::Null).await;
     assert_eq!(s.ok(&owner, "GET", &format!("/api/characters/{new}"), Value::Null).await["rev"], made["rev"]);
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_theme_is_kept_with_the_account() {
+    let s = Site::new("themes", None).await;
+    let gm = s.first_gm().await;
+    let [(a, _), _] = s.two_players().await;
+    let player = s.player(&gm, &a, "player").await;
+    let of = |v: Value| v["user"]["theme"].clone();
+    assert_eq!(of(s.ok(&player, "GET", "/api/me", Value::Null).await), Value::Null);
+    // every one the pages have colors for, and no other
+    let (css, list) = (include_str!("../../../web/src/app.css"), include_str!("../../../web/src/lib/theme.ts"));
+    for theme in fallout_server::accounts::THEMES {
+        assert!(list.contains(&format!("'{theme}'")) && (theme == "capital" || css.contains(&format!("[data-theme='{theme}']"))), "{theme}");
+        s.ok(&player, "PUT", "/api/account/theme", json!({"theme": theme})).await;
+        assert_eq!(of(s.ok(&player, "GET", "/api/me", Value::Null).await), theme);
+    }
+    assert_eq!(s.ask(&player, "PUT", "/api/account/theme", json!({"theme": "x\"]{}"})).await.0, 400);
+    // nobody else's changed
+    assert_eq!(of(s.ok(&gm, "GET", "/api/me", Value::Null).await), Value::Null);
 }
 
 #[tokio::test]

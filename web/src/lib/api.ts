@@ -6,6 +6,7 @@ export type Account = {
 	password: boolean;
 	gm: boolean;
 	player_id: string | null;
+	theme: string | null;
 };
 export type Me = { user: Account | null; google: boolean; ready: boolean; version: string; source: string };
 export type Named = { id: string; name: string };

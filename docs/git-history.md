@@ -1049,3 +1049,11 @@ $ git commit -m "8.5.0: character creation on the web"
 $ cd ../fallout_2d20
 $ git merge --ff-only creation
 $ git push origin main
+
+## 2026-12-26: 8.5.1, themes for the web pages
+
+$ git add -A
+$ git commit -m "8.5.1: themes for the web pages"
+$ cd ../fallout_2d20
+$ git merge --ff-only creation
+$ git push origin main

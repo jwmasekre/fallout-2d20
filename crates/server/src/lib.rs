@@ -148,6 +148,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/invite/accept", post(accounts::accept_invite))
         .route("/api/account/password", post(accounts::change_password))
         .route("/api/account/google", delete(accounts::remove_google))
+        .route("/api/account/theme", put(accounts::set_theme))
         .route("/api/account/sessions", delete(accounts::sign_out_others))
         .route("/api/google/start", post(google::start))
         .route("/auth/google/callback", get(google::callback))

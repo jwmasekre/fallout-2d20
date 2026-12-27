@@ -6,6 +6,12 @@
 		<meta name="robots" content="noindex" />
 		<meta name="theme-color" content="#010b02" />
 		<link rel="icon" href="/favicon.svg" />
+		<script>
+			// before anything is drawn, or every page would flash green first
+			try {
+				document.documentElement.dataset.theme = localStorage.getItem('theme') || 'capital';
+			} catch {}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>

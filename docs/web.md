@@ -183,6 +183,9 @@ begun in the app.
 "Full sheet" is the app itself, for everything else: crafting, the
 effects of your own kinds of ammunition, a new version of a finished character.
 
+Tap your name at the top for your account: password, Google, and the pages'
+theme (8.5.1), which goes with you to other devices.
+
 ## What isn't on the web yet
 
 Shops and trades, settlements, factions, vehicles, companions, the party's action

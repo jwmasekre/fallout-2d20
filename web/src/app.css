@@ -1,11 +1,50 @@
-:root {
+:root, [data-theme='capital'] {
 	--back: #010b02;
 	--panel: #021a04;
 	--line: #147a1c;
 	--dim: #23a62b;
 	--text: #33ff33;
+	--accent: #33ff33;
 	--bad: #ffbe50;
 	color-scheme: dark;
+}
+/* the others the desktop app has (crates/app/src/theme.rs) */
+[data-theme='mojave'] {
+	--back: #140c00;
+	--panel: #241600;
+	--line: #785000;
+	--dim: #b47a00;
+	--text: #ffb000;
+	--accent: #ffcc33;
+	--bad: #ff8066;
+}
+[data-theme='commonwealth'] {
+	--back: #10264a;
+	--panel: #183666;
+	--line: #466eaa;
+	--dim: #c8af3c;
+	--text: #ffe14d;
+	--accent: #ffcd00;
+	--bad: #ff9e8a;
+}
+[data-theme='nuclear winter'] {
+	--back: #f0f2f5;
+	--panel: #ffffff;
+	--line: #8a929e;
+	--dim: #5c6470;
+	--text: #181c22;
+	--accent: #1e5fd0;
+	--bad: #b3261e;
+	color-scheme: light;
+}
+[data-theme='nuclear shadow'] {
+	--back: #121214;
+	--panel: #1e1e22;
+	--line: #5a5a66;
+	--dim: #9a9aa6;
+	--text: #e0e0e4;
+	--accent: #4aa3ff;
+	--bad: #ffbe50;
 }
 * { box-sizing: border-box; }
 body {
@@ -28,12 +67,15 @@ button, .button, input, select, textarea {
 	min-height: 2.75rem;
 }
 button, .button { cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
-button:hover:enabled, .button:hover, .main { background: var(--text); color: var(--back); }
+button:hover:enabled, .button:hover, .main { background: var(--accent); color: var(--back); }
+/* (a theme's button has its colors) */
+button[data-theme]:not(.main) { color: var(--text); }
+button[data-theme]:not(.main):hover { color: var(--back); }
 button:disabled { opacity: 0.5; cursor: default; }
-:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* 16px at least, or iPhones zoom in on it */
 input, select, textarea { width: 100%; font-size: 1rem; }
-input[type='checkbox'] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--text); }
+input[type='checkbox'] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--accent); }
 label { display: block; margin: 0.8rem 0; }
 form { max-width: 26rem; }
 .dim { color: var(--dim); }

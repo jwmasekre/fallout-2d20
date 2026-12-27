@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, google, words } from '#lib/api.ts';
 	import { refresh, session } from '#lib/me.svelte.ts';
+	import { paint, themes } from '#lib/theme.ts';
 
 	const user = $derived(session.me!.user!);
 	let current = $state('');
@@ -20,6 +21,20 @@
 			error = words(e);
 		}
 	}
+	const theme = $derived(user.theme ?? themes[0]);
+	async function choose(t: string) {
+		const was = theme;
+		error = done = '';
+		user.theme = t;
+		paint(t);
+		try {
+			await api('PUT', '/api/account/theme', { theme: t });
+		} catch (e) {
+			// (unless another was tapped since)
+			if (user.theme === t) paint((user.theme = was));
+			error = words(e);
+		}
+	}
 	const save = (e: SubmitEvent) => {
 		e.preventDefault();
 		if (next !== again) {
@@ -36,6 +51,14 @@
 <h1>{user.name}</h1>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if done}<p role="status">{done}</p>{/if}
+
+<h2>theme</h2>
+<div class="row" role="group" aria-label="theme">
+	{#each themes as t (t)}
+		<button data-theme={t} aria-pressed={theme === t} class={{ main: theme === t }} onclick={() => choose(t)}>{t}</button>
+	{/each}
+</div>
+<p class="dim">For these pages, on every device you sign in on. The full app has its own, in its settings.</p>
 
 <h2>{user.password ? 'change password' : 'add a password'}</h2>
 <form onsubmit={save}>

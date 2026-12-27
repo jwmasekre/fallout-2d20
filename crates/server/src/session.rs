@@ -25,6 +25,7 @@ pub struct User {
     pub has_google: bool,
     pub gm: bool,
     pub player_id: Option<String>,
+    pub theme: Option<String>,
     /// Of the session this request came with.
     pub session: String,
 }
@@ -119,6 +120,7 @@ pub async fn find(app: &App, headers: &HeaderMap) -> Answer<Option<User>> {
         has_google: row.try_get::<Option<String>, _>("google_sub")?.is_some(),
         gm: row.try_get::<String, _>("role")? == "gm",
         player_id: row.try_get("player_id")?,
+        theme: row.try_get("theme")?,
         session,
     }))
 }
