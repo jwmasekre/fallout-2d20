@@ -215,6 +215,16 @@ fn changes_while_disconnected_are_put_together() {
     let r = p.here(&c.id);
     // the GM's caps, and the player's notes
     assert_eq!((r.caps, r.notes.as_str()), (10, "written on the train"));
+
+    // another player on both sides: the desktop's counts
+    let one = p.rt.block_on(p.desk.add_player("Someone")).unwrap();
+    p.until("the player", |p| p.rt.block_on(p.web().load_players()).unwrap().iter().any(|x| x.id == one));
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(300));
+    p.rt.block_on(p.desk.set_character_owner(&c.id, &one, &p.party)).unwrap();
+    p.ask("PUT", &format!("/api/gm/characters/{}/place", c.id), json!({"player_id": NIL_ID, "party_id": p.party}));
+    p.connect();
+    p.until("the desktop's player", |p| p.settled() && p.there(&c.id).player_id == one);
 }
 
 #[test]
@@ -247,6 +257,26 @@ fn new_moved_and_deleted_characters() {
     // another player here: also there
     p.rt.block_on(p.desk.set_character_owner(&c.id, NIL_ID, &p.party)).unwrap();
     p.until("the move", |p| p.there(&c.id).player_id == NIL_ID);
+
+    // another player on the web: also here, and it stays that way
+    let place = format!("/api/gm/characters/{}/place", c.id);
+    p.ask("PUT", &place, json!({"player_id": p.player, "party_id": p.party}));
+    p.until("the player from the web", |p| p.here(&c.id).player_id == p.player);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!((p.here(&c.id).player_id, p.there(&c.id).player_id), (p.player.clone(), p.player.clone()));
+    // to no party and back; and what's changed here still goes there
+    for party in [NIL_ID, p.party.as_str()] {
+        p.ask("PUT", &place, json!({"player_id": p.player, "party_id": party}));
+        p.until("the party from the web", |p| p.here(&c.id).party_id == party);
+    }
+    p.rt.block_on(p.desk.set_caps(&c.id, 77)).unwrap();
+    p.until("caps after the move", |p| p.there(&c.id).caps == 77 && p.settled());
+
+    // a link from before 8.6: a first player is taken over, another isn't
+    let forget = || p.rt.block_on(async { sqlx::query("UPDATE remote_links SET remote_player_id = '' WHERE character_id = ?1").bind(&c.id).execute(p.desk.pool()).await }).unwrap();
+    p.until("the player noted", |p| p.rt.block_on(p.desk.remote_links()).unwrap().iter().any(|l| l.character_id == c.id && l.remote_player_id == p.player));
+    forget();
+    p.until("noted again", |p| p.rt.block_on(p.desk.remote_links()).unwrap().iter().any(|l| l.character_id == c.id && l.remote_player_id == p.player));
 
     // out of the party that's online: off the web, still here
     let other = p.rt.block_on(p.desk.add_party("Somewhere else", &[])).unwrap();

@@ -7,10 +7,37 @@
 	import Count from '#lib/Count.svelte';
 	import Perks from '#lib/Perks.svelte';
 	import { api, words, type Named } from '#lib/api.ts';
+	import { session } from '#lib/me.svelte.ts';
 	import { steps, type Draft, type Making, type Offer, type Pick, type Step, type Told } from '#lib/sheet.ts';
 
 	const begun = page.url.searchParams.get('id');
-	const id = begun ?? made();
+	/** The finished character this is a new version of. */
+	const from = page.url.searchParams.get('from');
+	/** That one isn't saved before the end: here it survives a reload. */
+	const draftKey = `again ${from}`;
+	type Begun = { name: string; player_id: string; party_id: string; draft: Draft };
+	type Held = { id: string; name: string; player: string; party: string; step: Step; draft: Draft };
+	const held = from ? read() : null;
+	const id = begun ?? held?.id ?? made();
+	function read(): Held | null {
+		try {
+			return JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
+		} catch {
+			return null;
+		}
+	}
+	function hold() {
+		if (!from) return;
+		try {
+			sessionStorage.setItem(draftKey, JSON.stringify({ id, name: original, player, party, step, draft } satisfies Held));
+		} catch {
+			// a full or closed store: then a reload starts over
+		}
+	}
+	let original = $state(held?.name ?? '');
+	let players = $state<Named[]>([]);
+	let player = $state('');
+	const gm = $derived(!!session.me?.user?.gm);
 	/** (randomUUID is only there with https) */
 	function made() {
 		const b = crypto.getRandomValues(new Uint8Array(16));
@@ -36,7 +63,8 @@
 		ranks: {},
 		picks: [],
 		flagged: [],
-		background: null
+		background: null,
+		again: null
 	});
 	let now = $state.raw<Making | null>(null);
 	let notes = $state<string[]>([]);
@@ -51,17 +79,18 @@
 		const mine = ++asked;
 		busy = true;
 		try {
-			const answer = await api<Making>('POST', `/api/characters/${encodeURIComponent(id)}/making`, { party_id: party, draft: $state.snapshot(draft), step: to, ...more });
+			const answer = await api<Making>('POST', `/api/characters/${encodeURIComponent(id)}/making`, { party_id: party, draft: $state.snapshot(draft), step: to, from, player_id: gm && player ? player : null, ...more });
 			if (answer.saved && !page.url.searchParams.has('id')) replaceState(`/new?id=${id}`, {});
 			if (mine !== asked) return false;
 			now = answer;
 			draft = answer.draft;
-			notes.push(...answer.notes);
+			notes.push(...answer.notes.filter((n) => !notes.includes(n)));
 			error = '';
 			if (step !== to) {
 				step = to;
 				scrollTo(0, 0);
 			}
+			hold();
 		} catch (e) {
 			if (mine !== asked) return false;
 			error = words(e);
@@ -81,18 +110,26 @@
 		ask(to, { keep: 'unfinished' });
 	}
 	async function finish() {
-		if (await ask('review', { keep: 'finished' })) goto(`/sheet?id=${id}`, { replaceState: true });
+		if (!(await ask('review', { keep: 'finished' }))) return;
+		if (from) sessionStorage.removeItem(draftKey);
+		goto(`/sheet?id=${id}`, { replaceState: true });
 	}
 
 	async function start() {
 		error = '';
 		try {
 			parties = await api<Named[]>('GET', '/api/parties');
-			if (begun) {
-				const b = await api<{ party_id: string; draft: Draft }>('GET', `/api/characters/${encodeURIComponent(id)}/making`);
+			if (gm) players = await api<Named[]>('GET', '/api/gm/players');
+			if (held) {
+				({ player, party, draft } = held);
+			} else if (begun || from) {
+				const b = await api<Begun>('GET', `/api/characters/${encodeURIComponent(from ?? id)}/${from ? 'again' : 'making'}`);
+				player = b.player_id;
 				party = b.party_id;
 				draft = b.draft;
+				original = b.name;
 			} else {
+				player = session.me?.user?.player_id ?? players.find((p) => /^[0-]+$/.test(p.id))?.id ?? '';
 				// their own party before "no party"
 				party = (parties.find((p) => !/^[0-]+$/.test(p.id)) ?? parties[0])?.id ?? '';
 			}
@@ -100,10 +137,11 @@
 			error = words(e);
 			return;
 		}
-		if (!(await ask()) || !begun) return;
+		if (!(await ask()) || !(begun || held)) return;
 		// on to the first thing that's left
 		const left = now!.done.indexOf(false);
-		if (left !== 0) await ask(left < 0 ? 'review' : steps[left]);
+		const to = left < 0 ? steps.length - 1 : left;
+		if (to !== 0) await ask(steps[held ? Math.min(to, steps.indexOf(held.step)) : to]);
 	}
 	onMount(() => {
 		start();
@@ -175,6 +213,10 @@
 
 <h1>{draft.name || 'new character'}</h1>
 
+{#if from && original}
+	<p class="dim">A new version of {original}: change what you like. Nothing is saved until you finish it, and {original} stays as they are.</p>
+{/if}
+
 <nav class="steps" aria-label="steps">
 	{#each steps as s, i (s)}
 		<button aria-current={step === s ? 'step' : undefined} class={{ main: step === s }} disabled={!now || !open(i) || (busy && step !== s)} onclick={() => step !== s && go(s)}>
@@ -200,6 +242,14 @@
 	{#if !error}<p class="dim">loading...</p>{/if}
 {:else if v.at === 'origin'}
 	<label>name <input autocomplete="off" maxlength="100" bind:value={draft.name} oninput={soon} /></label>
+	{#if players.length}
+		<label>
+			player
+			<select bind:value={player} onchange={() => ask()}>
+				{#each players as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+			</select>
+		</label>
+	{/if}
 	{#if parties && parties.length > 1}
 		<label>
 			party
@@ -332,6 +382,13 @@
 		{#key draft.picks.length}<Perks cards={v.cards} up {busy} {take} {flag} />{/key}
 	{/if}
 {:else if v.at === 'background'}
+	{#if draft.again}
+		<label class="check"><input type="checkbox" bind:checked={draft.again.carry} disabled={busy} onchange={() => ask()} /> keep what they carry</label>
+		<p class="dim">
+			{draft.again.carry ? 'Weapons, gear, caps and junk come along.' : 'They start over with the background\'s equipment.'}
+			Notes and known recipes come along either way; injuries, radiation, addictions and diseases don't.
+		</p>
+	{/if}
 	<label>
 		background
 		<select value={chosen?.id ?? null} disabled={busy} onchange={(e) => background(Number(e.currentTarget.value))}>
@@ -340,7 +397,9 @@
 		</select>
 	</label>
 	{#if v.text}<p class="text">{v.text}</p>{/if}
-	{#if chosen?.kept}
+	{#if chosen?.kept && draft.again}
+		<!-- what they carry is on the review -->
+	{:else if chosen?.kept}
 		<p>Its equipment is chosen and saved.</p>
 		<button disabled={busy} onclick={() => background(chosen.id)}>choose it again</button>
 	{:else if chosen}
@@ -411,7 +470,7 @@
 			<button class="main push" disabled={busy || !now.done[at]} onclick={() => go(steps[at + 1])}>next: {steps[at + 1]}</button>
 		{/if}
 	</div>
-	<p class="dim">Each step is saved when you go to another one.</p>
+	{#if !from}<p class="dim">Each step is saved when you go to another one.</p>{/if}
 {/if}
 
 <style>

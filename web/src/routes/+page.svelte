@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import Place from '#lib/Place.svelte';
 	import { api, words, type Character } from '#lib/api.ts';
 	import { session } from '#lib/me.svelte.ts';
 
 	let characters = $state<Character[] | null>(null);
 	let error = $state('');
+	let placing = $state<Character | null>(null);
 	const user = $derived(session.me!.user!);
 
 	async function load() {
@@ -58,15 +60,35 @@
 					{:else}
 						<a class="button main" href="/new?id={c.id}">go on</a>
 					{/if}
-					<a class="button" href="/history?id={c.id}">history</a>
-					<button onclick={() => remove(c)}>delete</button>
 				</div>
+				<details>
+					<summary>more</summary>
+					<div class="row">
+						{#if c.ready}<a class="button" href="/new?from={c.id}">new version</a>{/if}
+						{#if user.gm}<button onclick={() => (placing = c)}>player / party</button>{/if}
+						<a class="button" href="/history?id={c.id}">history</a>
+						<button onclick={() => remove(c)}>delete</button>
+					</div>
+				</details>
 			</li>
 		{:else}
 			<p class="dim">no characters yet</p>
 		{/each}
 	</ul>
 	<p><a class="button" href="/new">new character</a></p>
+	{#if placing}
+		<Place
+			character={placing}
+			done={(changed) => {
+				placing = null;
+				if (changed) load();
+			}}
+		/>
+	{/if}
 {:else if !error}
 	<p class="dim">loading...</p>
 {/if}
+
+<style>
+	details { flex-basis: 100%; }
+</style>

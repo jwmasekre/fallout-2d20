@@ -180,8 +180,15 @@ background, and a look at all of it before it's finished. Each step is saved whe
 you go to another one, so "go on" in the list continues it, also when it was
 begun in the app.
 
+"More" beside a character has "new version" (8.6.0): a second one that starts as
+the first is, to try another origin or level. The first one stays, and nothing is
+saved before you finish it. A GM also has "player / party" there, and chooses the
+player for a character they make. Your desktop app takes that over the next time
+it's connected, if you didn't move the character there yourself in the meantime.
+Both need 8.6: an older desktop app puts its own player and party back.
+
 "Full sheet" is the app itself, for everything else: crafting, the
-effects of your own kinds of ammunition, a new version of a finished character.
+effects of your own kinds of ammunition.
 
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.

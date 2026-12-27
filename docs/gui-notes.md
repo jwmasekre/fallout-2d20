@@ -788,4 +788,19 @@ what you see.
   has the things, not the choices.
 * `creation::tests::made_on_the_web` (ignored) makes one of every origin that way,
   opens it in the app with every page done, and compares what both make of it.
-* "New version" is still only in the full app.
+
+## New versions and players on the web (8.6.0)
+
+* What goes along to a new version is in `crates/core/src/again.rs`, for the app
+  and the web: skill ranks from levels, skills and perks as far as the new origin
+  allows, and what's handed over at the end.
+* `making::Basis` says what there is already: nothing, an unfinished character, or
+  a finished one that's made again. `Draft::again` remembers which origin, level
+  and traits the choices were filled in for; with others they're filled in again.
+* Nothing is stored on the way, as in the app. The page keeps the draft in the
+  tab (`sessionStorage`), so a reload doesn't lose it.
+* `creation::tests::made_again_on_the_web` (ignored) compares it with the app's.
+* A GM's `PUT /api/gm/characters/{id}/place` sets player and party. The desktop
+  used to send its own over that; now `remote_links` has the player and party both
+  sides last agreed on, and whichever side changed counts. When both did, the
+  desktop does. A party that isn't online there is never taken over.

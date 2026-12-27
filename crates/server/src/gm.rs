@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::accounts::taken;
+use crate::characters::some_player;
 use crate::session::Gm;
 use crate::store::now;
 use crate::{bad, not_found, secrets, Answer, App, Error, Shared};
@@ -118,6 +119,36 @@ pub async fn accounts(State(app): State<Shared>, _: Gm) -> Answer<Json<Overview>
         parties = db.load_parties().await?.into_iter().filter(|p| p.id != NIL_ID).map(|p| Named { id: p.id, name: p.name }).collect();
     }
     Ok(Json(Overview { accounts, invites, keys, players, parties }))
+}
+
+/// Whose a character can be, "no player" too.
+pub async fn players(State(app): State<Shared>, _: Gm) -> Answer<Json<Vec<Named>>> {
+    let all = app.game().await?.load_players().await?;
+    Ok(Json(all.into_iter().map(|p| Named { id: p.id, name: p.username }).collect()))
+}
+
+#[derive(Deserialize)]
+pub struct Place {
+    player_id: String,
+    party_id: String,
+}
+
+/// Another player or party for a character (8.6.0). The GM's desktop app takes
+/// it over (`fallout_net::web_sync`).
+pub async fn place(State(app): State<Shared>, _: Gm, Path(id): Path<String>, Json(p): Json<Place>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    some_player(&db, &p.player_id).await?;
+    check_party(&app, &p.party_id).await?;
+    db.set_character_owner(&id, &p.player_id, &p.party_id).await?;
+    Ok(Json(json!({})))
+}
+
+/// What a character has from sourcebooks that a party doesn't use.
+pub async fn outside(State(app): State<Shared>, _: Gm, Path((id, party)): Path<(String, String)>) -> Answer<Json<Vec<String>>> {
+    let db = app.game().await?;
+    check_party(&app, &party).await?;
+    Ok(Json(db.outside_books(&db.load_character(&id).await?, &party).await?))
 }
 
 /// The player exists, and "no player" isn't one.

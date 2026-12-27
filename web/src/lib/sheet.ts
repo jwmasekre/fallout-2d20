@@ -228,6 +228,8 @@ export type Draft = {
 	picks: Pick[];
 	flagged: number[];
 	background: { id: number; kept: boolean; picks: (number | null)[][]; rolls: (number | null)[]; ammo: number } | null;
+	/** A new version of a finished character. */
+	again: { carry: boolean; [more: string]: unknown } | null;
 };
 export type Offer = { id: number; name: string; book: string; allowed: boolean };
 export type OriginView = {

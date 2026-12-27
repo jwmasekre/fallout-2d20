@@ -197,6 +197,11 @@ pub fn owner_of(user: &User) -> Answer<String> {
     }
 }
 
+/// A player there is; "no player" is one here.
+pub async fn some_player(db: &Db, id: &str) -> Answer<()> {
+    if db.load_players().await?.iter().any(|p| p.id == id) { Ok(()) } else { Err(bad("there is no such player")) }
+}
+
 pub async fn in_party(app: &App, user: &User, party: &str) -> Answer<()> {
     if my_parties(app, user).await?.iter().any(|p| p.id == party) { Ok(()) } else { Err(bad("you aren't in that party")) }
 }

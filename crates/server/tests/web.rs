@@ -168,6 +168,12 @@ async fn every_route_refuses_whoever_it_should() {
         // (finished already)
         ("GET", format!("{c}/making"), Value::Null, [401, 404, 400, 400]),
         ("POST", format!("{c}/making"), json!({"party_id": NIL_ID, "draft": {}, "step": "origin"}), [401, 404, 400, 400]),
+        ("GET", format!("{c}/again"), Value::Null, [401, 404, 200, 200]),
+        ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "from": his}), [401, 404, 200, 200]),
+        ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "player_id": a}), [401, 400, 400, 200]),
+        ("GET", "/api/gm/players".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", format!("/api/gm/characters/{his}/outside/{NIL_ID}"), Value::Null, [401, 403, 403, 200]),
+        ("PUT", format!("/api/gm/characters/{his}/place"), json!({"player_id": a, "party_id": NIL_ID}), [401, 403, 403, 200]),
         ("POST", format!("{c}/revisions/999999/restore"), Value::Null, [401, 404, 404, 404]),
         ("POST", "/api/characters".into(), new, [401, 400, 400, 400]),
         ("GET", "/api/gm/accounts".into(), Value::Null, [401, 403, 403, 200]),
@@ -549,6 +555,77 @@ async fn a_character_is_made() {
     // a deleted one doesn't come back
     s.ok(&owner, "DELETE", &format!("/api/characters/{new}"), Value::Null).await;
     assert_eq!(s.ask(&owner, "POST", &path, body(&open["draft"], "origin", "unfinished")).await.0, 410);
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_new_version_and_another_player() {
+    let s = Site::new("again", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), (b, _)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let other = s.player(&gm, &b, "other").await;
+    let old = s.db.load_character(&id).await.unwrap();
+    let begun = s.ok(&owner, "GET", &format!("/api/characters/{id}/again"), Value::Null).await;
+    assert_eq!((begun["player_id"].as_str().unwrap(), begun["name"].as_str().unwrap()), (a.as_str(), old.name.as_str()));
+
+    let new = fallout_db::new_id();
+    let path = format!("/api/characters/{new}/making");
+    let mut draft = begun["draft"].clone();
+    draft["name"] = json!("Their twin");
+    let body = |draft: &Value, step: &str, keep: &str| json!({"party_id": old.party_id, "draft": draft, "step": step, "keep": keep, "from": id});
+    // nothing is saved on the way, and nothing is taken from someone else's
+    assert_eq!(s.ok(&owner, "POST", &path, body(&draft, "special", "unfinished")).await["saved"], false);
+    assert!(s.db.load_character(&new).await.is_err());
+    assert_eq!(s.ask(&other, "POST", &path, body(&draft, "review", "finished")).await.0, 404);
+
+    // whatever perks it has too few of are chosen, and it's a second one
+    for _ in 0..20 {
+        let at = s.ok(&owner, "POST", &path, body(&draft, "perks", "nothing")).await;
+        draft = at["draft"].clone();
+        if at["done"][3] == true || at["step"]["at"] == "early" {
+            break;
+        }
+        let Some(card) = at["step"]["cards"].as_array().unwrap().iter().find(|c| c["ask"].is_null() && c["why"] == json!([])).cloned() else { break };
+        draft["picks"].as_array_mut().unwrap().push(json!({"id": card["id"], "detail": "none"}));
+    }
+    // (this one may be from before backgrounds)
+    let at = s.ok(&owner, "POST", &path, body(&draft, "background", "nothing")).await;
+    if at["draft"]["background"].is_null() {
+        let offer = at["step"]["list"].as_array().unwrap().iter().find(|o| o["allowed"] == true).unwrap();
+        draft["background"] = json!({"id": offer["id"]});
+    }
+    let at = s.ok(&owner, "POST", &path, body(&draft, "review", "nothing")).await;
+    assert_eq!(at["done"], json!([true, true, true, true, true]), "{at}");
+    assert_eq!(s.ok(&owner, "POST", &path, body(&draft, "review", "finished")).await["saved"], true);
+    let twin = s.db.load_character(&new).await.unwrap();
+    assert_eq!((twin.name.as_str(), &twin.player_id, twin.accepted, twin.caps, &twin.weapons), ("Their twin", &a, true, old.caps, &old.weapons));
+    assert_eq!(s.db.load_character(&id).await.unwrap(), old);
+    // once is enough, and an unfinished one can't be made again
+    assert_eq!(s.ask(&owner, "POST", &path, body(&draft, "review", "finished")).await.0, 400);
+
+    // a GM makes one for a player: also when it isn't done, and changes that
+    let third = fallout_db::new_id();
+    let path = format!("/api/characters/{third}/making");
+    let making = |player: &str| json!({"party_id": NIL_ID, "draft": {"origin": old.origin_id, "traits": begun["draft"]["traits"]}, "step": "origin", "keep": "unfinished", "player_id": player});
+    assert_eq!(s.ask(&gm, "POST", &path, making("nobody")).await.0, 400);
+    assert_eq!(s.ok(&gm, "POST", &path, making(NIL_ID)).await["saved"], true);
+    assert_eq!(s.ask(&other, "GET", &path, Value::Null).await.0, 404);
+    s.ok(&gm, "POST", &path, making(&b)).await;
+    assert_eq!(s.ok(&other, "GET", &path, Value::Null).await["player_id"], json!(b));
+    assert_eq!(s.ask(&other, "GET", &format!("/api/characters/{third}/again"), Value::Null).await.0, 400);
+    assert_eq!(s.ask(&other, "POST", &path, making(&a)).await.0, 400);
+
+    // a finished one goes to another player, who sees it instead of the first
+    let place = format!("/api/gm/characters/{new}/place");
+    for (player, party) in [("nobody", NIL_ID), (b.as_str(), "nowhere")] {
+        assert_eq!(s.ask(&gm, "PUT", &place, json!({"player_id": player, "party_id": party})).await.0, 400);
+    }
+    s.ok(&gm, "PUT", &place, json!({"player_id": b, "party_id": old.party_id})).await;
+    assert_eq!(s.ask(&owner, "GET", &format!("/api/characters/{new}/sheet"), Value::Null).await.0, 404);
+    s.ok(&other, "GET", &format!("/api/characters/{new}/sheet"), Value::Null).await;
+    assert_eq!(s.ask(&gm, "PUT", &format!("/api/gm/characters/{}/place", fallout_db::new_id()), json!({"player_id": b, "party_id": NIL_ID})).await.0, 404);
+    assert_eq!(s.ok(&gm, "GET", &format!("/api/gm/characters/{new}/outside/{NIL_ID}"), Value::Null).await, json!([]));
 }
 
 #[tokio::test]

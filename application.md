@@ -135,7 +135,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.4.1 - an "only publications" filter in the perk lists, while there's a perk they can take from something they read
     * 8.5.0 - character creation on the web, a step at a time, saved on the way: one begun there can be finished in the app, and the other way round
     * 8.5.1 - the pages' theme, on the account page: the five the app has, kept with the account
-    * later: "new version" of a finished character on the web
+    * 8.6.0 - "new version" of a finished character on the web, and a gm chooses the player: for a character they make, and later for any (with its party). The desktop app takes that over instead of undoing it
     * later: shops, settlements, factions, vehicles and companions for players, then the gm's tools
 
 ## app flow

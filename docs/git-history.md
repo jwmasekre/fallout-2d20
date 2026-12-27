@@ -1057,3 +1057,12 @@ $ git commit -m "8.5.1: themes for the web pages"
 $ cd ../fallout_2d20
 $ git merge --ff-only creation
 $ git push origin main
+
+## 2026-12-26: 8.6.0, new versions and players on the web
+
+$ git switch -c new-version
+$ git add -A
+$ git commit -m "8.6.0: new versions and players on the web"
+$ cd ../fallout_2d20
+$ git merge --ff-only new-version
+$ git push origin main

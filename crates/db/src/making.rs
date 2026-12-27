@@ -6,13 +6,17 @@
 //! The rules are the app's: `OriginDraft`, `SpecialDraft`, `SkillPlan`,
 //! `background::Kit`, and for the perks `LevelChange`, as for someone who goes
 //! up to their starting level with every perk still to take.
+//!
+//! A finished character made again (8.6.0) starts from its own choices; what
+//! goes along to another origin is `fallout_core::again`.
 
 use std::collections::{BTreeMap, HashSet};
 
+use fallout_core::again;
 use fallout_core::special::{SpecialDraft, ASSIGN_MIN, GIFTED_PICKS};
 use fallout_core::{
     best_loadout, derive, ids, origin_enabled, origin_kind, perk_kind, roll_quantity, trait_options_for, ApparelPiece, Attribute, CharacterRecord, Detail,
-    Inventory, LevelChange, LevelCtx, OriginDraft, OwnedApparel, OwnedModule, Pick, PerkKind, Rng, Rolled, Skill, SkillPlan, SkillSet, SpecialMode, TagSource,
+    Inventory, LevelChange, LevelCtx, OriginDraft, OriginKind, OwnedApparel, OwnedModule, Pick, PerkKind, Rng, Rolled, Skill, SkillPlan, SkillSet, SkilledChoice, SpecialMode, TagSource,
     TraitOptions, Working,
 };
 use serde::{Deserialize, Serialize};
@@ -61,6 +65,31 @@ pub struct Draft {
     pub picks: Vec<Pick>,
     pub flagged: Vec<i64>,
     pub background: Option<Chosen>,
+    /// A new version of a finished character.
+    pub again: Option<Again>,
+}
+
+/// What a new version remembers of how it was filled in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Again {
+    /// It has what they carry, not the background's equipment.
+    pub carry: bool,
+    /// The origin, and whether they're a ghoul or gifted, that the SPECIAL
+    /// was filled in for: with another kind it starts from theirs again.
+    special_for: Option<(i64, bool, bool)>,
+    /// The same for skills and perks: level and traits.
+    skills_for: Option<(u32, Vec<i64>)>,
+}
+
+/// What there is already of the character that's being made.
+#[derive(Debug, Clone, Copy)]
+pub enum Basis<'a> {
+    New,
+    /// Saved on the way.
+    Unfinished(&'a CharacterRecord),
+    /// A finished one, which stays: this is a second one.
+    Again(&'a CharacterRecord),
 }
 
 /// The background and what was decided in it.
@@ -94,6 +123,7 @@ impl Default for Draft {
             picks: Vec::new(),
             flagged: Vec::new(),
             background: None,
+            again: None,
         }
     }
 }
@@ -108,11 +138,37 @@ fn new_seed(rng: &mut Rng) -> u32 {
     rng.below(u32::MAX) + 1
 }
 
+fn sorted(ids: &[i64]) -> Vec<i64> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids
+}
+
+/// Perks someone has, as picks: the ones others may need come first.
+fn picks_of(perks: &[(i64, u32)], choices: &[(i64, String)], trained: &[Attribute], tags: &[(Skill, TagSource)], skilled: &[SkilledChoice]) -> Vec<Pick> {
+    let pick = |id: i64, detail: Detail| Pick { id, detail };
+    let mut picks: Vec<Pick> = trained.iter().map(|a| pick(ids::perk::INTENSE_TRAINING, Detail::Attribute(*a))).collect();
+    picks.extend(tags.iter().filter(|(_, from)| matches!(from, TagSource::Perk(_))).map(|(s, _)| pick(ids::perk::TAG, Detail::Tag(*s))));
+    picks.extend(skilled.iter().map(|c| pick(ids::perk::SKILLED, Detail::Skilled(*c))));
+    for (id, ranks) in perks {
+        let detail = match perk_kind(*id) {
+            PerkKind::Plain => Detail::None,
+            PerkKind::Either(a, _) => match choices.iter().find(|(p, _)| p == id) {
+                Some((_, choice)) => Detail::Option(if choice == a { 0 } else { 1 }),
+                None => continue,
+            },
+            _ => continue,
+        };
+        picks.extend((0..*ranks).map(|_| pick(*id, detail)));
+    }
+    picks
+}
+
 /// A draft with everything that follows from it.
 pub struct Settled<'a> {
     book: &'a Rulebook,
     books: &'a HashSet<i64>,
-    old: Option<&'a CharacterRecord>,
+    basis: Basis<'a>,
     pub draft: Draft,
     /// What was taken back, for them to know.
     pub notes: Vec<String>,
@@ -160,23 +216,35 @@ impl Rulebook {
             d.tags = slots.filter(|(_, s)| !matches!(s.source, TagSource::Perk(_))).map(|(i, _)| plan.tag(i)).collect();
             d.ranks = plan.ranks().iter().collect();
         }
-        // the ones others may need come first
-        let pick = |id: i64, detail: Detail| Pick { id, detail };
-        d.picks.extend(r.trained.iter().map(|a| pick(ids::perk::INTENSE_TRAINING, Detail::Attribute(*a))));
-        d.picks.extend(r.tags.iter().filter(|(_, from)| matches!(from, TagSource::Perk(_))).map(|(s, _)| pick(ids::perk::TAG, Detail::Tag(*s))));
-        d.picks.extend(r.skilled.iter().map(|c| pick(ids::perk::SKILLED, Detail::Skilled(*c))));
-        for (id, ranks) in &r.perks {
-            let detail = match perk_kind(*id) {
-                PerkKind::Plain => Detail::None,
-                PerkKind::Either(a, _) => match r.perk_choices.iter().find(|(p, _)| p == id) {
-                    Some((_, choice)) => Detail::Option(if choice == a { 0 } else { 1 }),
-                    None => continue,
-                },
-                _ => continue,
-            };
-            d.picks.extend((0..*ranks).map(|_| pick(*id, detail)));
-        }
+        d.picks = picks_of(&r.perks, &r.perk_choices, &r.trained, &r.tags, &r.skilled);
         d
+    }
+
+    /// The draft of a new version of a finished character.
+    pub fn draft_again(&self, r: &CharacterRecord) -> Draft {
+        let gifted = r.trait_ids.contains(&ids::traits::GIFTED);
+        let ghoul = r.trait_ids.contains(&ids::traits::GHOUL);
+        let again = Again { carry: true, special_for: Some((r.origin_id, ghoul, gifted)), skills_for: Some((r.level, sorted(&r.trait_ids))) };
+        Draft { again: Some(again), ..self.draft_of(r) }
+    }
+
+    /// Fills in the skills and perks of `old` again, for another level or
+    /// other traits.
+    fn carried(&self, old: &CharacterRecord, draft: &mut Draft, traits: &[i64], special: &SpecialDraft) {
+        let own = draft.level == old.level && sorted(traits) == sorted(&old.trait_ids);
+        if own {
+            let d = self.draft_of(old);
+            (draft.tags, draft.ranks, draft.picks) = (d.tags, d.ranks, d.picks);
+            return;
+        }
+        let Some(values) = special.final_special() else { return };
+        let (mut special, mut plan) = (special.clone(), SkillPlan::new(draft.level, traits, values[Attribute::Intelligence]));
+        plan.set_extra(again::extra_ranks(old, draft.level));
+        let perks = again::carry_over(old, &mut special, &mut plan);
+        let base = plan.slots().iter().enumerate().filter(|(_, s)| !matches!(s.source, TagSource::Perk(_)));
+        draft.tags = base.map(|(i, _)| plan.tag(i)).collect();
+        draft.ranks = plan.ranks().iter().collect();
+        draft.picks = picks_of(&perks, &old.perk_choices, special.trained(), &plan.tagged(), plan.skilled_choices());
     }
 
     fn trait_options(&self, origin: i64, ghoul: bool) -> TraitOptions {
@@ -192,18 +260,22 @@ impl Rulebook {
         self.perks.iter().find(|p| p.id == id).map_or_else(|| format!("perk {id}"), |p| p.name.clone())
     }
 
-    /// Works a draft out. `old` is the unfinished character it's saved as, and
-    /// `roll` the background's rolls to make (again).
+    /// Works a draft out. `roll` is the background's rolls to make (again).
     pub async fn settle<'a>(
         &'a self,
         db: &Db,
         mut draft: Draft,
         books: &'a HashSet<i64>,
-        old: Option<&'a CharacterRecord>,
+        basis: Basis<'a>,
         roll: &[usize],
         rng: &mut Rng,
     ) -> Result<Settled<'a>, DbError> {
         let mut notes = Vec::new();
+        let source = match basis {
+            Basis::Again(r) => Some(r),
+            _ => None,
+        };
+        let mut again = source.map(|_| draft.again.take().unwrap_or_default());
 
         // ---- origin
         let name: String = draft.name.trim().chars().filter(|c| !c.is_control()).take(LONGEST).collect();
@@ -243,6 +315,18 @@ impl Rulebook {
         // ---- SPECIAL
         let gifted = traits.contains(&ids::traits::GIFTED);
         let mut special = SpecialDraft::new(origin_kind(&start), gifted);
+        if let (Some(old), Some(a), true) = (source, &mut again, done[0]) {
+            let now = (start.origin_id, traits.contains(&ids::traits::GHOUL), gifted);
+            let same = a.special_for.is_some_and(|(o, ghoul, g)| OriginKind::from_origin(o, ghoul) == origin_kind(&start) && g == gifted);
+            if !same {
+                let carried = again::special_of(old).map(|from| SpecialDraft::carried(origin_kind(&start), gifted, &from));
+                let from = carried.unwrap_or_else(|| special.clone());
+                (draft.mode, draft.gifted) = (from.assignment.mode(), from.gifted.clone());
+                draft.values = Attribute::ALL.map(|x| from.assignment.value(x));
+                a.skills_for = None;
+            }
+            a.special_for = Some(now);
+        }
         special.assignment.set_mode(draft.mode);
         if draft.mode == SpecialMode::Custom {
             let max = |a| special.assignment.limits().assign_max(a);
@@ -266,6 +350,15 @@ impl Rulebook {
         done[1] = special.is_complete();
 
         // ---- skills, then the perks, which can change both
+        if let (Some(old), Some(a), true) = (source, &mut again, done[0] && done[1]) {
+            let now = (draft.level, sorted(&traits));
+            if a.skills_for.as_ref() != Some(&now) {
+                self.carried(old, &mut draft, &traits, &special);
+                notes.push(format!("the skills and perks start from {}'s again, as far as this origin and level allow", old.name.trim()));
+                a.skills_for = Some(now);
+            }
+        }
+        let extra = source.map_or(0, |old| again::extra_ranks(old, draft.level));
         let (mut plan, mut before, mut working, mut unfit) = (None, None, None, None);
         if let Some(values) = special.final_special().filter(|_| origin.is_some()) {
             let mut p = SkillPlan::new(draft.level, &traits, values[Attribute::Intelligence]);
@@ -276,6 +369,10 @@ impl Rulebook {
             }
             let mut ranks = SkillSet::new();
             Skill::ALL.into_iter().for_each(|s| ranks[s] = draft.ranks.get(&s).copied().unwrap_or(0).clamp(0, p.max_base(s)));
+            let over: i32 = Skill::ALL.into_iter().map(|s| (draft.ranks.get(&s).copied().unwrap_or(0) - ranks[s]).max(0)).sum();
+            if over > 0 {
+                notes.push(format!("{over} skill rank{} over the maximum at this level went back to your skill points", if over == 1 { "" } else { "s" }));
+            }
             draft.tags = (0..p.slots().len()).map(|i| p.tag(i)).collect();
             draft.ranks = ranks.iter().collect();
             start.special = Some(values);
@@ -285,6 +382,11 @@ impl Rulebook {
             start.flagged = draft.flagged.iter().copied().filter(|id| self.perks.iter().any(|p| p.id == *id)).collect();
             draft.flagged = start.flagged.clone();
             start.level = draft.level - 1;
+            if let Some(old) = source {
+                // a magazine they still remember, they remember at this level
+                let fresh = old.magazine_perks();
+                start.reading = old.book_perks().into_iter().map(|id| (id, if fresh.contains(&id) { start.level } else { u32::MAX })).collect();
+            }
 
             let count = LevelChange::new(true).perk_count(&start);
             let mut change = LevelChange::new(true);
@@ -306,6 +408,7 @@ impl Rulebook {
             let ctx = LevelCtx { record: &start, perks: &self.perks, books };
             unfit = change.problem(&ctx);
             working = change.working(&ctx);
+            working.iter_mut().for_each(|w| w.plan.set_extra(extra));
             // a tag from a perk can put a skill over its maximum
             for (skill, n) in working.iter().flat_map(|w| w.plan.ranks().iter()) {
                 let back = draft.ranks.insert(skill, n).unwrap_or(n) - n;
@@ -330,7 +433,11 @@ impl Rulebook {
                 chosen = row.map(|b| Chosen { id: b.id, ..Chosen::default() });
             }
             if let (Some(row), Some(mut c)) = (row, chosen) {
-                c.kept &= old.is_some_and(|r| r.background_id == Some(row.id));
+                c.kept = match basis {
+                    Basis::New => false,
+                    Basis::Unfinished(r) => c.kept && r.background_id == Some(row.id),
+                    Basis::Again(_) => again.as_ref().is_some_and(|a| a.carry),
+                };
                 let k = db.load_kit(row).await?;
                 if c.kept {
                     (c.picks, c.rolls) = Default::default();
@@ -362,7 +469,8 @@ impl Rulebook {
         for i in 1..done.len() {
             done[i] &= done[i - 1];
         }
-        Ok(Settled { book: self, books, old, draft, notes, origin, options, traits, special, plan, start: before, working, unfit, kit, packs, done })
+        draft.again = again;
+        Ok(Settled { book: self, books, basis, draft, notes, origin, options, traits, special, plan, start: before, working, unfit, kit, packs, done })
     }
 }
 
@@ -380,7 +488,10 @@ impl Settled<'_> {
     fn inventory(&self) -> Option<Inventory> {
         let (c, kit) = (self.draft.background.as_ref()?, self.kit.as_ref()?);
         if c.kept {
-            return self.old.map(rows::record_inventory);
+            return match self.basis {
+                Basis::New => None,
+                Basis::Unfinished(r) | Basis::Again(r) => Some(rows::record_inventory(r)),
+            };
         }
         let ammo = kit.ammo(&c.picks);
         let quantity = |key| ammo.iter().find(|a| a.key == key).map_or(0, |a| self.ammo(key, &a.quantity));
@@ -397,7 +508,10 @@ impl Settled<'_> {
             return Err(DbError::Invalid("not every step is done yet".into()));
         }
         let new = || CharacterRecord::new(String::new(), String::new(), String::new(), 0);
-        let mut r = self.old.cloned().unwrap_or_else(new);
+        let mut r = match self.basis {
+            Basis::Unfinished(r) => r.clone(),
+            _ => new(),
+        };
         (r.id, r.player_id, r.party_id) = (id.into(), player.into(), party.into());
         r.name = self.draft.name.clone();
         r.level = self.draft.level;
@@ -432,6 +546,9 @@ impl Settled<'_> {
             let worn: Vec<usize> = best_loadout(&pieces, facts.kind()).equipped.iter().map(|i| known[*i].0).collect();
             worn.into_iter().for_each(|i| r.apparel[i].equipped = true);
             r.accepted = true;
+            if let Basis::Again(old) = self.basis {
+                again::hand_over(old, &mut r, self.draft.again.as_ref().is_some_and(|a| a.carry));
+            }
         }
         Ok(r)
     }

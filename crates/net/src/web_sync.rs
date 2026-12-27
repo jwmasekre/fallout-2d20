@@ -269,16 +269,16 @@ impl Worker {
         format!("web:{}", self.address)
     }
 
-    /// Notes that both sides are the same now: `rev` there, `hash` here, and the
-    /// party it's in.
-    async fn link(&self, id: &str, rev: String, hash: String, party: &str) -> Result<(), String> {
+    /// Notes that both sides are the same now: `rev` there, `hash` here, and
+    /// whose it is and the party it's in.
+    async fn link(&self, id: &str, rev: String, hash: String, (player, party): (&str, &str)) -> Result<(), String> {
         let link = RemoteLink {
             character_id: id.into(),
             host: self.host(),
             synced_hash: hash,
             remote_party_id: party.into(),
             remote_party: String::new(),
-            remote_player_id: String::new(),
+            remote_player_id: player.into(),
             remote_rev: rev,
             offer_pending: false,
         };
@@ -295,7 +295,7 @@ impl Worker {
         let r = record_from_sync(sheet, id, &here.player_id, &here.party_id).map_err(text)?;
         self.db.replace_character(&r).await.map_err(text)?;
         let now = self.db.load_character(id).await.map_err(text)?;
-        self.link(id, rev, fingerprint(&now), &now.party_id).await?;
+        self.link(id, rev, fingerprint(&now), (&now.player_id, &now.party_id)).await?;
         crate::mark_changed(id);
         Ok(())
     }
@@ -319,7 +319,7 @@ impl Worker {
             let theirs = online.contains(&c.party_id) || (c.party_id == NIL_ID && link.is_some());
             let done = if theirs {
                 let deleted = list.deleted.iter().find(|(id, _)| *id == c.id).map(|(_, by)| by.as_str());
-                self.keep_in_step(c, there, link, deleted).await
+                self.keep_in_step(c, there, link, deleted, online).await
             } else if link.is_some() {
                 self.take_offline(c, there.is_some()).await
             } else {
@@ -353,7 +353,7 @@ impl Worker {
         let r = record_from_sync(&doc.text, id, &known(players, &doc.player_id), &known(parties, &doc.party_id)).map_err(text)?;
         self.db.insert_character(&r).await.map_err(text)?;
         let now = self.db.load_character(id).await.map_err(text)?;
-        self.link(id, doc.rev, fingerprint(&now), &now.party_id).await?;
+        self.link(id, doc.rev, fingerprint(&now), (&now.player_id, &now.party_id)).await?;
         self.note(format!("{} came from the web", r.name));
         Ok(())
     }
@@ -367,7 +367,7 @@ impl Worker {
         Ok(())
     }
 
-    async fn keep_in_step(&self, c: &CharacterSummary, there: Option<&SyncLine>, link: Option<&RemoteLink>, deleted: Option<&str>) -> Result<(), String> {
+    async fn keep_in_step(&self, c: &CharacterSummary, there: Option<&SyncLine>, link: Option<&RemoteLink>, deleted: Option<&str>, online: &HashSet<String>) -> Result<(), String> {
         let Some(there) = there else {
             if let (Some(by), Some(_)) = (deleted, link) {
                 self.db.set_character_owner(&c.id, &c.player_id, NIL_ID).await.map_err(text)?;
@@ -379,12 +379,13 @@ impl Worker {
             return self.upload(c).await;
         };
         let path = format!("/characters/{}", c.id);
+        let c = &self.moved(c, there, link, online).await?;
         if there.player_id != c.player_id || there.party_id != c.party_id {
             let place = Placed { player_id: c.player_id.clone(), party_id: c.party_id.clone(), text: None };
             let _: Saved = self.put(&format!("{path}/place"), &place).await?;
-            if let Some(l) = link {
-                self.link(&c.id, l.remote_rev.clone(), l.synced_hash.clone(), &c.party_id).await?;
-            }
+        }
+        if let Some(l) = link.filter(|l| (&l.remote_player_id, &l.remote_party_id) != (&c.player_id, &c.party_id)) {
+            self.link(&c.id, l.remote_rev.clone(), l.synced_hash.clone(), (&c.player_id, &c.party_id)).await?;
         }
         let here = self.db.load_character(&c.id).await.map_err(text)?;
         let hash = fingerprint(&here);
@@ -406,6 +407,34 @@ impl Worker {
         Ok(())
     }
 
+    /// Takes over the player and party a GM chose on the web (8.6.0), if they
+    /// weren't changed here since both sides agreed, and are known here.
+    async fn moved(&self, c: &CharacterSummary, there: &SyncLine, link: Option<&RemoteLink>, online: &HashSet<String>) -> Result<CharacterSummary, String> {
+        let mut now = c.clone();
+        let Some(link) = link else { return Ok(now) };
+        if there.player_id != c.player_id {
+            // (before 8.6 it wasn't written down: then only a first player is news)
+            let was = if link.remote_player_id.is_empty() { NIL_ID } else { &link.remote_player_id };
+            let players = self.db.load_players().await.map_err(text)?;
+            if let Some(p) = players.into_iter().find(|p| p.id == there.player_id && was == c.player_id) {
+                (now.player_id, now.player) = (p.id, p.username);
+            }
+        }
+        // (in a party that isn't online here it would be taken off the web)
+        if there.party_id != c.party_id && link.remote_party_id == c.party_id && (online.contains(&there.party_id) || there.party_id == NIL_ID) {
+            let parties = self.db.load_parties().await.map_err(text)?;
+            if let Some(p) = parties.into_iter().find(|p| p.id == there.party_id) {
+                (now.party_id, now.party) = (p.id, p.name);
+            }
+        }
+        if (&now.player_id, &now.party_id) != (&c.player_id, &c.party_id) {
+            self.db.set_character_owner(&c.id, &now.player_id, &now.party_id).await.map_err(text)?;
+            crate::mark_changed(&c.id);
+            self.note(format!("{} was moved on the web: {}, {}", c.name, now.player, now.party));
+        }
+        Ok(now)
+    }
+
     async fn upload(&self, c: &CharacterSummary) -> Result<(), String> {
         let here = self.db.load_character(&c.id).await.map_err(text)?;
         let place = Placed { player_id: c.player_id.clone(), party_id: c.party_id.clone(), text: Some(sync_text(&here)) };
@@ -419,7 +448,7 @@ impl Worker {
     async fn sent(&self, c: &CharacterSummary, saved: Saved, hash: String) -> Result<(), String> {
         match saved.text {
             Some(sheet) => self.adopt(&c.id, &sheet, saved.rev, Some(&hash)).await,
-            None => self.link(&c.id, saved.rev, hash, &c.party_id).await,
+            None => self.link(&c.id, saved.rev, hash, (&c.player_id, &c.party_id)).await,
         }
     }
 

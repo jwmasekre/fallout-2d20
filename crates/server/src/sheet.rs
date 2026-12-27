@@ -52,7 +52,7 @@ async fn shown(db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
     Ok(Shown { rev, sheet })
 }
 
-fn finished(r: &CharacterRecord) -> Answer<()> {
+pub fn finished(r: &CharacterRecord) -> Answer<()> {
     if r.accepted { Ok(()) } else { Err(bad("this character isn't finished yet: go on making it first")) }
 }
 
