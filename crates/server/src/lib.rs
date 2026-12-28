@@ -14,11 +14,14 @@ pub mod characters;
 pub mod config;
 pub mod factions;
 pub mod fights;
+pub mod finds;
 pub mod gm;
 pub mod google;
 pub mod making;
 pub mod pages;
 pub mod places;
+pub mod rolls;
+pub mod scavenging;
 pub mod party;
 pub mod secrets;
 pub mod session;
@@ -58,6 +61,8 @@ pub struct App {
     /// The last changes from sheet pages, to know one that's sent again,
     /// and what was answered.
     pub played: tokio::sync::Mutex<std::collections::VecDeque<sheet::Remembered>>,
+    /// All that the GM's pages roll on, and which versions it was made from.
+    pub gm_book: tokio::sync::Mutex<Option<((Option<String>, Option<String>), Arc<finds::GmBook>)>>,
     pub throttle: secrets::Throttle,
     pub http: reqwest::Client,
     /// Held from reading a character to writing it.
@@ -185,6 +190,10 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/parties/{id}/fights", get(fights::list).post(fights::create))
         .route("/api/gm/fights/{id}", get(fights::read).post(fights::play).delete(fights::remove))
         .route("/api/gm/codex", get(fights::codex))
+        .route("/api/gm/tables", get(rolls::tables))
+        .route("/api/gm/parties/{id}/rolls", get(rolls::read).post(rolls::play))
+        .route("/api/gm/parties/{id}/scavenging", get(scavenging::list).post(scavenging::create))
+        .route("/api/gm/scavenging/{id}", get(scavenging::read).post(scavenging::play).delete(scavenging::remove))
         .route("/api/gm/parties/{id}/places", get(places::list))
         .route("/api/gm/parties/{id}/settlements", post(places::create))
         .route("/api/gm/settlements/{id}", get(places::read).post(places::play).delete(places::remove))
@@ -220,6 +229,11 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/settlements/{id}/{rev}", delete(sync::remove_settlement))
         .route("/api/sync/factions/{id}", get(sync::faction).put(sync::put_faction))
         .route("/api/sync/factions/{id}/{rev}", delete(sync::remove_faction))
+        .route("/api/sync/locations/{id}", get(sync::location).put(sync::put_location))
+        .route("/api/sync/locations/{id}/{rev}", delete(sync::remove_location))
+        .route("/api/sync/decks/{id}", get(sync::deck).put(sync::put_deck))
+        .route("/api/sync/decks/{id}/{rev}", delete(sync::remove_deck))
+        .route("/api/sync/tables", put(sync::tables).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/codex", put(sync::codex).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/trades/{id}", post(sync::trade))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));

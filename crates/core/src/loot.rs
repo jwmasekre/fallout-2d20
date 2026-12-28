@@ -115,6 +115,7 @@ pub fn outcast_entry(roll: u32) -> Option<OutcastEntry> {
 
 /// One row of a loot table. A result is every row the roll falls in.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LootRow {
     pub low: u32,
     pub high: u32,
@@ -136,6 +137,7 @@ pub struct LootRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LootTable {
     pub id: String,
     pub name: String,

@@ -62,6 +62,7 @@ impl Pair {
                 config,
                 game_data: Default::default(),
                 rulebook: Default::default(),
+                gm_book: Default::default(),
                 played: Default::default(),
                 throttle: Default::default(),
                 http: reqwest::Client::new(),
@@ -570,7 +571,7 @@ fn settlements_and_factions_go_along() {
     use fallout_core::settlement::{Resident, Settlement};
     use fallout_core::store::Stock;
     use fallout_db::FactionRecord;
-    let mut p = Pair::new("places");
+    let p = Pair::new("places");
     let who = p.one();
     for table in ["settlements", "factions"] {
         p.rt.block_on(sqlx::query(&format!("DELETE FROM {table} WHERE party_id = ?1")).bind(&p.party).execute(p.desk.pool())).unwrap();
@@ -819,6 +820,76 @@ fn places_both_ways() {
     for kind in [PlaceKind::Settlement, PlaceKind::Faction] {
         assert!(p.rt.block_on(p.desk.agreed_places(kind, &host)).unwrap().is_empty());
     }
+    let left: i64 = p.rt.block_on(sqlx::query_scalar("SELECT COUNT(*) FROM deleted_places").fetch_one(&p.app.accounts)).unwrap();
+    assert_eq!(left, 0);
+    assert!(p.sync.as_ref().unwrap().state().error.is_none());
+}
+
+#[test]
+#[ignore]
+fn places_to_scavenge_both_ways() {
+    use fallout_db::{Location, LootLine, PlaceKind};
+    let mut p = Pair::new("scavenging");
+    p.rt.block_on(sqlx::query("DELETE FROM locations WHERE party_id = ?1").bind(&p.party).execute(p.desk.pool())).unwrap();
+    p.rt.block_on(p.desk.set_deck_out(&p.party, &[1, 2])).unwrap();
+    let place = |p: &Pair, db: &Db, id: &str| p.rt.block_on(db.location(id)).ok();
+    let same = |p: &Pair, id: &str| place(p, &p.desk, id).is_some() && place(p, &p.desk, id) == place(p, &p.web(), id);
+    let deck = |p: &Pair, db: &Db| p.rt.block_on(db.deck_out(&p.party)).unwrap();
+    let save = |p: &Pair, l: &Location| p.rt.block_on(p.desk.save_location(l)).unwrap();
+    let make = format!("/api/gm/parties/{}/scavenging", p.party);
+    let made = |p: &Pair, body: Value| p.ask("POST", &make, body)["id"].as_str().unwrap().to_string();
+
+    // one with another inside it, made here; and one made there
+    let mut outer = Location::new(&p.party, "Super Duper Mart");
+    (outer.level, outer.scale) = (3, 2);
+    outer.lines = vec![LootLine { table: "core_food".into(), min: 2, max: 6, ..Default::default() }];
+    let mut inner = Location::new(&p.party, "safe");
+    (inner.level, inner.parent) = (5, Some(outer.id.clone()));
+    save(&p, &outer);
+    save(&p, &inner);
+    p.until("up", |p| same(p, &outer.id) && same(p, &inner.id) && deck(p, &p.web()) == [1, 2]);
+    let there = made(&p, json!({"name": "Shack", "kind": "residential", "scale": 1, "degree": 1}));
+    let nook = made(&p, json!({"inside": there}));
+    p.until("down", |p| same(p, &there) && same(p, &nook));
+    // the tables that only the GM's pages get
+    p.until("the tables", |p| p.rt.block_on(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM gm_tables").fetch_one(&p.app.accounts)).unwrap() == 1);
+    assert!(!p.ask("GET", "/api/gm/tables", Value::Null)["encounters"].as_array().unwrap().is_empty());
+
+    // apart: they search there, and here it gets a name; cards come and go
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    let now = p.ask("POST", &format!("/api/gm/scavenging/{}", outer.id), json!({"changes": [{"do": "take", "searches": 0}]}));
+    assert_eq!(now["finds"].as_array().unwrap().len(), 2, "{now}");
+    p.ask("POST", &format!("/api/gm/parties/{}/rolls", p.party), json!({"changes": [{"do": "card", "card": 3, "out": true}, {"do": "card", "card": 1, "out": false}]}));
+    outer.name = "Lexington Mart".into();
+    outer.searches = 1;
+    save(&p, &outer);
+    p.rt.block_on(p.desk.set_deck_out(&p.party, &[1, 2, 9])).unwrap();
+    p.connect();
+    p.until("both", |p| same(p, &outer.id) && place(p, &p.web(), &outer.id).unwrap().name == "Lexington Mart");
+    let l = place(&p, &p.desk, &outer.id).unwrap();
+    assert_eq!((l.searches, l.lines[0].taken, l.haul.as_array().unwrap().len()), (2, 2, 2));
+    let sorted = |mut d: Vec<u32>| { d.sort(); d };
+    p.until("the deck", |p| sorted(deck(p, &p.desk)) == [2, 3, 9] && sorted(deck(p, &p.web())) == [2, 3, 9]);
+
+    // deleted there with what's inside, but the GM went on with that here
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    p.ask("DELETE", &format!("/api/gm/scavenging/{}", outer.id), Value::Null);
+    inner.name = "the good safe".into();
+    save(&p, &inner);
+    p.connect();
+    p.until("only the inner one", |p| place(p, &p.desk, &outer.id).is_none() && same(p, &inner.id));
+    let l = place(&p, &p.web(), &inner.id).unwrap();
+    assert_eq!((l.name.as_str(), l.parent), ("the good safe", None));
+
+    // deleted here with what's inside
+    p.rt.block_on(p.desk.delete_location(&there)).unwrap();
+    p.rt.block_on(p.desk.delete_location(&inner.id)).unwrap();
+    p.until("gone there", |p| [&there, &nook, &inner.id].iter().all(|id| place(p, &p.web(), id).is_none()));
+    std::thread::sleep(Duration::from_millis(400));
+    assert!([&there, &nook, &inner.id].iter().all(|id| place(&p, &p.desk, id).is_none()));
+    assert!(p.rt.block_on(p.desk.agreed_places(PlaceKind::Location, &format!("web:{}", p.address))).unwrap().is_empty());
     let left: i64 = p.rt.block_on(sqlx::query_scalar("SELECT COUNT(*) FROM deleted_places").fetch_one(&p.app.accounts)).unwrap();
     assert_eq!(left, 0);
     assert!(p.sync.as_ref().unwrap().state().error.is_none());

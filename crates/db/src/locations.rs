@@ -68,7 +68,8 @@ pub struct Problem {
 /// Something found, kept until it's handed out (the app's own shape).
 pub type Haul = serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Location {
     pub id: String,
     /// `None` for the books'.
@@ -161,6 +162,14 @@ impl Db {
 
     /// Adds or changes a party's place. The books' stay as they are.
     pub async fn save_location(&self, l: &Location) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        Self::save_location_in(&mut tx, l).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The same as part of something bigger.
+    pub(crate) async fn save_location_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, l: &Location) -> Result<(), DbError> {
         if l.party_id.is_none() {
             return Err(DbError::Invalid("the books' places are only for copying".into()));
         }
@@ -197,8 +206,23 @@ impl Db {
         .bind(l.closed)
         .bind(l.haul.to_string())
         .bind(l.map_page)
-        .execute(self.pool())
+        .execute(&mut **tx)
         .await?;
+        Ok(())
+    }
+
+    /// One of a party's.
+    pub async fn location(&self, id: &str) -> Result<Location, DbError> {
+        let row = sqlx::query("SELECT * FROM locations WHERE id = ?1 AND party_id IS NOT NULL").bind(id).fetch_optional(self.pool()).await?;
+        row_to_location(&row.ok_or_else(|| DbError::NotFound("that place is gone".into()))?)
+    }
+
+    /// Deletes a party's place by itself; what was inside it stays.
+    pub async fn delete_location_only(&self, id: &str) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("UPDATE locations SET parent = NULL WHERE parent = ?1").bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM locations WHERE id = ?1 AND party_id IS NOT NULL").bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -213,6 +237,21 @@ impl Db {
         .execute(self.pool())
         .await?;
         Ok(())
+    }
+}
+
+/// Each after the one it's inside.
+pub fn outer_first(places: Vec<Location>) -> Vec<Location> {
+    let (mut out, mut rest) = (Vec::new(), places);
+    loop {
+        let (inner, now): (Vec<Location>, Vec<Location>) = rest.iter().cloned().partition(|l| rest.iter().any(|p| Some(&p.id) == l.parent.as_ref()));
+        // (one inside itself, or in a circle: as it is)
+        if now.is_empty() {
+            out.extend(inner);
+            return out;
+        }
+        out.extend(now);
+        rest = inner;
     }
 }
 

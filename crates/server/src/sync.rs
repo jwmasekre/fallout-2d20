@@ -9,7 +9,7 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
-use fallout_db::{faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, CodexNpc, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
+use fallout_db::{deck_from_text, deck_text, location_from_text, location_text, outer_first, GmTables, faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, CodexNpc, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
 use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList, DELETED};
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -165,10 +165,17 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
             let text = town_text(&db.town(&s.id).await?);
             out.settlements.push((s.id, p.id.clone(), store_rev(&text)));
         }
+        // (each after the one it's inside)
+        out.locations.extend(outer_first(db.locations(&p.id).await?).iter().map(|l| (l.id.clone(), p.id.clone(), store_rev(&location_text(l)))));
+        out.decks.extend(db.used_deck(&p.id).await?.map(|d| (p.id.clone(), p.id.clone(), store_rev(&deck_text(&d)))));
         out.factions.extend(db.factions(&p.id).await?.iter().map(|f| (f.id.clone(), p.id.clone(), store_rev(&faction_text(f)))));
     }
-    for (id, party, kind) in sqlx::query_as::<_, (String, String, String)>("SELECT id, party_id, kind FROM deleted_places").fetch_all(&app.accounts).await? {
-        let list = if kind == PlaceKind::Faction.key() { &mut out.factions } else { &mut out.settlements };
+    for (id, party, kind) in sqlx::query_as::<_, (String, String, String)>("SELECT id, party_id, kind FROM deleted_places ORDER BY rowid").fetch_all(&app.accounts).await? {
+        let list = match kind.as_str() {
+            "faction" => &mut out.factions,
+            "location" => &mut out.locations,
+            _ => &mut out.settlements,
+        };
         list.push((id, party, DELETED.into()));
     }
     for (id, page) in sqlx::query_as::<_, (String, String)>("SELECT party_id, page FROM party_pages").fetch_all(&app.accounts).await? {
@@ -177,6 +184,7 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     for (id, party, fight) in sqlx::query_as::<_, (String, String, String)>("SELECT id, party_id, fight FROM fights ORDER BY id").fetch_all(&app.accounts).await? {
         out.fights.push((id, party, fight_rev(&fight)));
     }
+    out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
     out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
     out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
@@ -390,6 +398,8 @@ async fn place_text(db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>
     let text = match kind {
         PlaceKind::Settlement => db.town(id).await.map(|t| town_text(&t)),
         PlaceKind::Faction => db.faction(id).await.map(|f| faction_text(&f)),
+        PlaceKind::Location => db.location(id).await.map(|l| location_text(&l)),
+        PlaceKind::Deck => return Ok(db.used_deck(id).await?.map(|d| deck_text(&d))),
     };
     match text {
         Ok(t) => Ok(Some(t)),
@@ -438,6 +448,8 @@ async fn remove_place(app: &App, kind: PlaceKind, id: &str, rev: &str) -> Answer
     match kind {
         PlaceKind::Settlement => db.delete_settlement(id).await?,
         PlaceKind::Faction => db.delete_faction(id).await?,
+        PlaceKind::Location => db.delete_location_only(id).await?,
+        PlaceKind::Deck => db.drop_deck(id).await?,
     }
     Ok(Json(json!({})))
 }
@@ -475,6 +487,57 @@ pub async fn put_faction(State(app): State<Shared>, _: Key, Path(id): Path<Strin
 
 pub async fn remove_faction(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
     remove_place(&app, PlaceKind::Faction, &id, &rev).await
+}
+
+pub async fn location(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
+    read_place(&app, PlaceKind::Location, &id).await
+}
+
+pub async fn put_location(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let mut new = location_from_text(&s.text)?;
+    may_put(&app, &db, PlaceKind::Location, &id, (&new.id, new.party_id.as_deref().unwrap_or_default()), &s.base_rev).await?;
+    if let Some(outer) = &new.parent {
+        if place_text(&db, PlaceKind::Location, outer).await?.is_none() {
+            // deleted here, but not what was inside it: that's by itself now
+            if place_rev(&app, &db, PlaceKind::Location, outer).await?.is_none() {
+                return Err(bad("the server doesn't have the place it's inside yet"));
+            }
+            new.parent = None;
+        }
+    }
+    db.save_location(&new).await?;
+    Ok(Json(json!({})))
+}
+
+pub async fn remove_location(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    remove_place(&app, PlaceKind::Location, &id, &rev).await
+}
+
+/// By the party's id.
+pub async fn deck(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
+    read_place(&app, PlaceKind::Deck, &id).await
+}
+
+pub async fn put_deck(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let new = deck_from_text(&s.text)?;
+    may_put(&app, &db, PlaceKind::Deck, &id, (&new.party_id, &new.party_id), &s.base_rev).await?;
+    db.set_deck_out(&id, &new.out).await?;
+    Ok(Json(json!({})))
+}
+
+pub async fn remove_deck(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    remove_place(&app, PlaceKind::Deck, &id, &rev).await
+}
+
+/// What the GM's pages roll on: for those only.
+pub async fn tables(State(app): State<Shared>, _: Key, text: String) -> Answer<Json<Value>> {
+    serde_json::from_str::<GmTables>(&text).map_err(|_| bad("those aren't tables to roll on"))?;
+    sqlx::query("INSERT INTO gm_tables (id, rev, tables) VALUES (1, ?1, ?2) ON CONFLICT (id) DO UPDATE SET rev = ?1, tables = ?2").bind(store_rev(&text)).bind(&text).execute(&app.accounts).await?;
+    Ok(Json(json!({})))
 }
 
 /// The NPCs of the codex, for the GM's pages only.

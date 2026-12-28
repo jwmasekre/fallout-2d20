@@ -45,7 +45,7 @@
 		<a class="name" href="/">FALLOUT 2d20</a>
 		{#if user}
 			<a href="/">characters</a>
-			{#if user.gm}<a href="/party">party</a> <a href="/fights">fights</a> <a href="/places">places</a> <a href="/trades">trades</a> <a href="/accounts">accounts</a>{/if}
+			{#if user.gm}<a href="/party">party</a> <a href="/fights">fights</a> <a href="/places">places</a> <a href="/rolls">rolls</a> <a href="/trades">trades</a> <a href="/accounts">accounts</a>{/if}
 			<a class="push" href="/account">{user.name}</a>
 			<button onclick={signOut}>sign out</button>
 		{/if}

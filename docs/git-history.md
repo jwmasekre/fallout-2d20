@@ -1113,3 +1113,8 @@ $ git commit -m "8.11.0: fights on the web, for the gm"
 
 $ git add -A
 $ git commit -m "8.12.0: running settlements and factions on the web"
+
+## 2026-12-27: 8.13.0, loot, encounter and scavenging rolls on the web
+
+$ git add -A
+$ git commit -m "8.13.0: loot, encounter and scavenging rolls on the web"

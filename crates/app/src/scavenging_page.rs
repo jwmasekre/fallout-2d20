@@ -6,13 +6,12 @@ use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
 use fallout_core::dice_pool::{combat_dice, combat_total, d20s, Test};
-use fallout_core::encounter_tables::{difficulty_text, HowMany};
-use fallout_core::scavenging::{
-    category, hazard_dice, hazard_every, level, level_dice, loot_lines, obstacle_difficulty, time_text, CATEGORIES, COMPLICATIONS, DEGREES, SCALES,
-    WEAPONS, WEAPON_TABLES,
-};
-use fallout_core::{effective_facts, Attribute, Rng, Skill};
-use fallout_db::{copy_location, Db, DbError, Location, LootLine, NpcKind, NpcSummary, Problem, Resident};
+use fallout_core::encounter_tables::difficulty_text;
+use fallout_core::scavenging::{category, level_dice, time_text, CATEGORIES, COMPLICATIONS, DEGREES, SCALES, WEAPONS};
+use fallout_core::Rng;
+use fallout_db::casting::kind_key;
+use fallout_db::scavenge::{self, difficulty_of, minutes_of, new_line, strike, summary, HAZARDS, OBSTACLES, RESIDENTS};
+use fallout_db::{with_searches, Db, DbError, Location, NpcKind, NpcSummary, Problem, Resident};
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -25,37 +24,6 @@ use crate::widgets::header;
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
-
-/// Who might live somewhere (core p. 198), by codex name; the closest to
-/// the place's level is put there first.
-const RESIDENTS: [(&str, &str, &[&str]); 6] = [
-    (
-        "animals",
-        "They've nested here, and defend it from anything that isn't them.",
-        &["Radroach", "Mole Rat", "Bloatfly", "Gecko", "Mongrel Dog", "Radrat", "Bloodbug", "Stingwing", "Mirelurk", "Radscorpion", "Cazador", "Deathclaw", "Yao Guai"],
-    ),
-    ("feral ghouls", "Many lie still, like corpses, until someone comes close.", &["Feral Ghoul", "Feral Ghoul Roamer", "Feral Ghoul Stalker", "Glowing One"]),
-    ("raiders", "It's their base: more loot, and people quick to shoot.", &["Raider", "Raider Scavver", "Raider Psycho", "Raider Veteran", "Raider Boss"]),
-    ("super mutants", "Gore and bags of meat outside give them away. They keep hounds.", &["Mutant Hound", "Super Mutant", "Super Mutant Suicider", "Super Mutant Brute", "Super Mutant Master"]),
-    ("robots", "Old military or security robots, still on duty.", &["Eyebot", "Protectron", "Mister Gutsy", "Assaultron", "Sentry Bot"]),
-    ("scavengers", "Here first, and they'd like to keep it that way.", &["Scavenger", "Wastelander", "Mercenary", "Gunner"]),
-];
-
-const OBSTACLES: [(&str, &str); 4] = [
-    ("Lock", "PER + Lockpick, or the key. A bad old lock has more complications."),
-    ("Electronic lock", "INT + Science at its terminal, or the password."),
-    ("Collapsed", "PER + Survival for a way around, or STR or AGI + Athletics to get through."),
-    ("Barricade", "STR + Athletics to clear it."),
-];
-
-const HAZARDS: [(&str, &str, bool); 6] = [
-    ("Radiation", "Radiation damage.", true),
-    ("Toxic air", "Poison damage; a gas mask may help.", true),
-    ("Extreme heat or cold", "Energy damage.", true),
-    ("Unstable building", "Physical damage when something comes down: on a failed search or a complication.", false),
-    ("Gas and sparks", "Energy damage when it goes up: on a failed search or a complication.", false),
-    ("Trap", "Physical damage. Once seen it's an obstacle: AGI + Small Guns, Survival or Explosives, difficulty 2, disarms it; failing sets it off.", false),
-];
 
 /// The dice of a search.
 struct Search {
@@ -128,27 +96,7 @@ enum Ask {
 
 /// PER + Survival: (target, critical up to).
 fn survival(m: &Member) -> Option<(u32, u32)> {
-    let per = effective_facts(m.facts.as_ref()?).special[Attribute::Perception];
-    let rank = m.record.skill_ranks.as_ref().map(|s| s[Skill::Survival]).unwrap_or(0);
-    let tagged = m.record.tags.iter().any(|(s, _)| *s == Skill::Survival);
-    Some(((i64::from(per) + i64::from(rank)).max(0) as u32, if tagged { (rank as u32).max(1) } else { 1 }))
-}
-
-fn difficulty_of(l: &Location) -> u32 {
-    l.difficulty.unwrap_or(l.degree as u32)
-}
-
-fn minutes_of(l: &Location) -> u32 {
-    l.minutes.unwrap_or(SCALES[l.scale].minutes)
-}
-
-/// "average residential, partly searched, level 5"
-fn summary(l: &Location) -> String {
-    format!("{} {}, {}, level {}", SCALES[l.scale].name, category(&l.category).name, DEGREES[l.degree], l.level)
-}
-
-fn new_line(table: &str, min: u32, max: u32) -> LootLine {
-    LootLine { table: table.into(), min, max, ..Default::default() }
+    Some(scavenge::survival(&m.record, m.facts.as_ref()?))
 }
 
 impl PlacesTab {
@@ -210,27 +158,13 @@ impl PlacesTab {
         if table == WEAPONS {
             "Weapons (any)".into()
         } else {
-            self.loot.name_of(table)
+            self.loot.loot.table_name(table).to_string()
         }
     }
 
     fn npc(&self, r: &Resident) -> Option<&NpcSummary> {
         let (kind, id) = r.npcs.first()?;
         self.by_id.get(&(kind_of(kind), id.clone())).map(|i| &self.npcs[*i])
-    }
-
-    /// Settles what a book leaves to the party: its level and numbers.
-    fn settle(&mut self, l: &mut Location, (pcs, party_level): (i64, i64)) {
-        if l.level == 0 {
-            l.level = party_level;
-        }
-        for r in l.problems.iter_mut().flat_map(|p| p.who.iter_mut()).filter(|r| r.n.is_none()) {
-            let n = match HowMany::read(&r.count, pcs as u32, &mut self.rng) {
-                Some(HowMany::Book(n) | HowMany::Ours(n)) => n,
-                _ => 1,
-            };
-            r.n = Some(n);
-        }
     }
 
     fn store(&mut self, l: &Location, runtime: &Runtime, db: &Db) {
@@ -241,6 +175,49 @@ impl PlacesTab {
             },
             Err(e) => self.say(false, format!("not saved: {e}")),
         }
+    }
+
+    /// Saves the open one, with what was done there on the web since it was read.
+    fn keep(&mut self, runtime: &Runtime, db: &Db) {
+        let Some(l) = self.open.clone() else { return };
+        let was = self.saved.clone().filter(|w| w.id == l.id);
+        let done = runtime.block_on(async {
+            let there = db.location(&l.id).await?;
+            let now = match &was {
+                Some(was) if *was != there => with_searches(&l, was, &there),
+                _ => l.clone(),
+            };
+            db.save_location(&now).await?;
+            Ok::<_, DbError>(now)
+        });
+        match done {
+            Ok(now) => {
+                if now.haul != l.haul {
+                    self.loot.import_finds(&now.haul);
+                }
+                if let Some(p) = self.places.iter_mut().find(|p| p.id == now.id) {
+                    *p = now.clone();
+                }
+                self.saved = Some(now.clone());
+                self.open = Some(now);
+            }
+            Err(DbError::NotFound(_)) => {
+                self.places.retain(|p| p.id != l.id);
+                (self.open, self.saved) = (None, None);
+                self.say(false, format!("{} was deleted on the web", l.name));
+            }
+            Err(e) => {
+                self.saved = Some(l);
+                self.say(false, format!("not saved: {e}"));
+            }
+        }
+    }
+
+    /// Something changed on the web: reads them all again, and keeps what isn't
+    /// saved yet.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        self.keep(runtime, db);
+        self.loaded = false;
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member]) -> Option<Fight> {
@@ -269,11 +246,8 @@ impl PlacesTab {
         }
         let fight = ask.and_then(|a| self.answer(a, runtime, db, members));
         // not in the middle of a drag
-        if let Some(l) = self.open.clone() {
-            if self.saved.as_ref() != Some(&l) && !ui.input(|i| i.pointer.any_down()) {
-                self.store(&l, runtime, db);
-                self.saved = Some(l);
-            }
+        if self.open.is_some() && self.saved != self.open && !ui.input(|i| i.pointer.any_down()) {
+            self.keep(runtime, db);
         }
         fight
     }
@@ -326,7 +300,7 @@ impl PlacesTab {
             if self.places.is_empty() {
                 ui.weak("no places yet");
             }
-            let tops: Vec<String> = self.places.iter().filter(|p| p.parent.is_none()).map(|p| p.id.clone()).collect();
+            let tops: Vec<String> = self.places.iter().filter(|p| !self.places.iter().any(|o| Some(&o.id) == p.parent.as_ref())).map(|p| p.id.clone()).collect();
             for id in tops {
                 self.row_ui(ui, &id, 0, ask);
             }
@@ -535,7 +509,7 @@ impl PlacesTab {
                                 ui.add(egui::DragValue::new(&mut p.every).range(1..=120).suffix(" min"));
                             }
                             if p.dice > 0 {
-                                let dice = Self::strike(p, minutes);
+                                let dice = strike(p, minutes);
                                 let label = if p.every > 0 { format!("a search here: roll {dice} CD") } else { format!("roll {dice} CD") };
                                 if ui.button(label).clicked() {
                                     *ask = Some(Ask::Hurt(i));
@@ -555,15 +529,6 @@ impl PlacesTab {
         if let Some(i) = remove {
             l.problems.remove(i);
             self.hurt.clear();
-        }
-    }
-
-    /// The combat dice when a hazard strikes, or for the time of a search.
-    fn strike(p: &Problem, minutes: u32) -> u32 {
-        if p.every > 0 {
-            p.dice * minutes.div_ceil(p.every)
-        } else {
-            p.dice
         }
     }
 
@@ -647,7 +612,7 @@ impl PlacesTab {
                     ui.add(egui::DragValue::new(&mut line.max).range(line.min.max(1)..=99));
                     ui.label(egui::RichText::new(self.table_name(&line.table)).strong());
                     if !line.items.is_empty() {
-                        let names: Vec<String> = line.items.iter().map(|x| self.loot.lying_name(x)).collect();
+                        let names: Vec<String> = line.items.iter().map(|x| self.loot.loot.lying_name(x)).collect();
                         ui.weak(names.join(", "));
                     } else if !line.quantity.is_empty() {
                         ui.weak(&line.quantity);
@@ -670,10 +635,9 @@ impl PlacesTab {
         if let Some(i) = remove {
             l.lines.remove(i);
         }
-        let tables: Vec<&str> = [WEAPONS].into_iter().chain(WEAPON_TABLES).chain(["core_ammo", "core_armor", "core_clothing", "core_food", "core_beverages", "core_chems", "core_oddities", "core_junk", "core_nuka_cola", "atom_winter_wasteland", "atom_boston_sewers", "atom_glowing_sea", "atom_whately"]).collect();
         let own = self.loot.own_tables();
         egui::ComboBox::from_id_salt("add_line").selected_text("+ loot").width(px(ui, 170.0)).height(px(ui, 400.0)).show_ui(ui, |ui| {
-            for t in own.iter().map(String::as_str).chain(tables) {
+            for t in own.iter().map(String::as_str).chain(scavenge::TABLES) {
                 if ui.selectable_label(false, self.table_name(t)).clicked() {
                     l.lines.push(new_line(t, 0, 1));
                 }
@@ -749,7 +713,7 @@ impl PlacesTab {
             });
         }
         let mut again: Option<Option<usize>> = None;
-        let left: u32 = l.lines.iter().map(|x| x.min.min(x.max.saturating_sub(x.taken))).sum();
+        let left = scavenge::left(l);
         if let Some(s) = &self.search {
             if let Some(i) = test_dice(ui, &s.test, &s.dice) {
                 again = Some(Some(i));
@@ -793,37 +757,13 @@ impl PlacesTab {
 
     /// (successes, complications, AP) with everyone's help.
     fn outcome(s: &Search) -> (u32, u32, u32) {
-        let own = s.test.result(&s.dice);
-        let help: Vec<_> = s.help.iter().map(|(_, t, d)| t.result(&[*d])).collect();
-        // help only counts when the leader gets somewhere
-        let successes = own.successes + if own.successes > 0 { help.iter().map(|r| r.successes).sum() } else { 0 };
-        let complications = own.complications + help.iter().map(|r| r.complications).sum::<u32>();
-        (successes, complications, successes.saturating_sub(s.test.difficulty))
-    }
-
-    fn find(&mut self, line: &mut LootLine) {
-        line.taken += 1;
-        if line.items.is_empty() {
-            let table = if line.table == WEAPONS { WEAPON_TABLES[self.rng.below(3) as usize] } else { line.table.as_str() };
-            self.loot.find_on(table, &line.quantity);
-            return;
-        }
-        // junk and materials in the order listed: the first is what's plain to see
-        let ordered = line.items.iter().all(|i| matches!(i.kind.as_str(), "junk" | "materials"));
-        let i = if ordered { 0 } else { self.rng.below(line.items.len() as u32) as usize };
-        let item = line.items.remove(i);
-        self.loot.find_lying(&line.table, &item);
+        scavenge::outcome(&s.test, &s.dice, &s.help.iter().map(|(_, t, d)| (*t, *d)).collect::<Vec<_>>())
     }
 
     fn take(&mut self, l: &mut Location) {
-        l.searches += 1;
-        let mut lines = std::mem::take(&mut l.lines);
-        for line in &mut lines {
-            for _ in 0..line.min.min(line.max.saturating_sub(line.taken)) {
-                self.find(line);
-            }
+        for haul in scavenge::take(l, &self.loot.loot, &mut self.rng).into_iter().rev() {
+            self.loot.add(haul);
         }
-        l.lines = lines;
         l.haul = self.loot.export_finds();
     }
 
@@ -838,52 +778,12 @@ impl PlacesTab {
         }
     }
 
-    fn obstacle(which: usize, level: i64) -> Problem {
-        let difficulty = obstacle_difficulty(level);
-        let (title, text) = OBSTACLES[which];
-        Problem {
-            kind: "obstacle".into(),
-            title: title.into(),
-            text: format!("{text} Difficulty {difficulty}, {}.", time_text(difficulty as u32 * 10)),
-            ..Default::default()
-        }
-    }
-
-    fn hazard(which: usize, level: i64) -> Problem {
-        let (title, text, always) = HAZARDS[which];
-        let (dice, every) = if always { (1, hazard_every(level)) } else { (hazard_dice(level), 0) };
-        Problem { kind: "hazard".into(), title: title.into(), text: text.into(), dice, every, ..Default::default() }
-    }
-
-    fn residents(&mut self, which: usize, l: &Location, pcs: i64) -> Problem {
-        let (title, text, names) = RESIDENTS[which];
-        let mut found: Vec<&NpcSummary> = names.iter().filter_map(|n| self.npcs.iter().filter(|x| x.name == *n && x.sourcebook_id != fallout_db::CUSTOM_BOOK).min_by_key(|x| x.sourcebook_id)).collect();
-        found.sort_by_key(|n| n.level);
-        // the toughest that isn't above the place's level
-        let pick = found.iter().rposition(|n| n.level <= l.level).unwrap_or(0);
-        let mut npcs: Vec<(String, String)> = found.iter().map(|n| (if n.kind == NpcKind::Creature { "creature" } else { "character" }.to_string(), n.id.clone())).collect();
-        if !npcs.is_empty() {
-            let first = npcs.remove(pick);
-            npcs.insert(0, first);
-        }
-        let (low, high) = SCALES[l.scale].inhabitants;
-        let n = (pcs as u32).clamp(low, high);
-        Problem {
-            kind: "inhabitants".into(),
-            title: title[..1].to_uppercase() + &title[1..],
-            text: format!("{text} A {} place has {low} to {high}.", SCALES[l.scale].name),
-            who: vec![Resident { npcs, count: n.to_string(), n: Some(n), friendly: false }],
-            ..Default::default()
-        }
-    }
-
     fn answer(&mut self, ask: Ask, runtime: &Runtime, db: &Db, members: &[Member]) -> Option<Fight> {
         self.message = None;
         let party = party_size(members);
         // whatever is open was changed before the click
-        if let (Some(l), true) = (self.open.clone(), self.open != self.saved) {
-            self.store(&l, runtime, db);
-            self.saved = Some(l);
+        if self.open.is_some() && self.open != self.saved {
+            self.keep(runtime, db);
         }
         match ask {
             Ask::Open(id) => self.open_place(&id),
@@ -892,50 +792,18 @@ impl PlacesTab {
                 self.saved = None;
             }
             Ask::Create(parent) => {
-                let outer = parent.as_ref().and_then(|id| self.places.iter().find(|p| p.id == *id)).cloned();
-                let name = self.new_name.trim().to_string();
-                let mut l = match &outer {
-                    Some(o) => {
-                        let mut l = Location::new(&self.party_id, if o.scale == 1 { "safe" } else { "back room" });
-                        l.parent = parent;
-                        l.scale = o.scale - 1;
-                        l.degree = 0;
-                        l.category = if o.scale == 1 { "other".into() } else { o.category.clone() };
-                        l.level = o.level + 2;
-                        l.problems.push(Self::obstacle(0, l.level));
-                        l
-                    }
-                    None => {
-                        let c = category(self.new_category);
-                        let mut l = Location::new(&self.party_id, if name.is_empty() { c.name } else { &name });
-                        l.category = c.key.into();
-                        l.scale = self.new_scale;
-                        l.degree = self.new_degree;
-                        l.level = level(level_dice(party.1, l.degree), self.new_problems, &mut self.rng);
-                        l
-                    }
+                let l = match parent.and_then(|id| self.places.iter().find(|p| p.id == id)) {
+                    Some(outer) => scavenge::inside(outer, &mut self.rng),
+                    None => scavenge::made(&self.party_id, &self.new_name, self.new_category, self.new_scale, self.new_degree, self.new_problems, party, &self.npcs, &mut self.rng),
                 };
-                l.lines = loot_lines(category(&l.category), l.scale, l.degree, &mut self.rng).into_iter().map(|(t, min, max)| new_line(t, min, max)).collect();
-                if outer.is_none() && self.new_problems {
-                    let p = match self.rng.below(3) {
-                        0 if l.level > 0 && l.scale > 0 => {
-                            let which = self.rng.below(RESIDENTS.len() as u32) as usize;
-                            self.residents(which, &l, party.0)
-                        }
-                        1 => Self::hazard(self.rng.below(HAZARDS.len() as u32) as usize, l.level),
-                        _ => Self::obstacle(self.rng.below(OBSTACLES.len() as u32) as usize, l.level),
-                    };
-                    l.problems.push(p);
-                }
                 self.store(&l, runtime, db);
                 self.new_name.clear();
                 self.open_place(&l.id);
             }
             Ask::FromBook => {
                 let id = self.book.clone()?;
-                let mut copies = copy_location(&self.books, &id, &self.party_id);
-                for c in &mut copies {
-                    self.settle(c, party);
+                let copies = scavenge::from_book(&self.books, &id, &self.party_id, party, &mut self.rng);
+                for c in &copies {
                     self.store(c, runtime, db);
                 }
                 if let Some(first) = copies.first() {
@@ -943,12 +811,7 @@ impl PlacesTab {
                 }
             }
             Ask::Copy(id) => {
-                let mut copies = copy_location(&self.places, &id, &self.party_id);
-                if let Some(first) = copies.first_mut() {
-                    // beside the one it was made from
-                    first.parent = self.places.iter().find(|p| p.id == id).and_then(|p| p.parent.clone());
-                    first.name.push_str(" (copy)");
-                }
+                let copies = scavenge::copied(&self.places, &id, &self.party_id);
                 for c in &copies {
                     self.store(c, runtime, db);
                 }
@@ -990,7 +853,8 @@ impl PlacesTab {
             Ask::Find(i) => {
                 let mut l = self.open.take()?;
                 if let Some(mut line) = l.lines.get(i).cloned() {
-                    self.find(&mut line);
+                    let haul = scavenge::find(&mut line, &self.loot.loot, &mut self.rng);
+                    self.loot.add(haul);
                     l.lines[i] = line;
                     self.ap = self.ap.saturating_sub(1);
                     l.haul = self.loot.export_finds();
@@ -998,54 +862,45 @@ impl PlacesTab {
                 self.open = Some(l);
             }
             Ask::Fresh => {
-                let l = self.open.as_mut()?;
-                l.closed = false;
-                l.searches = 0;
-                for line in l.lines.iter_mut() {
-                    // what still lies there waits; what was all found is rolled for now
-                    if line.items.is_empty() && line.taken > 0 && !line.table.is_empty() {
-                        line.taken = 0;
-                    }
-                }
+                scavenge::fresh(self.open.as_mut()?);
                 self.search = None;
             }
             Ask::Level => {
                 let l = self.open.as_mut()?;
-                l.level = level(level_dice(party.1, l.degree), !l.problems.is_empty(), &mut self.rng);
+                l.level = scavenge::rolled_level(l, party.1, &mut self.rng);
             }
             Ask::Loot => {
                 let l = self.open.as_mut()?;
-                l.lines = loot_lines(category(&l.category), l.scale, l.degree, &mut self.rng).into_iter().map(|(t, min, max)| new_line(t, min, max)).collect();
+                l.lines = scavenge::stocked(l, &mut self.rng);
             }
             Ask::Inhabitants(which) => {
                 let l = self.open.clone()?;
-                let p = self.residents(which, &l, party.0);
+                let p = scavenge::residents(&self.npcs, which, &l, party.0);
                 self.open.as_mut()?.problems.push(p);
             }
             Ask::Obstacle(which) => {
                 let l = self.open.as_mut()?;
-                let p = Self::obstacle(which, l.level);
+                let p = scavenge::obstacle(which, l.level);
                 l.problems.push(p);
             }
             Ask::Hazard(which) => {
                 let l = self.open.as_mut()?;
-                let p = Self::hazard(which, l.level);
+                let p = scavenge::hazard(which, l.level);
                 l.problems.push(p);
             }
             Ask::Listed(which) => {
-                let h = &fallout_core::hazards::HAZARDS[which];
-                let p = Problem { kind: "hazard".into(), title: h.name.into(), text: h.summary(), dice: h.dice as u32, ..Default::default() };
+                let p = scavenge::listed(which);
                 self.open.as_mut()?.problems.push(p);
             }
             Ask::Hurt(i) => {
                 let l = self.open.as_ref()?;
-                let faces = combat_dice(&mut self.rng, Self::strike(l.problems.get(i)?, minutes_of(l)));
+                let faces = combat_dice(&mut self.rng, strike(l.problems.get(i)?, minutes_of(l)));
                 let (total, effects) = combat_total(&faces);
                 self.hurt.insert(i, format!("{total} damage, {effects} Effect{}", if effects == 1 { "" } else { "s" }));
             }
             Ask::AddNpc(i, j) => {
                 let n = self.npcs.get(j)?;
-                let kind = if n.kind == NpcKind::Creature { "creature" } else { "character" };
+                let kind = kind_key(n.kind);
                 let r = Resident { npcs: vec![(kind.into(), n.id.clone())], count: "1".into(), n: Some(1), friendly: false };
                 self.open.as_mut()?.problems.get_mut(i)?.who.push(r);
             }

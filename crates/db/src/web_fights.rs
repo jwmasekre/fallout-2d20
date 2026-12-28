@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use crate::encounters::{pair, Combatant, Encounter, RangeMode, Ranges, Source, Zone};
 use crate::pieces::{merged, Kinds};
-use crate::{Db, DbError, NpcDraft, NpcKind};
+use crate::{Db, DbError, NpcDraft, NpcKind, NpcSummary};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fight {
@@ -33,7 +33,29 @@ pub struct CodexNpc {
     pub kind: NpcKind,
     pub id: String,
     pub book: String,
+    /// The book's id (8.13.0).
+    #[serde(default)]
+    pub book_id: i64,
     pub draft: NpcDraft,
+}
+
+impl CodexNpc {
+    /// As the codex lists it.
+    pub fn summary(&self) -> NpcSummary {
+        let d = &self.draft;
+        NpcSummary {
+            kind: self.kind,
+            id: self.id.clone(),
+            name: d.name.clone(),
+            level: d.level,
+            rank: d.rank_label(),
+            keywords: d.keywords.clone(),
+            family: d.family.clone(),
+            sourcebook_id: self.book_id,
+            sourcebook: self.book.clone(),
+            xp: d.xp.unwrap_or(0),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -328,7 +350,7 @@ impl Db {
     pub async fn codex(&self) -> Result<Vec<CodexNpc>, DbError> {
         let mut out = Vec::new();
         for s in self.list_npcs().await? {
-            out.push(CodexNpc { draft: self.npc_draft(s.kind, &s.id).await?, kind: s.kind, id: s.id, book: s.sourcebook });
+            out.push(CodexNpc { draft: self.npc_draft(s.kind, &s.id).await?, kind: s.kind, id: s.id, book: s.sourcebook, book_id: s.sourcebook_id });
         }
         let key = |n: &CodexNpc| (n.draft.name.to_lowercase(), n.id.clone());
         out.sort_by_key(key);

@@ -57,6 +57,7 @@ impl Site {
             config,
             game_data: Default::default(),
             rulebook: Default::default(),
+            gm_book: Default::default(),
             played: Default::default(),
             throttle: Default::default(),
             http: reqwest::Client::new(),

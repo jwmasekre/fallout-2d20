@@ -6,6 +6,7 @@ use crate::dice::{parse_quantity, roll_quantity, Rng};
 
 /// Some NPCs in a result.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Group {
     /// (kind, id) in the codex; the first unless another is picked.
     pub npcs: Vec<(String, String)>,
@@ -16,6 +17,7 @@ pub struct Group {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EncounterRow {
     pub low: u32,
     pub high: u32,
@@ -30,6 +32,7 @@ pub struct EncounterRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EncounterTable {
     pub id: String,
     pub name: String,
@@ -85,6 +88,7 @@ pub fn draw(out: &[u32], rng: &mut Rng) -> Option<u32> {
 
 /// What a roll came to: the rolls on the way, the last being the result.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Hit {
     pub path: Vec<(String, u32)>,
 }
@@ -151,6 +155,7 @@ pub fn follow(tables: &[EncounterTable], path: Vec<(String, u32)>, out: &mut Vec
 
 /// How many of a group there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum HowMany {
     /// What the book says, rolled.
     Book(u32),

@@ -166,6 +166,14 @@ pub struct SyncList {
     pub settlements: Vec<(String, String, String)>,
     #[serde(default)]
     pub factions: Vec<(String, String, String)>,
+    /// The places to scavenge and the encounter decks (8.13.0), as the fights.
+    #[serde(default)]
+    pub locations: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub decks: Vec<(String, String, String)>,
+    /// Which version of `fallout_db::GmTables`.
+    #[serde(default)]
+    pub tables: Option<String>,
     /// Which version of the codex's NPCs it has, for the GM's pages.
     #[serde(default)]
     pub codex: Option<String>,

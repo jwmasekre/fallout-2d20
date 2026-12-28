@@ -869,3 +869,15 @@ what you see.
 * Things in a list are said by their place in it and what should be there.
 * The desktop app's pages keep `saved`, the one they read. `store` adds what the
   web did since (`with_days`, `with_deeds`), and `refresh` runs when it did.
+
+## The rolls page, and places to scavenge on the web (8.13.0)
+
+* `crates/server/src/rolls.rs` and `scavenging.rs`, with `finds.rs` for the list
+  of finds that both have. `gm_book` is all they roll on, kept until the tables, the
+  codex or the game data change.
+* New finds and encounters come in front, so the pages count them from the end, and
+  say which table or title should be there.
+* A search sends the dice that stay, and `null` for those to roll. "Find it" says
+  how many searches it saw, so two devices don't take it twice.
+* `LootPage` keeps a `Loot` for rolling and naming things. `PlacesTab::keep` saves
+  the open place with what the web did there since.

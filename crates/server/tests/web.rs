@@ -53,6 +53,7 @@ impl Site {
             game: Some(db.clone()).into(),
             game_data: Default::default(),
             rulebook: Default::default(),
+            gm_book: Default::default(),
             played: Default::default(),
             throttle: Default::default(),
             http: reqwest::Client::new(),
@@ -153,6 +154,8 @@ async fn every_route_refuses_whoever_it_should() {
     let fight = s.ok(&gm, "POST", &format!("/api/gm/parties/{party}/fights"), json!({"name": ""})).await["id"].as_str().unwrap().to_string();
     let town = s.ok(&gm, "POST", &format!("/api/gm/parties/{party}/settlements"), json!({"name": "", "start": 1})).await["id"].as_str().unwrap().to_string();
     let faction = s.ok(&gm, "POST", &format!("/api/gm/parties/{party}/factions"), json!({"key": "", "name": "Them", "place": true})).await["id"].as_str().unwrap().to_string();
+    let ruin = json!({"name": "Ruin", "kind": "residential", "scale": 2, "degree": 0});
+    let site = s.ok(&gm, "POST", &format!("/api/gm/parties/{party}/scavenging"), ruin.clone()).await["id"].as_str().unwrap().to_string();
     // method, path, body, then what nobody, another player, the owner and a GM get
     let table: Vec<(&str, String, Value, [u16; 4])> = vec![
         ("GET", "/api/me".into(), Value::Null, [200; 4]),
@@ -189,6 +192,19 @@ async fn every_route_refuses_whoever_it_should() {
         ("DELETE", format!("/api/gm/fights/{fight}"), Value::Null, [401, 403, 403, 200]),
         ("GET", "/api/gm/fights/none".into(), Value::Null, [401, 403, 403, 404]),
         ("GET", "/api/gm/codex".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", "/api/gm/tables".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", format!("/api/gm/parties/{party}/rolls"), Value::Null, [401, 403, 403, 200]),
+        ("GET", format!("/api/gm/parties/{NIL_ID}/rolls"), Value::Null, [401, 403, 403, 404]),
+        ("POST", format!("/api/gm/parties/{party}/rolls"), json!({"changes": [{"do": "shuffle"}]}), [401, 403, 403, 200]),
+        ("POST", "/api/gm/parties/none/rolls".into(), json!({"changes": []}), [401, 403, 403, 404]),
+        ("GET", format!("/api/gm/parties/{party}/scavenging"), Value::Null, [401, 403, 403, 200]),
+        ("GET", format!("/api/gm/parties/{NIL_ID}/scavenging"), Value::Null, [401, 403, 403, 404]),
+        ("POST", format!("/api/gm/parties/{party}/scavenging"), ruin.clone(), [401, 403, 403, 200]),
+        ("POST", format!("/api/gm/parties/{NIL_ID}/scavenging"), ruin, [401, 403, 403, 404]),
+        ("GET", format!("/api/gm/scavenging/{site}"), Value::Null, [401, 403, 403, 200]),
+        ("POST", format!("/api/gm/scavenging/{site}"), json!({"changes": []}), [401, 403, 403, 200]),
+        ("DELETE", format!("/api/gm/scavenging/{site}"), Value::Null, [401, 403, 403, 200]),
+        ("GET", "/api/gm/scavenging/none".into(), Value::Null, [401, 403, 403, 404]),
         ("GET", format!("/api/gm/parties/{party}/places"), Value::Null, [401, 403, 403, 200]),
         ("GET", format!("/api/gm/parties/{NIL_ID}/places"), Value::Null, [401, 403, 403, 404]),
         ("POST", format!("/api/gm/parties/{party}/settlements"), json!({"name": "x", "start": 0}), [401, 403, 403, 200]),
@@ -254,6 +270,13 @@ async fn every_route_refuses_whoever_it_should() {
         ("GET", "/api/sync/factions/none", Value::Null),
         ("PUT", "/api/sync/factions/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/factions/none/none", Value::Null),
+        ("GET", "/api/sync/locations/none", Value::Null),
+        ("PUT", "/api/sync/locations/none", json!({"text": "", "base_rev": null})),
+        ("DELETE", "/api/sync/locations/none/none", Value::Null),
+        ("GET", "/api/sync/decks/none", Value::Null),
+        ("PUT", "/api/sync/decks/none", json!({"text": "", "base_rev": null})),
+        ("DELETE", "/api/sync/decks/none/none", Value::Null),
+        ("PUT", "/api/sync/tables", json!({})),
     ] {
         for who in [&nobody, &other, &owner, &gm] {
             let (status, value) = s.ask(who, method, path, body.clone()).await;
@@ -1538,7 +1561,7 @@ async fn the_gm_runs_a_fight() {
     (rat.name, rat.health, rat.initiative, rat.phys_dr, rat.xp, rat.defense) = ("Mole Rat".into(), Some(8), Some(1), Some(1), Some(10), Some(2));
     rat.hit_table = Some("quadruped".into());
     rat.attacks = vec![NpcAttack { name: "Bite".into(), tn: Some(20), damage: 4, dtype: "Ph".into(), ..Default::default() }];
-    let codex = serde_json::to_string(&[CodexNpc { kind: NpcKind::Creature, id: "7".into(), book: "Core".into(), draft: rat }]).unwrap();
+    let codex = serde_json::to_string(&[CodexNpc { kind: NpcKind::Creature, id: "7".into(), book: "Core".into(), book_id: 1, draft: rat }]).unwrap();
     sqlx::query("INSERT INTO codex (id, rev, npcs) VALUES (1, 'x', ?1)").bind(&codex).execute(&s.app.accounts).await.unwrap();
     assert_eq!(s.ok(&gm, "GET", "/api/gm/codex", Value::Null).await[0]["name"], "Mole Rat");
 
@@ -1844,4 +1867,215 @@ async fn the_gm_runs_a_faction() {
 
     s.ok(&gm, "DELETE", &path, Value::Null).await;
     assert_eq!(s.ask(&gm, "GET", &path, Value::Null).await.0, 404);
+}
+
+/// What the GM's app sends for their pages, from the same database.
+async fn gm_things(s: &Site) {
+    let tables = serde_json::to_string(&s.db.gm_tables().await.unwrap()).unwrap();
+    sqlx::query("INSERT INTO gm_tables (id, rev, tables) VALUES (1, 'x', ?1)").bind(&tables).execute(&s.app.accounts).await.unwrap();
+    let codex = serde_json::to_string(&s.db.codex().await.unwrap()).unwrap();
+    sqlx::query("INSERT INTO codex (id, rev, npcs) VALUES (1, 'x', ?1)").bind(&codex).execute(&s.app.accounts).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_gm_rolls_on_the_tables() {
+    let s = Site::new("rolls", None).await;
+    let gm = s.first_gm().await;
+    let (party, one, _) = a_table(&s, &gm).await;
+    // before the GM's app sent anything: the books' loot is there
+    let t = s.ok(&gm, "GET", "/api/gm/tables", Value::Null).await;
+    assert!(!t["loot"].as_array().unwrap().is_empty() && t["encounters"] == json!([]));
+    gm_things(&s).await;
+    let t = s.ok(&gm, "GET", "/api/gm/tables", Value::Null).await;
+    assert!(t["encounters"].as_array().unwrap().iter().any(|t| t["deck"] == true) && t["encounters"].as_array().unwrap().iter().any(|t| t["check"] == true));
+
+    let path = format!("/api/gm/parties/{party}/rolls");
+    let play = |changes: Value| {
+        let (s, gm, path) = (&s, &gm, &path);
+        async move {
+            let now = s.ok(gm, "POST", path, json!({"changes": changes})).await;
+            assert!(now["problem"].is_null(), "{changes}: {now}");
+            now
+        }
+    };
+    let refused = |t: &Value| t["played"][0]["refused"].is_string();
+    let loot = |table: &str, times: u32| json!([{"do": "loot", "table": table, "times": times}]);
+    let finds = |act: Value| json!([{"do": "finds", "act": act}]);
+
+    // every table can be rolled on, and what's kept is shown the same again
+    for table in t["loot"].as_array().unwrap() {
+        play(loot(table["id"].as_str().unwrap(), 2)).await;
+    }
+    play(finds(json!({"do": "clear"}))).await;
+    assert!(refused(&play(loot("nothing", 1)).await));
+    let t = play(loot("core_food", 3)).await;
+    assert_eq!(t["finds"].as_array().unwrap().len(), 3);
+    assert_eq!(s.ok(&gm, "GET", &path, Value::Null).await["finds"], t["finds"]);
+
+    // moved for a Luck point, as far as the table goes
+    let mut now = t.clone();
+    while now["finds"][0]["up"] == true {
+        now = play(finds(json!({"do": "move", "at": 2, "table": "core_food", "by": 1}))).await;
+    }
+    assert!(now["finds"][0]["roll"].as_str().unwrap().starts_with("40") && now["finds"][1] == t["finds"][1]);
+    assert!(refused(&play(finds(json!({"do": "move", "at": 2, "table": "core_food", "by": 1}))).await));
+
+    // a character gets some: it's in their things and their history
+    let before = s.db.load_character(&one).await.unwrap();
+    play(finds(json!({"do": "clear"}))).await;
+    play(loot("core_food", 1)).await;
+    let t = play(finds(json!({"do": "number", "at": 0, "table": "core_food", "item": 0, "n": 4}))).await;
+    assert_eq!(t["finds"][0]["items"][0]["quantity"], 4);
+    let give = finds(json!({"do": "give", "at": 0, "table": "core_food", "item": 0, "who": one}));
+    let t = play(give.clone()).await;
+    assert!(t["finds"][0]["items"][0]["given"].is_string());
+    let after = s.db.load_character(&one).await.unwrap();
+    let many = |r: &fallout_core::CharacterRecord| r.consumables.iter().map(|(_, n)| *n as i64).sum::<i64>();
+    assert_eq!(many(&after), many(&before) + 4);
+    assert!(s.ok(&gm, "GET", &format!("/api/characters/{one}/revisions"), Value::Null).await.as_array().unwrap().len() >= 2);
+    // once
+    assert!(refused(&play(give).await));
+    assert_eq!(many(&s.db.load_character(&one).await.unwrap()), many(&after));
+    // sent twice, done once
+    let twice = json!({"once": "abcdef", "changes": loot("core_food", 1)});
+    s.ok(&gm, "POST", &path, twice.clone()).await;
+    assert_eq!(s.ok(&gm, "POST", &path, twice).await["finds"].as_array().unwrap().len(), 2);
+
+    // encounters: every table, then one that's used as it is
+    let all = s.ok(&gm, "GET", "/api/gm/tables", Value::Null).await["encounters"].as_array().unwrap().clone();
+    for t in all.iter().filter(|t| t["deck"] == false) {
+        play(json!([{"do": "encounter", "table": t["id"], "keep": false, "check": false, "draws": 1}])).await;
+    }
+    let deck = all.iter().find(|t| t["deck"] == true).unwrap();
+    play(json!([{"do": "quiet"}, {"do": "shuffle"}])).await;
+    let t = play(json!([{"do": "encounter", "table": deck["id"], "keep": false, "check": false, "draws": 3}])).await;
+    assert_eq!(s.db.deck_out(&party).await.unwrap().len(), 3);
+    let card = t["scene"].as_array().unwrap().iter().find_map(|x| x["card"].as_u64()).unwrap();
+    play(json!([{"do": "card", "card": card, "out": false}])).await;
+    assert_eq!(s.db.deck_out(&party).await.unwrap().len(), 2);
+    play(json!([{"do": "shuffle"}, {"do": "quiet"}])).await;
+    assert!(s.db.deck_out(&party).await.unwrap().is_empty());
+
+    // a result with somebody in it becomes a fight, and then there are more
+    let mut t = Value::Null;
+    'found: for table in all.iter().filter(|t| t["deck"] == false) {
+        for row in table["rows"].as_array().unwrap() {
+            t = play(json!([{"do": "use", "table": table["id"], "value": row["value"]}])).await;
+            if t["fighting"] == true && t["scene"].as_array().unwrap().len() == 1 {
+                break 'found;
+            }
+        }
+    }
+    let scene = t["scene"][0].clone();
+    let who = scene["who"].as_array().unwrap().iter().position(|w| w["on"] == true).unwrap();
+    let alone: Vec<Value> = (0..scene["who"].as_array().unwrap().len()).map(|i| json!({"do": "cast", "at": 0, "title": scene["title"], "who": i, "on": i == who, "n": 2})).collect();
+    let t = play(json!(alone)).await;
+    assert_eq!((t["scene"][0]["who"][who]["n"].as_u64(), t["fights"].clone()), (Some(2), json!([])));
+    let t = play(json!([{"do": "fight", "into": null, "with_party": true}])).await;
+    let fight = t["played"][0]["fight"].as_str().unwrap().to_string();
+    let there = |f: Value| f["who"].as_array().unwrap().len();
+    let first = there(s.ok(&gm, "GET", &format!("/api/gm/fights/{fight}"), Value::Null).await);
+    assert!(first >= 4 && t["fights"][0][0] == fight);
+    play(json!([{"do": "fight", "into": fight, "with_party": true}])).await;
+    // (the party is there already)
+    assert_eq!(there(s.ok(&gm, "GET", &format!("/api/gm/fights/{fight}"), Value::Null).await), first + 2);
+    // one that's gone, or somebody else's
+    let gone = s.ok(&gm, "POST", &path, json!({"changes": [{"do": "fight", "into": "none", "with_party": false}]})).await;
+    assert!(gone["problem"].is_string() && gone["fights"].as_array().unwrap().len() == 1);
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_gm_runs_a_place_to_scavenge() {
+    let s = Site::new("scavenge", None).await;
+    let gm = s.first_gm().await;
+    let (party, one, two) = a_table(&s, &gm).await;
+    gm_things(&s).await;
+    let make = format!("/api/gm/parties/{party}/scavenging");
+    let made = |body: Value| {
+        let (s, gm, make) = (&s, &gm, &make);
+        async move { s.ok(gm, "POST", make, body).await["id"].as_str().unwrap().to_string() }
+    };
+    let id = made(json!({"name": " Super Duper Mart ", "kind": "residential", "scale": 2, "degree": 0, "problems": true})).await;
+    assert_eq!(s.ask(&gm, "POST", &make, json!({"kind": "nothing"})).await.0, 400);
+    let path = format!("/api/gm/scavenging/{id}");
+    let play = |changes: Value| {
+        let (s, gm, path) = (&s, &gm, &path);
+        async move {
+            let now = s.ok(gm, "POST", path, json!({"changes": changes})).await;
+            assert!(now["problem"].is_null(), "{changes}: {now}");
+            now
+        }
+    };
+    let refused = |t: &Value| t["played"][0]["refused"].is_string();
+    let l = s.ok(&gm, "GET", &path, Value::Null).await;
+    assert_eq!((l["name"].as_str(), l["problems"].as_array().unwrap().len(), l["difficulty"].as_u64(), l["finds"].clone()), (Some("Super Duper Mart"), 1, Some(0), json!([])));
+    assert!(!l["lines"].as_array().unwrap().is_empty() && l["left"].as_u64().unwrap() > 0);
+
+    // the search: dice that stay, and one that's rolled again
+    let search = |dice: Value, help: Value| json!([{"do": "search", "leader": one, "dice": dice, "help": help}]);
+    let t = play(search(json!([1, 1]), json!([[two, 1]]))).await;
+    let r = &t["played"][0]["search"];
+    assert_eq!((r["dice"].clone(), r["passed"].as_bool(), r["help"][0][2].as_u64()), (json!([1, 1]), Some(true), Some(1)));
+    // (both dice are critical, and so is the help)
+    assert_eq!(r["ap"], 6);
+    let t = play(search(json!([20, null]), json!([]))).await;
+    assert!(t["played"][0]["search"]["dice"][0] == 20 && t["played"][0]["search"]["complications"].as_u64().unwrap() >= 1);
+    assert_eq!(s.ask(&gm, "POST", &path, json!({"changes": search(json!([21, 1]), json!([]))})).await.1["problem"].is_string(), true);
+
+    // taken once, even from two devices
+    let left = l["left"].as_u64().unwrap() as usize;
+    let t = play(json!([{"do": "take", "searches": 0}])).await;
+    assert_eq!((t["finds"].as_array().unwrap().len(), t["searches"].as_u64()), (left, Some(1)));
+    assert!(refused(&play(json!([{"do": "take", "searches": 0}])).await));
+    let at = t["lines"].as_array().unwrap().iter().position(|x| x["taken"].as_u64() < x["max"].as_u64());
+    if let Some(at) = at {
+        let now = play(json!([{"do": "more", "at": at, "table": t["lines"][at]["table"]}])).await;
+        assert_eq!((now["finds"].as_array().unwrap().len(), now["lines"][at]["taken"].as_u64()), (left + 1, t["lines"][at]["taken"].as_u64().map(|n| n + 1)));
+    }
+    let t = play(json!([{"do": "finds", "act": {"do": "give_all", "who": one}}])).await;
+    assert!(t["finds"].as_array().unwrap().iter().flat_map(|f| f["items"].as_array().unwrap()).all(|i| i["given"].is_string() || i["can"] == false), "{t}");
+    let kept = s.db.location(&id).await.unwrap();
+    assert!(kept.haul.as_array().unwrap().len() >= left && kept.searches == 1);
+    let t = play(json!([{"do": "closed", "on": true}, {"do": "fresh"}])).await;
+    assert_eq!((t["closed"].as_bool(), t["searches"].as_u64(), t["left"].as_u64()), (Some(false), Some(0), Some(left as u64)));
+
+    // what's in the way
+    let first = l["problems"][0]["title"].clone();
+    let t = play(json!([{"do": "take_out", "at": 0, "title": first}, {"do": "is", "difficulty": 3, "minutes": 60}, {"do": "problem", "from": "hazards", "which": 0}, {"do": "problem", "from": "listed", "which": 0}, {"do": "problem", "from": "residents", "which": 0}])).await;
+    assert_eq!((t["problems"].as_array().unwrap().len(), t["difficulty"].as_u64(), t["minutes"].as_u64()), (3, Some(3), Some(60)));
+    let title = |i: usize| t["problems"][i]["title"].clone();
+    let now = play(json!([{"do": "strike", "at": 1, "title": title(1)}])).await;
+    assert!(now["played"][0]["roll"]["text"].as_str().unwrap().contains("damage"));
+    let now = play(json!([{"do": "who", "at": 2, "title": title(2), "who": 0, "n": 3}, {"do": "solved", "at": 1, "title": title(1), "on": true}, {"do": "fight", "at": 2, "title": title(2)}])).await;
+    assert_eq!((now["problems"][2]["who"][0]["n"].as_u64(), now["problems"][1]["done"].as_bool()), (Some(3), Some(true)));
+    let fight = now["played"][2]["fight"].as_str().unwrap();
+    assert!(s.ok(&gm, "GET", &format!("/api/gm/fights/{fight}"), Value::Null).await["who"].as_array().unwrap().len() >= 5);
+    assert!(refused(&play(json!([{"do": "take_out", "at": 0, "title": "Something else"}])).await));
+
+    // inside it, beside it, and from the books; deleting takes what's inside along
+    let inner = made(json!({"inside": id})).await;
+    let safe = made(json!({"inside": inner})).await;
+    assert_eq!(s.ask(&gm, "POST", &make, json!({"inside": safe})).await.0, 400);
+    let copy = made(json!({"copy": id})).await;
+    let list = s.ok(&gm, "GET", &make, Value::Null).await;
+    assert_eq!(list["places"].as_array().unwrap().len(), 6);
+    let depth = |id: &str| list["places"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["depth"].as_u64();
+    assert_eq!((depth(&id), depth(&inner), depth(&safe), depth(&copy)), (Some(0), Some(1), Some(2), Some(0)));
+    for b in list["books"].as_array().unwrap() {
+        let from = made(json!({"book": b["key"]})).await;
+        let l = s.ok(&gm, "GET", &format!("/api/gm/scavenging/{from}"), Value::Null).await;
+        assert!(l["level"].as_i64().unwrap() > 0, "{l}");
+    }
+    s.ok(&gm, "DELETE", &path, Value::Null).await;
+    for id in [&id, &inner, &safe] {
+        assert_eq!(s.ask(&gm, "GET", &format!("/api/gm/scavenging/{id}"), Value::Null).await.0, 404);
+    }
+    let gone: Vec<String> = sqlx::query_scalar("SELECT id FROM deleted_places WHERE kind = 'location' ORDER BY rowid").fetch_all(&s.app.accounts).await.unwrap();
+    assert_eq!(gone, [safe, inner, id]);
+    // the books' own can't be changed or deleted
+    if let Some(book) = s.db.book_locations().await.unwrap().first() {
+        assert_eq!(s.ask(&gm, "DELETE", &format!("/api/gm/scavenging/{}", book.id), Value::Null).await.0, 404);
+    }
 }

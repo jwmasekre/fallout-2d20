@@ -2,17 +2,20 @@
 	import { onMount } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import Search from '#lib/Search.svelte';
 	import Standing from '#lib/Standing.svelte';
 	import Town from '#lib/Town.svelte';
 	import { api, words, type Named } from '#lib/api.ts';
 	import { session } from '#lib/me.svelte.ts';
 	import { FactionTable, TownTable, type PlaceLine, type Places } from '#lib/places.svelte.ts';
+	import { PlaceTable, type Searchable } from '#lib/rolls.svelte.ts';
 
 	/** The last party looked at, in this browser (the party page's). */
 	const LAST = 'fallout.party';
 	let parties = $state<Named[] | null>(null);
 	let picked = $state('');
 	let list = $state.raw<Places | null>(null);
+	let sites = $state.raw<Searchable | null>(null);
 	let error = $state('');
 	let name = $state('');
 	let start = $state(0);
@@ -20,27 +23,33 @@
 	let called = $state('');
 	let town = $state.raw<TownTable | null>(null);
 	let faction = $state.raw<FactionTable | null>(null);
+	let site = $state.raw<PlaceTable | null>(null);
+	let fresh = $state({ name: '', kind: '', scale: 1, degree: 1, problems: true });
+	let book = $state('');
 	let deleting = $state('');
 
 	const settlement = $derived(page.url.searchParams.get('settlement') ?? '');
 	const other = $derived(page.url.searchParams.get('faction') ?? '');
-	const open = $derived(settlement || other);
-	const play = $derived(town ?? faction);
-	const shown = $derived(town?.town ?? faction?.faction);
+	const search = $derived(page.url.searchParams.get('search') ?? '');
+	const open = $derived(settlement || other || search);
+	const play = $derived(town ?? faction ?? site);
+	const shown = $derived(town?.town ?? faction?.faction ?? site?.place);
 
 	$effect(() => {
 		if (!session.me?.ready) return;
-		if (!settlement && !other) {
+		if (!open) {
 			load();
 			return;
 		}
-		const p = settlement ? new TownTable(settlement) : new FactionTable(other);
+		const p = settlement ? new TownTable(settlement) : other ? new FactionTable(other) : new PlaceTable(search);
 		if (p instanceof TownTable) town = p;
-		else faction = p;
+		else if (p instanceof FactionTable) faction = p;
+		else site = p;
 		p.start();
 		return () => {
 			p.stop();
 			town = faction = null;
+			site = null;
 		};
 	});
 	onMount(() => {
@@ -64,12 +73,13 @@
 		}
 	}
 	async function look(party: string) {
-		if (picked !== party) list = null;
+		if (picked !== party) list = sites = null;
 		picked = party;
 		localStorage.setItem(LAST, party);
 		try {
-			const now = await api<Places>('GET', `/api/gm/parties/${encodeURIComponent(party)}/places`);
-			if (picked === party) list = now;
+			const of = `/api/gm/parties/${encodeURIComponent(party)}`;
+			const [now, there] = await Promise.all([api<Places>('GET', `${of}/places`), api<Searchable>('GET', `${of}/scavenging`)]);
+			if (picked === party) [list, sites] = [now, there];
 			error = '';
 		} catch (e) {
 			error = words(e);
@@ -84,11 +94,20 @@
 			error = words(e);
 		}
 	}
+	async function scavenge(body: object) {
+		try {
+			const made = await api<{ id: string }>('POST', `/api/gm/parties/${encodeURIComponent(picked)}/scavenging`, body);
+			fresh.name = '';
+			await goto(`/places?search=${made.id}`);
+		} catch (e) {
+			error = words(e);
+		}
+	}
 	function add() {
 		const own = key === 'faction' || key === 'place';
 		make('factions', { key: own ? '' : key, name: called, place: key === 'place' });
 	}
-	async function remove(what: 'settlements' | 'factions', l: PlaceLine) {
+	async function remove(what: 'settlements' | 'factions' | 'scavenging', l: { id: string }) {
 		deleting = '';
 		try {
 			await api('DELETE', `/api/gm/${what}/${encodeURIComponent(l.id)}`);
@@ -166,6 +185,45 @@
 					<button disabled={(key === 'faction' || key === 'place') && !called.trim()}>add</button>
 				</form>
 			</details>
+			{#if sites}
+				<h2>to scavenge</h2>
+				{#each sites.places as l (l.id)}
+					<div class="line" style:padding-left="{l.depth}rem">
+						<span class="grow">
+							<a href="/places?search={l.id}"><b>{l.name}</b></a> <span class="dim">{l.text}{l.found ? `, ${l.found}` : ''}</span>
+							{#if l.news}<span class="bad">{l.news}</span>{/if}
+						</span>
+						{#if deleting === l.id}
+							<button onclick={() => remove('scavenging', l)}>yes, with all inside</button>
+							<button onclick={() => (deleting = '')}>keep</button>
+						{:else}
+							<button aria-label="delete {l.name}" onclick={() => (deleting = l.id)}>delete</button>
+						{/if}
+					</div>
+				{:else}
+					<p class="dim">none yet</p>
+				{/each}
+				<details>
+					<summary>a new place to scavenge</summary>
+					<form onsubmit={(e) => { e.preventDefault(); scavenge({ ...fresh, kind: fresh.kind || sites?.kinds[0].key }); }}>
+						<label>name <input maxlength="100" autocomplete="off" bind:value={fresh.name} /></label>
+						<label>kind <select value={fresh.kind || sites.kinds[0].key} onchange={(e) => (fresh.kind = e.currentTarget.value)}>{#each sites.kinds as k (k.key)}<option value={k.key}>{k.name}</option>{/each}</select></label>
+						<label>size <select bind:value={fresh.scale}>{#each sites.scales as x, i (i)}<option value={i}>{x}</option>{/each}</select></label>
+						<label>how searched <select bind:value={fresh.degree}>{#each sites.degrees as x, i (i)}<option value={i}>{x}</option>{/each}</select></label>
+						<label class="row"><input type="checkbox" bind:checked={fresh.problems} /> something's in the way</label>
+						<button>make it</button>
+					</form>
+				</details>
+				{#if sites.books.length}
+					<details>
+						<summary>one from the books</summary>
+						<form onsubmit={(e) => { e.preventDefault(); scavenge({ book }); }}>
+							<label>which <select bind:value={book}><option value="" disabled>choose one</option>{#each sites.books as x (x.key)}<option value={x.key}>{x.name}</option>{/each}</select></label>
+							<button disabled={!book}>add it</button>
+						</form>
+					</details>
+				{/if}
+			{/if}
 		{/if}
 	{/if}
 {:else}
@@ -182,6 +240,7 @@
 	{/if}
 	{#if shown}<h1>{shown.name} <span class="dim">{shown.party}</span></h1>{/if}
 	{#if town?.town}<Town play={town} t={town.town} />{/if}
+	{#if site?.place}<Search play={site} l={site.place} />{/if}
 	{#if faction?.faction}<Standing play={faction} f={faction.faction} />{/if}
 {/if}
 

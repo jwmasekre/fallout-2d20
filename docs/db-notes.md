@@ -409,3 +409,12 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - A `Town` is a settlement with its stockpile. On the server both are in `game.db`, in the tables they have here; `settlements`, `factions` and `stores` never go into players' game data. One deleted there is in `deleted_places` of `accounts.db` until the desktop app has heard.
 - `web_places.agreed` is one as both sides last had it. `with_news` and `with_deeds` add what was done there since, with `pieces::merged` as for fights. If a day ended on both sides, the one here counts, since a day changes nearly everything.
 - Tests on a real database: `the_gm_runs_a_settlement`, `the_gm_runs_a_faction` and `places_both_ways` on the server.
+
+## Rolls and places to scavenge on the web (8.13.0): `finds.rs`, `casting.rs`, `scavenge.rs`, `web_tables.rs`
+
+- The rules of three desktop pages, for the server too: `finds.rs` is what a loot roll turned up and what giving it adds to a character, `casting.rs` who's in an encounter and how many, `scavenge.rs` places to scavenge. No new migration here.
+- `GmTables` is what the web's GM pages roll on and players' game data never has: the GM's own loot tables, the encounter tables, the books' places. The server keeps it as text in `accounts.db` (`gm_tables`), like the codex.
+- A place to scavenge and the encounter deck are two more `PlaceKind`s in `web_places`. `with_searches` adds up searches and finds, `with_draws` the cards. A deck's id is its party's.
+- One place can be inside another, so outer ones go first (`outer_first`). Syncing deletes one at a time (`delete_location_only`), and what was inside is by itself then: it's deleted next, unless somebody went on with it.
+- What was rolled on the web's rolls page is in `accounts.db` (`rolls`) and isn't synced.
+- Tests on a real database: `the_gm_rolls_on_the_tables`, `the_gm_runs_a_place_to_scavenge` and `places_to_scavenge_both_ways` on the server.

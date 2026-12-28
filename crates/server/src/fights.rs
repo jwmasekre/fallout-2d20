@@ -124,24 +124,64 @@ async fn empty(app: &App, party: String, name: String, notes: String) -> Answer<
     Ok(Fight { enc, combatants: Vec::new(), zones: Vec::new(), ranges: Default::default() })
 }
 
-/// One with the whole party, and NPCs by the codex's name: (that, what it's
-/// called, how many). The caller holds `writing`.
-pub async fn set_up(app: &App, user: &User, party: &str, name: String, notes: String, with: &[(&str, &str, i64)]) -> Answer<String> {
-    let f = empty(app, party.into(), name, notes).await?;
-    store(app, &f).await?;
-    let mut stage = Stage::set(app, &f.enc.id).await?;
-    let who = stage.people.iter().map(|p| p.r.id.clone()).collect();
-    stage.act(user, &Act::AddCharacters { who, followers: true }).await?;
-    let codex = npcs(app).await?;
-    for (npc, called, n) in with {
-        let Some(npc) = codex.iter().find(|x| x.draft.name == *npc) else { continue };
-        for name in fight::names_for(&stage.fight.combatants, called, *n) {
-            let draft = fallout_db::NpcDraft { name: name.clone(), ..npc.draft.clone() };
-            stage.join(Combatant::for_npc(&f.enc.id, draft, &name));
+/// A fight to set up from another page.
+pub struct SetUp<'a> {
+    pub party: &'a str,
+    /// One that's there already.
+    pub into: Option<&'a str>,
+    pub name: String,
+    pub notes: String,
+    pub with_party: bool,
+    /// (kind, id in the codex, what it's called, how many)
+    pub npcs: Vec<(NpcKind, String, String, i64)>,
+}
+
+/// Those of a party that haven't ended: (id, name).
+pub async fn going(app: &App, party: &str) -> Answer<Vec<(String, String)>> {
+    let texts: Vec<String> = sqlx::query_scalar("SELECT fight FROM fights WHERE party_id = ?1 AND fight <> '' ORDER BY id").bind(party).fetch_all(&app.accounts).await?;
+    let mut out = Vec::new();
+    for t in texts {
+        let e = fight_from_text(&t)?.enc;
+        if !e.ended {
+            out.push((e.id, e.name));
         }
     }
+    Ok(out)
+}
+
+/// The caller holds `writing`. All of it, or nothing.
+pub async fn set_up(app: &App, user: &User, new: SetUp<'_>) -> Answer<String> {
+    let mut f = match new.into {
+        Some(id) => load(app, id).await?,
+        None => empty(app, new.party.into(), new.name.chars().take(NAME).collect(), String::new()).await?,
+    };
+    if f.enc.party_id != new.party || f.enc.ended {
+        return Err(bad("that fight is over"));
+    }
+    let coming: i64 = new.npcs.iter().map(|n| n.3).sum();
+    if f.combatants.len() as i64 + coming > MOST_IN as i64 {
+        return Err(bad("that's too many for one fight"));
+    }
+    if !f.enc.notes.trim().is_empty() {
+        f.enc.notes.push('\n');
+    }
+    f.enc.notes = (f.enc.notes + &new.notes).chars().take(NOTES).collect();
+    let mut stage = Stage::of(app, f).await?;
+    if new.with_party {
+        let who = stage.people.iter().map(|p| p.r.id.clone()).collect();
+        stage.act(user, &Act::AddCharacters { who, followers: true }).await?;
+    }
+    let codex = npcs(app).await?;
+    for (kind, id, called, n) in &new.npcs {
+        let Some(npc) = codex.iter().find(|x| x.kind == *kind && x.id == *id) else { continue };
+        for name in fight::names_for(&stage.fight.combatants, called, *n) {
+            let draft = fallout_db::NpcDraft { name: name.clone(), ..npc.draft.clone() };
+            stage.join(Combatant::for_npc(&stage.fight.enc.id.clone(), draft, &name));
+        }
+    }
+    stage.newcomers();
     store(app, &stage.fight).await?;
-    Ok(f.enc.id)
+    Ok(stage.fight.enc.id)
 }
 
 pub async fn create(State(app): State<Shared>, _: Gm, Path(party): Path<String>, Json(n): Json<New>) -> Answer<Json<Value>> {
@@ -161,7 +201,7 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path(id): Path<String>) ->
     Ok(Json(json!({})))
 }
 
-async fn npcs(app: &App) -> Answer<Vec<CodexNpc>> {
+pub async fn npcs(app: &App) -> Answer<Vec<CodexNpc>> {
     let text: Option<String> = sqlx::query_scalar("SELECT npcs FROM codex").fetch_optional(&app.accounts).await?;
     text.map_or(Ok(Vec::new()), |t| serde_json::from_str(&t).map_err(crate::broken))
 }
@@ -230,8 +270,11 @@ struct Stage<'a> {
 
 impl<'a> Stage<'a> {
     async fn set(app: &'a App, id: &str) -> Answer<Stage<'a>> {
+        Stage::of(app, load(app, id).await?).await
+    }
+
+    async fn of(app: &'a App, fight: Fight) -> Answer<Stage<'a>> {
         let db = app.game().await?;
-        let fight = load(app, id).await?;
         let book = rulebook(app, &db).await?;
         let people = members(&db, &fight.enc.party_id).await?.into_iter().filter_map(|r| Person::of(&book, r)).collect();
         let npcs = db.party_npcs(&fight.enc.party_id).await?;

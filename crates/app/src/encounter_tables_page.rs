@@ -6,13 +6,12 @@ use std::collections::HashMap;
 
 use eframe::egui;
 use fallout_core::dice_pool::{combat_dice, combat_total};
-use fallout_core::encounter_tables::{
-    count_text, difficulty_text, fit, follow, party_level, roll, xp_budget, EncounterRow, EncounterTable, Group, Hit, HowMany,
-};
+use fallout_core::encounter_tables::{difficulty_text, follow, roll, EncounterRow, EncounterTable, Group, Hit, HowMany};
 use fallout_core::custom_tables::CUSTOM;
 use fallout_core::loot::chance;
 use fallout_core::rules::matches;
 use fallout_core::Rng;
+use fallout_db::casting::{self, Codex, Found, CHECKED};
 use fallout_db::{Db, DbError, Encounter, NpcKind, NpcSummary};
 use tokio::runtime::Runtime;
 
@@ -28,26 +27,6 @@ const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
 const CATEGORIES: [(&str, &str); 5] =
     [("custom", "YOUR OWN"), ("travel", "ON THE ROAD"), ("camp", "CAMPS AND STRANGERS"), ("places", "PLACES"), ("complications", "JOURNEYS")];
 
-/// The table that starts with a combat die to see if anything happens.
-const CHECKED: &str = "tk_type";
-
-/// Some NPCs in a result, open to change.
-struct Cast {
-    group: Group,
-    /// Which of the group's NPCs.
-    pick: usize,
-    n: u32,
-    how: HowMany,
-    /// The number is the GM's now.
-    touched: bool,
-    on: bool,
-}
-
-struct Found {
-    hit: Hit,
-    cast: Vec<Cast>,
-}
-
 /// What goes to the tracker.
 pub struct Fight {
     pub name: String,
@@ -62,7 +41,7 @@ pub struct TablesTab {
     party_id: String,
     loaded: bool,
     tables: Vec<EncounterTable>,
-    npcs: HashMap<(NpcKind, String), NpcSummary>,
+    npcs: Codex,
     /// The party's encounters that haven't ended.
     encounters: Vec<Encounter>,
     /// Cards out of the encounter deck.
@@ -100,18 +79,10 @@ enum Ask {
 
 /// The party, as far as a fight's difficulty goes: (how many, level).
 pub(crate) fn party_size(members: &[Member]) -> (i64, i64) {
-    let levels: Vec<i64> = members.iter().filter(|m| m.facts.is_some()).map(|m| i64::from(m.record.level as i32)).collect();
-    ((levels.len() as i64).max(1), party_level(&levels))
+    casting::party_size(&members.iter().filter(|m| m.facts.is_some()).map(|m| i64::from(m.record.level as i32)).collect::<Vec<_>>())
 }
 
-
-pub(crate) fn kind_of(kind: &str) -> NpcKind {
-    if kind == "creature" {
-        NpcKind::Creature
-    } else {
-        NpcKind::Character
-    }
-}
+pub(crate) use fallout_db::casting::kind_of;
 
 pub(crate) fn ref_kind(kind: NpcKind) -> &'static str {
     match kind {
@@ -186,22 +157,11 @@ impl TablesTab {
     }
 
     fn npc(&self, group: &Group, pick: usize) -> Option<&NpcSummary> {
-        let (kind, id) = group.npcs.get(pick)?;
-        self.npcs.get(&(kind_of(kind), id.clone()))
+        casting::npc(&self.npcs, group, pick)
     }
 
-    /// "3+3 CD Raider", "Deathclaw / Yao Guai / Radscorpion"
     fn who_text(&self, row: &EncounterRow) -> String {
-        let group = |g: &Group| {
-            let names: Vec<&str> = (0..g.npcs.len()).filter_map(|i| self.npc(g, i)).map(|n| n.name.as_str()).collect();
-            let count = count_text(&g.count);
-            if count.is_empty() {
-                names.join(" / ")
-            } else {
-                format!("{count} x {}", names.join(" / "))
-            }
-        };
-        row.who.iter().map(group).collect::<Vec<_>>().join("; ")
+        casting::who_text(&self.npcs, row)
     }
 
     fn table_matches(&self, t: &EncounterTable, search: &str) -> bool {
@@ -210,37 +170,6 @@ impl TablesTab {
 
     fn row_matches(&self, r: &EncounterRow, search: &str) -> bool {
         matches(search, &[r.title.as_str(), r.text.as_str(), self.who_text(r).as_str()])
-    }
-
-    fn found_of(&mut self, hit: Hit, party: (i64, i64)) -> Option<Found> {
-        let row = self.table(hit.table())?.at(hit.value())?.clone();
-        let cast = row
-            .who
-            .into_iter()
-            .map(|group| {
-                let how = HowMany::read(&group.count, party.0 as u32, &mut self.rng).unwrap_or(HowMany::Ours(1));
-                let n = match how {
-                    HowMany::Book(n) | HowMany::Ours(n) => n,
-                    HowMany::Fit => 1,
-                };
-                Cast { pick: 0, n, how, touched: false, on: n > 0, group }
-            })
-            .collect();
-        let mut found = Found { hit, cast };
-        self.fill(&mut found, party);
-        Some(found)
-    }
-
-    /// Where the book leaves the number open: enough for an average fight.
-    fn fill(&self, found: &mut Found, (pcs, level): (i64, i64)) {
-        let xp = |c: &Cast| self.npc(&c.group, c.pick).map(|n| n.xp).unwrap_or(0);
-        let open = |c: &Cast| c.how == HowMany::Fit && !c.touched;
-        let taken: i64 = found.cast.iter().filter(|c| !open(c) && c.on && !c.group.friendly).map(|c| xp(c) * i64::from(c.n)).sum();
-        let xps: Vec<i64> = found.cast.iter().filter(|c| open(c)).map(xp).collect();
-        let counts = fit(&xps, xp_budget(level, pcs) - taken, (pcs as u32 * 2).max(3));
-        for (c, n) in found.cast.iter_mut().filter(|c| c.how == HowMany::Fit && !c.touched).zip(counts) {
-            c.n = n;
-        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member]) -> Option<Fight> {
@@ -482,12 +411,7 @@ impl TablesTab {
                 });
             }
         });
-        let xp: i64 = found
-            .iter()
-            .flat_map(|f| &f.cast)
-            .filter(|c| c.on && !c.group.friendly)
-            .filter_map(|c| Some(self.npc(&c.group, c.pick)?.xp * i64::from(c.n)))
-            .sum();
+        let xp = casting::worth(&self.npcs, &found);
         self.found = found;
         ui.add_space(px(ui, 4.0));
         if xp > 0 {
@@ -569,7 +493,7 @@ impl TablesTab {
             });
         }
         if refill {
-            self.fill(f, party);
+            casting::fill(&self.npcs, f, party);
         }
     }
 
@@ -644,22 +568,14 @@ impl TablesTab {
             self.message = Some((false, if deck { "the deck is empty: put some cards back" } else { "nothing on the table for that roll" }.into()));
         }
         for hit in hits {
-            let found = self.found_of(hit, party);
+            let found = casting::found_of(&self.tables, &self.npcs, hit, party, &mut self.rng);
             self.found.extend(found);
         }
     }
 
     fn fight(&self) -> Fight {
-        let rows: Vec<&EncounterRow> = self.found.iter().filter_map(|f| self.table(f.hit.table())?.at(f.hit.value())).collect();
-        let notes = rows.iter().map(|r| if r.text.is_empty() { r.title.clone() } else { format!("{}: {}", r.title, r.text) }).collect::<Vec<_>>();
-        let name = rows.iter().map(|r| r.title.to_lowercase()).collect::<Vec<_>>().join(", ");
-        let npcs = self
-            .found
-            .iter()
-            .flat_map(|f| &f.cast)
-            .filter(|c| c.on && c.n > 0)
-            .filter_map(|c| self.npc(&c.group, c.pick).map(|n| (n.kind, n.id.clone(), n.name.clone(), i64::from(c.n))))
-            .collect();
-        Fight { name, notes: notes.join("\n"), npcs, into: self.into.clone(), with_party: self.with_party }
+        let (name, notes) = casting::scene(&self.tables, &self.found);
+        let npcs = casting::fighters(&self.npcs, &self.found);
+        Fight { name, notes, npcs, into: self.into.clone(), with_party: self.with_party }
     }
 }

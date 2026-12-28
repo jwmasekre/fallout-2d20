@@ -198,6 +198,13 @@ impl CampaignPage {
         if let Some(s) = &mut self.settlements {
             s.refresh(runtime, db);
         }
+        if let Some(p) = &mut self.places {
+            p.refresh(runtime, db);
+        }
+        // (cards drawn from the deck)
+        if let Some(t) = &mut self.tables {
+            t.refresh();
+        }
         if let Some(f) = &mut self.factions {
             f.refresh(runtime, db);
         }

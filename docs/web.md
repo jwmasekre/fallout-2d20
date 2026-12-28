@@ -257,13 +257,31 @@ one side stays if it went on in the other. Those that players don't see are on t
 server too, where only GMs get them. Opening a settlement's store as a storefront
 is in the desktop app.
 
+"Rolls" is for the GM (8.13.0): the loot tables and the random encounter tables,
+yours among them. What was found stays on a list until you clear it: change how
+many, move a roll up or down for a Luck point, and give things to a character, whose
+history has it. An encounter says who turns up and how many, which you can change,
+and becomes a fight, a new one or more for one that's there. The list and the
+encounter are the party's, so another device shows them too, but the desktop app
+doesn't; the deck of cards is the same on both.
+
+Places to scavenge are under "places": make one by its kind and size, or take one
+from the books. It has what's in the way, the search (tap a die to roll it again),
+what they find, and what's inside it. They're the same on both sides, as settlements
+are: searches and finds add up. If you delete a place on one side while something
+inside it was changed on the other, that stays, by itself.
+
+Your own tables, the encounter tables and the books' places go to the server for
+this, where only GMs get them.
+
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: loot, encounter and scavenging rolls,
-travel, making NPCs and items, and more. Those are in the desktop app. Hosting on
+Your own PDFs, and the rest of the GM's tools: changing the tables, XP and loot
+after a fight, travel, making NPCs and items, and more. Those are in the desktop
+app. Hosting on
 your own network still has what it had.
 
 ## What is where

@@ -19,7 +19,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::fights::{named, party_name, set_up, Person};
+use crate::fights::{named, npcs, party_name, set_up, Person, SetUp};
 use crate::party::members;
 use crate::session::{Gm, User};
 use crate::sheet::{change, remember, remembered, rulebook, Known, AT_ONCE};
@@ -163,10 +163,6 @@ impl<'a> Stage<'a> {
         let organizer = db.party_perk_rank(&town.s.party_id, COMMUNITY_ORGANIZER).await?;
         let contractor = db.party_perk_rank(&town.s.party_id, CONTRACTOR).await? > 0;
         Ok(Stage { app, db, book, town, people, organizer, contractor, rng: rng() })
-    }
-
-    fn state(&self) -> &Settlement {
-        &self.town.s.state
     }
 
     fn name_of(&self, id: &str) -> String {
@@ -757,7 +753,10 @@ impl Stage<'_> {
             }
             Act::Attack => {
                 let (name, notes, turrets) = settle::attack(&s.name, state, self.organizer);
-                did.fight = Some(set_up(self.app, user, &party, name, notes, &turrets).await?);
+                let codex = npcs(self.app).await?;
+                let of = |(npc, called, n): (&str, &str, i64)| codex.iter().find(|x| x.draft.name == npc).map(|x| (x.kind, x.id.clone(), called.to_string(), n));
+                let npcs = turrets.into_iter().filter_map(of).collect();
+                did.fight = Some(set_up(self.app, user, SetUp { party: &party, into: None, name, notes, with_party: true, npcs }).await?);
             }
         }
         Ok(did)

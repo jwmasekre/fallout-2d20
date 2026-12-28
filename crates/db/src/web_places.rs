@@ -1,4 +1,5 @@
-//! A settlement or a faction on two sides (8.12.0): the GM's desktop app and
+//! A settlement or a faction on two sides (8.12.0), and since 8.13.0 a place
+//! to scavenge and the encounter deck: the GM's desktop app and
 //! the GM's pages on the web. As with fights (`web_fights.rs`), either can make
 //! and delete them; what was changed on one side only is taken over piece by
 //! piece, and for anything changed on both this side's counts. Income, people
@@ -14,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::pieces::{merged, Kinds};
-use crate::{store_from_text, store_text, with_trades, Db, DbError, FactionRecord, SettlementRecord, Store};
+use crate::{store_from_text, Location, store_text, with_trades, Db, DbError, FactionRecord, SettlementRecord, Store};
+
+/// Of a place to scavenge: what was found adds up.
+const SEARCHED: Kinds = Kinds { whole: &[], sums: &["searches"], lists: &["haul"] };
 
 const KINDS: Kinds = Kinds {
     whole: &[],
@@ -71,10 +75,58 @@ pub fn faction_from_text(text: &str) -> Result<FactionRecord, DbError> {
     Ok(FactionRecord { id: s.id, party_id: s.party_id, name: s.name, visible: s.visible, state: s.state })
 }
 
+/// A place to scavenge (8.13.0) is a party's; the books' never change.
+pub fn location_text(l: &Location) -> String {
+    serde_json::to_string(l).unwrap_or_default()
+}
+
+pub fn location_from_text(text: &str) -> Result<Location, DbError> {
+    let l: Location = serde_json::from_str(text).map_err(|e| DbError::Invalid(format!("that isn't a place: {e}")))?;
+    if l.id.is_empty() || l.party_id.is_none() || l.scale > 3 || l.degree > 3 {
+        return Err(DbError::Invalid("that isn't a party's place".into()));
+    }
+    Ok(l)
+}
+
+/// A party's encounter deck (8.13.0): the cards that are out of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deck {
+    pub party_id: String,
+    pub out: Vec<u32>,
+}
+
+pub fn deck_text(d: &Deck) -> String {
+    serde_json::to_string(d).unwrap_or_default()
+}
+
+pub fn deck_from_text(text: &str) -> Result<Deck, DbError> {
+    let d: Deck = serde_json::from_str(text).map_err(|e| DbError::Invalid(format!("that isn't a deck: {e}")))?;
+    if d.out.len() > 52 || d.out.iter().any(|c| !(1..=52).contains(c)) {
+        return Err(DbError::Invalid("there are no such cards".into()));
+    }
+    Ok(d)
+}
+
+/// A card that either side took out is out, and one it put back is back.
+pub fn with_draws(here: &Deck, was: &Deck, there: &Deck) -> Deck {
+    let mut out: Vec<u32> = here.out.iter().copied().filter(|c| there.out.contains(c) || !was.out.contains(c)).collect();
+    out.extend(there.out.iter().filter(|c| !here.out.contains(c) && !was.out.contains(c)));
+    Deck { party_id: here.party_id.clone(), out }
+}
+
+pub fn with_searches(here: &Location, was: &Location, there: &Location) -> Location {
+    // (what was inside a place that's gone is by itself)
+    together(&SEARCHED, here, was, there)
+}
+
 fn both<T: Serialize + DeserializeOwned + Clone>(here: &T, was: &T, there: &T) -> T {
+    together(&KINDS, here, was, there)
+}
+
+fn together<T: Serialize + DeserializeOwned + Clone>(kinds: &Kinds, here: &T, was: &T, there: &T) -> T {
     let value = |x: &T| serde_json::to_value(x).ok();
     let (h, w, t) = (value(here), value(was), value(there));
-    merged(&KINDS, "", h.as_ref(), w.as_ref(), t.as_ref()).and_then(|v: Value| serde_json::from_value(v).ok()).unwrap_or_else(|| here.clone())
+    merged(kinds, "", h.as_ref(), w.as_ref(), t.as_ref()).and_then(|v: Value| serde_json::from_value(v).ok()).unwrap_or_else(|| here.clone())
 }
 
 /// What one side made of a name or a tick, unless the other changed it too.
@@ -111,6 +163,10 @@ pub fn with_deeds(here: &FactionRecord, was: &FactionRecord, there: &FactionReco
 pub enum PlaceKind {
     Settlement,
     Faction,
+    /// To scavenge (8.13.0).
+    Location,
+    /// Its id is the party's.
+    Deck,
 }
 
 impl PlaceKind {
@@ -118,6 +174,8 @@ impl PlaceKind {
         match self {
             PlaceKind::Settlement => "settlement",
             PlaceKind::Faction => "faction",
+            PlaceKind::Location => "location",
+            PlaceKind::Deck => "deck",
         }
     }
 }
@@ -208,6 +266,46 @@ impl Db {
         Ok(())
     }
 
+    pub async fn agree_location(&self, id: &str, host: &str, agreed: &str, now: Option<(Option<&Location>, &Location)>) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        Self::note_agreed(&mut tx, PlaceKind::Location, id, host, agreed).await?;
+        if let Some((was, now)) = now {
+            Self::still(was, self.location(id).await)?;
+            Self::save_location_in(&mut tx, now).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn deck(&self, party_id: &str) -> Result<Deck, DbError> {
+        Ok(Deck { party_id: party_id.into(), out: self.deck_out(party_id).await? })
+    }
+
+    /// The one a party has, if any card was ever drawn.
+    pub async fn used_deck(&self, party_id: &str) -> Result<Option<Deck>, DbError> {
+        let there: Option<String> = sqlx::query_scalar("SELECT party_id FROM encounter_decks WHERE party_id = ?1").bind(party_id).fetch_optional(self.pool()).await?;
+        match there {
+            Some(_) => Ok(Some(self.deck(party_id).await?)),
+            None => Ok(None),
+        }
+    }
+
+    pub async fn drop_deck(&self, party_id: &str) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM encounter_decks WHERE party_id = ?1").bind(party_id).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn agree_deck(&self, id: &str, host: &str, agreed: &str, now: Option<(Option<&Deck>, &Deck)>) -> Result<(), DbError> {
+        if let Some((was, now)) = now {
+            Self::still(was, self.deck(id).await)?;
+            self.set_deck_out(id, &now.out).await?;
+        }
+        let mut tx = self.pool().begin().await?;
+        Self::note_agreed(&mut tx, PlaceKind::Deck, id, host, agreed).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn forget_agreed_place(&self, id: &str, host: &str) -> Result<(), DbError> {
         sqlx::query("DELETE FROM web_places WHERE place_id = ?1 AND host = ?2").bind(id).bind(host).execute(self.pool()).await?;
         Ok(())
@@ -261,6 +359,20 @@ mod tests {
         let now = with_news(&here, &was, &there);
         assert_eq!((now.s.state.day, now.s.state.income), (2, 1));
         assert_eq!(with_news(&was, &was, &there).s, there.s);
+    }
+
+    #[test]
+    fn the_same_on_both_sides_counts_twice() {
+        let was = Location::new("p", "Mart");
+        let mut now = was.clone();
+        now.searches = 1;
+        assert_eq!(with_searches(&now, &was, &now).searches, 2);
+        assert_eq!(with_searches(&now, &now, &now).searches, 1);
+        let back = location_from_text(&location_text(&now)).unwrap();
+        assert!(back == now && location_from_text("{}").is_err());
+        let deck = |out: &[u32]| Deck { party_id: "p".into(), out: out.to_vec() };
+        assert_eq!(with_draws(&deck(&[1, 2, 9]), &deck(&[1, 2]), &deck(&[2, 3])).out, [2, 9, 3]);
+        assert!(deck_from_text(&deck_text(&deck(&[53]))).is_err());
     }
 
     #[test]

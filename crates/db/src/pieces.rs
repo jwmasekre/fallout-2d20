@@ -18,7 +18,13 @@ pub(crate) struct Kinds {
 /// `here`, with what became of `was` in `there`. Changed on both sides, `here`'s
 /// counts. `None`: it isn't there.
 pub(crate) fn merged(kinds: &Kinds, name: &str, here: Option<&Value>, was: Option<&Value>, there: Option<&Value>) -> Option<Value> {
-    if there == was || here == there {
+    // (both took 5 HP: that's 10, though they have the same now)
+    let adds_up = match here {
+        Some(Value::Object(_)) => !kinds.whole.contains(&name),
+        Some(Value::Number(_)) => kinds.sums.contains(&name),
+        _ => false,
+    };
+    if there == was || (here == there && !adds_up) {
         return here.cloned();
     }
     if here == was {

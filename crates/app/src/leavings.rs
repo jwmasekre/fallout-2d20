@@ -47,16 +47,16 @@ pub(crate) fn remarks(d: &NpcDraft) -> Vec<String> {
 impl LootPage {
     /// The weapon a line or an attack means, with the mods its name gives.
     fn weapon_like(&self, name: &str) -> Option<(i64, Vec<i64>)> {
-        let id = within(name, list(&self.names.weapons))?;
+        let id = within(name, list(&self.loot.names.weapons))?;
         let said = format!(" {} ", plain(name));
-        let own = plain(&self.names.weapons[&id]);
+        let own = plain(&self.loot.names.weapons[&id]);
         let extra = said.replacen(&format!(" {own} "), "  ", 1);
         let mut mods = Vec::new();
-        for slot in self.details.weapon_mod_slots.get(&id).into_iter().flatten() {
+        for slot in self.loot.details.weapon_mod_slots.get(&id).into_iter().flatten() {
             let fit = slot
                 .mods
                 .iter()
-                .filter_map(|m| Some((*m, plain(&self.details.mods.get(m)?.prefix))))
+                .filter_map(|m| Some((*m, plain(&self.loot.details.mods.get(m)?.prefix))))
                 .filter(|(_, p)| !p.is_empty() && extra.contains(&format!(" {p} ")))
                 .max_by_key(|(m, p)| (p.len(), std::cmp::Reverse(*m)));
             mods.extend(fit.map(|(m, _)| m));
@@ -70,26 +70,26 @@ impl LootPage {
         let choices: Vec<&str> = name.split(" or ").collect();
         let name = if choices.len() > 1 && !plain(name).contains("hood or cowl") { choices[rng.below(choices.len() as u32) as usize].trim().trim_end_matches(" (50%)") } else { name };
         let known = |id: i64, map: &HashMap<i64, String>| if map.get(&id).is_some_and(|n| plain(n) == plain(name)) { String::new() } else { name.to_string() };
-        if let Some(id) = ammo(name, list(&self.names.ammo)) {
+        if let Some(id) = ammo(name, list(&self.loot.names.ammo)) {
             return vec![(things("ammo", id), rolled(rng, quantity))];
         }
         let n = rolled(rng, quantity);
-        if let Some(id) = exact(name, list(&self.names.consumables)) {
+        if let Some(id) = exact(name, list(&self.loot.names.consumables)) {
             return vec![(things("consumables", id), n)];
         }
-        if let Some(id) = exact(name, list(&self.names.gear)) {
+        if let Some(id) = exact(name, list(&self.loot.names.gear)) {
             return vec![(things("gear", id), n)];
         }
-        let pieces = armor(name, n, list(&self.names.apparel));
+        let pieces = armor(name, n, list(&self.loot.names.apparel));
         if !pieces.is_empty() {
             return pieces.into_iter().map(|id| (things("apparel", id), 1)).collect();
         }
         if let Some((id, mods)) = self.weapon_like(name) {
-            return vec![(LootRow { label: known(id, &self.names.weapons), mods, ..things("weapons", id) }, n)];
+            return vec![(LootRow { label: known(id, &self.loot.names.weapons), mods, ..things("weapons", id) }, n)];
         }
-        if let Some(id) = within(name, list(&self.names.apparel)) {
-            let label = known(id, &self.names.apparel);
-            let note = if label.is_empty() { String::new() } else { self.names.apparel[&id].clone() };
+        if let Some(id) = within(name, list(&self.loot.names.apparel)) {
+            let label = known(id, &self.loot.names.apparel);
+            let note = if label.is_empty() { String::new() } else { self.loot.names.apparel[&id].clone() };
             return vec![(LootRow { label, note, ..things("apparel", id) }, n)];
         }
         vec![(text(name), n)]
@@ -109,17 +109,17 @@ impl LootPage {
         if low.starts_with("junk") {
             return LootRow { kind: "junk".into(), label: "Junk".into(), ..Default::default() };
         }
-        if let Some(id) = ammo(what, list(&self.names.ammo)) {
+        if let Some(id) = ammo(what, list(&self.loot.names.ammo)) {
             return things("ammo", id);
         }
         // "bloodbug meat" may be on the list as "Bloodbug Meat" or "Bloodbug Steak"
-        if let Some(id) = exact(what, list(&self.names.consumables)) {
+        if let Some(id) = exact(what, list(&self.loot.names.consumables)) {
             return things("consumables", id);
         }
-        if let Some(id) = exact(what, list(&self.names.gear)) {
+        if let Some(id) = exact(what, list(&self.loot.names.gear)) {
             return things("gear", id);
         }
-        match exact(what, list(&self.names.weapons)) {
+        match exact(what, list(&self.loot.names.weapons)) {
             Some(id) => things("weapons", id),
             None => text(what),
         }
@@ -127,7 +127,7 @@ impl LootPage {
 
     /// The standard quantity of a kind of ammunition.
     fn ammo_quantity(&self, id: i64) -> &str {
-        let row = self.by_id.tables.get("core_ammo").and_then(|t| t.rows.iter().find(|r| r.item == Some(id)));
+        let row = self.loot.tables.tables.get("core_ammo").and_then(|t| t.rows.iter().find(|r| r.item == Some(id)));
         row.map(|r| r.quantity.as_str()).filter(|q| !q.is_empty()).unwrap_or(OTHER_AMMO)
     }
 
@@ -153,10 +153,10 @@ impl LootPage {
         if d.salvage.is_none() {
             let mut have: Vec<i64> = rows.iter().filter(|(r, _)| r.kind == "ammo").filter_map(|(r, _)| r.item).collect();
             for a in d.attacks.iter().filter(|a| a.range.is_some()) {
-                let Some(w) = self.weapon_like(&a.name).and_then(|(id, _)| self.details.weapons.get(&id)) else { continue };
+                let Some(w) = self.weapon_like(&a.name).and_then(|(id, _)| self.loot.details.weapons.get(&id)) else { continue };
                 let Some(id) = w.ammo_id.filter(|id| !have.contains(id)) else { continue };
                 // a grenade is its own ammunition
-                if self.names.ammo.get(&id).is_some_and(|n| plain(n) == plain(&w.name)) {
+                if self.loot.names.ammo.get(&id).is_some_and(|n| plain(n) == plain(&w.name)) {
                     continue;
                 }
                 have.push(id);
@@ -201,7 +201,7 @@ impl LootPage {
     fn put(&mut self, heading: &str, rows: Vec<(LootRow, u32)>) {
         let items = rows.into_iter().filter(|(_, n)| *n > 0).map(|(row, quantity)| Item { row, quantity, given: None }).collect();
         self.message = None;
-        self.found.insert(0, Haul { table: heading.to_string(), outcome: Outcome::default(), items });
+        self.found.insert(0, Haul { table: heading.to_string(), steps: Vec::new(), items });
     }
 }
 
@@ -233,12 +233,12 @@ mod tests {
             }
             for i in page.found.iter().flat_map(|h| &h.items) {
                 all += 1;
-                assert!(page.gifts(i).is_some(), "{}: {:?}", d.name, i.row);
+                assert!(page.loot.gifts(i).is_some(), "{}: {:?}", d.name, i.row);
                 if i.row.kind == "text" {
                     *loose.entry(i.row.label.clone()).or_insert(0) += 1;
                 }
                 if std::env::var("SHOW").is_ok() && i.row.kind != "text" {
-                    println!("{}: {:?}", d.name, page.describe_as(&i.row, &i.quantity.to_string()));
+                    println!("{}: {:?}", d.name, page.loot.describe_as(&i.row, &i.quantity.to_string()));
                 }
             }
         }
