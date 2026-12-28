@@ -2,14 +2,14 @@
 //! is needed.
 
 use eframe::egui;
-use fallout_app::scale::px;
-use fallout_app::widgets::header;
+use crate::scale::px;
+use crate::widgets::header;
 use fallout_core::campaign::check::gap_text;
 use fallout_core::campaign::{templates, Kind};
 use fallout_db::new_id;
 
-use crate::open::Open;
-use crate::parts::{status_color, OK, WARN};
+use super::open::Open;
+use super::parts::{status_color, OK, WARN};
 
 /// Returns a node to open.
 pub fn show(ui: &mut egui::Ui, open: &mut Open) -> Option<String> {

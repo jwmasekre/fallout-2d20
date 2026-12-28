@@ -9,7 +9,7 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
-use fallout_db::{car_from_text, car_text, trial_from_text, trial_text, trip_from_text, trip_text, deck_from_text, deck_text, location_from_text, location_text, outer_first, faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
+use fallout_db::{campaign_from_text, campaign_text, car_from_text, car_text, trial_from_text, trial_text, trip_from_text, trip_text, deck_from_text, deck_text, location_from_text, location_text, outer_first, faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
 use fallout_net::web::{ItemAnswer, CharacterDoc, Owners, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList, DELETED};
 use serde_json::{json, Value};
 use sqlx::Row;
@@ -123,6 +123,8 @@ pub async fn owners(State(app): State<Shared>, _: Key, Json(o): Json<Owners>) ->
         }
     }
     tx.commit().await?;
+    // (what was written for a party that's gone; the GM still has it)
+    db.drop_campaigns_without_party().await?;
     Ok(Json(json!({})))
 }
 
@@ -193,6 +195,10 @@ pub async fn run_by_gm(app: &App, db: &Db, out: &mut SyncList) -> Answer<()> {
             let text = trial_text(&db.trial(&id).await?);
             out.tests.push((id, p.id.clone(), store_rev(&text)));
         }
+        for id in db.campaign_ids(&p.id).await? {
+            let text = campaign_text(&db.campaign_outline(&id).await?);
+            out.campaigns.push((id, p.id.clone(), store_rev(&text)));
+        }
         for s in db.settlements(&p.id).await? {
             let text = town_text(&db.town(&s.id).await?);
             out.settlements.push((s.id, p.id.clone(), store_rev(&text)));
@@ -211,6 +217,7 @@ pub async fn run_by_gm(app: &App, db: &Db, out: &mut SyncList) -> Answer<()> {
             "vehicle" => &mut out.vehicles,
             "travel" => &mut out.travels,
             "test" => &mut out.tests,
+            "campaign" => &mut out.campaigns,
             _ => &mut out.settlements,
         };
         list.push((id, party, DELETED.into()));
@@ -442,6 +449,7 @@ async fn place_text(db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>
         PlaceKind::Vehicle => db.car(id).await.map(|c| car_text(&c)),
         PlaceKind::Travel => db.trip(id).await.map(|t| trip_text(&t)),
         PlaceKind::Test => db.trial(id).await.map(|t| trial_text(&t)),
+        PlaceKind::Campaign => db.campaign_outline(id).await.map(|o| campaign_text(&o)),
     };
     match text {
         Ok(t) => Ok(Some(t)),
@@ -501,6 +509,7 @@ async fn remove_place(app: &App, kind: PlaceKind, id: &str, rev: &str) -> Answer
         PlaceKind::Vehicle => db.delete_party_vehicle(id).await?,
         PlaceKind::Travel => db.delete_travel(id).await?,
         PlaceKind::Test => db.delete_trial(id).await?,
+        PlaceKind::Campaign => db.delete_campaign(id).await?,
     }
     Ok(Json(json!({})))
 }
@@ -657,4 +666,24 @@ pub async fn codex(State(app): State<Shared>, _: Key, text: String) -> Answer<Js
     let _writing = app.writing.lock().await;
     npcs::take(&app, text).await?;
     Ok(Json(json!({})))
+}
+
+// ------------------------------------------------- campaigns being written (8.23.0)
+
+/// Only ever for the GM: players don't hear that there is one.
+pub async fn campaign(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
+    read_place(&app, PlaceKind::Campaign, &id).await
+}
+
+pub async fn put_campaign(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(s): Json<SharedDoc>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    let db = app.game().await?;
+    let new = campaign_from_text(&s.text)?;
+    may_put(&app, &db, PlaceKind::Campaign, &id, (&new.campaign.id, new.campaign.party_id.as_deref().unwrap_or_default()), &s.base_rev).await?;
+    db.put_campaign(&new).await?;
+    Ok(Json(json!({})))
+}
+
+pub async fn remove_campaign(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    remove_place(&app, PlaceKind::Campaign, &id, &rev).await
 }

@@ -16,6 +16,7 @@ mod updates;
 #[cfg(windows)]
 mod upgrade;
 mod background_page;
+pub mod builder;
 #[cfg(not(target_arch = "wasm32"))]
 mod app;
 mod campaign_page;

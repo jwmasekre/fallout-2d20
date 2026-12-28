@@ -425,7 +425,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `GmSync` fills the browser's database with the fights, settlements, factions, places, decks, party NPCs and action points from `/api/gm/app`, and sends what's different. What both sides had last is in the tables the desktop app uses for that, under the host `gm`.
 - `run.rs` has what each kind is (`Run`), for `web_sync` and `gm_sync`. The two go about it differently: the server forgets what the desktop app deletes, but notes what a browser deletes until the desktop app has heard.
 - With no change of its own a side takes the other's as it is (`adopt`). Putting the two together every time could send small differences back and forth for ever.
-- Not in the browser, as the server doesn't have them: campaigns. (Travels, vehicles and extended tests are since 8.18.0, items since 8.19.0, the codex since 8.20.0, tables since 8.21.0, vehicle models since 8.22.0.)
+- Everything the GM runs is in the browser by now. (Travels, vehicles and extended tests are since 8.18.0, items since 8.19.0, the codex since 8.20.0, tables since 8.21.0, vehicle models since 8.22.0, campaigns since 8.23.0.)
 - Tests on a real database: `a_gm_gets_the_codex_and_the_books_places_too`, and `the_gm_s_browser_and_the_desktop_app` on the server.
 
 ## Party NPCs and stores from both sides (8.15.0): migration 0087, `net/src/run.rs`
@@ -501,3 +501,13 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - A `GmStep` is a model (`OwnModel`: a vehicle or a mod) or a rule of a party (`PartyRule`). `take_gm_change` does one; the server does those it still has again after the desktop app's game data and after its parties, which bring the old ones.
 - The models are in the game data that everyone gets, as before.
 - Tests: `custom_vehicles_and_rules_from_the_browser` on the server, `vehicles_of_their_own` for the page.
+
+## Campaigns on the web (8.23.0): `db/src/web_campaigns.rs`
+
+- No migration: what both sides last had is in `web_places` (kind `campaign`), and one deleted in a browser is in the server's `deleted_places`.
+- A campaign is a `Run` like a settlement, as the text of its whole `Outline` (`campaign_text`, sorted by `Outline::tidy`). The model's enums are written as in the database.
+- `with_pages` puts two sides together row by row, and a row field by field and answer by answer. Changed beats deleted, and what's kept that way brings back what it's in. The result has to be `sound` (nothing in something that isn't there, or in itself), or this side's is used as it is.
+- `party_id` can be null, unlike everything else that's a `Run`. `Run::without_party` lists those. In `web_sync` they, and those that went to a party that isn't online, are taken off the server, after taking over what was written there. In `gm_sync` a campaign whose party is gone isn't a deleted one.
+- The server drops campaigns without a party when parties leave (`owners`). Left there, one couldn't come back later.
+- `campaigns()` and the log are in the order of their ids (uuid v7, by time), because `created` isn't sent.
+- Tests: `web_campaigns::tests`, `campaigns_both_ways` on the server.

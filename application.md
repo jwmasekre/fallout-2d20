@@ -153,7 +153,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.20.0 - the npc codex in the gm's browser: look through it, make, copy, change, delete, import and export npcs, and make a character from one, also while the desktop app is off
     * 8.21.0 - loot and encounter tables of the gm's own in the browser: make, copy, change and delete them, also while the desktop app is off; the loot tables page is in the browser app too, to roll on and to give what's found to characters
     * 8.22.0 - vehicle models and mods of the gm's own in the browser, and which thirst and junk rules a party plays with, also while the desktop app is off
-    * next: campaigns in the browser
+    * 8.23.0 - the campaign builder in the gm's browser: campaigns that are for a party that's online are the same in the builder and on the web, and can be written in both
     * later: the rest of the desktop app's gm pages in the browser, then the desktop app's own pages in the browser for the rest
 
 ## app flow

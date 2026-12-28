@@ -3,16 +3,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
-mod campaigns_page;
-mod cast_page;
-mod export_page;
-mod fight;
-mod levels_page;
-mod map_page;
-mod open;
-mod outline_page;
-mod parts;
-mod play_page;
 
 use eframe::egui;
 

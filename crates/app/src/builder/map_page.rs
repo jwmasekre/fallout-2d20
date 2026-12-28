@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 
 use eframe::egui::{self, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use fallout_app::scale::px;
-use fallout_app::widgets::header;
+use crate::scale::px;
+use crate::widgets::header;
 use fallout_core::campaign::{layout, Kind, Link, LinkKind};
 use fallout_db::new_id;
 
-use crate::open::Open;
-use crate::parts::status_color;
+use super::open::Open;
+use super::parts::status_color;
 
 /// From one box to the next, and a box, in layout pixels.
 const CELL: Vec2 = vec2(270.0, 104.0);
@@ -183,7 +183,7 @@ impl MapPage {
             line_in(ui, &painter, rect.min + pad, &n.title, font(0.9), color, room);
             let gap = open.pace.gaps.iter().any(|g| g.node.as_deref() == Some(id));
             let level = format!("level {}{}", at.level, n.levels_text().map(|t| format!(", for {}", t.trim_start_matches("levels ").trim_start_matches("level "))).unwrap_or_default());
-            line_in(ui, &painter, rect.min + pad + vec2(0.0, rect.height() * 0.36), &level, font(0.8), if gap { crate::parts::WARN } else { line }, room);
+            line_in(ui, &painter, rect.min + pad + vec2(0.0, rect.height() * 0.36), &level, font(0.8), if gap { super::parts::WARN } else { line }, room);
             let kind = format!("{}{}", if n.optional { "side" } else { "main" }, if n.status == Default::default() { String::new() } else { format!(", {}", n.status.label()) });
             painter.text(rect.min + pad + vec2(0.0, rect.height() * 0.62), Align2::LEFT_TOP, kind, font(0.8), line.gamma_multiply(0.6));
             if r.double_clicked() {
@@ -258,7 +258,7 @@ impl MapPage {
                 }
             }
             remove = ui.button("remove").clicked();
-            if ui.add(fallout_app::widgets::inverted(ui, "done")).clicked() {
+            if ui.add(crate::widgets::inverted(ui, "done")).clicked() {
                 self.link = None;
             }
         });

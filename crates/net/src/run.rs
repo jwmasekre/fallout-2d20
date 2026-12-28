@@ -5,7 +5,9 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
+use fallout_core::campaign::Outline;
 use fallout_db::{
+    campaign_from_text, campaign_text, with_pages,
     car_from_text, car_text, trial_from_text, trial_text, trip_from_text, trip_text, with_attempts, with_miles, with_rides, Car, Trial, Trip, companion_from_text, companion_text, store_from_text, store_text, with_play, with_trades, Fellow, NpcRole, Store, deck_from_text, deck_text, faction_from_text, faction_text, fight_from_text, fight_text, location_from_text, location_text, outer_first, town_from_text, town_text, with_deeds, with_draws,
     with_moves, with_news, with_searches, Db, DbError, Deck, FactionRecord, Fight, Location, PlaceKind, Town,
 };
@@ -40,6 +42,11 @@ pub(crate) trait Run: Clone + Send + Sync {
     }
     /// The ids of a party's.
     fn of_party(db: &Db, party: &str) -> impl Future<Output = Result<Vec<String>, DbError>> + Send;
+    /// Those that aren't for any party: the server doesn't get them, or not
+    /// any more.
+    fn without_party(_db: &Db) -> impl Future<Output = Result<Vec<String>, DbError>> + Send {
+        async { Ok(Vec::new()) }
+    }
     /// Those of a party that the server can't have as they are.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn left_out(_db: &Db, _party: &str) -> impl Future<Output = Result<HashSet<String>, DbError>> + Send {
@@ -403,6 +410,53 @@ impl Run for Trip {
     }
     async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
         db.delete_travel(id).await
+    }
+}
+
+/// Campaigns being written, once they're for a party (8.23.0).
+impl Run for Outline {
+    const PATH: &'static str = "campaigns";
+    fn id(&self) -> &str {
+        &self.campaign.id
+    }
+    fn name(&self) -> &str {
+        &self.campaign.name
+    }
+    fn party(&self) -> &str {
+        self.campaign.party_id.as_deref().unwrap_or_default()
+    }
+    fn shown_with(&self) -> Option<&str> {
+        Some(&self.campaign.id)
+    }
+    fn text(&self) -> String {
+        campaign_text(self)
+    }
+    fn read(text: &str) -> Result<Outline, DbError> {
+        campaign_from_text(text)
+    }
+    fn with(&self, was: &Outline, there: &Outline) -> Outline {
+        with_pages(self, was, there)
+    }
+    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
+        db.campaign_ids(party).await
+    }
+    async fn without_party(db: &Db) -> Result<Vec<String>, DbError> {
+        db.campaigns_without_party().await
+    }
+    async fn load(db: &Db, id: &str) -> Result<Outline, DbError> {
+        db.campaign_outline(id).await
+    }
+    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
+        db.agreed_places(PlaceKind::Campaign, host).await
+    }
+    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Outline>, &Outline)>) -> Result<(), DbError> {
+        db.agree_campaign(id, host, text, now).await
+    }
+    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
+        db.forget_agreed_place(id, host).await
+    }
+    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
+        db.delete_campaign(id).await
     }
 }
 

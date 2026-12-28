@@ -22,6 +22,21 @@ macro_rules! names {
                 match self { $($name::$variant => $label),+ }
             }
         }
+
+        #[cfg(feature = "serde")]
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_str(self.as_str())
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<$name, D::Error> {
+                let text = <String as serde::Deserialize>::deserialize(d)?;
+                $name::from_text(&text).ok_or_else(|| <D::Error as serde::de::Error>::custom(format!("\"{text}\" isn't one this version knows")))
+            }
+        }
     };
 }
 
@@ -177,6 +192,7 @@ impl Fight {
 
 /// A chapter, quest, act or scene.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
 pub struct Node {
     pub id: String,
     pub parent: Option<String>,
@@ -229,6 +245,7 @@ impl Node {
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
 pub struct Link {
     pub id: String,
     pub from: String,
@@ -240,6 +257,7 @@ pub struct Link {
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
 pub struct Entry {
     pub id: String,
     pub kind: EntryKind,
@@ -251,6 +269,7 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
 pub struct LogLine {
     pub id: String,
     pub session: i64,
@@ -261,6 +280,7 @@ pub struct LogLine {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
 pub struct Campaign {
     pub id: String,
     pub party_id: Option<String>,
@@ -296,6 +316,7 @@ impl Default for Campaign {
 
 /// A campaign with everything in it.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
 pub struct Outline {
     pub campaign: Campaign,
     pub nodes: Vec<Node>,
@@ -315,6 +336,15 @@ impl Outline {
 
     pub fn entry(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// Everything in the order it's always kept in, so that two of the same
+    /// are equal.
+    pub fn tidy(&mut self) {
+        self.nodes.sort_by(|a, b| (a.sort, &a.id).cmp(&(b.sort, &b.id)));
+        self.links.sort_by(|a, b| a.id.cmp(&b.id));
+        self.entries.sort_by(|a, b| a.id.cmp(&b.id));
+        self.log.sort_by(|a, b| (a.session, &a.id).cmp(&(b.session, &b.id)));
     }
 
     /// What's directly inside, in the GM's order.

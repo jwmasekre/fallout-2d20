@@ -108,6 +108,7 @@ pub async fn read(app: State<Shared>, _: Gm, Path((kind, id)): Path<(String, Str
         "vehicles" => sync::vehicle(app, Key, id).await,
         "travels" => sync::travel(app, Key, id).await,
         "tests" => sync::test(app, Key, id).await,
+        "campaigns" => sync::campaign(app, Key, id).await,
         _ => Err(crate::not_found()),
     }
 }
@@ -126,6 +127,7 @@ pub async fn put(app: State<Shared>, _: Gm, Path((kind, id)): Path<(String, Stri
         "vehicles" => sync::put_vehicle(app, Key, id, doc).await,
         "travels" => sync::put_travel(app, Key, id, doc).await,
         "tests" => sync::put_test(app, Key, id, doc).await,
+        "campaigns" => sync::put_campaign(app, Key, id, doc).await,
         _ => Err(crate::not_found()),
     }
 }
@@ -155,6 +157,7 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
         "vehicles" => PlaceKind::Vehicle,
         "travels" => PlaceKind::Travel,
         "tests" => PlaceKind::Test,
+        "campaigns" => PlaceKind::Campaign,
         _ => return Err(crate::not_found()),
     };
     match sync::place_rev(&app, &db, place, &id).await? {
@@ -171,6 +174,7 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
         PlaceKind::Vehicle => db.car(&id).await?.v.party_id,
         PlaceKind::Travel => db.trip(&id).await?.party_id,
         PlaceKind::Test => db.trial(&id).await?.test.party_id,
+        PlaceKind::Campaign => db.campaign_outline(&id).await?.campaign.party_id.unwrap_or_default(),
         _ => return scavenging::remove_all(&app, &db, &id).await,
     };
     match place {
@@ -183,6 +187,7 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
         PlaceKind::Vehicle => db.delete_party_vehicle(&id).await?,
         PlaceKind::Travel => db.delete_travel(&id).await?,
         PlaceKind::Test => db.delete_trial(&id).await?,
+        PlaceKind::Campaign => db.delete_campaign(&id).await?,
         _ => db.delete_faction(&id).await?,
     }
     places::forget(&app, place, &id, &party).await

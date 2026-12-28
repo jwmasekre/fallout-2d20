@@ -252,6 +252,8 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/travels/{id}/{rev}", delete(sync::remove_travel))
         .route("/api/sync/tests/{id}", get(sync::test).put(sync::put_test))
         .route("/api/sync/tests/{id}/{rev}", delete(sync::remove_test))
+        .route("/api/sync/campaigns/{id}", get(sync::campaign).put(sync::put_campaign))
+        .route("/api/sync/campaigns/{id}/{rev}", delete(sync::remove_campaign))
         .route("/api/sync/ap/{id}", put(sync::put_ap))
         .route("/api/sync/fights/{id}", get(sync::fight).put(sync::put_fight))
         .route("/api/sync/fights/{id}/{rev}", delete(sync::remove_fight))

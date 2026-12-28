@@ -944,3 +944,17 @@ what you see.
 * The number waiting is on the "gm tools" and "custom items" buttons (`App::read_asked`:
   the host's own database, and `WebState::requests`).
 * On a narrow screen it's the list or the picked item, not both.
+
+### The campaign builder on the web (8.23.0): `app/src/builder`
+
+* The builder's pages moved from `crates/campaign` into `fallout_app`; `Builder` has
+  which campaign and page are open. `crates/campaign/src/app.rs` is the window around it
+  (settings, database, `campaign_builder.json`), `WebApp::builder_ui` the one in a browser,
+  at `/app/#builder/<campaign>`.
+* `Env::web`: only campaigns for a party are listed or made, and the words for where
+  fights and places go are others.
+* `Open::catch_up` takes over what somebody else changed in the database: before every
+  save, and in `Builder::reload` (another page, the window's focus, news from the server).
+  Undo steps get it too, so undoing never takes back what the other side did.
+* `web::today`: SQLite in a browser doesn't know the time zone.
+* Tests: `somebody_else_writes_too` in `crates/campaign`.

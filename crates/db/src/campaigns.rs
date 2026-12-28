@@ -173,20 +173,34 @@ async fn put_log(c: &mut SqliteConnection, campaign: &str, l: &LogLine) -> Resul
 
 impl Db {
     pub async fn campaigns(&self) -> Result<Vec<Campaign>, DbError> {
-        let rows = sqlx::query("SELECT * FROM campaigns ORDER BY created DESC, id DESC").fetch_all(self.pool()).await?;
+        let rows = sqlx::query("SELECT * FROM campaigns ORDER BY id DESC").fetch_all(self.pool()).await?;
         rows.iter().map(row_to_campaign).collect()
+    }
+
+    /// The ones for a party.
+    pub async fn campaign_ids(&self, party_id: &str) -> Result<Vec<String>, DbError> {
+        Ok(sqlx::query_scalar("SELECT id FROM campaigns WHERE party_id = ?1 ORDER BY id").bind(party_id).fetch_all(self.pool()).await?)
+    }
+
+    /// And those that aren't for one, or not any more.
+    pub async fn campaigns_without_party(&self) -> Result<Vec<String>, DbError> {
+        Ok(sqlx::query_scalar("SELECT id FROM campaigns WHERE party_id IS NULL ORDER BY id").fetch_all(self.pool()).await?)
     }
 
     /// A campaign with everything in it.
     pub async fn campaign_outline(&self, id: &str) -> Result<Outline, DbError> {
         // one moment in time, with the other program open
         let mut tx = self.pool().begin().await?;
-        let row = sqlx::query("SELECT * FROM campaigns WHERE id = ?1").bind(id).fetch_optional(&mut *tx).await?;
+        Self::outline_in(&mut tx, id).await
+    }
+
+    pub(crate) async fn outline_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: &str) -> Result<Outline, DbError> {
+        let row = sqlx::query("SELECT * FROM campaigns WHERE id = ?1").bind(id).fetch_optional(&mut **tx).await?;
         let campaign = row_to_campaign(&row.ok_or_else(|| DbError::NotFound("that campaign".into()))?)?;
-        let nodes = sqlx::query("SELECT * FROM campaign_nodes WHERE campaign_id = ?1 ORDER BY sort, id").bind(id).fetch_all(&mut *tx).await?;
-        let links = sqlx::query("SELECT * FROM campaign_links WHERE campaign_id = ?1 ORDER BY id").bind(id).fetch_all(&mut *tx).await?;
-        let entries = sqlx::query("SELECT * FROM campaign_entries WHERE campaign_id = ?1 ORDER BY name COLLATE NOCASE, id").bind(id).fetch_all(&mut *tx).await?;
-        let log = sqlx::query("SELECT * FROM campaign_log WHERE campaign_id = ?1 ORDER BY session, created, id").bind(id).fetch_all(&mut *tx).await?;
+        let nodes = sqlx::query("SELECT * FROM campaign_nodes WHERE campaign_id = ?1 ORDER BY sort, id").bind(id).fetch_all(&mut **tx).await?;
+        let links = sqlx::query("SELECT * FROM campaign_links WHERE campaign_id = ?1 ORDER BY id").bind(id).fetch_all(&mut **tx).await?;
+        let entries = sqlx::query("SELECT * FROM campaign_entries WHERE campaign_id = ?1 ORDER BY id").bind(id).fetch_all(&mut **tx).await?;
+        let log = sqlx::query("SELECT * FROM campaign_log WHERE campaign_id = ?1 ORDER BY session, id").bind(id).fetch_all(&mut **tx).await?;
         Ok(Outline {
             campaign,
             nodes: nodes.iter().map(row_to_node).collect::<Result<_, _>>()?,
@@ -245,25 +259,31 @@ impl Db {
     /// Writes what's different between two versions of a campaign, all of it
     /// or none.
     pub async fn save_campaign_changes(&self, before: &Outline, now: &Outline) -> Result<(), DbError> {
-        let id = now.campaign.id.as_str();
         let mut tx = self.pool().begin().await?;
+        Self::save_campaign_in(&mut tx, before, now).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn save_campaign_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, before: &Outline, now: &Outline) -> Result<(), DbError> {
+        let id = now.campaign.id.as_str();
         if before.campaign != now.campaign {
-            put_campaign(&mut tx, &now.campaign).await?;
+            put_campaign(&mut *tx, &now.campaign).await?;
         }
         // a new one inside another new one comes after it
         let mut nodes: Vec<&Node> = now.nodes.iter().filter(|n| before.node(&n.id) != Some(n)).collect();
         nodes.sort_by_cached_key(|n| now.lineage(&n.id).len());
         for n in nodes {
-            put_node(&mut tx, id, n).await?;
+            put_node(&mut *tx, id, n).await?;
         }
         for l in now.links.iter().filter(|l| !before.links.contains(l)) {
-            put_link(&mut tx, id, l).await?;
+            put_link(&mut *tx, id, l).await?;
         }
         for e in now.entries.iter().filter(|e| !before.entries.contains(e)) {
-            put_entry(&mut tx, id, e).await?;
+            put_entry(&mut *tx, id, e).await?;
         }
         for l in now.log.iter().filter(|l| !before.log.contains(l)) {
-            put_log(&mut tx, id, l).await?;
+            put_log(&mut *tx, id, l).await?;
         }
         // what moved out of a deleted node has moved by now
         let gone = [
@@ -274,10 +294,9 @@ impl Db {
         ];
         for (table, ids) in gone {
             for i in ids {
-                sqlx::query(&format!("DELETE FROM {table} WHERE id = ?1")).bind(i).execute(&mut *tx).await?;
+                sqlx::query(&format!("DELETE FROM {table} WHERE id = ?1")).bind(i).execute(&mut **tx).await?;
             }
         }
-        tx.commit().await?;
         Ok(())
     }
 

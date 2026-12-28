@@ -1163,3 +1163,8 @@ $ git commit -m "8.21.0: loot and encounter tables in the gm's browser"
 
 $ git add -A
 $ git commit -m "8.22.0: vehicle models and party rules in the gm's browser"
+
+## 2026-12-28: 8.23.0, the campaign builder in the gm's browser
+
+$ git add -A
+$ git commit -m "8.23.0: the campaign builder in the gm's browser"

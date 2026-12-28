@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use fallout_app::books;
+use fallout_app::builder::{Builder, Env, Page, WARN};
 use fallout_app::scale::px;
 use fallout_app::settings::{Settings, SettingsFile};
 use fallout_app::settings_ui;
@@ -12,34 +13,6 @@ use fallout_app::shell::{self, connect_db, migrate_db, DbState, Shell};
 use fallout_app::topbar;
 use fallout_db::PageRefs;
 use serde::{Deserialize, Serialize};
-
-use crate::open::{Env, Open};
-use crate::parts::{OK, WARN};
-use crate::{campaigns_page, cast_page, export_page, levels_page, map_page, outline_page, play_page};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Page {
-    #[default]
-    Campaigns,
-    Outline,
-    Levels,
-    Map,
-    Cast,
-    Play,
-    Export,
-}
-
-impl Page {
-    const ALL: [(Page, &'static str); 7] = [
-        (Page::Campaigns, "campaigns"),
-        (Page::Outline, "outline"),
-        (Page::Levels, "levels"),
-        (Page::Map, "map"),
-        (Page::Cast, "cast and places"),
-        (Page::Play, "play"),
-        (Page::Export, "export"),
-    ];
-}
 
 /// Where they were. The settings are the main program's.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -68,16 +41,6 @@ impl Config {
     }
 }
 
-#[derive(Default)]
-struct Pages {
-    campaigns: campaigns_page::CampaignsPage,
-    outline: outline_page::OutlinePage,
-    map: map_page::MapPage,
-    cast: cast_page::CastPage,
-    play: play_page::PlayPage,
-    export: export_page::ExportPage,
-}
-
 pub struct BuilderApp {
     settings: Settings,
     settings_file: SettingsFile,
@@ -92,9 +55,7 @@ pub struct BuilderApp {
     runtime: tokio::runtime::Runtime,
     db: DbState,
     refs: Arc<PageRefs>,
-    page: Page,
-    pages: Pages,
-    open: Option<Open>,
+    builder: Builder,
     trouble: Option<String>,
 }
 
@@ -130,15 +91,13 @@ impl BuilderApp {
             palette_open: false,
             palette_name: String::new(),
             last_config: config.clone(),
-            page: Page::Campaigns,
             config,
             config_path,
             shell: Shell::default(),
             runtime,
             db,
             refs: Default::default(),
-            pages: Default::default(),
-            open: None,
+            builder: Default::default(),
             trouble: None,
         };
         app.connected();
@@ -148,26 +107,25 @@ impl BuilderApp {
     /// The database is there: carry on where they left off.
     fn connected(&mut self) {
         let DbState::Ready(db) = &self.db else { return };
-        let env = Env { runtime: &self.runtime, db };
+        let env = Env { runtime: &self.runtime, db, web: false };
         match self.runtime.block_on(db.load_page_refs()) {
             Ok(r) => self.refs = Arc::new(r),
             Err(e) => self.trouble = Some(e.to_string()),
         }
-        self.pages.campaigns.reload(&env);
-        // it may have been deleted since
-        self.open = self.config.campaign.as_deref().and_then(|id| Open::new(&env, id).ok());
-        self.page = if self.open.is_some() { self.config.page } else { Page::Campaigns };
+        self.builder = Builder::start(&env, self.config.campaign.as_deref(), self.config.page);
     }
 
     /// To the database in the settings.
     fn connect(&mut self) {
         self.save();
         // the bar says it couldn't be saved; leaving would lose it
-        if self.open.as_ref().is_some_and(|o| o.failed) {
+        if self.builder.open.as_ref().is_some_and(|o| o.failed) {
             return;
         }
-        self.open = None;
-        self.pages = Default::default();
+        // (still that page, once the database is there)
+        let page = self.builder.page;
+        self.builder = Default::default();
+        self.builder.page = page;
         self.trouble = None;
         self.db = connect_db(&self.runtime, self.settings.db_file());
         self.connected();
@@ -185,17 +143,14 @@ impl BuilderApp {
             return self.connect();
         }
         if let DbState::Ready(db) = &self.db {
-            let env = Env { runtime: &self.runtime, db };
-            self.pages.campaigns.reload(&env);
-            if let Some(open) = &mut self.open {
-                open.reload_codex(&env);
-            }
+            let env = Env { runtime: &self.runtime, db, web: false };
+            self.builder.reload(&env);
         }
     }
 
     fn save(&mut self) {
-        if let (DbState::Ready(db), Some(open)) = (&self.db, &mut self.open) {
-            open.save(&Env { runtime: &self.runtime, db });
+        if let DbState::Ready(db) = &self.db {
+            self.builder.save(&Env { runtime: &self.runtime, db, web: false });
         }
     }
 
@@ -213,46 +168,10 @@ impl BuilderApp {
             });
         });
         let DbState::Ready(db) = &self.db else { return };
-        let env = Env { runtime: &self.runtime, db };
+        let env = Env { runtime: &self.runtime, db, web: false };
         egui::TopBottomPanel::top("pages").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (page, label) in Page::ALL {
-                    let there = page == Page::Campaigns || self.open.is_some();
-                    if ui.add_enabled(there, egui::Button::new(label).selected(self.page == page)).clicked() && self.page != page {
-                        self.page = page;
-                        match &mut self.open {
-                            Some(o) => o.reload_codex(&env),
-                            None => self.pages.campaigns.reload(&env),
-                        }
-                    }
-                }
-                if let Some(open) = &mut self.open {
-                    ui.separator();
-                    if ui.add_enabled(open.can_undo(), egui::Button::new("undo")).on_hover_text("takes back the last change that was saved").clicked() {
-                        open.undo(&env);
-                    }
-                    if open.failed {
-                        ui.colored_label(WARN, "not saved");
-                        if ui.button("try again").clicked() {
-                            open.save(&env);
-                        }
-                    } else {
-                        ui.weak(if open.is_saved() { "saved" } else { "..." });
-                    }
-                }
-            });
-            if let Some(open) = &mut self.open {
-                let mut close = false;
-                if let Some((ok, text)) = &open.message {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(if *ok { OK } else { WARN }, text.as_str());
-                        close = ui.small_button("ok").clicked();
-                    });
-                }
-                if close {
-                    open.message = None;
-                }
-            }
+            ui.horizontal_wrapped(|ui| self.builder.tabs(ui, &env));
+            self.builder.message(ui);
         });
     }
 
@@ -298,61 +217,11 @@ impl BuilderApp {
 
     fn page_ui(&mut self, ui: &mut egui::Ui) {
         let DbState::Ready(db) = &self.db else { return self.no_database(ui) };
-        let env = Env { runtime: &self.runtime, db };
+        let env = Env { runtime: &self.runtime, db, web: false };
         if let Some(t) = &self.trouble {
             ui.colored_label(WARN, t.as_str());
         }
-        let Some(open) = self.open.as_mut().filter(|_| self.page != Page::Campaigns) else {
-            let now = self.open.as_ref().map(|o| o.o.campaign.id.clone());
-            match self.pages.campaigns.show(ui, &env, now.as_deref()) {
-                campaigns_page::Wants::Nothing => {}
-                campaigns_page::Wants::Open(id) => {
-                    if let Some(o) = &mut self.open {
-                        o.save(&env);
-                        if o.failed {
-                            self.pages.campaigns.trouble("the campaign that's open could not be saved: see above".into());
-                            return;
-                        }
-                    }
-                    match Open::new(&env, &id) {
-                        Ok(o) => {
-                            self.open = Some(o);
-                            self.page = Page::Outline;
-                            let campaigns = std::mem::take(&mut self.pages.campaigns);
-                            self.pages = Pages { campaigns, ..Default::default() };
-                        }
-                        Err(e) => self.pages.campaigns.trouble(e.to_string()),
-                    }
-                }
-                campaigns_page::Wants::Deleted(id) => {
-                    if now.as_deref() == Some(id.as_str()) {
-                        self.open = None;
-                    }
-                }
-            }
-            return;
-        };
-        let go = match self.page {
-            Page::Outline => {
-                self.pages.outline.show(ui, open, &env);
-                None
-            }
-            Page::Levels => levels_page::show(ui, open),
-            Page::Map => self.pages.map.show(ui, open),
-            Page::Cast => self.pages.cast.show(ui, open, &env),
-            Page::Play => self.pages.play.show(ui, open),
-            Page::Export => {
-                self.pages.export.show(ui, open);
-                None
-            }
-            Page::Campaigns => None,
-        };
-        // a page asks for a node to be opened
-        if let Some(id) = go {
-            self.pages.outline.reveal(open, &id);
-            self.page = Page::Outline;
-        }
-        open.settle(ui.ctx(), &env);
+        self.builder.show(ui, &env);
     }
 }
 
@@ -393,8 +262,8 @@ impl BuilderApp {
                 None => {}
             }
         }
-        self.config.page = self.page;
-        self.config.campaign = self.open.as_ref().map(|o| o.o.campaign.id.clone()).or(self.config.campaign.take().filter(|_| !matches!(self.db, DbState::Ready(_))));
+        self.config.page = self.builder.page;
+        self.config.campaign = self.builder.campaign().map(str::to_string).or(self.config.campaign.take().filter(|_| !matches!(self.db, DbState::Ready(_))));
         if self.config != self.last_config {
             if let Some(path) = &self.config_path {
                 self.config.save(path);
@@ -411,6 +280,7 @@ impl BuilderApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fallout_app::builder::Open;
     use egui::{Event, Key, Pos2, Rect};
     use fallout_core::campaign::{Kind, LogKind, Status};
 
@@ -512,7 +382,7 @@ mod tests {
         }
 
         fn open(&self) -> &Open {
-            self.app.open.as_ref().expect("a campaign is open")
+            self.app.builder.open.as_ref().expect("a campaign is open")
         }
 
         /// As the database has it.
@@ -592,12 +462,12 @@ mod tests {
         let id = u.open().o.campaign.id.clone();
         u.app.settings.db_path = u.db.with_extension("missing").to_string_lossy().into_owned();
         u.frames(2);
-        assert!(u.app.open.is_some(), "not before they say so");
+        assert!(u.app.builder.open.is_some(), "not before they say so");
         u.click("connect");
-        assert!(u.app.open.is_none() && u.sees("database not found") && u.sees("open the settings"));
+        assert!(u.app.builder.open.is_none() && u.sees("database not found") && u.sees("open the settings"));
         u.app.settings.db_path = u.db.to_string_lossy().into_owned();
         u.click("connect");
-        assert_eq!((u.open().o.campaign.id.as_str(), u.app.page), (id.as_str(), Page::Levels));
+        assert_eq!((u.open().o.campaign.id.as_str(), u.app.builder.page), (id.as_str(), Page::Levels));
     }
 
     #[test]
@@ -621,12 +491,12 @@ mod tests {
         u.click("the gathering storm");
         u.click("start");
         assert_eq!((u.open().o.campaign.name.as_str(), u.open().o.campaign.characters), ("The test", size));
-        assert_eq!(u.app.page, Page::Outline);
+        assert_eq!(u.app.builder.page, Page::Outline);
 
         // every page draws
         for (page, label) in Page::ALL.into_iter().skip(1) {
             u.click(label);
-            assert_eq!(u.app.page, page);
+            assert_eq!(u.app.builder.page, page);
         }
 
         // answer a question, and it's saved
@@ -643,9 +513,7 @@ mod tests {
 
         // a fight: what fits, measured, and sent
         let scene = u.open().o.subtree(&quest.id).into_iter().find(|i| u.open().o.node(i).unwrap().kind == Kind::Scene).unwrap();
-        let mut open = u.app.open.take().unwrap();
-        u.app.pages.outline.reveal(&mut open, &scene);
-        u.app.open = Some(open);
+        u.app.builder.reveal(&scene);
         u.frames(3);
         // (the first "add"s are the cast's, when there's any)
         let first = u.text.iter().filter(|(t, _)| t == "add").count();
@@ -689,7 +557,7 @@ mod tests {
         assert!(u.sees("the gathering storm, from level"));
         u.click("delete");
         u.click("delete for good");
-        assert!(u.app.open.is_none() && u.sees("none yet"));
+        assert!(u.app.builder.open.is_none() && u.sees("none yet"));
     }
 
     #[test]
@@ -734,5 +602,55 @@ mod tests {
         u.click("remove");
         u.frames(20);
         assert_eq!(u.stored().links.len(), inside.len());
+    }
+
+    /// The main program takes over what came from the web, while the campaign
+    /// is open here (8.23.0).
+    #[test]
+    #[ignore]
+    fn somebody_else_writes_too() {
+        let mut u = User::new("web");
+        if u.sees("needs updating") {
+            u.click("update");
+        }
+        u.write("name", egui::vec2(260.0, 0.0), "The web");
+        u.click("the gathering storm");
+        u.click("start");
+        u.click("A place to stay");
+        let change = |u: &User, change: &dyn Fn(&mut fallout_core::campaign::Outline)| {
+            let was = u.stored();
+            let mut now = was.clone();
+            change(&mut now);
+            u.app.runtime.block_on(u.db().save_campaign_changes(&was, &now)).unwrap();
+        };
+        let quest = u.stored().nodes.iter().find(|n| n.title == "A place to stay").unwrap().id.clone();
+        change(&u, &|o| drop(o.node_mut(&quest).unwrap().slots.insert("goal".into(), "from the web".into())));
+        // the next thing saved here doesn't undo it, and shows it
+        u.click("side quest");
+        u.frames(20);
+        let slot = |u: &User| (u.stored().node(&quest).unwrap().slot("goal").to_string(), u.stored().node(&quest).unwrap().optional);
+        assert_eq!(slot(&u), ("from the web".into(), true));
+        assert!(u.sees("from the web") && u.open().is_saved());
+        // nor does taking that back
+        u.click("undo");
+        u.frames(20);
+        assert_eq!(slot(&u), ("from the web".into(), false));
+
+        // back at this window it's there at once
+        change(&u, &|o| o.node_mut(&quest).unwrap().title = "A place to sleep".into());
+        u.focused = false;
+        u.frames(2);
+        assert!(!u.sees("A place to sleep"));
+        u.focused = true;
+        u.frames(3);
+        assert!(u.sees("A place to sleep"));
+        // or gone
+        let id = u.open().o.campaign.id.clone();
+        u.app.runtime.block_on(u.db().delete_campaign(&id)).unwrap();
+        u.focused = false;
+        u.frames(2);
+        u.focused = true;
+        u.frames(3);
+        assert!(u.app.builder.open.is_none() && u.sees("\"The web\" isn't here any more"));
     }
 }

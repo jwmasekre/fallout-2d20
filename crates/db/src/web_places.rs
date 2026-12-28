@@ -176,6 +176,8 @@ pub enum PlaceKind {
     Travel,
     /// An extended test, by its `uid`.
     Test,
+    /// One being written, for a party (8.23.0, `web_campaigns.rs`).
+    Campaign,
 }
 
 impl PlaceKind {
@@ -190,6 +192,7 @@ impl PlaceKind {
             PlaceKind::Vehicle => "vehicle",
             PlaceKind::Travel => "travel",
             PlaceKind::Test => "test",
+            PlaceKind::Campaign => "campaign",
         }
     }
 }

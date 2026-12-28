@@ -260,6 +260,8 @@ pub struct SyncList {
     pub travels: Vec<(String, String, String)>,
     #[serde(default)]
     pub tests: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub campaigns: Vec<(String, String, String)>,
     /// Which version of `fallout_db::GmTables`.
     #[serde(default)]
     pub tables: Option<String>,

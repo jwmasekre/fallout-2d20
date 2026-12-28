@@ -1,14 +1,14 @@
 //! People, places, factions, clues and deadlines.
 
 use eframe::egui;
-use fallout_app::books;
-use fallout_app::scale::px;
-use fallout_app::widgets::header;
+use crate::books;
+use crate::scale::px;
+use crate::widgets::header;
 use fallout_core::campaign::{Entry, EntryKind};
 use fallout_db::{copy_location, new_id, DbError, Location};
 
-use crate::open::{kind_text, Env, Open};
-use crate::parts::roll_into;
+use super::open::{kind_text, Env, Open};
+use super::parts::roll_into;
 
 const MOST: usize = 30;
 
@@ -158,7 +158,7 @@ impl CastPage {
         go
     }
 
-    /// Where it is in the database, and sending a place to the main program.
+    /// Where it is in the database, and sending a place to the party.
     fn source(&mut self, ui: &mut egui::Ui, open: &mut Open, env: &Env, e: &mut Entry) {
         if matches!(e.kind, EntryKind::Clue | EntryKind::Deadline) {
             return;
@@ -168,7 +168,7 @@ impl CastPage {
             ui.horizontal_wrapped(|ui| {
                 match &found {
                     Some((_, _, name, more)) => {
-                        ui.label(format!("{name} in the main program"));
+                        ui.label(if env.web { format!("linked to {name}") } else { format!("{name} in the main program") });
                         ui.weak(more.as_str());
                         match what.as_str() {
                             "creature" => books::line(ui, "npc_creatures", &id),
@@ -225,7 +225,7 @@ impl CastPage {
         }
         if e.kind == EntryKind::Place {
             let party = open.o.campaign.party_id.clone();
-            let r = ui.add_enabled(party.is_some() && !e.name.trim().is_empty(), egui::Button::new("add the place to the main program"));
+            let r = ui.add_enabled(party.is_some() && !e.name.trim().is_empty(), egui::Button::new(format!("add the place to the {}", env.table())));
             if r.on_hover_text("with the party's places to scavenge").on_disabled_hover_text("link the campaign to a party first (at the top of the outline), and give it a name").clicked() {
                 let party = party.unwrap_or_default();
                 let list = to_place(&open.codex.places, e, &party);
@@ -236,7 +236,7 @@ impl CastPage {
                     Ok::<_, DbError>(())
                 });
                 match done {
-                    Ok(()) => open.say(true, format!("\"{}\" is in the main program, under scavenging", e.name)),
+                    Ok(()) => open.say(true, format!("\"{}\" is in the {}, under scavenging", e.name, env.table())),
                     Err(err) => open.say(false, format!("not added: {err}")),
                 }
             }

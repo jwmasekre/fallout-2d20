@@ -1,12 +1,12 @@
 //! The campaign as a document.
 
 use eframe::egui;
-use fallout_app::files::{save_file, MARKDOWN};
-use fallout_app::scale::px;
+use crate::files;
+use crate::scale::px;
 use fallout_core::campaign::export::markdown;
 use fallout_core::campaign::Kind;
 
-use crate::open::Open;
+use super::open::Open;
 
 #[derive(Default)]
 pub struct ExportPage {
@@ -39,7 +39,12 @@ impl ExportPage {
             });
             if ui.button("save as...").clicked() {
                 let near = std::path::Path::new(&self.last).with_file_name(file_name(&title));
-                if let Some(path) = save_file("save the campaign", &MARKDOWN, &near.to_string_lossy()) {
+                // (a browser has its own way of asking where)
+                if cfg!(target_arch = "wasm32") {
+                    if let Err(e) = files::give(&file_name(&title), &text) {
+                        open.say(false, format!("not saved: {e}"));
+                    }
+                } else if let Some(path) = files::save_file("save the campaign", &files::MARKDOWN, &near.to_string_lossy()) {
                     match std::fs::write(&path, &text) {
                         Ok(()) => open.say(true, format!("saved as {path}")),
                         Err(e) => open.say(false, format!("not saved: {e}")),

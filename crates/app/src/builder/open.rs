@@ -4,7 +4,7 @@ use eframe::egui;
 use fallout_core::campaign::{check, pace, Advice, Outline, Pace, Real, Status};
 use fallout_core::derived::xp_for_level;
 use fallout_core::encounter_tables::party_level;
-use fallout_db::{CharacterSummary, Db, DbError, FactionRecord, Location, NpcKind, NpcSummary, PartyRow, NIL_ID};
+use fallout_db::{with_pages, CharacterSummary, Db, DbError, FactionRecord, Location, NpcKind, NpcSummary, PartyRow, NIL_ID};
 use tokio::runtime::Runtime;
 
 /// How long after the last change it's saved.
@@ -14,6 +14,23 @@ const MOST_UNDO: usize = 100;
 pub struct Env<'a> {
     pub runtime: &'a Runtime,
     pub db: &'a Db,
+    /// In the GM's browser (8.23.0): only campaigns for a party are there.
+    pub web: bool,
+}
+
+impl Env<'_> {
+    /// Where fights and places are sent.
+    pub fn table(&self) -> &'static str {
+        if self.web { "party's pages" } else { "main program" }
+    }
+
+    fn today(&self) -> Result<String, DbError> {
+        // (SQLite doesn't know a browser's time zone)
+        #[cfg(target_arch = "wasm32")]
+        return Ok(crate::web::today());
+        #[cfg(not(target_arch = "wasm32"))]
+        self.runtime.block_on(self.db.today())
+    }
 }
 
 /// What there is to choose from in the database.
@@ -26,6 +43,8 @@ pub struct Codex {
     pub characters: Vec<CharacterSummary>,
     /// The linked party's.
     pub factions: Vec<FactionRecord>,
+    /// A campaign has to be for one of the parties (`Env::web`).
+    pub party_needed: bool,
 }
 
 pub fn kind_text(kind: NpcKind) -> &'static str {
@@ -44,7 +63,12 @@ pub fn kind_of(text: &str) -> NpcKind {
 }
 
 impl Codex {
-    pub async fn load(db: &Db, party: Option<&str>) -> Result<Codex, DbError> {
+    pub fn load(env: &Env, party: Option<&str>) -> Result<Codex, DbError> {
+        env.runtime.block_on(Codex::read(env, party))
+    }
+
+    async fn read(env: &Env<'_>, party: Option<&str>) -> Result<Codex, DbError> {
+        let db = env.db;
         let mut parties = db.load_parties().await?;
         // the row that stands for "no party"
         parties.retain(|p| p.id != NIL_ID);
@@ -57,6 +81,7 @@ impl Codex {
                 Some(p) => db.factions(p).await?,
                 None => Vec::new(),
             },
+            party_needed: env.web,
         })
     }
 
@@ -104,8 +129,10 @@ pub struct Open {
 
 impl Open {
     pub fn new(env: &Env, id: &str) -> Result<Open, DbError> {
-        let (o, today) = env.runtime.block_on(async { Ok::<_, DbError>((env.db.campaign_outline(id).await?, env.db.today().await?)) })?;
-        let codex = env.runtime.block_on(Codex::load(env.db, o.campaign.party_id.as_deref()))?;
+        let mut o = env.runtime.block_on(env.db.campaign_outline(id))?;
+        o.tidy();
+        let today = env.today()?;
+        let codex = Codex::load(env, o.campaign.party_id.as_deref())?;
         let mut open = Open {
             saved: o.clone(),
             seen: o.clone(),
@@ -143,7 +170,7 @@ impl Open {
 
     /// Characters gain XP in the main program; NPCs and places are added.
     pub fn reload_codex(&mut self, env: &Env) {
-        match env.runtime.block_on(Codex::load(env.db, self.o.campaign.party_id.as_deref())) {
+        match Codex::load(env, self.o.campaign.party_id.as_deref()) {
             Ok(c) => self.codex = c,
             Err(e) => self.say(false, e.to_string()),
         }
@@ -173,7 +200,37 @@ impl Open {
         }
     }
 
+    /// Takes over what was changed in the database by somebody else: the main
+    /// program, for what came from the web (8.23.0), or the sync here. What's
+    /// typed here in the meantime stays.
+    pub fn catch_up(&mut self, env: &Env) -> Result<(), DbError> {
+        let mut there = env.runtime.block_on(env.db.campaign_outline(&self.saved.campaign.id))?;
+        there.tidy();
+        let mut was = self.saved.clone();
+        was.tidy();
+        if there == was {
+            return Ok(());
+        }
+        self.o = with_pages(&self.o, &was, &there);
+        // (undoing takes back what was done here, not that)
+        for u in &mut self.undo {
+            *u = with_pages(u, &was, &there);
+        }
+        self.saved = there;
+        if self.selected.as_ref().is_some_and(|s| self.o.node(s).is_none()) {
+            self.selected = None;
+        }
+        Ok(())
+    }
+
     pub fn save(&mut self, env: &Env) {
+        if self.o == self.saved {
+            return;
+        }
+        if let Err(e) = self.catch_up(env) {
+            self.failed = true;
+            return self.say(false, format!("not saved: {e}"));
+        }
         if self.o == self.saved {
             return;
         }

@@ -259,7 +259,7 @@ FALLOUT_DB=/path/to/copy.db cargo test -p fallout_db -p fallout_campaign -p fall
 | `crates/db` | SQLite access (sqlx): loading the catalog, saving characters, players and parties, the content editor. |
 | `crates/db/migrations` | Schema changes and data entry for new sourcebooks, applied in order. |
 | `crates/app` | The egui application. |
-| `crates/campaign` | The campaign builder, a second program on the same database. |
+| `crates/campaign` | The campaign builder, a second program on the same database. Its pages are in `crates/app/src/builder`. |
 | `crates/net` | Playing over the network, and syncing with the web server. |
 | `crates/server`, `web` | The web server and its pages. |
 | `crates/sqlx_web` | What `crates/db` uses in a browser, where sqlx doesn't run. |

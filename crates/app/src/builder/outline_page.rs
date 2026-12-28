@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use eframe::egui;
-use fallout_app::scale::px;
-use fallout_app::widgets::header;
+use crate::scale::px;
+use crate::widgets::header;
 use fallout_core::campaign::check::gap_text;
 use fallout_core::campaign::slots::{slots_of, CAMPAIGN};
 use fallout_core::campaign::{templates, Kind, Node, Status};
@@ -13,10 +13,10 @@ use fallout_core::campaign::pacing::quest_reward;
 use fallout_core::Rng;
 use fallout_db::new_id;
 
-use crate::campaigns_page::{link_party, party_box};
-use crate::fight;
-use crate::open::{Env, Open};
-use crate::parts::{examples, level_box, slot_ui, status_color, WARN};
+use super::campaigns_page::{link_party, party_box};
+use super::fight;
+use super::open::{Env, Open};
+use super::parts::{examples, level_box, slot_ui, status_color, WARN};
 
 pub struct OutlinePage {
     /// Quests and acts that show what's in them, and chapters that don't.
@@ -262,7 +262,7 @@ impl OutlinePage {
             fight::show(ui, &mut n.fight, &mut self.picker, &open.codex.npcs, at.level, open.o.campaign.characters);
             if !n.fight.foes.is_empty() {
                 let party = open.o.campaign.party_id.is_some();
-                let r = ui.add_enabled(party, egui::Button::new("send the fight to the main program"));
+                let r = ui.add_enabled(party, egui::Button::new(format!("send the fight to the {}", env.table())));
                 if r.on_hover_text("a new encounter for the party, ready to run").on_disabled_hover_text("link the campaign to a party first (at the top of the outline)").clicked() {
                     act = Some(Do::Send);
                 }
@@ -464,7 +464,7 @@ impl OutlinePage {
                 notes.retain(|t| !t.is_empty());
                 let title = if n.title.trim().is_empty() { "A fight".to_string() } else { n.title.clone() };
                 match env.runtime.block_on(env.db.stage_fight(&party, &title, &notes.join("\n"), &npcs)) {
-                    Ok(_) => open.say(true, format!("\"{title}\" is in the main program, with the party's encounters")),
+                    Ok(_) => open.say(true, format!("\"{title}\" is in the {}, with the encounters", env.table())),
                     Err(e) => open.say(false, format!("not sent: {e}")),
                 }
             }

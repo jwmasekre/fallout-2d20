@@ -99,6 +99,13 @@ impl Pair {
     }
 
     /// The server's database.
+    /// Whatever it was doing is done after this.
+    fn disconnect(&mut self) {
+        if let Some(sync) = self.sync.take() {
+            self.rt.block_on(sync.finish());
+        }
+    }
+
     fn web(&self) -> Db {
         self.rt.block_on(self.app.game()).unwrap()
     }
@@ -207,8 +214,7 @@ fn first_connection_and_both_ways() {
 fn changes_while_disconnected_are_put_together() {
     let mut p = Pair::new("changes_while_disconnected_are_put_together");
     let c = p.one();
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(300));
+    p.disconnect();
     p.rt.block_on(p.desk.set_xp(&c.id, 777)).unwrap();
     p.rt.block_on(p.desk.set_caps(&c.id, 10)).unwrap();
     p.change(&c.id, |r| {
@@ -224,8 +230,7 @@ fn changes_while_disconnected_are_put_together() {
     // another player on both sides: the desktop's counts
     let one = p.rt.block_on(p.desk.add_player("Someone")).unwrap();
     p.until("the player", |p| p.rt.block_on(p.web().load_players()).unwrap().iter().any(|x| x.id == one));
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(300));
+    p.disconnect();
     p.rt.block_on(p.desk.set_character_owner(&c.id, &one, &p.party)).unwrap();
     p.ask("PUT", &format!("/api/gm/characters/{}/place", c.id), json!({"player_id": NIL_ID, "party_id": p.party}));
     p.connect();
@@ -299,8 +304,7 @@ fn the_database_remembers_which_parties_are_online() {
     assert_eq!(remembered(&p), HashSet::from([p.party.clone()]));
     assert!(fallout_net::web_sync::remembered_parties(&p.rt, &p.desk, "https://other.example").is_empty());
     // moved away while disconnected: that doesn't put the other party online
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(300));
+    p.disconnect();
     let other = p.rt.block_on(p.desk.add_party("Somewhere else", &[])).unwrap();
     p.rt.block_on(p.desk.set_character_owner(&c.id, &c.player_id, &other)).unwrap();
     assert_eq!(remembered(&p), HashSet::from([p.party.clone()]));
@@ -331,8 +335,7 @@ fn an_older_copy_of_the_database_loses_nothing() {
     let mut p = Pair::new("an_older_copy_of_the_database_loses_nothing");
     let c = p.one();
     // a copy from before the first connection: no links
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(300));
+    p.disconnect();
     p.change(&c.id, |r| r.notes = "newer, on the web".into());
     p.rt.block_on(p.desk.remove_remote_link(&c.id)).unwrap();
     p.rt.block_on(p.desk.set_notes(&c.id, "older, here")).unwrap();
@@ -426,8 +429,7 @@ fn stores_and_trades_both_ways() {
     assert_eq!((here(&p).caps, here(&p).notes.as_str()), (50 + paid, "a synth"));
 
     // while the GM is away both sides change
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     let more = buy(&p, 1, "b");
     let mut s = here(&p);
     (s.caps, s.stock) = (s.caps - 20, vec![line("Rope", 13), line("Hat", 1)]);
@@ -514,8 +516,7 @@ fn companions_and_vehicles_go_along() {
     assert_eq!((here(&p).notes.as_str(), here(&p).source.as_deref()), ("a synth", Some("Dogmeat")));
 
     // while the GM is away both sides change
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     hit(&p, 1);
     let mut n = here(&p);
     (n.current_health, n.draft.name) = (n.current_health - 2, "Rexie".into());
@@ -677,8 +678,7 @@ fn action_points_both_ways() {
     assert!(fallout_net::changed_after(&p.party, 0));
 
     // while they're apart both sides use them: everything counts, once
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     tap(&p, "ap", -2);
     tap(&p, "gm_ap", 1);
     set(&p, (5, 1));
@@ -727,8 +727,7 @@ fn fights_both_ways() {
     assert!(fallout_net::changed_after(&p.party, 0));
 
     // apart: both hit the same rat, one gives it a name and the other a turn
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     let rat = here(&p, &e.id).unwrap().combatants[0].clone();
     act(&p, &e.id, json!([{"do": "health", "id": rat.id, "by": -3}, {"do": "injury", "id": rat.id, "place": "Head", "by": 1}, {"do": "start", "first": null}]));
     let mut mine = rat.clone();
@@ -746,8 +745,7 @@ fn fights_both_ways() {
     // deleted there, and here; one that went on here meanwhile stays
     p.ask("DELETE", &format!("/api/gm/fights/{new}"), Value::Null);
     p.until("gone here", |p| here(p, &new).is_none() && there(p, &new).is_none());
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     p.ask("DELETE", &format!("/api/gm/fights/{}", e.id), Value::Null);
     enc = p.rt.block_on(p.desk.encounter(&e.id)).unwrap();
     enc.notes = "they come back".into();
@@ -799,8 +797,7 @@ fn places_both_ways() {
     assert!(fallout_net::changed_after(&p.party, 0));
 
     // apart: a day passes there, and here they earn something and get materials
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     act(&p, "settlements", &here, json!([{"do": "materials", "slot": 0, "by": 7}, {"do": "number", "what": "income", "by": 2}, {"do": "end_day", "day": 1}]));
     act(&p, "factions", &f.id, json!([{"do": "deed", "good": true, "what": "paid", "who": null}, {"do": "rank", "who": null, "to": 4}]));
     let web = town(&p, &p.web(), &here).unwrap();
@@ -867,8 +864,7 @@ fn places_to_scavenge_both_ways() {
     assert!(!p.ask("GET", "/api/gm/tables", Value::Null)["encounters"].as_array().unwrap().is_empty());
 
     // apart: they search there, and here it gets a name; cards come and go
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     let now = p.ask("POST", &format!("/api/gm/scavenging/{}", outer.id), json!({"changes": [{"do": "take", "searches": 0}]}));
     assert_eq!(now["finds"].as_array().unwrap().len(), 2, "{now}");
     p.ask("POST", &format!("/api/gm/parties/{}/rolls", p.party), json!({"changes": [{"do": "card", "card": 3, "out": true}, {"do": "card", "card": 1, "out": false}]}));
@@ -884,8 +880,7 @@ fn places_to_scavenge_both_ways() {
     p.until("the deck", |p| sorted(deck(p, &p.desk)) == [2, 3, 9] && sorted(deck(p, &p.web())) == [2, 3, 9]);
 
     // deleted there with what's inside, but the GM went on with that here
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     p.ask("DELETE", &format!("/api/gm/scavenging/{}", outer.id), Value::Null);
     inner.name = "the good safe".into();
     save(&p, &inner);
@@ -1056,8 +1051,7 @@ fn the_gm_s_browser_and_the_desktop_app() {
     assert_eq!(p.here(&who.id).caps, who.caps + 7);
 
     // apart, both change the same things
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     p.rt.block_on(async {
         for (db, people, name) in [(&p.desk, 2, "Drumlin Diner"), (&b.db, 3, "Drumlin")] {
             let mut t = db.town(&town.id).await.unwrap();
@@ -1184,8 +1178,7 @@ fn the_gm_s_browser_makes_party_npcs_and_stores() {
 
     // apart: a player buys, the GM changes the price in the browser and stocks
     // up in the desktop app, and all of them hit the dog
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     let shop = format!("/api/characters/{}/stores/{}", who.id, moe.id);
     let list = json!([[line("Rope", 1, 10).key(), 2]]);
     let caps = p.ask("POST", &shop, json!({"buy": list}))["caps"].clone();
@@ -1381,8 +1374,7 @@ fn on_the_road_both_ways() {
     assert!(seen.contains("Betsy") && seen.contains("Rope x2") && seen.contains(&who.name) && !seen.contains("rigged"));
 
     // apart, both go on
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(200));
+    p.disconnect();
     p.rt.block_on(async {
         for (db, by, fuel, name) in [(&p.desk, 2, 1, "Old Betsy"), (&b.db, 3, 4, "Betsy")] {
             let mut hit = db.fight(&e.id).await.unwrap().combatants[0].clone();
@@ -1443,8 +1435,7 @@ fn custom_items_from_the_browser() {
     assert_eq!((b.characters.asked.len(), b.characters.asked[0].note.as_str()), (1, "please"));
 
     // while the desktop app is off
-    p.sync = None;
-    std::thread::sleep(Duration::from_millis(300));
+    p.disconnect();
     let was = of(&p, &b.db, ItemKind::Gear, rock).unwrap();
     let ok = |v: Value| assert_eq!(v, json!({}));
     let no = |method: &str, path: &str, body: Value| {
@@ -1537,8 +1528,9 @@ fn custom_npcs_from_the_browser() {
     };
 
     // while the desktop app is off
-    drop(p.sync.take());
-    std::thread::sleep(Duration::from_millis(300));
+    if let Some(sync) = p.sync.take() {
+        p.rt.block_on(sync.finish());
+    }
     let save = |p: &Pair, all: &[NpcEdit]| assert_eq!(p.ask("PUT", "/api/gm/npcs", json!(all)), json!({}));
     save(&p, &[edit(&NpcDraft { name: "Unlucky Rat".into(), health: Some(30), ..opened.clone() }, Some(&opened))]);
     let (dog, boss) = (npc(NpcKind::Creature, " Web Dog ").with_id(), npc(NpcKind::Character, "Web Boss").with_id());
@@ -1627,8 +1619,9 @@ fn custom_tables_from_the_browser() {
     };
 
     // while the desktop app is off
-    drop(p.sync.take());
-    std::thread::sleep(Duration::from_millis(300));
+    if let Some(sync) = p.sync.take() {
+        p.rt.block_on(sync.finish());
+    }
     let url = "/api/gm/own-tables";
     let save = |p: &Pair, table: &OwnTable, was: Option<&OwnTable>| assert_eq!(p.ask("PUT", url, json!(TableEdit { table: table.clone(), was: was.cloned() })), json!({}));
     let OwnTable::Loot(mut t) = shelf.clone() else { panic!() };
@@ -1659,6 +1652,7 @@ fn custom_tables_from_the_browser() {
     assert!(of(&p, &late.db, &road).is_some() && of(&p, &late.db, &box_).is_none());
 
     // meanwhile, at the desktop
+    assert_eq!(of(&p, &p.desk, &shelf).as_ref(), Some(&shelf));
     let OwnTable::Loot(mut t) = shelf.clone() else { panic!() };
     t.rows.push(row("a spoon", None));
     p.rt.block_on(p.desk.save_loot_table(&t)).unwrap();
@@ -1717,8 +1711,9 @@ fn custom_vehicles_and_rules_from_the_browser() {
     };
 
     // while the desktop app is off
-    drop(p.sync.take());
-    std::thread::sleep(Duration::from_millis(300));
+    if let Some(sync) = p.sync.take() {
+        p.rt.block_on(sync.finish());
+    }
     let url = "/api/gm/own-models";
     let save = |p: &Pair, model: &OwnModel, was: Option<&OwnModel>| assert_eq!(p.ask("PUT", url, json!(ModelEdit { model: model.clone(), was: was.cloned() })), json!({}));
     let rule = |p: &Pair, rule, on| p.ask("PUT", &format!("/api/gm/party-rules/{}", p.party), json!(RuleEdit { rule, on }));
@@ -1775,4 +1770,97 @@ fn custom_vehicles_and_rules_from_the_browser() {
     p.rt.block_on(b.go());
     assert!(p.rt.block_on(b.db.own_models()).unwrap().is_empty() && rules(&p, &b.db) == (false, false));
     p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.settled());
+}
+
+/// Campaigns being written (8.23.0), between the builder's database, the
+/// server and the GM's browser.
+#[test]
+#[ignore]
+fn campaigns_both_ways() {
+    use fallout_core::campaign::{templates, Campaign, LogLine, Outline, Status};
+    use fallout_db::{campaign_text, new_id};
+    let mut p = Pair::new("campaigns");
+    let party = p.party.clone();
+    p.rt.block_on(sqlx::query("DELETE FROM campaigns").execute(p.desk.pool())).unwrap();
+    let away = p.rt.block_on(p.desk.create_party("At home", &[])).unwrap();
+    let start = |name: &str, party: Option<&str>| {
+        let c = Campaign { id: new_id(), name: name.into(), party_id: party.map(str::to_string), template: "prize".into(), ..Default::default() };
+        templates::start(c, &mut new_id)
+    };
+    let (water, idea, other) = (start("Water", Some(&party)), start("An idea", None), start("Others", Some(&away)));
+    for o in [&water, &idea, &other] {
+        p.rt.block_on(p.desk.create_campaign(o)).unwrap();
+    }
+    let id = water.campaign.id.clone();
+    let of = |p: &Pair, db: &Db, id: &str| p.rt.block_on(db.campaign_outline(id)).ok();
+    let ids = |p: &Pair, db: &Db| p.rt.block_on(db.campaigns()).unwrap().into_iter().map(|c| c.id).collect::<Vec<_>>();
+    let text = |p: &Pair, db: &Db, id: &str| of(p, db, id).map(|o| campaign_text(&o));
+    let edit = |p: &Pair, db: &Db, id: &str, change: &dyn Fn(&mut Outline)| {
+        let was = of(p, db, id).unwrap();
+        let mut now = was.clone();
+        change(&mut now);
+        p.rt.block_on(db.save_campaign_changes(&was, &now)).unwrap();
+    };
+    // only the one for the party that's online, and not in the game data
+    p.until("up", |p| p.app.config.data.join("gm_game.db").exists() && text(p, &p.web(), &id).is_some() && text(p, &p.web(), &id) == text(p, &p.desk, &id));
+    assert_eq!(ids(&p, &p.web()), [id.clone()]);
+    let mut b = Browser::open(&p, "campaigns.db");
+    assert_eq!((ids(&p, &b.db), text(&p, &b.db, &id)), (vec![id.clone()], text(&p, &p.desk, &id)));
+
+    // written in the browser, and a new one
+    let quest = water.nodes.iter().find(|n| n.parent.is_some()).unwrap().id.clone();
+    edit(&p, &b.db, &id, &|o| {
+        o.node_mut(&quest).unwrap().slots.insert("goal".into(), "find the well".into());
+        o.log.push(LogLine { id: new_id(), session: 1, date: "2026-12-28".into(), node: Some(quest.clone()), text: "they said yes".into(), ..Default::default() });
+    });
+    let new = start("From the browser", Some(&party));
+    p.rt.block_on(b.db.create_campaign(&new)).unwrap();
+    let made = new.campaign.id.clone();
+    let same = |p: &Pair, web: &Db, id: &str| text(p, &p.desk, id).is_some() && text(p, &p.desk, id) == text(p, web, id) && text(p, &p.web(), id) == text(p, web, id);
+    both(&p, &mut b, "down", |p, web| same(p, web, &id) && same(p, web, &made));
+    let here = of(&p, &p.desk, &id).unwrap();
+    assert_eq!((here.node(&quest).unwrap().slot("goal"), here.log.len()), ("find the well", 1));
+
+    // apart, both write
+    p.disconnect();
+    edit(&p, &p.desk, &id, &|o| {
+        o.node_mut(&quest).unwrap().slots.insert("stakes".into(), "thirst".into());
+        o.node_mut(&quest).unwrap().title = "The well".into();
+        o.campaign.session = 2;
+    });
+    edit(&p, &b.db, &id, &|o| {
+        o.node_mut(&quest).unwrap().status = Status::Active;
+        o.node_mut(&quest).unwrap().title = "A well".into();
+    });
+    p.rt.block_on(b.go());
+    p.connect();
+    both(&p, &mut b, "together", |p, web| same(p, web, &id) && of(p, web, &id).is_some_and(|o| o.campaign.session == 2));
+    let n = of(&p, &p.desk, &id).unwrap().node(&quest).unwrap().clone();
+    assert_eq!((n.slot("goal"), n.slot("stakes"), n.title.as_str(), n.status), ("find the well", "thirst", "The well", Status::Active));
+
+    // to another party, or to none: off the web, but not from here; and what
+    // was written there just before that isn't lost
+    for party_now in [Some(away.clone()), None] {
+        p.disconnect();
+        let last = format!("before {party_now:?}");
+        edit(&p, &b.db, &id, &|o| o.campaign.name = last.clone());
+        p.rt.block_on(b.go());
+        edit(&p, &p.desk, &id, &|o| o.campaign.party_id = party_now.clone());
+        p.connect();
+        both(&p, &mut b, "off", |p, web| ids(p, web) == [made.clone()] && ids(p, &p.web()) == [made.clone()]);
+        let o = of(&p, &p.desk, &id).unwrap();
+        assert_eq!((o.campaign.name, o.campaign.party_id, o.nodes.len()), (last, party_now, water.nodes.len()));
+        edit(&p, &p.desk, &id, &|o| o.campaign.party_id = Some(party.clone()));
+        both(&p, &mut b, "on again", |p, web| same(p, web, &id));
+    }
+
+    // deleted on either side
+    p.rt.block_on(b.db.delete_campaign(&made)).unwrap();
+    p.rt.block_on(p.desk.delete_campaign(&id)).unwrap();
+    both(&p, &mut b, "gone", |p, web| ids(p, web).is_empty() && ids(p, &p.web()).is_empty() && ids(p, &p.desk).len() == 2);
+    for o in [&idea, &other] {
+        assert_eq!(text(&p, &p.desk, &o.campaign.id), Some(campaign_text(o)));
+    }
+    p.until("nothing left over", |p| p.rt.block_on(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM deleted_places").fetch_one(&p.app.accounts)).unwrap() == 0);
+    p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none());
 }

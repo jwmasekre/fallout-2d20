@@ -355,9 +355,32 @@ on the web counts until the desktop app has heard of it.
 * Each change is a step in `gm_changes` in `accounts.db` until the desktop app has said
   `PUT /api/sync/gm-changes`.
 
+## The campaign builder (8.23.0)
+
+"campaign builder" on the first page, or in the app, opens the builder's own pages:
+outline, levels, map, cast and places, play and export.
+
+- A campaign is on the web when it's **for a party that's online**. In the builder, choose
+  the party at the top of the outline. One without a party stays on your computer, and
+  taking the party away, or offline, takes the campaign off the web but not out of
+  your database.
+- Your desktop app does the syncing, so changes made in the builder get to the web
+  while the main program is open and connected. A new campaign from the browser is in
+  the builder's list a few seconds later.
+- You can write on both sides, also while the desktop app is off. Answers to different
+  questions are put together; when both sides changed the same one, the desktop app's
+  counts. A quest that was deleted on one side and changed on the other stays.
+- The builder shows what came from the web when you go back to its window, change
+  pages, or when it saves something of yours.
+- "send the fight" and "add the place" put them with the party's encounters and places
+  to scavenge, which are on both sides too.
+- Only a GM gets campaigns. Players aren't told that there are any.
+- What you type is sent within a second or so. The browser doesn't keep it when the
+  server can't be reached: the page says so, and asks before it closes.
+
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: campaigns, and making parties. Those are
+Your own PDFs, and making parties and choosing who owns a character. Those are
 in the desktop app. Hosting on your own network still has what it had.
 
 ## What is where

@@ -1,7 +1,7 @@
 //! What a GM runs in the app in a browser (8.14.0): fights, settlements,
 //! factions, places to scavenge, the encounter deck, action points, and since
 //! 8.15.0 party NPCs and stores, since 8.18.0 vehicles, journeys, camps and
-//! extended tests. As in `player_sync`, the browser's database is in memory; this fills
+//! extended tests, and since 8.23.0 the campaigns being written. As in `player_sync`, the browser's database is in memory; this fills
 //! it from the server and sends what was changed in it. The server is where
 //! everything meets: the desktop app has its own way there (`web_sync`).
 //!
@@ -11,6 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
+use fallout_core::campaign::Outline;
 use fallout_db::{Car, CodexNpc, OwnModel, OwnTable, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
 use serde::de::DeserializeOwned;
 
@@ -87,6 +88,7 @@ macro_rules! each {
         { type $kind = FactionRecord; $do }
         { type $kind = Location; $do }
         { type $kind = Deck; $do }
+        { type $kind = Outline; $do }
     }};
 }
 
@@ -128,6 +130,7 @@ impl GmSync {
                 "settlements" => &list.settlements,
                 "factions" => &list.factions,
                 "locations" => &list.locations,
+                "campaigns" => &list.campaigns,
                 _ => &list.decks,
             };
             trouble |= self.take_kind::<T>(wire, there, &mut notes).await?;
@@ -306,6 +309,8 @@ impl GmSync {
                 here.insert(id);
             }
         }
+        // (their party isn't here any more; that doesn't delete them)
+        here.extend(T::without_party(&self.db).await?);
         out.extend(agreed.into_keys().filter(|id| !here.contains(id)).map(|id| (id, None)));
         Ok(out)
     }

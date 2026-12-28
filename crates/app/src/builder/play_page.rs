@@ -2,13 +2,13 @@
 //! up with the plan.
 
 use eframe::egui;
-use fallout_app::scale::px;
-use fallout_app::widgets::header;
+use crate::scale::px;
+use crate::widgets::header;
 use fallout_core::campaign::{pace, EntryKind, Kind, LogKind, LogLine, Node, Status};
 use fallout_db::new_id;
 
-use crate::open::Open;
-use crate::parts::status_color;
+use super::open::Open;
+use super::parts::status_color;
 
 #[derive(Default)]
 pub struct PlayPage {

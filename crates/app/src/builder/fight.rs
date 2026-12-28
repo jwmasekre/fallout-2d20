@@ -1,7 +1,7 @@
 //! The fight in a scene, measured against the level they'll be.
 
 use eframe::egui;
-use fallout_app::scale::px;
+use crate::scale::px;
 use fallout_core::campaign::pacing::{fight_advice, normal_level_worth};
 use fallout_core::campaign::{Fight, Foe};
 use fallout_core::encounter_tables::{difficulty_text, xp_budget};
@@ -9,8 +9,8 @@ use fallout_core::npc_rules::NpcType;
 use fallout_core::rewards::challenge_xp;
 use fallout_db::{NpcKind, NpcSummary};
 
-use crate::open::{kind_of, kind_text};
-use crate::parts::{OK, WARN};
+use super::open::{kind_of, kind_text};
+use super::parts::{OK, WARN};
 
 /// How many of the codex are listed at once.
 const MOST: usize = 40;
@@ -123,7 +123,7 @@ pub fn show(ui: &mut egui::Ui, f: &mut Fight, picker: &mut Picker, npcs: &[NpcSu
                         add(f, n);
                     }
                     let table = if n.kind == NpcKind::Creature { "npc_creatures" } else { "npc_characters" };
-                    fallout_app::books::source(ui.label(n.name.as_str()), table, &n.id);
+                    crate::books::source(ui.label(n.name.as_str()), table, &n.id);
                     ui.label(format!("level {}", n.level));
                     ui.label(format!("{} XP", n.xp));
                     ui.weak(n.rank.as_str());

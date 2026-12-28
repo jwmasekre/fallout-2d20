@@ -1,8 +1,8 @@
 //! Small pieces the pages share.
 
 use eframe::egui;
-use fallout_app::books;
-use fallout_app::scale::px;
+use crate::books;
+use crate::scale::px;
 use fallout_core::campaign::slots::{Example, Slot};
 use fallout_core::campaign::{ideas, Status};
 use fallout_core::Rng;
@@ -93,7 +93,7 @@ pub fn sure(ui: &mut egui::Ui, asking: &mut Option<String>, id: &str, label: &st
         return false;
     }
     let yes = ui.button(egui::RichText::new(format!("{label} for good")).color(WARN)).clicked();
-    if yes || ui.add(fallout_app::widgets::inverted(ui, "keep")).clicked() {
+    if yes || ui.add(crate::widgets::inverted(ui, "keep")).clicked() {
         *asking = None;
     }
     yes

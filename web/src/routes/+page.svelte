@@ -82,6 +82,7 @@
 		{#if user.gm}<a class="button" data-sveltekit-reload href="/app/#codex">npc codex</a>{/if}
 		{#if user.gm}<a class="button" data-sveltekit-reload href="/app/#loot">loot tables</a>{/if}
 		{#if user.gm}<a class="button" data-sveltekit-reload href="/app/#vehicles">vehicles</a>{/if}
+		{#if user.gm}<a class="button" data-sveltekit-reload href="/app/#builder">campaign builder</a>{/if}
 	</p>
 	{#if placing}
 		<Place

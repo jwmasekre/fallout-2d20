@@ -20,6 +20,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_time::Instant;
 
+use crate::builder::{Builder, Env, Page};
 use crate::campaign_page::{CampaignAction, CampaignPage};
 use crate::creation::{Creation, Exit};
 use crate::manage_page::{ManageAction, ManagePage};
@@ -46,6 +47,8 @@ const CODEX: &str = "codex";
 const LOOT: &str = "loot";
 /// The vehicle models and mods (8.22.0).
 const VEHICLES: &str = "vehicles";
+/// The campaign builder (8.23.0), with the campaign's id after it.
+const BUILDER: &str = "builder";
 
 /// Every query is answered at once (see `fallout_sqlx_web`), so `block_on`
 /// never waits, which a browser wouldn't allow.
@@ -76,6 +79,12 @@ async fn sleep(time: Duration) {
 
 fn hidden() -> bool {
     window().document().is_some_and(|d| d.hidden())
+}
+
+/// Today's date where they are ("2026-12-23").
+pub fn today() -> String {
+    let d = js_sys::Date::new_0();
+    format!("{:04}-{:02}-{:02}", d.get_full_year(), d.get_month() + 1, d.get_date())
 }
 
 fn go(address: &str) {
@@ -199,6 +208,8 @@ struct Link {
     notes: Vec<String>,
     /// For a GM (8.14.0): what they run.
     gm: Option<Table>,
+    /// In the campaign builder, not even in the database yet.
+    typing: bool,
     /// Ask for news at once.
     look_now: bool,
     /// What became of a request about an item.
@@ -490,7 +501,7 @@ async fn open() -> Result<(), String> {
     let sync = PlayerSync::open(db.clone(), state.unwrap_or_default()).await.map_err(|e| format!("could not open your characters: {e}"))?;
     let mut table = user.gm.then(|| GmSync::new(db.clone()));
     let page = fallout_db::new_id();
-    let link = Link { look_now: false, item_reply: None, gm: user.gm.then(Table::default), sync, db, runtime: runtime(), page, seen: None, unsent: Vec::new(), full: false, offline: false, signed_out: false, notes };
+    let link = Link { typing: false, look_now: false, item_reply: None, gm: user.gm.then(Table::default), sync, db, runtime: runtime(), page, seen: None, unsent: Vec::new(), full: false, offline: false, signed_out: false, notes };
     let link: Shared = Rc::new(RefCell::new(link));
     if let Some(t) = &mut table {
         run_table(&link, t, &Site(user.id.clone()), true).await.map_err(why)?;
@@ -515,7 +526,7 @@ async fn open() -> Result<(), String> {
         let link = link.clone();
         Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
             // the browser asks whether to stay
-            if link.try_borrow().is_ok_and(|l| l.unsaved()) {
+            if link.try_borrow().is_ok_and(|l| l.typing || l.unsaved()) {
                 e.prevent_default();
             }
         })
@@ -607,7 +618,8 @@ struct WebApp {
     codex: Option<crate::npc_page::NpcPage>,
     loot: Option<Box<crate::loot_page::LootPage>>,
     vehicles: Option<crate::vehicles_page::VehiclesPage>,
-    /// The party that's in the address.
+    builder: Option<Box<Builder>>,
+    /// The party that's in the address, or the campaign being written.
     shown: Option<String>,
     crafting: crate::crafting_page::CraftingPage,
     crafting_open: bool,
@@ -642,6 +654,7 @@ impl WebApp {
             codex: None,
             loot: None,
             vehicles: None,
+            builder: None,
             shown: None,
             crafting: Default::default(),
             crafting_open: false,
@@ -660,9 +673,10 @@ impl WebApp {
             CODEX => app.open_codex(),
             LOOT => app.open_loot(),
             VEHICLES => app.open_vehicles(),
-            id => match id.strip_prefix(CAMPAIGN) {
-                Some(party) => app.run_campaign(party.trim_start_matches('/')),
-                None => app.open(id),
+            id => match (id.strip_prefix(CAMPAIGN), id.strip_prefix(BUILDER)) {
+                (Some(party), _) => app.run_campaign(party.trim_start_matches('/')),
+                (_, Some(campaign)) => app.open_builder(campaign.trim_start_matches('/')),
+                _ => app.open(id),
             },
         }
         app
@@ -726,6 +740,14 @@ impl WebApp {
         }
     }
 
+    fn open_builder(&mut self, campaign: &str) {
+        if self.link.borrow().gm.is_some() {
+            let env = Env { runtime: &self.runtime, db: &self.db, web: true };
+            self.builder = Some(Box::new(Builder::start(&env, Some(campaign), Page::Outline)));
+            self.shown = None;
+        }
+    }
+
     /// Back from a character: to the party or the codex, or else to the list.
     fn back(&mut self) {
         self.creation = None;
@@ -748,6 +770,8 @@ impl WebApp {
         self.codex = None;
         self.loot = None;
         self.vehicles = None;
+        self.builder = None;
+        self.link.borrow_mut().typing = false;
         self.creation = None;
         self.crafting_open = false;
         self.manage = ManagePage::for_player(self.link.borrow().sync.player_id());
@@ -764,6 +788,9 @@ impl WebApp {
                 self.back();
             }
             self.manage.forget();
+            if let Some(b) = &mut self.builder {
+                b.reload(&Env { runtime: &self.runtime, db: &self.db, web: true });
+            }
         }
         if self.crafting_open {
             self.crafting_open = self.crafting.show(ui, &self.runtime, &self.db, "character sheet");
@@ -823,6 +850,10 @@ impl WebApp {
             }
             return;
         }
+        if self.builder.is_some() {
+            self.builder_ui(ui);
+            return;
+        }
         if self.workshop.is_some() {
             self.items_ui(ui);
             return;
@@ -861,7 +892,7 @@ impl WebApp {
             }
             return;
         }
-        let (mut new, mut run, mut codex, mut loot, mut vehicles) = (false, false, false, false, false);
+        let (mut new, mut run, mut codex, mut loot, mut vehicles, mut write) = (false, false, false, false, false, false);
         ui.horizontal_wrapped(|ui| {
             new = ui.button("new character").clicked();
             let (gm, asked) = (self.link.borrow().gm.is_some(), self.link.borrow().sync.asked.len());
@@ -877,6 +908,7 @@ impl WebApp {
             codex = gm && ui.button("npc codex").on_hover_text("the books' npcs, and your own").clicked();
             loot = gm && ui.button("loot tables").on_hover_text("roll on them, and make your own").clicked();
             vehicles = gm && ui.button("vehicles").on_hover_text("the books' models and mods, and your own").clicked();
+            write = gm && ui.button("campaign builder").on_hover_text("write a campaign: its quests, fights, cast and what happened").clicked();
             run = gm && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
         });
         if new {
@@ -894,6 +926,10 @@ impl WebApp {
             self.open_vehicles();
             return;
         }
+        if write {
+            self.open_builder("");
+            return;
+        }
         if run {
             self.run_campaign("");
             return;
@@ -909,6 +945,33 @@ impl WebApp {
             }
             ManageAction::Back => self.leaving = Some(Instant::now()),
             _ => {}
+        }
+    }
+
+    fn builder_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(b) = &mut self.builder else { return };
+        let env = Env { runtime: &self.runtime, db: &self.db, web: true };
+        let mut back = false;
+        ui.horizontal_wrapped(|ui| {
+            back = ui.button("back").clicked();
+            ui.separator();
+            b.tabs(ui, &env);
+        });
+        b.message(ui);
+        ui.separator();
+        b.show(ui, &env);
+        if back {
+            b.save(&env);
+            // (it says why, if it can't be saved)
+            back = !b.unsaved();
+        }
+        self.link.borrow_mut().typing = b.unsaved();
+        let open = b.campaign().unwrap_or_default().to_string();
+        if back {
+            self.list();
+        } else if self.shown.as_ref() != Some(&open) {
+            self.note_address(&if open.is_empty() { format!("#{BUILDER}") } else { format!("#{BUILDER}/{open}") });
+            self.shown = Some(open);
         }
     }
 

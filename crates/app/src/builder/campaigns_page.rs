@@ -1,13 +1,13 @@
 //! The list of campaigns, and starting a new one.
 
 use eframe::egui;
-use fallout_app::scale::px;
-use fallout_app::widgets::header;
+use crate::scale::px;
+use crate::widgets::header;
 use fallout_core::campaign::{templates, Campaign};
 use fallout_db::new_id;
 
-use crate::open::{Codex, Env};
-use crate::parts::{examples, level_box, sure, WARN};
+use super::open::{Codex, Env};
+use super::parts::{examples, level_box, sure, WARN};
 
 pub enum Wants {
     Nothing,
@@ -48,7 +48,9 @@ pub fn link_party(c: &mut Campaign, codex: &Codex, party: Option<String>) -> Opt
 pub fn party_box(ui: &mut egui::Ui, id: &str, codex: &Codex, now: Option<&str>) -> Option<Option<String>> {
     let mut chosen = now.map(str::to_string);
     egui::ComboBox::from_id_salt(id).width(px(ui, 220.0)).selected_text(now.map_or("not yet", |p| codex.party_name(p))).show_ui(ui, |ui| {
-        ui.selectable_value(&mut chosen, None, "not yet");
+        if !codex.party_needed {
+            ui.selectable_value(&mut chosen, None, "not yet");
+        }
         for p in &codex.parties {
             ui.selectable_value(&mut chosen, Some(p.id.clone()), p.name.as_str());
         }
@@ -58,10 +60,24 @@ pub fn party_box(ui: &mut egui::Ui, id: &str, codex: &Codex, now: Option<&str>) 
 
 impl CampaignsPage {
     pub fn reload(&mut self, env: &Env) {
-        let read = env.runtime.block_on(async { Ok::<_, fallout_db::DbError>((env.db.campaigns().await?, Codex::load(env.db, None).await?)) });
+        let read = env.runtime.block_on(env.db.campaigns()).and_then(|list| Ok((list, Codex::load(env, None)?)));
         match read {
             Ok((list, codex)) => (self.list, self.codex) = (list, codex),
             Err(e) => self.message = Some(e.to_string()),
+        }
+        if env.web {
+            // (the party it was for isn't online any more)
+            self.list.retain(|c| c.party_id.is_some());
+            let gone = self.new.party_id.as_ref().is_none_or(|p| self.codex.parties.iter().all(|x| x.id != *p));
+            if gone {
+                self.link(self.codex.parties.first().map(|p| p.id.clone()));
+            }
+        }
+    }
+
+    fn link(&mut self, party: Option<String>) {
+        if let Some(level) = link_party(&mut self.new, &self.codex, party) {
+            self.new.start_level = level;
         }
     }
 
@@ -117,11 +133,13 @@ impl CampaignsPage {
             ui.label("party");
             ui.horizontal(|ui| {
                 if let Some(p) = party_box(ui, "new_party", &self.codex, self.new.party_id.as_deref()) {
-                    if let Some(level) = link_party(&mut self.new, &self.codex, p) {
-                        self.new.start_level = level;
-                    }
+                    self.link(p);
                 }
-                ui.weak("needed to send fights and places to the main program; can wait");
+                ui.weak(match (env.web, self.codex.parties.is_empty()) {
+                    (false, _) => "needed to send fights and places to the main program, and for the web; can wait",
+                    (true, false) => "fights and places go to this party's pages",
+                    (true, true) => "none is on the web yet: put one online in your desktop app",
+                });
             });
             ui.end_row();
             ui.label("starting level");
@@ -162,7 +180,9 @@ impl CampaignsPage {
         }
         ui.add_space(px(ui, 8.0));
         let named = !self.new.name.trim().is_empty();
-        if !ui.add_enabled(named, egui::Button::new("start")).on_disabled_hover_text("give it a name first").clicked() {
+        let party = !env.web || self.new.party_id.is_some();
+        let why = if named { "it needs a party" } else { "give it a name first" };
+        if !ui.add_enabled(named && party, egui::Button::new("start")).on_disabled_hover_text(why).clicked() {
             return None;
         }
         let campaign = Campaign { id: new_id(), ..self.new.clone() };
@@ -170,6 +190,9 @@ impl CampaignsPage {
         match env.runtime.block_on(env.db.create_campaign(&o)) {
             Ok(()) => {
                 self.new = blank();
+                if env.web {
+                    self.link(o.campaign.party_id.clone());
+                }
                 self.message = None;
                 Some(o.campaign.id)
             }

@@ -22,6 +22,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
+use fallout_core::campaign::Outline;
 use fallout_db::{ItemChange, NpcChange, TableChange, GmChange, GmStep,
     ItemDraft, ItemRequest,
     fingerprint, record_from_sync, store_rev, sync_text, with_ap, Ap, CharacterSummary, Db, DbError, Deal,
@@ -83,6 +84,14 @@ pub struct WebSync {
     pub address: String,
     http: reqwest::Client,
     key: String,
+}
+
+impl WebSync {
+    /// Stops, and waits for what it was in the middle of.
+    pub async fn finish(&self) {
+        let _ = self.stop.send(true);
+        self.stop.closed().await;
+    }
 }
 
 impl Drop for WebSync {
@@ -308,7 +317,7 @@ impl Worker {
             let mut s = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
             (s.trades, s.requests) = (list.trades.clone(), list.requests.clone());
         }
-        let (travels, tests) = (list.travels.clone(), list.tests.clone());
+        let (travels, tests, campaigns) = (list.travels.clone(), list.tests.clone(), list.campaigns.clone());
         let (stores, companions, vehicles, ap) = (list.stores.clone(), list.companions.clone(), list.vehicles.clone(), list.ap.clone());
         let (fights, codex) = (list.fights.clone(), list.codex.clone());
         let (settlements, factions) = (list.settlements.clone(), list.factions.clone());
@@ -327,9 +336,10 @@ impl Worker {
         let factions = self.run_by_gm::<FactionRecord>(&online, &factions).await;
         let locations = self.run_by_gm::<Location>(&online, &locations).await;
         let decks = self.run_by_gm::<Deck>(&online, &decks).await;
+        let campaigns = self.run_by_gm::<Outline>(&online, &campaigns).await;
         let codex = self.send_codex(codex.as_deref()).await;
         let tables = self.send_tables(tables.as_deref()).await;
-        characters.and(stores).and(companions).and(vehicles).and(travels).and(tests).and(ap).and(fights).and(settlements).and(factions).and(locations).and(decks).and(codex).and(tables)
+        characters.and(stores).and(companions).and(vehicles).and(travels).and(tests).and(ap).and(fights).and(settlements).and(factions).and(locations).and(decks).and(campaigns).and(codex).and(tables)
     }
 
     /// Action points: spent and gained here and on the web (8.10.0).
@@ -368,7 +378,7 @@ impl Worker {
     /// What the GM runs here and on the web: fights (8.11.0), settlements and
     /// factions (8.12.0), places to scavenge and the encounter deck (8.13.0),
     /// stores and party NPCs (8.15.0), vehicles, journeys and extended tests
-    /// (8.18.0).
+    /// (8.18.0), campaigns (8.23.0).
     async fn run_by_gm<T: Run>(&self, online: &HashSet<String>, there: &[(String, String, String)]) -> Result<(), String> {
         let host = self.host();
         let mut agreed = T::agreed(&self.db, &host).await.map_err(text)?;
@@ -378,11 +388,16 @@ impl Worker {
             left_out.extend(T::left_out(&self.db, &party.id).await.map_err(text)?);
             here.extend(T::of_party(&self.db, &party.id).await.map_err(text)?.into_iter().map(|id| (id, party.id.clone())));
         }
+        // (only a campaign can be for no party)
+        here.extend(T::without_party(&self.db).await.map_err(text)?.into_iter().map(|id| (id, String::new())));
         let mut trouble = Ok(());
         for (id, party, rev) in there {
+            // (a campaign can go to another party, or to none)
+            let party_here = here.iter().find(|(h, _)| h == id).map_or(party, |(_, p)| p);
+            let online = online.contains(party) && online.contains(party_here) && !left_out.contains(id);
             // (one of a party that's gone here is gone with it)
             let was = agreed.remove(id).or_else(|| (!parties.iter().any(|p| p.id == *party)).then(String::new));
-            let done = self.one_there::<T>(id, party, rev, here.iter().any(|(h, _)| h == id), was, online.contains(party) && !left_out.contains(id), &host).await;
+            let done = self.one_there::<T>(id, party, rev, here.iter().any(|(h, _)| h == id), was, online, &host).await;
             trouble = trouble.and(done);
         }
         for (id, _) in here.iter().filter(|(id, party)| online.contains(party) && !left_out.contains(id) && !there.iter().any(|(t, ..)| t == id)) {
