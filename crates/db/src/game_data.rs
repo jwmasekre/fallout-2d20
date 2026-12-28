@@ -9,12 +9,12 @@ use crate::{Db, DbError, NIL_ID};
 
 /// What players may have. A table that is in neither list is a mistake that
 /// `every_table_is_sorted` finds: a new one doesn't go out by itself.
-pub const SENT: [&str; 63] = [
+pub const SENT: [&str; 64] = [
     "addiction_types", "ammo", "ammo_variants", "apparel", "apparel_covers", "apparel_mod_available", "apparel_mod_perks",
     "apparel_mods", "apparel_slot_available", "apparel_slots", "apparel_types", "armor_legendary", "background_ammo",
     "background_apparel", "background_consumables", "background_gear", "background_robot_modules", "background_weapons",
     "backgrounds", "body_locations", "character_types", "companion_perks", "consumable_types", "consumables",
-    "creature_types", "dam_effects", "diseases", "gear", "house_rules", "loot_rows", "loot_tables", "origin_traits", "origins", "page_refs", "perks",
+    "creature_types", "dam_effects", "diseases", "gear", "house_rules", "loot_rows", "loot_tables", "origin_traits", "origins", "own_items", "page_refs", "perks",
     "publication_perks", "qualities", "recipe_ingredients", "recipe_materials", "recipe_perks", "recipes", "robot_module_perks", "robot_modules",
     "robot_parts", "skills", "sourcebooks", "special", "traits", "vehicle_mods", "vehicles", "weapon_effects",
     "weapon_legendary", "weapon_mod_available", "weapon_mod_perks", "weapon_mods", "weapon_quals", "weapon_slot_available",

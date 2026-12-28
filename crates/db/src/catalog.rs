@@ -289,6 +289,8 @@ pub struct ItemDetails {
     pub apparel_health: HashMap<i64, i64>,
     pub weapon_legendary: Vec<Legendary>,
     pub armor_legendary: Vec<Legendary>,
+    /// What only the GM hands out: (table, id).
+    pub secret: std::collections::HashSet<(String, i64)>,
 }
 
 /// A legendary effect, and which kinds of item it can be on.
@@ -1210,6 +1212,7 @@ impl Db {
             ammo_weight: self.weights_of("ammo").await?,
             module_weight: self.weights_of("robot_modules").await?,
             apparel_weight: self.weights_of("apparel").await?,
+            secret: self.secret_items().await?,
             ..ItemDetails::default()
         };
         for r in &sqlx::query("SELECT id, name, type FROM consumables").fetch_all(&self.pool).await? {

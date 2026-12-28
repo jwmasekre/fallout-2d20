@@ -87,8 +87,8 @@ fn joined(parts: impl IntoIterator<Item = String>) -> String {
 }
 
 impl Rulebook {
-    /// Everything that can be added.
-    pub fn catalog(&self) -> Catalog {
+    /// Everything that can be added. `gm`: with what only the GM hands out.
+    pub fn catalog(&self, gm: bool) -> Catalog {
         let d = &self.details;
         let n = &self.names;
         let named = |list: &[(String, Option<i64>)]| {
@@ -120,7 +120,7 @@ impl Rulebook {
         let nothing = |_: i64| String::new();
         let alone = |_: i64| Vec::new();
         let skills: Vec<&str> = Skill::ALL.iter().map(|s| s.name()).collect();
-        let shelves = vec![
+        let mut shelves = vec![
             Shelf { kind: "weapon", groups: grouped(weapons, &skills) },
             Shelf { kind: "apparel", groups: grouped(apparel, &APPAREL_GROUPS) },
             Shelf {
@@ -135,6 +135,20 @@ impl Rulebook {
             Shelf { kind: "gear", groups: plain(&n.gear, &nothing, &alone) },
             Shelf { kind: "module", groups: plain(&n.robot_modules, &nothing, &alone) },
         ];
+        if !gm {
+            for shelf in &mut shelves {
+                let table = match shelf.kind {
+                    "weapon" => "weapons",
+                    "consumable" => "consumables",
+                    "module" => "robot_modules",
+                    same => same,
+                };
+                for g in &mut shelf.groups {
+                    g.items.retain(|i| !d.secret.contains(&(table.to_string(), i.id)));
+                }
+                shelf.groups.retain(|g| !g.items.is_empty());
+            }
+        }
         Catalog { publications: crate::play::publications(&self.perks, &self.consumables), shelves, materials: Material::all().map(|m| MaterialKind { name: m.name(), rarity: m.rarity() }).collect() }
     }
 

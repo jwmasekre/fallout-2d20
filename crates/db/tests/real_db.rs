@@ -2702,3 +2702,141 @@ async fn every_table_is_sorted() {
         );
     }
 }
+
+#[tokio::test]
+#[ignore]
+async fn copies_of_items_are_the_same_as_the_item() {
+    use fallout_db::ItemKind;
+    let path = temp_copy("own_items_copy");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    for kind in ItemKind::ALL {
+        let lines = db.item_lines(kind).await.unwrap();
+        assert!(!lines.is_empty());
+        for (n, l) in lines.iter().enumerate() {
+            let one = db.item_draft(kind, l.id).await.unwrap();
+            assert_eq!(one.kind(), kind);
+            assert!(one.problem().is_none(), "{} {}: {:?}", kind.table(), l.name, one.problem());
+            if n % 9 != 0 {
+                continue;
+            }
+            let mut copy = one.clone().copy();
+            copy.name = format!("{} no. {n}", one.name);
+            let id = db.save_item(&copy).await.unwrap();
+            assert!(id < 0);
+            let back = db.item_draft(kind, id).await.unwrap();
+            copy.id = Some(id);
+            assert_eq!(back, copy, "{} {}", kind.table(), l.name);
+            // saving it again changes nothing
+            assert_eq!(db.save_item(&back).await.unwrap(), id);
+            assert_eq!(db.item_draft(kind, id).await.unwrap(), back);
+            // and the one it came from is as it was
+            assert_eq!(db.item_draft(kind, l.id).await.unwrap(), one);
+            db.delete_item(kind, id).await.unwrap();
+            assert!(db.item_draft(kind, id).await.is_err());
+        }
+        // nothing is left of them
+        assert_eq!(db.item_lines(kind).await.unwrap(), lines);
+    }
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM own_items").fetch_one(db.pool()).await.unwrap();
+    assert_eq!(left, 0);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_weapon_of_the_gm_s_own() {
+    use fallout_db::{ItemDraft, ItemKind, Shots, StackKind, What};
+    let path = temp_copy("own_items_weapon");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let hero: String = sqlx::query_scalar("SELECT id FROM characters WHERE accepted <> 0 AND id <> '00000000-0000-0000-0000-000000000000' LIMIT 1").fetch_one(db.pool()).await.unwrap();
+    let find = |lines: Vec<fallout_db::ItemLine>, name: &str| lines.into_iter().find(|l| l.name == name).unwrap().id;
+    let pistol = find(db.item_lines(ItemKind::Weapon).await.unwrap(), "10mm Pistol");
+
+    // the books' stay as they are
+    let book = db.item_draft(ItemKind::Weapon, pistol).await.unwrap();
+    assert!(db.save_item(&book).await.is_err());
+    assert!(db.delete_item(ItemKind::Weapon, pistol).await.is_err());
+    // and keep their names
+    let mut mine = book.clone().copy();
+    mine.name = "10MM pistol ".into();
+    assert!(db.save_item(&mine).await.unwrap_err().to_string().contains("another name"));
+
+    // one slot, one mod, of the GM's own making
+    let mut barrel = ItemDraft::blank(ItemKind::WeaponMod);
+    barrel.name = "Rifled by Hand".into();
+    barrel.text = vec!["+2CD Dam".into(), "Called \"Lucky\", by some".into()];
+    let slot = match &mut barrel.what {
+        What::WeaponMod(m) => {
+            m.prefix = "Lucky".into();
+            m.slot = 2;
+            m.slot
+        }
+        _ => unreachable!(),
+    };
+    let barrel_id = db.save_item(&barrel).await.unwrap();
+    mine.name = "Old Faithful".into();
+    if let What::Weapon(w) = &mut mine.what {
+        w.damage = 7;
+        w.slots = vec![slot];
+        // the pistol's others have no slot any more
+        w.mods.push(barrel_id);
+    }
+    let id = db.save_item(&mine).await.unwrap();
+    let details = db.load_item_details().await.unwrap();
+    assert_eq!(details.weapons[&id].damage, "7");
+    assert_eq!(details.weapon_mod_slots[&id].iter().map(|s| s.slot_id).collect::<Vec<_>>(), [slot]);
+    assert!(details.weapon_mod_slots[&id][0].mods.contains(&barrel_id));
+    assert_eq!(details.mods[&barrel_id].effects, barrel.text);
+    // a surprise: stores have it by hand only
+    assert!(details.secret.contains(&("weapons".to_string(), id)));
+    let good = |goods: &fallout_core::store::Goods| goods.get("weapons", id).unwrap().rarity;
+    assert_eq!(good(&db.load_goods().await.unwrap()), None);
+    let mut open = db.item_draft(ItemKind::Weapon, id).await.unwrap();
+    open.secret = false;
+    db.save_item(&open).await.unwrap();
+    assert_eq!(good(&db.load_goods().await.unwrap()), Some(mine.rarity));
+
+    // a character with it, and its mod
+    db.add_weapon(&hero, id).await.unwrap();
+    let why = db.delete_item(ItemKind::Weapon, id).await.unwrap_err().to_string();
+    assert!(why.contains("has it"), "{why}");
+    let r = db.load_character(&hero).await.unwrap();
+    let back = fallout_db::import_character(&fallout_db::export_character(&r, "", "")).unwrap();
+    assert_eq!(back.weapons.iter().filter(|w| w.weapon_id == id).count(), 1);
+    let _ = std::fs::remove_file(&path);
+
+    // a thrown one is its own ammunition, by the same name
+    let path = temp_copy("own_items_thrown");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let grenade = find(db.item_lines(ItemKind::Weapon).await.unwrap(), "Frag Grenade");
+    let mut holy = db.item_draft(ItemKind::Weapon, grenade).await.unwrap().copy();
+    holy.name = "Holy Hand Grenade".into();
+    assert!(matches!(&holy.what, What::Weapon(w) if w.shots == Shots::Itself));
+    let id = db.save_item(&holy).await.unwrap();
+    let d = db.load_item_details().await.unwrap();
+    let ammo = d.weapons[&id].ammo_id.unwrap();
+    assert!(d.ammo[&ammo].thrown && d.ammo[&ammo].name == "Holy Hand Grenade");
+    // the rename takes both along
+    let mut holy = db.item_draft(ItemKind::Weapon, id).await.unwrap();
+    holy.name = "Antioch Grenade".into();
+    db.save_item(&holy).await.unwrap();
+    let d = db.load_item_details().await.unwrap();
+    assert_eq!(d.weapons[&id].ammo_id, Some(ammo));
+    assert!(d.ammo[&ammo].thrown && d.ammo[&ammo].name == "Antioch Grenade");
+    // someone carrying some keeps it from going
+    db.set_stack(&hero, StackKind::Ammo, ammo, 3).await.unwrap();
+    assert!(db.delete_item(ItemKind::Weapon, id).await.is_err());
+    if let What::Weapon(w) = &mut holy.what {
+        w.shots = Shots::Nothing;
+    }
+    holy.id = Some(id);
+    assert!(db.save_item(&holy).await.is_err());
+    db.set_stack(&hero, StackKind::Ammo, ammo, 0).await.unwrap();
+    // making rounds with Ammosmith tells its recipes by the sign of their id
+    let recipes = db.load_recipes().await.unwrap();
+    assert!(recipes.iter().filter(|r| r.item < 0).all(|r| r.is_ammosmith()));
+    db.save_item(&holy).await.unwrap();
+    assert!(!db.load_item_details().await.unwrap().ammo.contains_key(&ammo));
+    db.delete_item(ItemKind::Weapon, id).await.unwrap();
+    let _ = std::fs::remove_file(&path);
+}

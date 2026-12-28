@@ -416,6 +416,7 @@ impl Db {
     /// Everything a store can sell, by name within each kind.
     pub async fn load_goods(&self) -> Result<Goods, DbError> {
         let mut list = Vec::new();
+        let secret = self.secret_items().await?;
         for (kind, sql) in [
             ("weapons", "SELECT id, name, cost, rarity, 0 AS class, sourcebook_id AS book, '' AS found, 0 AS thrown FROM weapons"),
             (
@@ -431,13 +432,14 @@ impl Db {
             ("apparel_mods", "SELECT id, name, cost, NULL AS rarity, 0 AS class, NULL AS book, '' AS found, 0 AS thrown FROM apparel_mods"),
         ] {
             for r in &sqlx::query(&format!("{sql} ORDER BY name COLLATE NOCASE, id")).fetch_all(&self.pool).await? {
-                let name: String = r.try_get("name")?;
+                let (name, id): (String, i64) = (r.try_get("name")?, r.try_get("id")?);
                 list.push(Good {
                     kind: kind.to_string(),
-                    id: r.try_get("id")?,
+                    id,
                     name: name.trim().to_string(),
                     cost: r.try_get::<Option<i64>, _>("cost")?.unwrap_or(0),
-                    rarity: r.try_get("rarity")?,
+                    // (no roll finds a thing without one)
+                    rarity: r.try_get::<Option<i64>, _>("rarity")?.filter(|_| !secret.contains(&(kind.to_string(), id))),
                     class: r.try_get::<Option<i64>, _>("class")?.unwrap_or(0),
                     book: r.try_get("book")?,
                     found: r.try_get("found")?,

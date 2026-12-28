@@ -25,10 +25,11 @@ const MAIN: [(&str, Option<Screen>); 7] = [
 ];
 
 /// What the GM runs a game with (4.5.0).
-const GM: [(&str, Option<Screen>); 8] = [
+const GM: [(&str, Option<Screen>); 9] = [
     ("manage campaign", Some(Screen::Campaign)),
     ("npc codex", Some(Screen::Npcs)),
     ("vehicles", Some(Screen::Vehicles)),
+    ("custom items", Some(Screen::Workshop)),
     ("loot tables", Some(Screen::Loot)),
     ("traps and hazards", Some(Screen::Hazards)),
     ("crafting", Some(Screen::Crafting)),

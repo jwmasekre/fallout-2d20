@@ -24,6 +24,8 @@ pub enum Screen {
     ManagePlayers,
     Npcs,
     Vehicles,
+    /// The GM's own items.
+    Workshop,
     Loot,
     Hazards,
     Crafting,
@@ -93,6 +95,7 @@ pub struct App {
     npcs: crate::npc_page::NpcPage,
     loot: crate::loot_page::LootPage,
     vehicles: crate::vehicles_page::VehiclesPage,
+    workshop: crate::workshop_page::WorkshopPage,
     hazards: crate::hazards_page::HazardList,
     crafting: crate::crafting_page::CraftingPage,
     /// Crafting was opened from a character sheet, still open behind it.
@@ -145,6 +148,7 @@ impl App {
             npcs: crate::npc_page::NpcPage::new(),
             loot: Default::default(),
             vehicles: Default::default(),
+            workshop: Default::default(),
             hazards: Default::default(),
             crafting: Default::default(),
             crafting_from_sheet: false,
@@ -229,6 +233,9 @@ impl App {
                         if screen == Screen::Vehicles {
                             self.vehicles = Default::default();
                         }
+                        if screen == Screen::Workshop {
+                            self.workshop = Default::default();
+                        }
                         if screen == Screen::Campaign {
                             self.campaign = crate::campaign_page::CampaignPage::on(&self.settings.campaign_party);
                         }
@@ -250,6 +257,7 @@ impl App {
             Screen::Npcs => self.npcs_ui(ui),
             Screen::Loot => self.loot_ui(ui),
             Screen::Vehicles => self.vehicles_ui(ui),
+            Screen::Workshop => self.workshop_ui(ui),
             Screen::Hazards => self.hazards_ui(ui),
             Screen::Crafting => self.crafting_ui(ui),
             Screen::Host | Screen::Join => self.lan_ui(ui),
@@ -457,6 +465,22 @@ impl App {
             DbState::Ready(db) => self.vehicles.show(ui, &self.runtime, db),
             _ => {
                 ui.heading("vehicles");
+                ui.label("the database is not ready:");
+                ui.label(self.db.describe());
+                !ui.button("gm tools").clicked()
+            }
+        };
+        if !stay {
+            self.screen = Screen::GmTools;
+            self.focus_menu = true;
+        }
+    }
+
+    fn workshop_ui(&mut self, ui: &mut egui::Ui) {
+        let stay = match &self.db {
+            DbState::Ready(db) => self.workshop.show(ui, &self.runtime, db),
+            _ => {
+                ui.heading("custom items");
                 ui.label("the database is not ready:");
                 ui.label(self.db.describe());
                 !ui.button("gm tools").clicked()
@@ -1107,6 +1131,78 @@ mod tests {
         assert_eq!(offered(&u), 1);
         level_up(&mut u, 188);
         assert!(u.sees("only flagged") && !u.sees("only publications") && offered(&u) > 1);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// A weapon of the GM's own, from one of the book's.
+    #[test]
+    #[ignore]
+    fn making_a_weapon() {
+        use fallout_db::{ItemKind, What};
+        let path = std::env::temp_dir().join(format!("fallout_workshop_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(fallout_db::migrate(&path)).unwrap();
+        let (file, mut settings) = SettingsFile::open(None);
+        settings.db_path = path.to_string_lossy().into_owned();
+        let mut u = User { app: App::with(file, settings), ctx: egui::Context::default(), text: Vec::new(), tall: 6000.0 };
+        let db = u.db();
+        let own = |u: &User| -> Vec<_> { u.app.runtime.block_on(db.item_lines(ItemKind::Weapon)).unwrap().into_iter().filter(|l| l.id < 0).collect() };
+        u.app.screen = Screen::GmTools;
+        u.click("custom items");
+        // every kind opens, and a new one of each can be looked at
+        for kind in ItemKind::ALL {
+            u.click(kind.many());
+            u.click("new, from scratch");
+            assert!(u.sees("NO NAME YET") && u.sees("give it a name"), "{}", kind.many());
+            u.click("save");
+            assert!(u.sees("NO NAME YET"));
+            u.click("cancel");
+        }
+        u.click("weapons");
+        u.click("10mm Pistol");
+        assert!(u.sees("10MM PISTOL") && !u.sees("edit") && !u.sees("delete"));
+        u.click("new, from this one");
+        u.click("10mm Pistol (copy)");
+        let all = egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+        // (the field reads the key's modifiers from the event)
+        u.frame(vec![all, egui::Event::Text("Old Faithful".into())]);
+        assert!(u.sees("OLD FAITHFUL"));
+        u.click("Vicious");
+        // a slot goes, with its mods, and a mod is picked for another
+        u.click("Grip");
+        let slot = u.text.iter().find(|(t, _)| t.starts_with("Receiver: ") && t.ends_with(" chosen")).unwrap().0.clone();
+        u.click(&slot);
+        // (it opens a little at a time)
+        for _ in 0..40 {
+            u.frame(vec![]);
+        }
+        u.click("none of these");
+        u.click("Hardened");
+        assert!(u.sees("Receiver: 1 chosen"));
+        // leaving asks first
+        u.click("cancel");
+        assert!(u.sees("leave without saving?"));
+        u.click("stay");
+        u.click("save");
+        assert!(u.sees("saved Old Faithful") && u.sees("Old Faithful  (custom)"));
+        let made = own(&u);
+        assert_eq!(made.len(), 1);
+        let draft = u.app.runtime.block_on(db.item_draft(ItemKind::Weapon, made[0].id)).unwrap();
+        let What::Weapon(w) = &draft.what else { panic!("not a weapon") };
+        assert!(draft.name == "Old Faithful" && draft.secret && w.effects.iter().any(|(e, _)| *e == 8));
+        assert!(w.slots.contains(&1) && !w.slots.contains(&4));
+        let mods = u.app.runtime.block_on(db.load_item_details()).unwrap().weapon_mod_slots[&made[0].id].clone();
+        assert!(mods.iter().find(|s| s.slot_id == 1).unwrap().mods.len() == 1 && !mods.iter().any(|s| s.slot_id == 4));
+
+        // gone again, once it's sure
+        u.click("delete");
+        u.click("keep");
+        assert_eq!(own(&u).len(), 1);
+        u.click("delete");
+        u.click("yes, delete");
+        assert!(own(&u).is_empty() && u.sees("deleted Old Faithful"));
+        u.click("< gm tools");
+        assert!(u.app.screen == Screen::GmTools);
         let _ = std::fs::remove_file(path);
     }
 

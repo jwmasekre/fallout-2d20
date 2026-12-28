@@ -304,7 +304,8 @@ pub fn ammosmith(ammo: i64, name: &str, rarity: u32) -> Option<Recipe> {
         _ => return None,
     };
     Some(Recipe {
-        id: -ammo,
+        // (the GM's own have a negative one already)
+        id: -ammo.abs(),
         name: name.to_string(),
         station: Station::Weapons,
         category: "Ammunition (Ammosmith)".into(),

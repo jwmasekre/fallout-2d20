@@ -172,7 +172,7 @@ fn item_rows(out: &mut Vec<Item<Act>>, view: &ItemsView, state: &ItemsState, wid
             out.push(search_row(state));
             for (group, title) in APPAREL_GROUPS.iter().enumerate() {
                 let rows: Vec<(i64, String)> =
-                    catalog(&view.names.apparel, &state.filter).into_iter().filter(|(id, _)| apparel_group(view.details, *id) == group).collect();
+                    catalog(view.details, "apparel", &view.names.apparel, &state.filter).into_iter().filter(|(id, _)| apparel_group(view.details, *id) == group).collect();
                 if rows.is_empty() {
                     continue;
                 }
@@ -210,13 +210,13 @@ fn item_rows(out: &mut Vec<Item<Act>>, view: &ItemsView, state: &ItemsState, wid
             out.push(Item::blank());
             out.push(Item::styled("add (enter: add)", ui::strong()));
             out.push(search_row(state));
-            for (id, name) in catalog(&view.names.robot_modules, &state.filter) {
+            for (id, name) in catalog(view.details, "robot_modules", &view.names.robot_modules, &state.filter) {
                 out.push(Item::act(format!("  {name}"), Act::AddModule(id)));
             }
         }
-        Tab::Ammo => stack_rows(out, StackKind::Ammo, &r.ammo, &view.names.ammo, state),
-        Tab::Consumables => stack_rows(out, StackKind::Consumable, &r.consumables, &view.names.consumables, state),
-        Tab::Gear => stack_rows(out, StackKind::Gear, &r.gear, &view.names.gear, state),
+        Tab::Ammo => stack_rows(out, StackKind::Ammo, &r.ammo, &view.names.ammo, view.details, "ammo", state),
+        Tab::Consumables => stack_rows(out, StackKind::Consumable, &r.consumables, &view.names.consumables, view.details, "consumables", state),
+        Tab::Gear => stack_rows(out, StackKind::Gear, &r.gear, &view.names.gear, view.details, "gear", state),
         Tab::Mods => match state.mod_target {
             None => mods_rows(out, view, state),
             Some((kind, item)) => slot_rows(out, view, kind, item, width),
@@ -224,7 +224,7 @@ fn item_rows(out: &mut Vec<Item<Act>>, view: &ItemsView, state: &ItemsState, wid
     }
 }
 
-fn stack_rows(out: &mut Vec<Item<Act>>, kind: StackKind, owned: &[(i64, u32)], names: &HashMap<i64, String>, state: &ItemsState) {
+fn stack_rows(out: &mut Vec<Item<Act>>, kind: StackKind, owned: &[(i64, u32)], names: &HashMap<i64, String>, details: &fallout_db::ItemDetails, table: &str, state: &ItemsState) {
     let mut totals: Vec<(i64, u32)> = Vec::new();
     for (id, qty) in owned {
         match totals.iter_mut().find(|(i, _)| i == id) {
@@ -242,7 +242,7 @@ fn stack_rows(out: &mut Vec<Item<Act>>, kind: StackKind, owned: &[(i64, u32)], n
     out.push(Item::blank());
     out.push(Item::styled("add (enter: add one)", ui::strong()));
     out.push(search_row(state));
-    for (id, name) in catalog(names, &state.filter) {
+    for (id, name) in catalog(details, table, names, &state.filter) {
         let have = totals.iter().find(|(i, _)| *i == id).map(|(_, q)| *q).unwrap_or(0);
         let note = if have > 0 { format!("  (carrying {have})") } else { String::new() };
         out.push(Item::act(format!("  {name}{note}"), Act::AddStack(kind, id, have)));
@@ -278,7 +278,7 @@ fn mods_rows(out: &mut Vec<Item<Act>>, view: &ItemsView, state: &ItemsState) {
     }
     out.push(Item::styled("  apparel", ui::head()));
     for (group, title) in APPAREL_GROUPS.iter().enumerate() {
-        let rows: Vec<(i64, String)> = catalog(&view.names.apparel, &state.filter)
+        let rows: Vec<(i64, String)> = catalog(view.details, "apparel", &view.names.apparel, &state.filter)
             .into_iter()
             .filter(|(id, _)| d.apparel_mod_slots.contains_key(id) && apparel_group(view.details, *id) == group)
             .collect();

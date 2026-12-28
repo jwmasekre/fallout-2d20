@@ -893,3 +893,14 @@ what you see.
   address is `/app/#campaign/<party>`.
 * `keep_up` runs `GmSync` after the characters. `Link::unsaved` is for the question
   when the page is closed.
+
+## Custom items (8.16.0): `workshop_page.rs`
+
+* Under gm tools. A tab for each `ItemKind`; the list has the books' items too, to
+  look at and to start from.
+* `Editor` holds the draft, and what it does as text (one to a line). On a wide
+  window the item as it is so far is beside the form, else under it.
+* The mods of a slot are those that go on something with the same skill (or type of
+  apparel), and any already chosen; "every mod" has the rest.
+* It isn't on the web: the site's items come from the desktop app and replace what's
+  there.

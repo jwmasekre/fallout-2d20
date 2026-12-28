@@ -79,6 +79,7 @@ mod gambling_page;
 mod hazards_page;
 mod travel_page;
 mod vehicles_page;
+mod workshop_page;
 pub mod widgets;
 
 #[cfg(computer)]

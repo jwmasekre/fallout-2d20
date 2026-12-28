@@ -71,8 +71,12 @@ pub fn parse_string_list(raw: &str) -> Vec<String> {
     let mut quoted = Vec::new();
     let mut in_quote = false;
     let mut current = String::new();
-    for ch in s.chars() {
-        if ch == '"' {
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_quote && ch == '\\' && chars.peek() == Some(&'"') {
+            // one written inside the text
+            current.extend(chars.next());
+        } else if ch == '"' {
             if in_quote {
                 quoted.push(current.trim().to_string());
                 current.clear();

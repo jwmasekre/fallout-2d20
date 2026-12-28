@@ -439,3 +439,14 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - Someone who follows a character that isn't in the party stays off the server (`Run::left_out`).
 - Players get neither the closed stores nor the notes: `shops::list` and `store_for` look at `visible`, and `ShopView` and `CompanionSheet` have no notes in them.
 - Tests on a real database: `the_gm_s_browser_makes_party_npcs_and_stores`, `stores_and_trades_both_ways` and `companions_and_vehicles_go_along` on the server.
+
+## The GM's own items (8.16.0): migration 0088, `db/src/own_items.rs`
+
+- They're rows in the same tables as the books' (`weapons`, `apparel`, `consumables`, `ammo`, `gear`, `robot_modules`, `weapon_mods`, `apparel_mods`), as sourcebook 2. The mod tables have no sourcebook: there, an own one is one with a negative id.
+- New ones get a random negative id (`own_id`, 52 bits). A positive one would take the next id, which a later migration gives to a book's item on everyone else's computer. So nothing may take a negative item id for "none". Ammosmith recipes have the negative id of their ammunition: `ammosmith` keeps that for ammunition whose id is negative already.
+- `ItemDraft` (serde) is any item with all its parts: `item_draft` loads one, `save_item` writes it, `delete_item` refuses while a character, store, trunk, loot table, weapon or recipe has it. Only the GM's own can be changed or deleted.
+- `own_items.secret`: only the GM hands it out. `ItemDetails::secret` has them; the players' lists leave them out (`Rulebook::catalog(gm)`, `items_window::kept_back`), and `load_goods` gives them no rarity, so no roll finds them. It's a spoiler guard, not a lock: the game data a player's browser has does contain them.
+- Names are unique within a kind, but not among mods: NPCs' drops and thrown weapons are found by name. An older one that shares a book's name can still be saved under it.
+- A thrown weapon is its own ammunition (`Shots::Itself`): a row in `ammo` with the same name, renamed and deleted with the weapon.
+- `parse_string_list` reads a quote written as `\"`.
+- Tests on a real database: `copies_of_items_are_the_same_as_the_item`, `a_weapon_of_the_gm_s_own`; the page: `making_a_weapon`.

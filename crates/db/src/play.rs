@@ -713,7 +713,7 @@ pub fn publications(perks: &[Perk], consumables: &HashMap<i64, ConsumableInfo>) 
     let mut titles: HashMap<i64, &ConsumableInfo> = HashMap::new();
     for c in consumables.values() {
         if let Some(perk) = c.teaches {
-            titles.entry(perk).and_modify(|t| if c.id < t.id { *t = c }).or_insert(c);
+            titles.entry(perk).and_modify(|t| if c.id.unsigned_abs() < t.id.unsigned_abs() { *t = c }).or_insert(c);
         }
     }
     let mut out: Vec<Item> = perks

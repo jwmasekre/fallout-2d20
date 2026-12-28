@@ -1128,3 +1128,8 @@ $ git commit -m "8.14.0: the campaign page in the browser"
 
 $ git add -A
 $ git commit -m "8.15.0: party npcs and storefronts in the browser"
+
+## 2026-12-27: 8.16.0, custom items
+
+$ git add -A
+$ git commit -m "8.16.0: custom items for the gm"

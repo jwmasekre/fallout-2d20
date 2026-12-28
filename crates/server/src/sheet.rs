@@ -129,9 +129,9 @@ pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<String>,
 }
 
 /// What there is to add: the books' and the GM's own things.
-pub async fn items(State(app): State<Shared>, _: User) -> Answer<Json<Catalog>> {
+pub async fn items(State(app): State<Shared>, user: User) -> Answer<Json<Catalog>> {
     let db = app.game().await?;
-    Ok(Json(rulebook(&app, &db).await?.catalog()))
+    Ok(Json(rulebook(&app, &db).await?.catalog(user.gm)))
 }
 
 /// The mods and legendary effects that go on a weapon or a piece of apparel.
