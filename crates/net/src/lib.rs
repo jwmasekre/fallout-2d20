@@ -25,6 +25,7 @@ pub mod gm_sync;
 pub mod merge;
 pub mod player_sync;
 mod run;
+mod shop;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod updates;
 pub mod web;
@@ -40,7 +41,8 @@ pub use client::{ask_address, discover, trade_line, Found, Session};
 #[cfg(not(target_arch = "wasm32"))]
 pub use protocol::*;
 #[cfg(not(target_arch = "wasm32"))]
-pub use server::{faction_view, settlement_view, settlement_views, shop_view, trade_summary, Host, HostState, OfferState, Trade, TradeState};
+pub use server::{faction_view, settlement_view, settlement_views, Host, HostState, OfferState};
+pub use shop::*;
 
 #[cfg(not(target_arch = "wasm32"))]
 /// This computer's address on the local network, as players would type it

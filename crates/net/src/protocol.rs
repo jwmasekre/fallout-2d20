@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
+use crate::shop::{ShopView, TradeStatus};
 use fallout_core::vehicle::Owned;
 use fallout_db::NpcDraft;
 
@@ -88,48 +89,6 @@ pub struct OfferStatus {
     pub character_id: String,
     /// "pending", "accepted" or "rejected"
     pub state: String,
-}
-
-/// A store the GM has opened to the players (3.7.0).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShopView {
-    pub id: String,
-    pub name: String,
-    pub keeper: String,
-    /// "weapons and ammo, shop"
-    pub about: String,
-    pub caps: i64,
-    /// Purchases go through without the GM.
-    pub free: bool,
-    pub lines: Vec<ShopLine>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShopLine {
-    /// `Stock::key`
-    pub key: String,
-    pub kind: String,
-    pub item: Option<i64>,
-    pub name: String,
-    pub rarity: Option<i64>,
-    pub quantity: u32,
-    pub price: i64,
-}
-
-/// A trade a player asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TradeStatus {
-    pub id: u64,
-    pub store: String,
-    pub character: String,
-    /// "2 Stimpak for Pipe Gun"
-    pub summary: String,
-    /// "pending", "approved" or "declined"
-    pub state: String,
-    /// What was paid; below 0, what they got.
-    pub caps: i64,
-    /// From the GM.
-    pub message: String,
 }
 
 /// Where the party stands with a faction or place (4.4.0).

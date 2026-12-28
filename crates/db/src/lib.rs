@@ -87,7 +87,7 @@ pub use game_data::{KEPT, SENT};
 pub use gifts::Gift;
 pub use stores::{keeper_ref, quote, Deal, Store};
 pub use web_ap::{with_ap, Ap, PARTY_AP_MAX};
-pub use web_companions::{companion_from_text, companion_text, with_play};
+pub use web_companions::{companion_from_text, companion_text, with_play, Fellow};
 pub use web_places::{deck_from_text, deck_text, faction_from_text, faction_text, location_from_text, location_text, town_from_text, town_text, with_days, with_deeds, with_draws, with_news, with_searches, Deck, PlaceKind, Town};
 pub use web_fights::{fight_from_text, fight_text, with_moves, CodexNpc, Fight};
 pub use web_tables::GmTables;

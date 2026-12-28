@@ -145,7 +145,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.12.0 - running settlements and factions on the web, for the gm: who does what, the end of the day, building, trade, the stockpile, reputation and caps; and where the party stands with whom, what they did, reputation tests, asking for help. the same ones as in the desktop app, from either side. opening a store of theirs as a storefront stays in the desktop app
     * 8.13.0 - loot, encounter and scavenging rolls on the web, for the gm: every table, luck points, handing out what's found, the encounter deck, setting up the fight; and places to scavenge with what's in the way, the search and the finds, the same ones as in the desktop app. editing tables, and xp and loot after a fight, stay in the desktop app
     * 8.14.0 - "manage campaign" in the browser, for the gm: the desktop app's own page, on what the server has. the party, awards, fights with xp and loot afterwards, encounter tables, scavenging, gambling, settlements and factions, kept the same as the desktop app and the web's pages
-    * later: the rest of the desktop app's gm pages in the browser (party npcs, storefronts, travel, extended tests, vehicles, the npc codex, items and tables of your own), then the desktop app's own pages in the browser for the rest
+    * 8.15.0 - party npcs and storefronts in the browser, for the gm: companions, allies and recurring npcs with their reputations and notes, and every store, open or closed. made, changed and deleted from either side
+    * later: the rest of the desktop app's gm pages in the browser (travel, extended tests, vehicles, the npc codex, items and tables of your own), then the desktop app's own pages in the browser for the rest
 
 ## app flow
 

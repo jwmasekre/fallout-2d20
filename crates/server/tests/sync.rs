@@ -403,14 +403,14 @@ fn stores_and_trades_both_ways() {
     let have = |s: &Store, label: &str| s.stock.iter().filter(|l| l.label == label).map(|l| l.quantity).sum::<u32>();
     let same = |p: &Pair| there(p).is_some_and(|t| fallout_db::store_text(&t) == fallout_db::store_text(&here(p)));
 
-    // one that's closed stays here; opened, it goes up without the notes
+    // one that's closed goes up too, for the GM (8.15.0): no player sees it
     save(&p, &moe);
-    p.until("the caps", |p| p.settled());
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(there(&p).is_none());
+    p.until("the closed store", |p| p.settled() && same(p));
+    let listed = |p: &Pair| p.ask("GET", &format!("/api/characters/{}/stores", who.id), Value::Null)["stores"].to_string();
+    assert!(!there(&p).unwrap().visible && !listed(&p).contains("Moe's"));
     save(&p, &Store { visible: true, ..here(&p) });
-    p.until("the store", same);
-    assert_eq!(there(&p).unwrap().notes, "");
+    p.until("the store", |p| same(p) && there(p).unwrap().visible);
+    assert!(listed(&p).contains("Moe's") && !p.ask("GET", &format!("/api/characters/{}/stores/{}", who.id, moe.id), Value::Null).to_string().contains("synth"));
 
     // bought on the web
     let shop = format!("/api/characters/{}/stores/{}", who.id, moe.id);
@@ -454,10 +454,11 @@ fn stores_and_trades_both_ways() {
     assert!(answer(&p, t.id, Some(&deal)).unwrap_err().contains("answered"));
     p.until("the answer here", |p| have(&here(p), "Rope") == 11 && p.here(&who.id).caps == had - 7);
 
-    // closed: gone there, what waited is declined, and still here
+    // closed: no longer listed, what waited is declined
     ask(&p, "d");
     save(&p, &Store { visible: false, ..here(&p) });
-    p.until("closed", |p| there(p).is_none());
+    p.until("closed", |p| there(p).is_some_and(|t| !t.visible));
+    assert!(!listed(&p).contains("Moe's"));
     let told = p.ask("GET", &format!("/api/characters/{}/stores", who.id), Value::Null);
     assert_eq!(told["trades"][0]["message"], "the store has closed");
     assert_eq!(have(&here(&p), "Rope"), 11);
@@ -468,7 +469,7 @@ fn stores_and_trades_both_ways() {
 fn companions_and_vehicles_go_along() {
     use fallout_core::store::Stock;
     use fallout_core::vehicle::Vehicle;
-    use fallout_db::{companion_text, NpcDraft, NpcKind, NpcRole, PartyNpc};
+    use fallout_db::{companion_text, NpcDraft, NpcKind, NpcRole, PartyNpc, Reputation};
     let mut p = Pair::new("companions");
     let who = p.one();
     p.rt.block_on(sqlx::query("DELETE FROM party_npcs WHERE party_id = ?1").bind(&p.party).execute(p.desk.pool())).unwrap();
@@ -485,18 +486,24 @@ fn companions_and_vehicles_go_along() {
     let save = |p: &Pair, n: &PartyNpc| p.rt.block_on(p.desk.save_party_npc(n)).unwrap();
     let here = |p: &Pair| p.rt.block_on(p.desk.party_npc(&rex.id)).unwrap();
     let there = |p: &Pair, id: &str| p.rt.block_on(p.web().companion(id)).ok();
-    let same = |p: &Pair| there(p, &rex.id).is_some_and(|t| companion_text(&t) == companion_text(&here(p)));
+    let same = |p: &Pair| there(p, &rex.id).is_some_and(|t| {
+        let of = |db: &Db| companion_text(&p.rt.block_on(db.fellow(&rex.id)).unwrap());
+        t.id == rex.id && of(&p.web()) == of(&p.desk)
+    });
     let max = rex.max_health();
 
-    // it goes up without the GM's notes. One that follows nobody does too, for
-    // the GM's fights (8.11.0), and no player sees it
+    // it goes up with the GM's notes and what it thinks of them (8.15.0). One
+    // that follows nobody does too, and no player sees any of that
     save(&p, &boss);
     save(&p, &rex);
+    let thinks = Reputation { character_id: who.id.clone(), rank: 4, negative: 1, notes: "saved it from raiders".into() };
+    p.rt.block_on(p.desk.set_npc_reputation(&rex.id, &thinks)).unwrap();
     p.until("the dog", same);
-    assert_eq!(there(&p, &rex.id).unwrap().notes, "");
+    assert_eq!(there(&p, &rex.id).unwrap().notes, "a synth");
+    assert_eq!(p.rt.block_on(p.web().npc_reputation(&rex.id)).unwrap(), [thinks]);
     p.until("the boss", |p| there(p, &boss.id).is_some());
     let seen = p.ask("GET", &format!("/api/characters/{}/sheet", who.id), Value::Null)["companions"].to_string();
-    assert!(seen.contains("Rex") && !seen.contains("Kellogg"));
+    assert!(seen.contains("Rex") && !seen.contains("Kellogg") && !seen.contains("synth") && !seen.contains("raiders"));
 
     // hit on the web
     let sheet = format!("/api/characters/{}/sheet", who.id);
@@ -1001,7 +1008,7 @@ fn the_gm_s_browser_and_the_desktop_app() {
         assert_eq!(b.db.list_npcs().await.unwrap().len(), p.desk.list_npcs().await.unwrap().len());
         assert_eq!(b.db.load_party_ap(&party).await.unwrap(), (2, 3));
         assert_eq!(fight_text(&b.db.fight(&e.id).await.unwrap()), fight_text(&p.desk.fight(&e.id).await.unwrap()));
-        assert_eq!(b.db.party_npc(&boss.id).await.unwrap().notes, "");
+        assert_eq!(b.db.party_npc(&boss.id).await.unwrap().notes, "a synth");
     });
 
     // everything it does gets to the desktop app
@@ -1120,5 +1127,119 @@ fn the_gm_s_browser_and_the_desktop_app() {
     // another tab, opened now, has the same
     let c = Browser::open(&p, "tab2.db");
     assert!(same_town(&p, &c.db, &second.id));
+    assert!(p.sync.as_ref().unwrap().state().error.is_none(), "{}", p.log());
+}
+
+#[test]
+#[ignore]
+fn the_gm_s_browser_makes_party_npcs_and_stores() {
+    use fallout_core::store::{Stock, StoreKind, StoreSize};
+    use fallout_db::{companion_text, store_text, DogArmor, NpcDraft, NpcKind, NpcRole, PartyNpc, Reputation, Store};
+    let mut p = Pair::new("gm_browser_stores");
+    let party = p.party.clone();
+    for table in ["party_npcs", "stores"] {
+        p.rt.block_on(sqlx::query(&format!("DELETE FROM {table} WHERE party_id = ?1")).bind(&party).execute(p.desk.pool())).unwrap();
+    }
+    let who = p.one();
+    p.rt.block_on(sqlx::query("UPDATE characters SET caps = 500 WHERE id = ?1").bind(&who.id).execute(p.desk.pool())).unwrap();
+    let line = |label: &str, quantity, price| Stock { kind: "text".into(), label: label.into(), quantity, price: Some(price), ..Default::default() };
+    let have = |s: &Store, label: &str| s.stock.iter().filter(|l| l.label == label).map(|l| l.quantity).sum::<u32>();
+    p.until("the caps", |p| p.settled() && p.app.config.data.join("gm_game.db").exists() && p.rt.block_on(p.web().load_character(&who.id)).is_ok_and(|r| r.caps == 500));
+    let mut b = Browser::open(&p, "stores.db");
+    let armor: i64 = p.rt.block_on(sqlx::query_scalar("SELECT MIN(id) FROM apparel WHERE dog = 1").fetch_one(p.desk.pool())).unwrap();
+    let worn = |p: &Pair, db: &Db| p.rt.block_on(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM character_apparel WHERE character_id = ?1 AND apparel_id = ?2").bind(&who.id).bind(armor).fetch_one(db.pool())).unwrap();
+    let had = worn(&p, &p.desk);
+
+    // made in the browser: a dog in armor that likes its owner, and a store it keeps
+    let mut d = NpcDraft::new(NpcKind::Creature);
+    (d.name, d.level, d.body, d.mind) = ("Rex".into(), 1, 5, 4);
+    d.apply_derived();
+    let mut rex = PartyNpc { notes: "a synth".into(), ..PartyNpc::new(&party, d, Some("Dogmeat".into()), NpcRole::Companion, Some(who.id.clone())) };
+    rex.armor = vec![DogArmor { id: armor, name: "vest".into(), physical: 1, energy: 1, head: false }];
+    let mut moe = Store::new(&party, "Moe's", StoreKind::General, StoreSize::Shop);
+    (moe.caps, moe.notes, moe.free, moe.visible, moe.keeper_npc) = (50, "a front".into(), true, true, Some(format!("party:{}", rex.id)));
+    moe.stock = vec![line("Rope", 5, 10), line("Lamp", 2, 10)];
+    p.rt.block_on(async {
+        b.db.save_party_npc(&rex).await.unwrap();
+        b.db.set_npc_reputation(&rex.id, &Reputation { character_id: who.id.clone(), rank: 5, negative: 0, notes: "good boy".into() }).await.unwrap();
+        b.db.save_store(&moe).await.unwrap();
+    });
+    let same = |p: &Pair, web: &Db| p.rt.block_on(async {
+        let npc = match (p.desk.fellow(&rex.id).await, web.fellow(&rex.id).await) {
+            (Ok(a), Ok(b)) => companion_text(&a) == companion_text(&b),
+            _ => false,
+        };
+        let store = match (p.desk.store(&moe.id).await, web.store(&moe.id).await) {
+            (Ok(a), Ok(b)) => store_text(&a) == store_text(&b),
+            _ => false,
+        };
+        npc && store
+    });
+    both(&p, &mut b, "made", same);
+    let here = p.rt.block_on(p.desk.fellow(&rex.id)).unwrap();
+    assert_eq!((here.npc.notes.as_str(), here.reputation[0].rank), ("a synth", 5));
+    let here = p.rt.block_on(p.desk.store(&moe.id)).unwrap();
+    assert_eq!((here.notes.as_str(), here.visible), ("a front", true));
+
+    // apart: a player buys, the GM changes the price in the browser and stocks
+    // up in the desktop app, and all of them hit the dog
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    let shop = format!("/api/characters/{}/stores/{}", who.id, moe.id);
+    let list = json!([[line("Rope", 1, 10).key(), 2]]);
+    let caps = p.ask("POST", &shop, json!({"buy": list}))["caps"].clone();
+    p.ask("POST", &shop, json!({"buy": list, "once": "a", "caps": caps}));
+    p.ask("POST", &format!("/api/characters/{}/sheet", who.id), json!({"changes": [{"do": "companion_health", "id": rex.id, "by": -1}]}));
+    p.rt.block_on(async {
+        for db in [&p.desk, &b.db] {
+            let mut n = db.party_npc(&rex.id).await.unwrap();
+            n.current_health -= 1;
+            db.save_party_npc(&n).await.unwrap();
+        }
+        let mut s = b.db.store(&moe.id).await.unwrap();
+        (s.stock[0].price, s.name) = (Some(12), "Moe's Bats".into());
+        b.db.save_store(&s).await.unwrap();
+        let mut s = p.desk.store(&moe.id).await.unwrap();
+        s.stock[0].quantity += 3;
+        s.stock.push(line("Hat", 1, 4));
+        p.desk.save_store(&s).await.unwrap();
+        b.go().await;
+    });
+    p.connect();
+    both(&p, &mut b, "together", |p, web| same(p, web) && p.rt.block_on(async {
+        let s = web.store(&moe.id).await.unwrap();
+        have(&s, "Rope") == 6 && have(&s, "Hat") == 1 && web.party_npc(&rex.id).await.unwrap().current_health == rex.current_health - 3
+    }));
+    let s = p.rt.block_on(p.desk.store(&moe.id)).unwrap();
+    assert_eq!((s.name.as_str(), s.caps, s.stock[0].price), ("Moe's Bats", 50 + caps.as_i64().unwrap(), Some(12)));
+    // and then it's quiet
+    for _ in 0..6 {
+        assert!(p.rt.block_on(b.go()).is_empty());
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    assert!(same(&p, &b.db) && p.rt.block_on(p.desk.store(&moe.id)).unwrap() == s);
+
+    // deleted in the browser: gone everywhere, and the armor is back just once
+    p.rt.block_on(async {
+        b.db.remove_party_npc(&rex.id).await.unwrap();
+        b.db.delete_store(&moe.id).await.unwrap();
+    });
+    let gone = |p: &Pair, db: &Db| p.rt.block_on(async { db.companion(&rex.id).await.is_err() && db.store(&moe.id).await.is_err() }) && worn(p, db) == had + 1;
+    both(&p, &mut b, "deleted there", |p, web| gone(p, web) && gone(p, &p.desk) && gone(p, &p.web()));
+    for _ in 0..5 {
+        p.rt.block_on(b.go());
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    assert!(gone(&p, &b.db) && gone(&p, &p.desk) && gone(&p, &p.web()));
+    let left: i64 = p.rt.block_on(sqlx::query_scalar("SELECT COUNT(*) FROM deleted_places").fetch_one(&p.app.accounts)).unwrap();
+    assert_eq!(left, 0);
+
+    // deleted in the desktop app: gone in the browser
+    let two = Store { visible: false, ..Store::new(&party, "The back room", StoreKind::Weapons, StoreSize::Stand) };
+    p.rt.block_on(p.desk.save_store(&two)).unwrap();
+    both(&p, &mut b, "the second", |p, web| p.rt.block_on(web.store(&two.id)).is_ok());
+    p.rt.block_on(p.desk.delete_store(&two.id)).unwrap();
+    let said = both(&p, &mut b, "gone too", |p, web| p.rt.block_on(web.store(&two.id)).is_err());
+    assert_eq!(said, "The back room was deleted elsewhere");
     assert!(p.sync.as_ref().unwrap().state().error.is_none(), "{}", p.log());
 }

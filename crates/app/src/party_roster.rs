@@ -285,6 +285,7 @@ impl Roster {
                         }
                     }
                 });
+            crate::widgets::wrap_combo(ui, 130.0);
             ui.label("as");
             egui::ComboBox::from_id_salt(("roster_role", &self.party_id, &self.owner))
                 .selected_text(self.role.label())
@@ -297,6 +298,7 @@ impl Roster {
                     }
                 });
             if self.role != NpcRole::Npc && self.owner.is_none() {
+                crate::widgets::wrap_combo(ui, 130.0);
                 ui.label("of");
                 let current = self.add_owner.as_deref().map(|id| self.member_name(id)).unwrap_or_else(|| "pick".into());
                 egui::ComboBox::from_id_salt(("roster_owner", &self.party_id)).selected_text(current).show_ui(ui, |ui| {
@@ -369,6 +371,7 @@ impl Roster {
             ui.label(egui::RichText::new(npc.name()).strong());
             ui.label(egui::RichText::new(format!("level {} {}", npc.draft.level, npc.draft.rank_label())).weak());
             let mut role = npc.role;
+            crate::widgets::wrap_combo(ui, 100.0);
             egui::ComboBox::from_id_salt(("role", &id)).selected_text(role.label()).show_ui(ui, |ui| {
                 for r in NpcRole::ALL {
                     ui.selectable_value(&mut role, r, r.label());
@@ -376,6 +379,7 @@ impl Roster {
             });
             let mut owner = npc.owner_id.clone();
             if role != NpcRole::Npc {
+                crate::widgets::wrap_combo(ui, 130.0);
                 ui.label("of");
                 let current = owner.as_deref().map(|o| self.member_name(o)).unwrap_or_else(|| "pick".into());
                 egui::ComboBox::from_id_salt(("owner", &id)).selected_text(current).show_ui(ui, |ui| {
@@ -455,6 +459,7 @@ impl Roster {
             if *pick >= places.len() {
                 *pick = 0;
             }
+            crate::widgets::wrap_combo(ui, 110.0);
             egui::ComboBox::from_id_salt(("injury", &id))
                 .selected_text(places[*pick])
                 .width(px(ui, 110.0))
@@ -600,6 +605,7 @@ impl Roster {
                 let mut rep = current.clone();
                 ui.label(m.name.as_str());
                 let (name, _) = REPUTATION_RANKS[rep.rank.clamp(0, 5) as usize];
+                crate::widgets::wrap_combo(ui, 130.0);
                 egui::ComboBox::from_id_salt(("rank", &npc.id, &m.id))
                     .selected_text(format!("{} {name}", rep.rank))
                     .width(px(ui, 130.0))

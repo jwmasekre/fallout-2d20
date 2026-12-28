@@ -357,6 +357,10 @@ impl Builder {
                     return true;
                 }
                 if let Some(p) = this.party.as_mut() {
+                    // (it may have been hit since, or its player changed it)
+                    if let Ok(now) = runtime.block_on(db.party_npc(&p.id)) {
+                        *p = now;
+                    }
                     p.draft = this.draft.clone();
                     p.current_health = p.current_health.min(p.max_health());
                     return match runtime.block_on(db.save_party_npc(p)) {

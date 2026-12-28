@@ -154,17 +154,16 @@ pub struct SyncList {
     pub characters: Vec<SyncLine>,
     /// Deleted on the web: (id, by whom).
     pub deleted: Vec<(String, String)>,
-    /// The stores it has, and which version (`fallout_db::store_rev`).
+    /// The stores it has, and the party NPCs: (id, party, which version by
+    /// `fallout_db::store_rev`). `DELETED` for one that was deleted on the web.
     #[serde(default)]
-    pub stores: Vec<(String, String)>,
-    /// The companions and allies it has, and which version.
+    pub stores: Vec<(String, String, String)>,
     #[serde(default)]
-    pub companions: Vec<(String, String)>,
+    pub companions: Vec<(String, String, String)>,
     /// The action points of each party (8.10.0).
     #[serde(default)]
     pub ap: Vec<(String, fallout_db::Ap)>,
-    /// The fights it has (8.11.0): (id, party, which version). `DELETED` for one
-    /// that was deleted on the web.
+    /// The fights it has (8.11.0), the same way.
     #[serde(default)]
     pub fights: Vec<(String, String, String)>,
     /// The settlements and factions it has (8.12.0), as the fights.
@@ -191,7 +190,7 @@ pub struct SyncList {
     pub trades: Vec<WebTrade>,
 }
 
-/// The version of a fight, settlement or faction that isn't there any more.
+/// The version of something that isn't there any more.
 pub const DELETED: &str = "deleted";
 
 /// A trade a player asked for on the web (8.7.0). Goods by `Stock::key`.

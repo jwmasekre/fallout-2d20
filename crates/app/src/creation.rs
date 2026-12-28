@@ -443,6 +443,11 @@ impl Creation {
         }
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn set_party(&mut self, id: String) {
+        self.party_id = id;
+    }
+
     /// A new character for a joined game: whose it is and the party are
     /// settled, so it starts at the origin.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

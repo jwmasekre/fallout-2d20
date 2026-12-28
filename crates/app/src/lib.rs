@@ -65,13 +65,11 @@ mod sheet_page;
 pub mod settings_ui;
 mod skills_page;
 mod special_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod store_page;
 mod stats_page;
 mod table_editor;
 pub mod theme;
 pub mod topbar;
-#[cfg(not(target_arch = "wasm32"))]
 mod trade_ui;
 #[cfg(computer)]
 mod tui;

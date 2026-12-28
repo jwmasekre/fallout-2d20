@@ -1,6 +1,6 @@
 //! What a GM runs in the app in a browser (8.14.0): fights, settlements,
-//! factions, places to scavenge, the encounter deck, party NPCs and action
-//! points. As in `player_sync`, the browser's database is in memory; this fills
+//! factions, places to scavenge, the encounter deck, action points, and since
+//! 8.15.0 party NPCs and stores. As in `player_sync`, the browser's database is in memory; this fills
 //! it from the server and sends what was changed in it. The server is where
 //! everything meets: the desktop app has its own way there (`web_sync`).
 //!
@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use fallout_db::{fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Location, PartyNpc, Town, NIL_ID};
+use fallout_db::{fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
 use serde::de::DeserializeOwned;
 
 use crate::mark_changed;
@@ -46,6 +46,12 @@ fn json(value: &impl serde::Serialize) -> Option<String> {
     serde_json::to_string(value).ok()
 }
 
+/// The pages that show it read it again.
+fn marked<T: Run>(x: &T) {
+    mark_changed(x.party());
+    x.shown_with().into_iter().for_each(mark_changed);
+}
+
 /// Something that's different here: (id, its text; `None` when deleted).
 type Different = (String, Option<String>);
 
@@ -63,7 +69,8 @@ pub struct GmSync {
 /// Does the same with each kind; places after the ones they're inside.
 macro_rules! each {
     ($kind:ident => $do:expr) => {{
-        { type $kind = PartyNpc; $do }
+        { type $kind = Fellow; $do }
+        { type $kind = Store; $do }
         { type $kind = Fight; $do }
         { type $kind = Town; $do }
         { type $kind = FactionRecord; $do }
@@ -99,11 +106,10 @@ impl GmSync {
         let Some(list) = read::<Option<SyncList>>(&bytes)? else { return Ok(Vec::new()) };
         let mut notes = Vec::new();
         let mut trouble = false;
-        // (those have no party on the list: only the GM's app needs that)
-        let companions: Vec<(String, String, String)> = list.companions.iter().map(|(id, rev)| (id.clone(), String::new(), rev.clone())).collect();
         each!(T => {
             let there = match T::PATH {
-                "companions" => &companions,
+                "companions" => &list.companions,
+                "stores" => &list.stores,
                 "fights" => &list.fights,
                 "settlements" => &list.settlements,
                 "factions" => &list.factions,
@@ -189,7 +195,7 @@ impl GmSync {
             (Some(f), _) => f.adopt(there),
         };
         T::agree(&self.db, id, HOST, &doc.text, Some((here.as_ref(), &now))).await?;
-        mark_changed(now.party());
+        marked(&now);
         Ok(note)
     }
 
@@ -201,7 +207,7 @@ impl GmSync {
         // (changed here since: then it's sent again, as a new one)
         let Some(f) = same else { return Ok(None) };
         T::delete(&self.db, id).await?;
-        mark_changed(f.party());
+        marked(f);
         Ok(f.worth().then(|| format!("{} was deleted elsewhere", f.name())))
     }
 

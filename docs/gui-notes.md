@@ -884,8 +884,9 @@ what you see.
 
 ## "Manage campaign" in the browser (8.14.0)
 
-* `CampaignPage` is compiled for the browser, with the views in `View::here`. The
-  storefronts aren't (`trade_ui` needs LAN hosting); the others are only hidden.
+* `CampaignPage` is compiled for the browser, with the views in `View::here`.
+  The others are only hidden. Of `trade_ui` only the players' requests (`TradeDesk`)
+  aren't compiled: they need a host. "Trades" on the site has them.
   Anything that would be saved nowhere but in the page has to be hidden as well,
   such as "copy and edit" on an encounter table.
 * `WebApp::campaign` stays while a character is open, so "back" goes there. The

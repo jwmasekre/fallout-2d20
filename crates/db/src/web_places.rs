@@ -167,6 +167,10 @@ pub enum PlaceKind {
     Location,
     /// Its id is the party's.
     Deck,
+    /// These two have tables of their own for what was agreed (`web_stores`,
+    /// `web_companions`).
+    Store,
+    Companion,
 }
 
 impl PlaceKind {
@@ -176,6 +180,8 @@ impl PlaceKind {
             PlaceKind::Faction => "faction",
             PlaceKind::Location => "location",
             PlaceKind::Deck => "deck",
+            PlaceKind::Store => "store",
+            PlaceKind::Companion => "companion",
         }
     }
 }

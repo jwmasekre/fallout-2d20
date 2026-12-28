@@ -80,7 +80,7 @@ enum View {
 impl View {
     /// In a browser only what the server keeps the same everywhere (8.14.0).
     fn here(self) -> bool {
-        !crate::platform::web() || matches!(self, View::Characters | View::Encounters | View::Tables | View::Places | View::Gambling | View::Settlements | View::Factions)
+        !crate::platform::web() || matches!(self, View::Characters | View::PartyNpcs | View::Stores | View::Encounters | View::Tables | View::Places | View::Gambling | View::Settlements | View::Factions)
     }
 }
 
@@ -156,7 +156,6 @@ pub struct CampaignPage {
     /// Whose generic junk is being sorted out.
     sorting: Option<(String, crate::junk_ui::SortJunk)>,
     extended: Option<crate::extended_page::ExtendedTab>,
-    #[cfg(not(target_arch = "wasm32"))]
     stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
     sync_generation: u64,
@@ -178,9 +177,6 @@ impl CampaignPage {
         self.sync_generation = fallout_net::generation();
         self.reread(runtime, db);
         self.refresh_views(runtime, db);
-        if let Some(r) = &mut self.roster {
-            r.refresh();
-        }
     }
 
     /// Views that show the same things read them again.
@@ -215,6 +211,12 @@ impl CampaignPage {
         }
         if let Some(f) = &mut self.factions {
             f.refresh(runtime, db);
+        }
+        if let Some(r) = &mut self.roster {
+            r.refresh();
+        }
+        if let Some(s) = &mut self.stores {
+            s.refresh(runtime, db);
         }
     }
 
@@ -263,7 +265,6 @@ impl CampaignPage {
             sorting: None,
             encounters: None,
             extended: None,
-            #[cfg(not(target_arch = "wasm32"))]
             stores: None,
             sync_generation: fallout_net::generation(),
         }
@@ -744,15 +745,12 @@ impl CampaignPage {
                         self.reread(runtime, db);
                     }
                 } else if self.view == View::Stores {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
-                            let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();
-                            self.stores = Some(crate::store_page::StoreTab::new(&party, &books));
-                        }
-                        let tab = self.stores.as_mut().expect("just set");
-                        tab.show(ui, runtime, db, &self.members, &self.details, &self.names);
+                    if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                        let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();
+                        self.stores = Some(crate::store_page::StoreTab::new(&party, &books));
                     }
+                    let tab = self.stores.as_mut().expect("just set");
+                    tab.show(ui, runtime, db, &self.members, &self.details, &self.names);
                 } else {
                     let mut fight = None;
                     if self.view == View::Tables {

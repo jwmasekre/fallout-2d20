@@ -10,6 +10,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::protocol::*;
+use crate::TradeStatus;
 use fallout_db::{fingerprint, record_from_sync, sync_text, Db, RemoteLink};
 
 /// How often a joined player syncs.

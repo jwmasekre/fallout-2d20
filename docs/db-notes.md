@@ -369,14 +369,14 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 
 ## Stores on the web (8.7.0): migration 0081, `web_stores.rs`
 
-- The server has its own copy of the stores open to players. `store_text` is what goes there: not the notes, the npc behind the counter, or sold-out lines.
+- The server has its own copy of the stores. `store_text` is what goes there, without sold-out lines. Until 8.15.0 that was only the open ones, without the GM's part.
 - `web_stores.agreed` is the store as both sides last had it. `with_trades` adds what differs there since then (caps, and how many of each thing) to the store as it is here; everything else is the GM's. It's saved together with the new `agreed`, so nothing counts twice.
 - Settlements' stockpiles and vehicles' trunks don't go up: `Db::stores` leaves them out.
 - Tests on a real database: `players_trade_in_stores` and `stores_and_trades_both_ways` on the server.
 
 ## Companions on the web (8.8.0): migration 0082, `web_companions.rs`
 
-- The server has its own copy of the NPCs that follow a character online. `companion_text` is what goes there: not the notes, nor which codex NPC it was.
+- The server has its own copy of the party's NPCs. `companion_text` is what goes there. Until 8.15.0 that was without the notes, reputations and which codex NPC it was.
 - `web_companions.agreed` is one as both sides last had it. `with_play` adds the HP lost or healed, Luck and injuries since then to the one here. Level, stat block, perks and points to spend go together: taken over, unless they changed here too.
 - Vehicles have nothing to bring back, so they go up as they look to players (`fallout_net::web::PartyPage`), into `party_pages` in the server's `accounts.db`.
 - Tests on a real database: `companions_go_with_their_character` and `companions_and_vehicles_go_along` on the server.
@@ -425,6 +425,17 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `GmSync` fills the browser's database with the fights, settlements, factions, places, decks, party NPCs and action points from `/api/gm/app`, and sends what's different. What both sides had last is in the tables the desktop app uses for that, under the host `gm`.
 - `run.rs` has what each kind is (`Run`), for `web_sync` and `gm_sync`. The two go about it differently: the server forgets what the desktop app deletes, but notes what a browser deletes until the desktop app has heard.
 - With no change of its own a side takes the other's as it is (`adopt`). Putting the two together every time could send small differences back and forth for ever.
-- Party NPCs are only changed there, not made or deleted: the desktop app takes HP, Luck, injuries and the stat block (`with_play`).
-- Not in the browser, as the server doesn't have them: campaigns, travels, vehicles, extended tests, closed stores, reputations with party NPCs, and changes to items, tables and the codex.
+- Not in the browser, as the server doesn't have them: campaigns, travels, vehicles, extended tests, and changes to items, tables and the codex.
 - Tests on a real database: `a_gm_gets_the_codex_and_the_books_places_too`, and `the_gm_s_browser_and_the_desktop_app` on the server.
+
+## Party NPCs and stores from both sides (8.15.0): migration 0087, `net/src/run.rs`
+
+- Both are `Run` now, like fights: either side makes, changes and deletes them. Before, the desktop app decided which there were, and took the rest off the server.
+- `web_stores` and `web_companions` keep their row when the thing is deleted here (0087), until it's gone on the web. Without it, the one there looks new and comes back.
+- `store_text` and `companion_text` have more in them; what's new has defaults that read as an older version's, so what's only here isn't taken for deleted there.
+- `with_trades` and `with_play` take each field that was changed on one side only. A line of stock with only another price (`repriced`) is still the same line: `Stock::key` has the price in it.
+- `Fellow` is a party NPC with its reputations. Those are only added or changed, never taken away: a row can be missing because its character isn't there yet.
+- What a dog wore goes back to its owner where it's deleted (`remove_party_npc`), and to the other side with the character. So the other side uses `drop_party_npc`.
+- Someone who follows a character that isn't in the party stays off the server (`Run::left_out`).
+- Players get neither the closed stores nor the notes: `shops::list` and `store_for` look at `visible`, and `ShopView` and `CompanionSheet` have no notes in them.
+- Tests on a real database: `the_gm_s_browser_makes_party_npcs_and_stores`, `stores_and_trades_both_ways` and `companions_and_vehicles_go_along` on the server.

@@ -2,23 +2,30 @@
 //! web's own pages, and in the app in a browser (8.14.0). Each kind says how
 //! it's read, written and put together.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use fallout_db::{
-    companion_from_text, companion_text, with_play, PartyNpc, deck_from_text, deck_text, faction_from_text, faction_text, fight_from_text, fight_text, location_from_text, location_text, outer_first, town_from_text, town_text, with_deeds, with_draws,
+    companion_from_text, companion_text, store_from_text, store_text, with_play, with_trades, Fellow, NpcRole, Store, deck_from_text, deck_text, faction_from_text, faction_text, fight_from_text, fight_text, location_from_text, location_text, outer_first, town_from_text, town_text, with_deeds, with_draws,
     with_moves, with_news, with_searches, Db, DbError, Deck, FactionRecord, Fight, Location, PlaceKind, Town,
 };
 
 /// A thing the GM runs on both sides: either makes it, changes it and deletes
-/// it. (For `Both`, players only change what the GM's app sent.)
+/// it. Players change some of them too.
 pub(crate) trait Run: Clone + Send + Sync {
     /// Its route: `/api/sync/<path>`.
     const PATH: &'static str;
+    /// Players change it on the web, so the log says when that came here.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    const TOLD: bool = false;
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn id(&self) -> &str;
     fn name(&self) -> &str;
     fn party(&self) -> &str;
+    /// What else shows it here: a character's sheet, or its own page.
+    fn shown_with(&self) -> Option<&str> {
+        None
+    }
     fn text(&self) -> String;
     fn read(text: &str) -> Result<Self, DbError>;
     /// `self`, with what was done on the web between `was` and `there`.
@@ -33,6 +40,11 @@ pub(crate) trait Run: Clone + Send + Sync {
     }
     /// The ids of a party's.
     fn of_party(db: &Db, party: &str) -> impl Future<Output = Result<Vec<String>, DbError>> + Send;
+    /// Those of a party that the server can't have as they are.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    fn left_out(_db: &Db, _party: &str) -> impl Future<Output = Result<HashSet<String>, DbError>> + Send {
+        async { Ok(HashSet::new()) }
+    }
     fn load(db: &Db, id: &str) -> impl Future<Output = Result<Self, DbError>> + Send;
     fn agreed(db: &Db, host: &str) -> impl Future<Output = Result<HashMap<String, String>, DbError>> + Send;
     /// Notes what it is there and, with (as it was here, as it is now), saves it.
@@ -251,52 +263,102 @@ impl Run for Deck {
     }
 }
 
-/// For the app in a browser: the desktop app has its own way with them
-/// (`web_sync::Both`), and makes and deletes them.
-impl Run for PartyNpc {
+/// The party's companions, allies and recurring NPCs.
+impl Run for Fellow {
     const PATH: &'static str = "companions";
+    const TOLD: bool = true;
     fn id(&self) -> &str {
-        &self.id
+        &self.npc.id
     }
     fn name(&self) -> &str {
-        PartyNpc::name(self)
+        self.npc.name()
     }
     fn party(&self) -> &str {
-        &self.party_id
+        &self.npc.party_id
+    }
+    fn shown_with(&self) -> Option<&str> {
+        self.npc.owner_id.as_deref()
     }
     fn text(&self) -> String {
         companion_text(self)
     }
-    fn read(text: &str) -> Result<PartyNpc, DbError> {
+    fn read(text: &str) -> Result<Fellow, DbError> {
         companion_from_text(text)
     }
-    /// (what it is comes from there; what happened to it here is added)
-    fn with(&self, was: &PartyNpc, there: &PartyNpc) -> PartyNpc {
-        with_play(there, was, self)
+    fn with(&self, was: &Fellow, there: &Fellow) -> Fellow {
+        with_play(self, was, there)
     }
     async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
         Ok(db.party_npcs(party).await?.into_iter().map(|n| n.id).collect())
     }
-    async fn load(db: &Db, id: &str) -> Result<PartyNpc, DbError> {
-        db.companion(id).await
+    /// (whom they follow isn't in the party)
+    async fn left_out(db: &Db, party: &str) -> Result<HashSet<String>, DbError> {
+        let members = db.party_members(party).await?;
+        let lost = |n: &fallout_db::PartyNpc| n.role != NpcRole::Npc && !members.iter().any(|m| n.owner_id.as_ref() == Some(&m.id));
+        Ok(db.party_npcs(party).await?.into_iter().filter(lost).map(|n| n.id).collect())
+    }
+    async fn load(db: &Db, id: &str) -> Result<Fellow, DbError> {
+        db.fellow(id).await
     }
     async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
         db.agreed_companions(host).await
     }
-    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&PartyNpc>, &PartyNpc)>) -> Result<(), DbError> {
-        match now {
-            Some((Some(was), now)) => db.agree_companion(id, host, text, Some((was, now))).await,
-            Some((None, now)) => {
-                db.put_party_npc(now).await?;
-                db.agree_companion(id, host, text, None).await
-            }
-            None => db.agree_companion(id, host, text, None).await,
-        }
+    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Fellow>, &Fellow)>) -> Result<(), DbError> {
+        db.agree_companion(id, host, text, now).await
     }
     async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
         db.forget_agreed_companion(id, host).await
     }
     async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
-        db.remove_party_npc(id).await
+        db.drop_party_npc(id).await
+    }
+}
+
+/// A party's stores, open or not (8.15.0; before that only the open ones).
+impl Run for Store {
+    const PATH: &'static str = "stores";
+    const TOLD: bool = true;
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn party(&self) -> &str {
+        &self.party_id
+    }
+    fn shown_with(&self) -> Option<&str> {
+        Some(&self.id)
+    }
+    fn text(&self) -> String {
+        store_text(self)
+    }
+    fn read(text: &str) -> Result<Store, DbError> {
+        store_from_text(text)
+    }
+    fn with(&self, was: &Store, there: &Store) -> Store {
+        with_trades(self, was, there)
+    }
+    fn adopt(&self, there: Store) -> Store {
+        Store { rev: self.rev, ..there }
+    }
+    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
+        Ok(db.stores(party).await?.into_iter().map(|s| s.id).collect())
+    }
+    async fn load(db: &Db, id: &str) -> Result<Store, DbError> {
+        db.store(id).await
+    }
+    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
+        db.agreed_stores(host).await
+    }
+    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Store>, &Store)>) -> Result<(), DbError> {
+        // (its own `rev` says whether it's still as it was)
+        db.agree_store(id, host, text, now.map(|(_, now)| now)).await
+    }
+    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
+        db.forget_agreed(id, host).await
+    }
+    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
+        db.delete_store(id).await
     }
 }

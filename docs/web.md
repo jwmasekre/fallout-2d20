@@ -195,7 +195,8 @@ shows up over any page of the desktop app, with the haggling, and on "trades" at
 the top of the site for a GM away from the computer: whoever answers first
 decides. What was traded is in the desktop app's store within a few seconds, or
 the next time it's connected, together with what you changed there meanwhile.
-Players never get a store's notes, nor the ones that are closed.
+The closed ones and your notes are on the server too (8.15.0), for the GM's pages
+only: players never get them.
 
 "Party" on the sheet (8.8.0) is there when somebody or something goes along: the
 character's companion and allies, and the vehicles with "players see it" on in
@@ -204,7 +205,8 @@ them. A companion goes up to its owner's level there too, with its attributes,
 skills and perks to choose. That's in the desktop app within a few seconds, or
 the next time it's connected, together with what you did there meanwhile; if you
 changed the stat block itself in that time, yours stays. Players don't get your
-notes on them. Adding one, and putting armor on a dog, is in the desktop app.
+notes on them, nor what they think of whom. Adding one, and putting armor on a dog,
+is for the GM, under "manage campaign".
 Vehicles are to look at: condition, fuel, trunk and stat block.
 
 The settlements and factions with "players see it" on are there as well (8.9.0),
@@ -277,7 +279,8 @@ this, where only GMs get them.
 "Manage campaign" in the app itself is for the GM too (8.14.0): a button above the
 characters, or the link on the party page. It's the desktop app's own page, for a
 computer or a tablet: the party and its awards, encounters with XP and loot after
-the fight, random encounters, scavenging, gambling, settlements and factions. What
+the fight, random encounters, scavenging, gambling, settlements and factions, and
+since 8.15.0 party NPCs and storefronts, open or closed. What
 you do there is in your desktop app and on the web's pages within a few seconds. If
 two of them changed the same thing at once, numbers such as HP and materials add up,
 and for the rest the one that was sent last counts.
@@ -286,15 +289,16 @@ Characters you change there are kept in the browser until the server has them.
 Everything else on that page isn't: if the server can't be reached, it says so, and
 the browser asks before it closes the page. Your desktop app sends the codex, all
 tables and the books' places for this, which only GMs get. Until it has, the page
-opens without them.
+opens without them. What players ask to buy or sell isn't on this page: that's on
+"trades" at the top of the site, or in the desktop app.
 
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: changing the tables, party
-NPCs, storefronts, travel, extended tests, vehicles, making NPCs and items, and which
+Your own PDFs, and the rest of the GM's tools: changing the tables, travel,
+extended tests, vehicles, making NPCs and items, and which
 rules a party plays with. Those are in the desktop
 app. Hosting on
 your own network still has what it had.

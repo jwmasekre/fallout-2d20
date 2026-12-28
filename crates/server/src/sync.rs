@@ -154,9 +154,8 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
         out.deleted.push((r.try_get("character_id")?, r.try_get("author")?));
     }
     for p in db.load_parties().await? {
-        out.stores.extend(db.stores(&p.id).await?.iter().map(|s| (s.id.clone(), store_rev(&store_text(s)))));
         if p.id == NIL_ID {
-            out.companions.extend(companions(&db, &p.id).await?);
+            stores_and_npcs(&db, &p.id, &mut out).await?;
         }
     }
     run_by_gm(&app, &db, &mut out).await?;
@@ -169,8 +168,13 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     Ok(Json(out))
 }
 
-async fn companions(db: &Db, party: &str) -> Answer<Vec<(String, String)>> {
-    Ok(db.party_npcs(party).await?.iter().map(|n| (n.id.clone(), store_rev(&companion_text(n)))).collect())
+async fn stores_and_npcs(db: &Db, party: &str, out: &mut SyncList) -> Answer<()> {
+    out.stores.extend(db.stores(party).await?.iter().map(|s| (s.id.clone(), party.to_string(), store_rev(&store_text(s)))));
+    for n in db.party_npcs(party).await? {
+        let text = companion_text(&db.fellow(&n.id).await?);
+        out.companions.push((n.id, party.to_string(), store_rev(&text)));
+    }
+    Ok(())
 }
 
 /// Of each party, what the GM runs, and which version: for the desktop app, and
@@ -178,7 +182,7 @@ async fn companions(db: &Db, party: &str) -> Answer<Vec<(String, String)>> {
 pub async fn run_by_gm(app: &App, db: &Db, out: &mut SyncList) -> Answer<()> {
     for p in db.load_parties().await?.iter().filter(|p| p.id != NIL_ID) {
         out.ap.push((p.id.clone(), db.load_party_ap(&p.id).await?));
-        out.companions.extend(companions(db, &p.id).await?);
+        stores_and_npcs(db, &p.id, out).await?;
         for s in db.settlements(&p.id).await? {
             let text = town_text(&db.town(&s.id).await?);
             out.settlements.push((s.id, p.id.clone(), store_rev(&text)));
@@ -192,6 +196,8 @@ pub async fn run_by_gm(app: &App, db: &Db, out: &mut SyncList) -> Answer<()> {
         let list = match kind.as_str() {
             "faction" => &mut out.factions,
             "location" => &mut out.locations,
+            "store" => &mut out.stores,
+            "companion" => &mut out.companions,
             _ => &mut out.settlements,
         };
         list.push((id, party, DELETED.into()));
@@ -258,8 +264,7 @@ pub fn changed() -> Error {
 }
 
 pub async fn store(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
-    let text = store_text(&app.game().await?.store(&id).await?);
-    Ok(Json(SharedDoc { base_rev: Some(store_rev(&text)), text }))
+    read_place(&app, PlaceKind::Store, &id).await
 }
 
 /// The GM's store, unless something was traded here that it doesn't have yet.
@@ -267,35 +272,22 @@ pub async fn put_store(State(app): State<Shared>, _: Key, Path(id): Path<String>
     let _writing = app.writing.lock().await;
     let db = app.game().await?;
     let mut new = store_from_text(&s.text)?;
-    if new.id != id {
-        return Err(bad("that's another store"));
-    }
-    if !db.load_parties().await?.iter().any(|p| p.id == new.party_id) {
-        return Err(bad("the server doesn't have that store's party"));
-    }
-    let there = match db.store(&id).await {
-        Ok(t) => Some(t),
-        Err(DbError::NotFound(_)) => None,
-        Err(e) => return Err(e.into()),
-    };
-    if there.as_ref().map(|t| store_rev(&store_text(t))) != s.base_rev {
-        return Err(changed());
+    may_put(&app, &db, PlaceKind::Store, &id, (&new.id, &new.party_id), &s.base_rev).await?;
+    // (a stockpile or a trunk goes with what it's of)
+    let there = db.store(&id).await.ok();
+    if there.is_some() && !db.stores(&new.party_id).await?.iter().any(|t| t.id == id) {
+        return Err(bad("that isn't a store"));
     }
     new.rev = there.map_or(0, |t| t.rev);
     db.save_store(&new).await?;
+    if !new.visible {
+        shops::close(&app, &id).await?;
+    }
     Ok(Json(json!({})))
 }
 
-/// Closed to the players, or gone.
-pub async fn close_store(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
-    let _writing = app.writing.lock().await;
-    let db = app.game().await?;
-    if store_rev(&store_text(&db.store(&id).await?)) != rev {
-        return Err(changed());
-    }
-    shops::close(&app, &id).await?;
-    db.delete_store(&id).await?;
-    Ok(Json(json!({})))
+pub async fn remove_store(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
+    remove_place(&app, PlaceKind::Store, &id, &rev).await
 }
 
 /// The GM's answer, from the desktop app.
@@ -307,8 +299,7 @@ pub async fn trade(State(app): State<Shared>, _: Key, Path(id): Path<i64>, Json(
 // --------------------------------------------- companions and vehicles (8.8.0)
 
 pub async fn companion(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<SharedDoc>> {
-    let text = companion_text(&app.game().await?.companion(&id).await?);
-    Ok(Json(SharedDoc { base_rev: Some(store_rev(&text)), text }))
+    read_place(&app, PlaceKind::Companion, &id).await
 }
 
 /// The GM's companion, unless its player changed something here that the GM's
@@ -317,38 +308,20 @@ pub async fn put_companion(State(app): State<Shared>, _: Key, Path(id): Path<Str
     let _writing = app.writing.lock().await;
     let db = app.game().await?;
     let new = companion_from_text(&s.text)?;
-    if new.id != id {
-        return Err(bad("that's another companion"));
-    }
-    if new.role == NpcRole::Npc {
-        // one for the GM's fights (8.11.0): it follows nobody
-        if new.owner_id.is_some() || !has_party(&db, &new.party_id).await? {
-            return Err(bad("the server doesn't have that party"));
-        }
-    } else if !db.list_characters().await?.into_iter().any(|c| new.owner_id.as_ref() == Some(&c.id) && c.party_id == new.party_id && c.party_id != NIL_ID) {
+    let n = &new.npc;
+    let members = db.party_members(&n.party_id).await?;
+    let here = |id: &String| members.iter().any(|m| m.id == *id);
+    // (one for the GM's fights (8.11.0) follows nobody)
+    if if n.role == NpcRole::Npc { n.owner_id.is_some() } else { !n.owner_id.as_ref().is_some_and(here) } {
         return Err(bad("the server doesn't have the character it follows"));
     }
-    let there = match db.companion(&id).await {
-        Ok(n) => Some(store_rev(&companion_text(&n))),
-        Err(DbError::NotFound(_)) => None,
-        Err(e) => return Err(e.into()),
-    };
-    if there != s.base_rev {
-        return Err(changed());
-    }
-    db.put_party_npc(&new).await?;
+    may_put(&app, &db, PlaceKind::Companion, &id, (&n.id, &n.party_id), &s.base_rev).await?;
+    db.put_fellow(&new).await?;
     Ok(Json(json!({})))
 }
 
 pub async fn remove_companion(State(app): State<Shared>, _: Key, Path((id, rev)): Path<(String, String)>) -> Answer<Json<Value>> {
-    let _writing = app.writing.lock().await;
-    let db = app.game().await?;
-    if store_rev(&companion_text(&db.companion(&id).await?)) != rev {
-        return Err(changed());
-    }
-    // (not `remove_party_npc`: a dog keeps its armor, it only leaves the web)
-    sqlx::query("DELETE FROM party_npcs WHERE id = ?1").bind(&id).execute(db.pool()).await?;
-    Ok(Json(json!({})))
+    remove_place(&app, PlaceKind::Companion, &id, &rev).await
 }
 
 /// The party's action points, unless they changed here just now (8.10.0).
@@ -412,6 +385,8 @@ async fn place_text(db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>
         PlaceKind::Faction => db.faction(id).await.map(|f| faction_text(&f)),
         PlaceKind::Location => db.location(id).await.map(|l| location_text(&l)),
         PlaceKind::Deck => return Ok(db.used_deck(id).await?.map(|d| deck_text(&d))),
+        PlaceKind::Store => db.store(id).await.map(|s| store_text(&s)),
+        PlaceKind::Companion => db.fellow(id).await.map(|f| companion_text(&f)),
     };
     match text {
         Ok(t) => Ok(Some(t)),
@@ -462,6 +437,12 @@ async fn remove_place(app: &App, kind: PlaceKind, id: &str, rev: &str) -> Answer
         PlaceKind::Faction => db.delete_faction(id).await?,
         PlaceKind::Location => db.delete_location_only(id).await?,
         PlaceKind::Deck => db.drop_deck(id).await?,
+        PlaceKind::Store => {
+            db.delete_store(id).await?;
+            shops::close(app, id).await?;
+        }
+        // (a dog keeps its armor: it may only leave the web)
+        PlaceKind::Companion => db.drop_party_npc(id).await?,
     }
     Ok(Json(json!({})))
 }

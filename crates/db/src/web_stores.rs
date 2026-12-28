@@ -1,7 +1,8 @@
 //! A store on two sides (8.7.0): the GM's database, and the web server's,
-//! where players trade while the GM changes it here. The numbers that were
-//! traded there are taken over as differences, so neither side's changes are
-//! lost; for everything else the GM's counts.
+//! where players trade while the GM changes it here. What was traded there is
+//! taken over as differences, so neither side's changes are lost. Since 8.15.0
+//! the GM also runs them in a browser: what was changed on one side only is
+//! taken over, and for anything changed on both this side's counts.
 
 use std::collections::HashMap;
 
@@ -10,7 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{fingerprint_text, Db, DbError, Store};
 
-/// What the web server gets of a store. The GM's notes stay out.
+/// What the web server gets of a store. Players only ever get a `ShopView` of
+/// it, and only while it's open. What came with 8.15.0 has defaults: the last
+/// version both sides agreed on may be an older one's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct SharedStore {
     id: String,
@@ -26,6 +29,22 @@ struct SharedStore {
     haggle_critical: i64,
     master_trader: bool,
     stock: Vec<Stock>,
+    #[serde(default = "open")]
+    visible: bool,
+    #[serde(default)]
+    office: bool,
+    /// `None`: what's usual for its type and size.
+    #[serde(default)]
+    max_rarity: Option<i64>,
+    #[serde(default)]
+    keeper_npc: Option<String>,
+    #[serde(default)]
+    notes: String,
+}
+
+/// Before 8.15.0 only the open ones were shared.
+fn open() -> bool {
+    true
 }
 
 pub fn store_text(s: &Store) -> String {
@@ -44,6 +63,11 @@ pub fn store_text(s: &Store) -> String {
         master_trader: s.master_trader,
         // what's sold out isn't news, and one side may keep the line
         stock: s.stock.iter().filter(|l| l.quantity > 0).cloned().collect(),
+        visible: s.visible,
+        office: s.office,
+        max_rarity: Some(s.max_rarity),
+        keeper_npc: s.keeper_npc.clone(),
+        notes: s.notes.clone(),
     };
     serde_json::to_string(&shared).unwrap_or_default()
 }
@@ -59,7 +83,11 @@ pub fn store_from_text(text: &str) -> Result<Store, DbError> {
         keeper: s.keeper,
         caps: s.caps,
         price_percent: s.price_percent,
-        visible: true,
+        visible: s.visible,
+        office: s.office,
+        max_rarity: s.max_rarity.unwrap_or(new.max_rarity),
+        keeper_npc: s.keeper_npc,
+        notes: s.notes,
         free: s.free,
         haggle_target: s.haggle_target,
         haggle_critical: s.haggle_critical,
@@ -79,9 +107,38 @@ fn alike(a: &Stock, b: &Stock) -> bool {
     (&a.kind, a.item, a.label.to_lowercase(), &a.mods, a.for_item) == (&b.kind, b.item, b.label.to_lowercase(), &b.mods, b.for_item)
 }
 
-/// `here`, with what was traded on the web between `agreed` and `there`.
+/// Lines that only have another price there now, or are special now: here too,
+/// and in what was agreed, so that their numbers are counted as one line's.
+fn repriced(here: &mut Store, agreed: &mut Store, there: &Store) {
+    let has = |s: &Store, key: &str| s.stock.iter().any(|l| l.key() == key);
+    for i in 0..agreed.stock.len() {
+        let was = agreed.stock[i].clone();
+        let key = was.key();
+        if has(there, &key) {
+            continue;
+        }
+        let Some(now) = there.stock.iter().find(|l| alike(l, &was) && !has(agreed, &l.key())) else { continue };
+        for l in here.stock.iter_mut().filter(|l| l.key() == key) {
+            (l.price, l.special) = (now.price, now.special);
+        }
+        (agreed.stock[i].price, agreed.stock[i].special) = (now.price, now.special);
+    }
+}
+
+/// `here`, with what was done on the web between `agreed` and `there`: traded,
+/// or changed by the GM.
 pub fn with_trades(here: &Store, agreed: &Store, there: &Store) -> Store {
-    let mut out = here.clone();
+    let (mut out, mut agreed) = (here.clone(), agreed.clone());
+    macro_rules! theirs {
+        ($($field:ident),*) => {
+            $(if there.$field != agreed.$field && here.$field == agreed.$field {
+                out.$field = there.$field.clone();
+            })*
+        };
+    }
+    theirs!(name, keeper, keeper_npc, kind, size, office, max_rarity, price_percent, notes, visible, free, haggle_target, haggle_critical, master_trader);
+    repriced(&mut out, &mut agreed, there);
+    let agreed = &agreed;
     out.caps = (here.caps + there.caps - agreed.caps).max(0);
     let count = |s: &Store, key: &str| s.stock.iter().filter(|l| l.key() == key).map(|l| i64::from(l.quantity)).sum::<i64>();
     let mut seen: Vec<String> = Vec::new();
@@ -175,12 +232,33 @@ mod tests {
     #[test]
     fn text_and_back() {
         let mut s = store(10, &[("rope", 5, None), ("gone", 0, None)]);
-        (s.notes, s.free) = ("he's a synth".into(), true);
+        (s.notes, s.free, s.max_rarity) = ("he's a synth".into(), true, 5);
         let text = store_text(&s);
-        assert!(!text.contains("synth") && !text.contains("gone"));
+        assert!(!text.contains("gone"));
         let back = store_from_text(&text).unwrap();
-        assert!(back.free && back.visible && back.stock.len() == 1);
+        assert!(back.free && !back.visible && back.stock.len() == 1 && back.notes == s.notes && back.max_rarity == 5);
         assert_eq!(store_text(&back), text);
         assert!(store_from_text("{}").is_err());
+        // one from before 8.15.0 was open
+        let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for new in ["visible", "office", "max_rarity", "keeper_npc", "notes"] {
+            old.as_object_mut().unwrap().remove(new);
+        }
+        let old = store_from_text(&old.to_string()).unwrap();
+        assert!(old.visible && old.notes.is_empty() && old.max_rarity == StoreSize::Shop.max_rarity(StoreKind::General));
+    }
+
+    #[test]
+    fn the_gm_changes_it_there() {
+        let agreed = store(100, &[("rope", 5, None), ("lamp", 2, Some(3))]);
+        // there: another name, open, rope for 9 now and one sold, no lamps
+        let there = Store { name: "Moe's Bats".into(), visible: true, notes: "a synth".into(), ..store(109, &[("rope", 4, Some(9))]) };
+        assert_eq!(store_text(&with_trades(&agreed, &agreed, &there)), store_text(&there));
+        // here meanwhile: another name too, and more rope
+        let here = Store { name: "Moe".into(), keeper: "Moe".into(), ..store(100, &[("rope", 8, None), ("lamp", 2, Some(3))]) };
+        let now = with_trades(&here, &agreed, &there);
+        assert_eq!((now.name.as_str(), now.keeper.as_str(), now.notes.as_str(), now.visible, now.caps), ("Moe", "Moe", "a synth", true, 109));
+        let left: Vec<_> = now.stock.iter().filter(|s| s.quantity > 0).map(|s| (s.label.as_str(), s.quantity, s.price)).collect();
+        assert_eq!(left, [("rope", 7, Some(9))]);
     }
 }

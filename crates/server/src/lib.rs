@@ -225,7 +225,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/characters/{id}", get(sync::read).put(sync::save).delete(sync::remove))
         .route("/api/sync/characters/{id}/place", put(sync::place))
         .route("/api/sync/stores/{id}", get(sync::store).put(sync::put_store))
-        .route("/api/sync/stores/{id}/{rev}", delete(sync::close_store))
+        .route("/api/sync/stores/{id}/{rev}", delete(sync::remove_store))
         .route("/api/sync/companions/{id}", get(sync::companion).put(sync::put_companion))
         .route("/api/sync/companions/{id}/{rev}", delete(sync::remove_companion))
         .route("/api/sync/pages/{id}", put(sync::put_page))

@@ -202,6 +202,13 @@ impl StoreTab {
         }
     }
 
+    /// There may be other ones now, unless something here isn't saved yet.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        if self.loaded && !self.dirty {
+            self.reread(runtime, db);
+        }
+    }
+
     /// The stores as they are now, with the same one open.
     fn reread(&mut self, runtime: &Runtime, db: &Db) {
         self.generation = fallout_net::generation();
@@ -885,6 +892,7 @@ impl StoreTab {
 }
 
 fn kind_combo(ui: &mut egui::Ui, id: &str, kind: &mut StoreKind) {
+    crate::widgets::wrap_combo(ui, 150.0);
     egui::ComboBox::from_id_salt(id).selected_text(kind.name()).width(px(ui, 150.0)).show_ui(ui, |ui| {
         for k in StoreKind::ALL {
             ui.selectable_value(kind, k, k.name());
@@ -893,6 +901,7 @@ fn kind_combo(ui: &mut egui::Ui, id: &str, kind: &mut StoreKind) {
 }
 
 fn size_combo(ui: &mut egui::Ui, id: &str, kind: StoreKind, size: &mut StoreSize) {
+    crate::widgets::wrap_combo(ui, 160.0);
     egui::ComboBox::from_id_salt(id).selected_text(size.name(kind)).width(px(ui, 160.0)).show_ui(ui, |ui| {
         for s in StoreSize::ALL {
             ui.selectable_value(size, s, s.name(kind));

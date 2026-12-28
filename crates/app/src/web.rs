@@ -698,15 +698,27 @@ impl WebApp {
                     }
                 }
                 CampaignAction::Back => self.list(),
-                // (made from the party's NPCs, which aren't here)
-                CampaignAction::None | CampaignAction::FromNpc(..) => {}
+                // (theirs until the GM gives it to a player, in the desktop app)
+                CampaignAction::FromNpc(draft, party) => match Creation::from_npc(&self.runtime, &self.db, *draft, None) {
+                    Ok(mut c) => {
+                        c.set_player(self.link.borrow().sync.player_id());
+                        c.set_party(party);
+                        self.creation = Some(c);
+                    }
+                    Err(e) => {
+                        if let Some(page) = &mut self.campaign {
+                            page.set_error(e.to_string());
+                        }
+                    }
+                },
+                CampaignAction::None => {}
             }
             return;
         }
         let (mut new, mut run) = (false, false);
         ui.horizontal_wrapped(|ui| {
             new = ui.button("new character").clicked();
-            run = self.link.borrow().gm.is_some() && ui.button("manage campaign").on_hover_text("the party, fights, scavenging, settlements and factions").clicked();
+            run = self.link.borrow().gm.is_some() && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
         });
         if new {
             self.make_new();

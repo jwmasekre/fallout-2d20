@@ -11,11 +11,12 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::protocol::*;
+use crate::shop::*;
 use fallout_core::store::{Goods, Stock};
 use fallout_core::settlement::{object, ACTIONS, COMMUNITY_ORGANIZER, REPUTATION, TASKS};
 use fallout_core::trade::{sellables, settle, CAP_COLLECTOR};
 use fallout_core::{derive, effective_facts, Perk};
-use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, Deal, FactionRecord, SettlementRecord, Store, NIL_ID};
+use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, Deal, FactionRecord, SettlementRecord, NIL_ID};
 
 /// A session drops after this long without a poll.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
@@ -54,86 +55,6 @@ impl OfferState {
             OfferState::Accepted => "accepted",
             OfferState::Rejected => "rejected",
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TradeState {
-    Pending,
-    Approved,
-    Declined,
-}
-
-impl TradeState {
-    fn as_str(self) -> &'static str {
-        match self {
-            TradeState::Pending => "pending",
-            TradeState::Approved => "approved",
-            TradeState::Declined => "declined",
-        }
-    }
-}
-
-/// A trade a player asked for (3.7.0). Goods by `Stock::key`.
-#[derive(Debug, Clone)]
-pub struct Trade {
-    pub id: u64,
-    pub party_id: String,
-    pub store_id: String,
-    pub store: String,
-    pub character_id: String,
-    pub character: String,
-    pub player_id: String,
-    pub player: String,
-    pub buy: Vec<(String, u32)>,
-    pub sell: Vec<(String, u32)>,
-    /// From the player.
-    pub note: String,
-    pub summary: String,
-    pub state: TradeState,
-    pub caps: i64,
-    /// From the GM.
-    pub message: String,
-    pub decided: Option<Instant>,
-}
-
-impl Trade {
-    fn status(&self) -> TradeStatus {
-        TradeStatus {
-            id: self.id,
-            store: self.store.clone(),
-            character: self.character.clone(),
-            summary: self.summary.clone(),
-            state: self.state.as_str().into(),
-            caps: self.caps,
-            message: self.message.clone(),
-        }
-    }
-}
-
-/// How a store looks to the players: no sold out goods.
-pub fn shop_view(store: &Store, goods: &Goods) -> ShopView {
-    ShopView {
-        id: store.id.clone(),
-        name: store.name.clone(),
-        keeper: store.keeper.clone(),
-        about: format!("{}, {}", store.kind.name(), store.size.name(store.kind)),
-        caps: store.caps,
-        free: store.free,
-        lines: store
-            .stock
-            .iter()
-            .filter(|s| s.quantity > 0)
-            .map(|s| ShopLine {
-                key: s.key(),
-                kind: s.kind.clone(),
-                item: s.item,
-                name: goods.stock_name(s),
-                rarity: goods.of(s).and_then(|g| g.rarity),
-                quantity: s.quantity,
-                price: goods.price(s, store.price_percent),
-            })
-            .collect(),
     }
 }
 
@@ -228,22 +149,6 @@ pub async fn settlement_views(db: &Db, party: &str, goods: &Goods) -> Result<Vec
 pub fn faction_view(f: &FactionRecord) -> FactionView {
     let rank = f.state.party.rank.clamp(0, 5);
     FactionView { name: f.name.clone(), place: f.state.place, about: f.state.about.clone(), rank, meaning: f.state.meaning(rank).into(), own: Vec::new() }
-}
-
-/// "2 Stimpak, .38 x10 for Pipe Gun"
-pub fn trade_summary(stock: &[Stock], owned: &[Stock], goods: &Goods, buy: &[(String, u32)], sell: &[(String, u32)]) -> String {
-    let list = |from: &[Stock], want: &[(String, u32)]| {
-        want.iter()
-            .filter_map(|(key, n)| from.iter().find(|s| s.key() == *key).map(|s| (goods.stock_name(s), *n)))
-            .map(|(name, n)| if n > 1 { format!("{name} x{n}") } else { name })
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    match (list(stock, buy), list(owned, sell)) {
-        (b, s) if s.is_empty() => format!("buy {b}"),
-        (b, s) if b.is_empty() => format!("sell {s}"),
-        (b, s) => format!("buy {b}; sell {s}"),
-    }
 }
 
 /// Accepting offline changes replaces the GM's copy, and with it anything

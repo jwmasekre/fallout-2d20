@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use crate::browser::Known;
 use crate::session::Gm;
 use crate::sync::{self, Key};
-use crate::{bad, browser, fights, places, scavenging, secrets, Answer, App, Shared};
+use crate::{bad, browser, fights, places, scavenging, secrets, shops, Answer, App, Shared};
 
 fn file(app: &App) -> PathBuf {
     app.config.data.join("gm_game.db")
@@ -96,6 +96,7 @@ pub async fn read(app: State<Shared>, _: Gm, Path((kind, id)): Path<(String, Str
     let id = Path(id);
     match kind.as_str() {
         "companions" => sync::companion(app, Key, id).await,
+        "stores" => sync::store(app, Key, id).await,
         "fights" => sync::fight(app, Key, id).await,
         "settlements" => sync::settlement(app, Key, id).await,
         "factions" => sync::faction(app, Key, id).await,
@@ -107,12 +108,10 @@ pub async fn read(app: State<Shared>, _: Gm, Path((kind, id)): Path<(String, Str
 
 /// Refused when it isn't the version any more that the browser started from.
 pub async fn put(app: State<Shared>, _: Gm, Path((kind, id)): Path<(String, String)>, doc: Json<SharedDoc>) -> Answer<Json<Value>> {
-    if kind == "companions" && doc.0.base_rev.is_none() {
-        return Err(bad("party NPCs are made in the desktop app"));
-    }
     let id = Path(id);
     match kind.as_str() {
         "companions" => sync::put_companion(app, Key, id, doc).await,
+        "stores" => sync::put_store(app, Key, id, doc).await,
         "fights" => sync::put_fight(app, Key, id, doc).await,
         "settlements" => sync::put_settlement(app, Key, id, doc).await,
         "factions" => sync::put_faction(app, Key, id, doc).await,
@@ -142,6 +141,8 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
         "settlements" => PlaceKind::Settlement,
         "factions" => PlaceKind::Faction,
         "locations" => PlaceKind::Location,
+        "stores" => PlaceKind::Store,
+        "companions" => PlaceKind::Companion,
         _ => return Err(crate::not_found()),
     };
     match sync::place_rev(&app, &db, place, &id).await? {
@@ -153,10 +154,17 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
     let party = match place {
         PlaceKind::Settlement => db.settlement(&id).await?.party_id,
         PlaceKind::Faction => db.faction(&id).await?.party_id,
+        PlaceKind::Store => db.store(&id).await?.party_id,
+        PlaceKind::Companion => db.companion(&id).await?.party_id,
         _ => return scavenging::remove_all(&app, &db, &id).await,
     };
     match place {
         PlaceKind::Settlement => db.delete_settlement(&id).await?,
+        PlaceKind::Store => {
+            db.delete_store(&id).await?;
+            shops::close(&app, &id).await?;
+        }
+        PlaceKind::Companion => db.drop_party_npc(&id).await?,
         _ => db.delete_faction(&id).await?,
     }
     places::forget(&app, place, &id, &party).await

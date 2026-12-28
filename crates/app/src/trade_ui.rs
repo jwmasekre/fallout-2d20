@@ -3,6 +3,7 @@
 //! requests over any page while hosting.
 
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
 use eframe::egui;
@@ -10,8 +11,13 @@ use fallout_core::dice_pool::{d20s, Test};
 use fallout_core::store::{Goods, Stock};
 use fallout_core::trade::{haggle, haggler, sell_value, sellables, settle};
 use fallout_core::{CharacterRecord, Rng};
-use fallout_db::{Db, Deal, Store};
-use fallout_net::{shop_view, Host, ShopView, Trade};
+#[cfg(not(target_arch = "wasm32"))]
+use fallout_db::Db;
+use fallout_db::{Deal, Store};
+#[cfg(not(target_arch = "wasm32"))]
+use fallout_net::Host;
+use fallout_net::{shop_view, ShopView, Trade};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -462,6 +468,7 @@ impl Review {
 }
 
 /// Where requests come from: this network, or the web server (8.7.0).
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy)]
 pub enum Counter<'a> {
     Lan(&'a Host),
@@ -469,6 +476,7 @@ pub enum Counter<'a> {
     Web(&'a fallout_net::web_sync::WebSync),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Counter<'_> {
     fn pending(self) -> Vec<Trade> {
         match self {
@@ -499,6 +507,7 @@ impl Counter<'_> {
 }
 
 /// Players' requests, shown over any page while hosting.
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 pub struct TradeDesk {
     goods: Option<Arc<Goods>>,
@@ -508,6 +517,7 @@ pub struct TradeDesk {
     error: Option<String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl TradeDesk {
     /// Another database.
     pub fn forget(&mut self) {
