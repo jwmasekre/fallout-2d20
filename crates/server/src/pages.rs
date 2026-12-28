@@ -12,6 +12,9 @@ use tower_http::services::ServeDir;
 
 use crate::config::Config;
 
+/// The page with a book, which can be beside the app.
+pub const BOOK: &str = "/book";
+
 /// Scripts written in the page, by the hash that lets exactly those run.
 fn script_hashes(html: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -29,19 +32,20 @@ fn script_hashes(html: &str) -> Vec<String> {
 }
 
 /// Only this site's own files, whatever a character's name or notes contain.
-fn policy(html: &str) -> String {
+fn policy(html: &str, beside: bool) -> String {
     format!(
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' {}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
-         font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-        script_hashes(html).join(" ")
+         font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors {}",
+        script_hashes(html).join(" "),
+        if beside { "'self'" } else { "'none'" }
     )
 }
 
-fn page(file: &Path) -> Response {
+fn page(file: &Path, beside: bool) -> Response {
     let Ok(html) = std::fs::read_to_string(file) else {
         return (StatusCode::NOT_FOUND, "the pages haven't been built").into_response();
     };
-    let policy = HeaderValue::from_str(&policy(&html)).unwrap_or(HeaderValue::from_static("default-src 'none'"));
+    let policy = HeaderValue::from_str(&policy(&html, beside)).unwrap_or(HeaderValue::from_static("default-src 'none'"));
     ([(header::CONTENT_SECURITY_POLICY, policy), (header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))], Html(html)).into_response()
 }
 
@@ -59,11 +63,11 @@ pub fn service(config: &Config) -> MethodRouter {
                 return axum::response::Redirect::permanent("/app/").into_response();
             }
             if path == "/app/" || path == "/app/index.html" {
-                return page(&web.join("app").join("index.html"));
+                return page(&web.join("app").join("index.html"), false);
             }
             let named = path.rsplit('/').next().is_some_and(|f| f.contains('.'));
             if !named || path == "/index.html" {
-                return page(&web.join("index.html"));
+                return page(&web.join("index.html"), path == BOOK);
             }
             // builds put a hash in these names, so a changed file is a new one
             let forever = path.starts_with("/_app/immutable/") || path.ends_with(".wasm") || (path.starts_with("/app/") && path.ends_with(".js"));
@@ -91,7 +95,8 @@ mod tests {
         let html = "<script src=\"/a.js\"></script><script type=\"module\">alert(1)</script>";
         let hashes = script_hashes(html);
         assert_eq!(hashes, [format!("'sha256-{}'", STANDARD.encode(Sha256::digest(b"alert(1)")))]);
-        assert!(policy(html).contains(&hashes[0]) && !policy(html).contains("script-src 'self' 'unsafe"));
+        assert!(policy(html, false).contains(&hashes[0]) && !policy(html, true).contains("script-src 'self' 'unsafe"));
+        assert!(policy(html, false).contains("frame-ancestors 'none'") && policy(html, true).contains("frame-ancestors 'self'"));
         assert!(script_hashes("<script").is_empty());
     }
 }

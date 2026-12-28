@@ -529,6 +529,12 @@ what you see.
 - PDF page = printed page + offset. Defaults fit the publisher's PDFs (core and Winter of Atom 2, the others 4).
 - No operating system can pass a page to "the default PDF program", so each viewer is told its own way: browsers `file:///...#page=N`, Acrobat and PDF-XChange `/A page=N file`, Foxit `file /A page=N`, Sumatra `-page N`, okular / evince / zathura their own. Automatic on Windows: the default PDF program from the registry (`reg query`) when it's a known one, else Edge. Anything else can be given arguments with {page}, {path}, {url}.
 
+### On the web (8.25.0)
+- `fallout_core::books` has the list of books, their offsets and the file names, for the server too. `books::open` in a browser calls `openBook` in `crates/app/web/index.html`, which opens a tab or shows the frame `#book`; the canvas gets narrower and egui follows by itself.
+- `books::on_the_site` fills `BookSettings::links` from `AppState::books`, so links look and work as in the desktop app.
+- The viewer is `web/src/routes/book`. It's the only page that may be in a frame, and only in this site's own (`pages::BOOK`). `web/pdfjs.mjs` copies its fonts and decoders to `static/pdfjs/<version>`. The "legacy" build of PDF.js is for older iPhones.
+- PDFs are left out of the compression (`packable`): PDF.js asks for parts only when the answer isn't compressed.
+
 ## Loot tables page (3.3.0)
 - `loot_page.rs`, from the main menu. A search keeps the tables that have a match (by table name, the item's name or the book's name for it), dims the other rows and adds up the chance. `path` remembers the way through tables that lead to others.
 - The main menu scrolls when the window is too short for its buttons.

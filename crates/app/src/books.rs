@@ -15,82 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::scale::px;
 
-pub struct Book {
-    /// `sourcebooks.id`
-    pub id: i64,
-    pub title: &'static str,
-    /// PDF page minus printed page, in the publisher's PDF.
-    pub offset: i64,
-    /// Words that tell the file apart by its name, any one set of them.
-    words: &'static [&'static [&'static str]],
-}
-
-pub const CORE: i64 = 1;
-
-/// The GM's Toolkit has tables and rules but no items, so it isn't in
-/// `sourcebooks`.
-pub const TOOLKIT: i64 = 100;
-
-/// The Starter Set's adventures (7.4.0): only the campaign builder refers to
-/// them.
-pub const STARTER: i64 = 101;
-
-pub const BOOKS: [Book; 18] = [
-    Book { id: CORE, title: "Core Rulebook", offset: 2, words: &[&["core", "rule"], &["corebook"]] },
-    Book { id: 3, title: "Settler's Guide", offset: 4, words: &[&["settler"]] },
-    Book { id: 4, title: "Wanderer's Guide", offset: 4, words: &[&["wanderer"]] },
-    Book { id: 5, title: "Winter of Atom", offset: 2, words: &[&["winter", "atom"]] },
-    Book { id: 6, title: "New Vegas Setting Guide", offset: 4, words: &[&["new", "vegas"]] },
-    Book { id: 7, title: "Royal Flush", offset: 4, words: &[&["royal", "flush"]] },
-    // the NPC packs (7.1.0); most number their pages from the cover
-    Book { id: 9, title: "Hollywood Heroes", offset: 0, words: &[&["hollywood", "heroes"]] },
-    Book { id: 10, title: "Rust Devils", offset: 0, words: &[&["rust", "devils"]] },
-    Book { id: 11, title: "Enclave Remnants", offset: 0, words: &[&["enclave", "remnants"]] },
-    Book { id: 12, title: "Reilly's Rangers", offset: 0, words: &[&["reilly"]] },
-    Book { id: 13, title: "Mariposa Military Base", offset: 2, words: &[&["mariposa"]] },
-    // the quest books (7.2.0); the first five issues are one file, and go last
-    // because the others can have the series' name in theirs
-    Book { id: 15, title: "Into the Abyss", offset: 0, words: &[&["into the abyss"]] },
-    Book { id: 16, title: "One Last Visit", offset: 2, words: &[&["one last visit"]] },
-    Book { id: 14, title: "Astoundingly Awesome Tales", offset: 4, words: &[&["astoundingly awesome tales"]] },
-    // the poster maps' booklets (7.3.0)
-    Book { id: 17, title: "Map Pack 1: Vault", offset: 0, words: &[&["poster maps", "vault"]] },
-    Book { id: 18, title: "Map Pack 2: Wasteland Locales", offset: 0, words: &[&["poster maps", "locales"]] },
-    Book { id: TOOLKIT, title: "GM's Toolkit", offset: 0, words: &[&["toolkit"]] },
-    Book { id: STARTER, title: "Starter Set: Adventures", offset: 0, words: &[&["starter", "adventure"]] },
-];
-
-pub fn book(id: i64) -> Option<&'static Book> {
-    BOOKS.iter().find(|b| b.id == id)
-}
-
-/// The book a file is, going by its name.
-fn guess(file_name: &str) -> Option<i64> {
-    let name = file_name.to_lowercase();
-    if !name.ends_with(".pdf") {
-        return None;
-    }
-    // map packs, sheets and the like that come with a book
-    let booklet = name.contains("poster maps");
-    if !booklet && ["character sheet", "map", "sheets", "screen", "errata"].iter().any(|w| name.contains(w)) {
-        return None;
-    }
-    BOOKS.iter().find(|b| b.words.iter().any(|set| set.iter().all(|w| name.contains(w)))).map(|b| b.id)
-}
-
-/// The books found in a folder. The largest file wins when several match
-/// (a printer-friendly copy or a preview is smaller).
-pub fn find_in(folder: &Path) -> Vec<(i64, String)> {
-    let mut best: BTreeMap<i64, (u64, String)> = BTreeMap::new();
-    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let Some(id) = guess(&entry.file_name().to_string_lossy()) else { continue };
-        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        if best.get(&id).is_none_or(|(s, _)| size > *s) {
-            best.insert(id, (size, entry.path().to_string_lossy().into_owned()));
-        }
-    }
-    best.into_iter().map(|(id, (_, path))| (id, path)).collect()
-}
+pub use fallout_core::books::{book, find_in, Book, BOOKS, CORE, STARTER, TOOLKIT};
 
 /// One book in the settings.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -105,6 +30,8 @@ pub struct BookLink {
 pub struct BookSettings {
     /// By `sourcebooks.id`.
     pub links: BTreeMap<i64, BookLink>,
+    /// In a browser: beside the app, and not in a new tab (8.25.0).
+    pub beside: bool,
     /// The program to open PDFs with; empty picks one.
     pub viewer: String,
     /// Its arguments, with {page}, {path} and {url}; empty uses what the
@@ -288,8 +215,32 @@ fn command(settings: &BookSettings, pdf: &str, page: i64, automatic: Option<&str
     }
 }
 
+/// What to do about a book that can't be opened.
+fn unlinked() -> &'static str {
+    if crate::platform::web() { "this book isn't on the site, or not for your account: ask your GM" } else { "choose this book's PDF in settings to open it from here" }
+}
+
+/// The site's page with the book. The server knows how its pages are numbered.
+#[cfg(target_arch = "wasm32")]
+pub fn open(settings: &BookSettings, id: i64, page: i64) -> Result<Option<String>, String> {
+    if settings.linked(id).is_none() {
+        return Err(format!("{}: {}", reference(id, page), unlinked()));
+    }
+    crate::web::open_book(&format!("/book#{id}/{page}"), settings.beside)
+}
+
+/// The books on the site that this person may open.
+#[cfg(target_arch = "wasm32")]
+pub fn on_the_site(settings: &mut BookSettings, books: &[fallout_net::web::BookOnline]) {
+    let same = settings.links.len() == books.len() && books.iter().all(|b| settings.linked(b.id).is_some());
+    if !same {
+        settings.links = books.iter().map(|b| (b.id, BookLink { path: "/book".into(), offset: b.offset })).collect();
+    }
+}
+
 /// Open a book at a printed page. `Ok` may carry something to tell the
 /// player; `Err` is why it didn't open.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn open(settings: &BookSettings, id: i64, page: i64) -> Result<Option<String>, String> {
     let title = book(id).map(|b| b.title).unwrap_or("this book");
     let Some(link) = settings.linked(id) else {
@@ -412,7 +363,7 @@ fn link(ui: &mut egui::Ui, id: i64, page: i64, text: String, hover: &str) {
     let r = ui
         .add(egui::Label::new(if linked { label.underline() } else { label }).selectable(false).sense(egui::Sense::CLICK))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(if linked { hover } else { "choose this book's PDF in settings to open it from here" });
+        .on_hover_text(if linked { hover } else { unlinked() });
     if r.clicked() {
         open_from(ui.ctx(), &shelf.settings, id, page);
     }
@@ -455,6 +406,18 @@ pub fn source(response: egui::Response, kind: &str, id: impl ToString) -> egui::
 // ---------------------------------------------------------------- settings
 
 pub fn settings_ui(ui: &mut egui::Ui, settings: &mut BookSettings) {
+    if crate::platform::web() {
+        let titles: Vec<&str> = BOOKS.iter().filter(|b| settings.linked(b.id).is_some()).map(|b| b.title).collect();
+        if titles.is_empty() {
+            ui.label("there are no sourcebooks on the site for your account: ask your GM");
+            return;
+        }
+        ui.label("click a page reference to open the book there:");
+        ui.radio_value(&mut settings.beside, false, "in a new tab");
+        ui.radio_value(&mut settings.beside, true, "beside the app");
+        ui.weak(titles.join(", "));
+        return;
+    }
     ui.label("choose your own PDFs, and page references in the app open them at that page");
     if ui.button("find them in a folder...").on_hover_text("looks for the books by file name").clicked() {
         let near = settings.links.values().map(|l| l.path.clone()).find(|p| !p.trim().is_empty()).unwrap_or_default();
@@ -542,33 +505,6 @@ pub fn settings_ui(ui: &mut egui::Ui, settings: &mut BookSettings) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn files_are_told_apart_by_name() {
-        for (name, id) in [
-            ("1.Fallout RPG [2d20] - Core Rulebook [2026-01-28].pdf", Some(1)),
-            ("3.Fallout-2d20-rpg-settlers-supplement.pdf", Some(3)),
-            ("4.Wanderer's Guide Book.pdf", Some(4)),
-            ("5.Fallout_Winter of Atom_Digital-052023.pdf", Some(5)),
-            ("6.Fallout RPG [2d20] - New Vegas Setting Guide.pdf", Some(6)),
-            ("7.[Quest Book] Royal Flush.pdf", Some(7)),
-            (".6.Fallout - Starter Set - Rules Booklet [OEF][2022-02-28].pdf", None),
-            ("0.MUH052193 Fallout - GM's Toolkit Booklet [2021-04-22].pdf", Some(TOOLKIT)),
-            ("[NPC Pack] 0 - Hollywood Heroes.pdf", Some(9)),
-            ("[NPC Pack] 1 - Rust Devils.pdf", Some(10)),
-            ("[NPC Pack] 2 - Enclave Remnants.pdf", Some(11)),
-            ("[NPC Pack] 3 - Reilly_s Rangers.pdf", Some(12)),
-            ("[NPC Pack] 4 Mariposa Military Base.pdf", Some(13)),
-            ("Astoundingly Awesome Tales Issues #1-5.pdf", Some(14)),
-            ("Astoundingly Awesome Tales 06 - Into the Abyss.pdf", Some(15)),
-            ("Astoundingly Awesome Tales 07 - One Last Visit.pdf", Some(16)),
-            ("[Poster Maps] Pack 1 - Vault.pdf", Some(17)),
-            ("[Poster Maps] Pack 2 Wasteland Locales.pdf", Some(18)),
-            ("Core Rulebook.txt", None),
-            ("Winter of Atom map pack.pdf", None),
-        ] {
-            assert_eq!(guess(name), id, "{name}");
-        }
-    }
 
     #[test]
     fn viewers_get_the_page_their_own_way() {

@@ -1173,3 +1173,8 @@ $ git commit -m "8.23.0: the campaign builder in the gm's browser"
 
 $ git add -A
 $ git commit -m "8.24.0: players and parties on the web"
+
+## 2026-12-28: 8.25.0, sourcebook PDFs on the web
+
+$ git add -A
+$ git commit -m "8.25.0: sourcebook PDFs on the web, in a new tab or beside the app"

@@ -147,7 +147,7 @@ pub fn show(
                         .on_hover_text("hover a number for the rule behind it, click to open it in the rules (F1)");
                 });
 
-            if !crate::platform::player_only() {
+            if !crate::platform::player_only() || crate::platform::web() {
                 egui::CollapsingHeader::new("sourcebook PDFs").show(ui, |ui| {
                     crate::books::settings_ui(ui, &mut settings.books);
                 });

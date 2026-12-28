@@ -24,6 +24,7 @@ impl From<User> for Account {
             gm: u.gm,
             player_id: u.player_id,
             theme: u.theme,
+            books: u.books,
         }
     }
 }

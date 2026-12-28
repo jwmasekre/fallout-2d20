@@ -40,12 +40,17 @@
 
 <svelte:head><title>fallout 2d20</title></svelte:head>
 
+{#if page.url.pathname === '/book' && session.me && allowed}
+	<!-- the whole window, or a frame beside the app -->
+	{@render children()}
+{:else}
 <header>
 	<nav class="row">
 		<a class="name" href="/">FALLOUT 2d20</a>
 		{#if user}
 			<a href="/">characters</a>
 			{#if user.gm}<a href="/party">party</a> <a href="/fights">fights</a> <a href="/places">places</a> <a href="/rolls">rolls</a> <a href="/trades">trades</a> <a href="/players">players</a> <a href="/accounts">accounts</a>{/if}
+			{#if user.books}<a href="/books">books</a>{/if}
 			<a class="push" href="/account">{user.name}</a>
 			<button onclick={signOut}>sign out</button>
 		{/if}
@@ -69,6 +74,7 @@
 		version {session.me.version} · <a href={session.me.source}>source code</a> (AGPL-3.0)
 	{/if}
 </footer>
+{/if}
 
 <style>
 	header, main, footer { max-width: 60rem; margin: 0 auto; padding: 0.8rem 1rem; }

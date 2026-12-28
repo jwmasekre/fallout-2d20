@@ -18,6 +18,8 @@ pub struct Config {
     /// Where `game.db`, `accounts.db` and `backups` are. A local disk: SQLite
     /// files break on a network share.
     pub data: PathBuf,
+    /// The GM's sourcebook PDFs, if there are any (8.25.0). Only read.
+    pub books: PathBuf,
     /// The built pages.
     pub web: PathBuf,
     pub listen: String,
@@ -47,8 +49,10 @@ impl Config {
             (None, None) => None,
             _ => return Err("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither".into()),
         };
+        let data = PathBuf::from(var("FALLOUT_DATA").unwrap_or_else(|| "data".into()));
         Ok(Config {
-            data: var("FALLOUT_DATA").unwrap_or_else(|| "data".into()).into(),
+            books: var("FALLOUT_BOOKS").map_or_else(|| data.join("books"), PathBuf::from),
+            data,
             web: var("FALLOUT_WEB").unwrap_or_else(|| "web".into()).into(),
             listen: var("FALLOUT_LISTEN").unwrap_or_else(|| "127.0.0.1:8420".into()),
             public_url,

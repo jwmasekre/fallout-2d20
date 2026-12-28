@@ -30,6 +30,17 @@ pub struct Account {
     /// The colors of the site's pages (8.5.1).
     #[serde(default)]
     pub theme: Option<String>,
+    /// May open the GM's sourcebook PDFs (8.25.0).
+    #[serde(default)]
+    pub books: bool,
+}
+
+/// A sourcebook PDF on the server, for whoever may open it (8.25.0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookOnline {
+    pub id: i64,
+    /// The PDF's page number minus the printed one.
+    pub offset: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +118,8 @@ pub struct AppState {
     /// For a GM: what players ask for (8.19.0).
     #[serde(default)]
     pub asked: Vec<ItemRequest>,
+    #[serde(default)]
+    pub books: Vec<BookOnline>,
 }
 
 /// A player asks for an item in one of their parties.

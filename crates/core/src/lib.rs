@@ -7,6 +7,7 @@
 pub mod again;
 pub mod attack;
 pub mod attribute;
+pub mod books;
 pub mod camp;
 pub mod campaign;
 pub mod choices;

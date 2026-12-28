@@ -27,7 +27,7 @@ async fn run() -> Result<(), String> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
-    let app = Arc::new(App { config, accounts, game: game.into(), game_data: Default::default(), rulebook: Default::default(), own_items: Default::default(), gm_book: Default::default(), played: Default::default(), throttle: Default::default(), http, writing: Default::default() });
+    let app = Arc::new(App { config, accounts, game: game.into(), game_data: Default::default(), rulebook: Default::default(), own_items: Default::default(), books: Default::default(), gm_book: Default::default(), played: Default::default(), throttle: Default::default(), http, writing: Default::default() });
     if let Some(link) = accounts::first_gm_link(&app).await.map_err(|e| e.1)? {
         println!("There is no GM yet. Open this link within 2 days to make the first account:\n\n  {link}\n");
     }

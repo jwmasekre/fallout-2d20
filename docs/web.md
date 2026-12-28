@@ -399,9 +399,40 @@ move a character to another player or party. "players and parties" in the app go
 * `GET /api/gm/people`, `POST /api/gm/{players|parties}`, `PUT` and `DELETE
   /api/gm/{players|parties}/{id}`. The steps are in `gm_changes`, like the rules above.
 
+## Your sourcebook PDFs (8.25.0)
+
+Page references in the app ("Core Rulebook p. 96", and the names of items, perks and
+NPCs) open your PDF at that page. In the app's settings, "sourcebook PDFs", each person
+chooses whether that's **in a new tab** or **beside the app**, in a panel whose edge can be
+dragged. On a small screen the panel covers the app until it's closed.
+
+1. Put the PDFs in a folder on the server: with Docker a folder `books` beside
+   `compose.yml`, or the one that `FALLOUT_BOOKS` names in `.env`. Without Docker it's
+   `books` in the data folder. Folders in it are looked through too, one level deep. Docker
+   makes the folder if it isn't there. The server only reads it, but as an ordinary user:
+   the files have to be readable for everyone (`chmod -R a+rX books`).
+2. The server tells the books apart by their file names, like "find them in a folder" in
+   the desktop app. "books" at the top of the site has the ones it found. If "test p. 20"
+   opens another page, change that book's page offset there. New files show up within half a
+   minute.
+3. GMs can open them. For a player, tick "may open the sourcebook PDFs" on the accounts page,
+   under "player, parties and books". Nobody else gets them, also not with the address.
+
+They're your copies. Check that your license lets you show them to the people you tick.
+The books aren't in the nightly backups.
+
+- The site's own viewer (`/book#<book>/<printed page>`, with Mozilla's PDF.js) works on
+  phones too, where a browser can't open a PDF at a page. It loads only the parts of
+  the file that the page needs, so a 160 MB book opens quickly. "whole PDF" opens the
+  file in the browser's own viewer, to print it for example.
+- Books on the server have nothing to do with the paths in your desktop app's settings.
+
+* `GET /api/books`, `GET /api/books/{id}` (the file, also parts of it), `PUT
+  /api/gm/books/{id}` (`{"offset": 2}`).
+
 ## What isn't on the web yet
 
-Your own PDFs. Those are in the desktop app. Hosting on your own network still has what it had.
+House rules can be read, but are written in the desktop app. Hosting on your own network still has what it had.
 
 ## What is where
 
@@ -438,6 +469,7 @@ Your own PDFs. Those are in the desktop app. Hosting on your own network still h
 | `FALLOUT_URL` | The site's address. The only one that's needed. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For signing in with Google. |
 | `FALLOUT_IP_HEADER` | See above. |
+| `FALLOUT_BOOKS` | The folder with your sourcebook PDFs. |
 | `FALLOUT_BIND` | Where Docker listens, when the proxy is on another computer. `127.0.0.1` otherwise. |
 | `FALLOUT_SOURCE_URL` | The "source code" link. If you change the program, the license asks you to link to your version. |
 | `FALLOUT_DATA`, `FALLOUT_WEB`, `FALLOUT_LISTEN` | Set in the image: the databases' folder, the pages, and where to listen. |

@@ -106,5 +106,6 @@ async fn everything(app: &App, db: &Db, user: &User) -> Answer<AppState> {
         None => Vec::new(),
     };
     let asked = if user.gm { db.waiting_item_requests().await? } else { Vec::new() };
-    Ok(AppState { asked, items, requests, rev: String::new(), account: user.clone().into(), players: named.map(|p| Named { id: p.id, name: p.username }).collect(), parties, characters })
+    let books = crate::books::online(app, user).await?;
+    Ok(AppState { books, asked, items, requests, rev: String::new(), account: user.clone().into(), players: named.map(|p| Named { id: p.id, name: p.username }).collect(), parties, characters })
 }

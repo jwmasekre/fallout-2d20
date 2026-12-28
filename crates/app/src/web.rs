@@ -15,7 +15,7 @@ use fallout_net::gm_sync::{GmSync, Wire};
 use fallout_net::player_sync::{leftover, Leftover, PlayerSync, Refused, Reply, Unsent};
 use fallout_net::web::{AppState, Me, Problem, RuleEdit};
 use tokio::runtime::Runtime;
-use wasm_bindgen::prelude::Closure;
+use wasm_bindgen::prelude::{wasm_bindgen, Closure};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_time::Instant;
@@ -85,6 +85,21 @@ fn hidden() -> bool {
 pub fn today() -> String {
     let d = js_sys::Date::new_0();
     format!("{:04}-{:02}-{:02}", d.get_full_year(), d.get_month() + 1, d.get_date())
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// In `crates/app/web/index.html`. False when the browser didn't let it.
+    #[wasm_bindgen(js_name = openBook, catch)]
+    fn show_book(address: &str, beside: bool) -> Result<bool, JsValue>;
+}
+
+pub fn open_book(address: &str, beside: bool) -> Result<Option<String>, String> {
+    match show_book(address, beside) {
+        Ok(true) => Ok(None),
+        Ok(false) => Err("your browser blocked the new tab: allow pop-ups for this site, or open books beside the app (settings, \"sourcebook PDFs\")".into()),
+        Err(e) => Err(words(e)),
+    }
 }
 
 fn go(address: &str) {
@@ -1135,6 +1150,7 @@ impl eframe::App for WebApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        crate::books::on_the_site(&mut self.settings.books, &self.link.borrow().sync.books);
         self.shell.apply_style(ctx, &self.settings);
         topbar::show(ctx, &mut self.settings, &mut self.topbar, &[]);
         self.status(ctx);

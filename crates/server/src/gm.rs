@@ -51,6 +51,8 @@ pub struct AccountLine {
     google: bool,
     password: bool,
     player_id: Option<String>,
+    /// May open the sourcebook PDFs.
+    books: bool,
     parties: Vec<String>,
 }
 
@@ -90,6 +92,7 @@ pub async fn accounts(State(app): State<Shared>, _: Gm) -> Answer<Json<Overview>
             name: r.try_get::<Option<String>, _>("username")?.or(email).unwrap_or_default(),
             gm: r.try_get::<String, _>("role")? == "gm",
             disabled: r.try_get("disabled")?,
+            books: r.try_get("books")?,
             google: r.try_get::<Option<String>, _>("google_sub")?.is_some(),
             password: r.try_get::<Option<String>, _>("password_hash")?.is_some(),
             player_id: r.try_get("player_id")?,
@@ -209,6 +212,8 @@ pub struct Change {
     gm: bool,
     disabled: bool,
     player_id: Option<String>,
+    /// As it is, when it isn't said.
+    books: Option<bool>,
     parties: Vec<String>,
 }
 
@@ -227,11 +232,12 @@ pub async fn change_account(State(app): State<Shared>, _: Gm, Path(id): Path<Str
         check_party(&app, party).await?;
     }
     let mut tx = app.accounts.begin().await?;
-    let done = sqlx::query("UPDATE users SET role = ?1, disabled = ?2, player_id = ?3 WHERE id = ?4")
+    let done = sqlx::query("UPDATE users SET role = ?1, disabled = ?2, player_id = ?3, books = COALESCE(?5, books) WHERE id = ?4")
         .bind(if c.gm { "gm" } else { "player" })
         .bind(c.disabled)
         .bind(&c.player_id)
         .bind(&id)
+        .bind(c.books)
         .execute(&mut *tx)
         .await
         .map_err(taken)?;

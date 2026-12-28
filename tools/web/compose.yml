@@ -11,9 +11,13 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       FALLOUT_IP_HEADER: ${FALLOUT_IP_HEADER:-}
+      FALLOUT_BOOKS: /books
     volumes:
       # on the server's own disk: SQLite databases break on a network share
       - data:/data
+      # your sourcebook PDFs, if you want them on the site: a folder "books" beside
+      # this file, or the one FALLOUT_BOOKS says in .env
+      - ${FALLOUT_BOOKS:-./books}:/books:ro
     ports:
       # only for this computer: the tunnel or proxy adds https. For a proxy on
       # another one, set FALLOUT_BIND to this computer's address at home

@@ -9,6 +9,7 @@
 //! * Changes have to come from the site's own pages (`Origin`).
 
 pub mod accounts;
+pub mod books;
 pub mod browser;
 pub mod characters;
 pub mod config;
@@ -47,6 +48,7 @@ use axum::{Json, Router};
 use fallout_db::{Db, DbError};
 pub use fallout_net::merge;
 use fallout_net::web::Problem;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 
 use config::Config;
 
@@ -71,6 +73,8 @@ pub struct App {
     pub played: tokio::sync::Mutex<std::collections::VecDeque<sheet::Remembered>>,
     /// All that the GM's pages roll on, and which versions it was made from.
     pub gm_book: tokio::sync::Mutex<Option<((Option<String>, Option<String>), Arc<finds::GmBook>)>>,
+    /// Which of the GM's books are there, and when that was looked at.
+    pub books: books::Found,
     pub throttle: secrets::Throttle,
     pub http: reqwest::Client,
     /// Held from reading a character to writing it.
@@ -143,11 +147,13 @@ async fn same_origin(State(app): State<Shared>, request: Request, next: Next) ->
 
 async fn headers(State(app): State<Shared>, request: Request, next: Next) -> Response {
     let api = request.uri().path().starts_with("/api/") || request.uri().path().starts_with("/auth/");
+    // (the book beside the app)
+    let beside = request.uri().path() == pages::BOOK;
     let mut response = next.run(request).await;
     let h = response.headers_mut();
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
-    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static(if beside { "SAMEORIGIN" } else { "DENY" }));
     if api && !h.contains_key(header::CACHE_CONTROL) {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
@@ -155,6 +161,11 @@ async fn headers(State(app): State<Shared>, request: Request, next: Next) -> Res
         h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
     }
     response
+}
+
+/// Not the PDFs: parts of them couldn't be asked for.
+fn packable() -> impl Predicate {
+    DefaultPredicate::new().and(NotForContentType::const_new("application/pdf"))
 }
 
 pub fn router(app: Shared) -> Router {
@@ -177,6 +188,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/item-requests/{id}", delete(browser::drop_item))
         .route("/api/characters", get(characters::list).post(characters::create))
         .route("/api/characters/{id}", get(characters::read).put(characters::save).delete(characters::remove))
+        .route("/api/books", get(books::list))
+        .route("/api/books/{id}", get(books::read))
+        .route("/api/gm/books/{id}", put(books::set_offset))
         .route("/api/items", get(sheet::items))
         .route("/api/items/{kind}/{id}", get(sheet::fits))
         .route("/api/characters/{id}/level", post(sheet::level))
@@ -284,7 +298,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/{*rest}", axum::routing::any(|| async { not_found() }))
         .fallback_service(pages::service(&app.config))
-        .layer(tower_http::compression::CompressionLayer::new())
+        .layer(tower_http::compression::CompressionLayer::new().compress_when(packable()))
         .layer(middleware::from_fn_with_state(app.clone(), headers))
         .with_state(app)
 }

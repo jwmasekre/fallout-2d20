@@ -100,7 +100,7 @@
 					</div>
 				</div>
 				<details>
-					<summary>player and parties</summary>
+					<summary>player, parties and books</summary>
 					<label>
 						player
 						<select value={a.player_id ?? ''} onchange={(e) => change(a, { player_id: e.currentTarget.value || null })}>
@@ -108,6 +108,11 @@
 							{#each all.players.filter((p) => p.id === a.player_id || free.includes(p)) as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 						</select>
 					</label>
+					{#if a.gm}
+						<p class="dim">A GM can always open the sourcebook PDFs.</p>
+					{:else}
+						<label class="check"><input type="checkbox" checked={a.books} onchange={(e) => change(a, { books: e.currentTarget.checked })} /> may open the <a href="/books">sourcebook PDFs</a></label>
+					{/if}
 					<p class="dim">Parties they can make characters in, besides the ones they already have some in:</p>
 					{#each all.parties as p (p.id)}
 						<label class="check">

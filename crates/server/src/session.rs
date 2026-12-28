@@ -26,6 +26,8 @@ pub struct User {
     pub gm: bool,
     pub player_id: Option<String>,
     pub theme: Option<String>,
+    /// May open the GM's sourcebook PDFs.
+    pub books: bool,
     /// Of the session this request came with.
     pub session: String,
 }
@@ -121,6 +123,7 @@ pub async fn find(app: &App, headers: &HeaderMap) -> Answer<Option<User>> {
         gm: row.try_get::<String, _>("role")? == "gm",
         player_id: row.try_get("player_id")?,
         theme: row.try_get("theme")?,
+        books: row.try_get::<String, _>("role")? == "gm" || row.try_get("books")?,
         session,
     }))
 }

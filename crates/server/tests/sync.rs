@@ -52,6 +52,7 @@ impl Pair {
             let config = Config {
                 data: dir.join("server"),
                 web: dir.join("web"),
+                books: dir.join("books"),
                 listen: String::new(),
                 public_url: address.parse().unwrap(),
                 google: None,
@@ -65,6 +66,7 @@ impl Pair {
                 game_data: Default::default(),
                 rulebook: Default::default(),
                 own_items: Default::default(),
+            books: Default::default(),
                 gm_book: Default::default(),
                 played: Default::default(),
                 throttle: Default::default(),

@@ -7,6 +7,8 @@ export type Account = {
 	gm: boolean;
 	player_id: string | null;
 	theme: string | null;
+	/** May open the sourcebook PDFs. */
+	books: boolean;
 };
 export type Me = { user: Account | null; google: boolean; ready: boolean; version: string; source: string };
 export type Named = { id: string; name: string };
@@ -30,6 +32,7 @@ export type Overview = {
 		google: boolean;
 		password: boolean;
 		player_id: string | null;
+		books: boolean;
 		parties: string[];
 	}[];
 	invites: { id: string; reset: boolean; gm: boolean; player_id: string | null; user_id: string | null; expires: number }[];
@@ -37,6 +40,7 @@ export type Overview = {
 	players: Named[];
 	parties: Named[];
 };
+export type Books = { books: { id: number; title: string; offset: number; file: string | null }[]; folder: string | null };
 export type Deleted = { id: string; name: string; author: string; deleted: number };
 
 export class ApiError extends Error {

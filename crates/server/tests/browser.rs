@@ -44,6 +44,7 @@ impl Site {
         let config = Config {
             data: dir.clone(),
             web: dir.join("web"),
+            books: dir.join("books"),
             listen: String::new(),
             public_url: SITE.parse().unwrap(),
             google: None,
@@ -58,6 +59,7 @@ impl Site {
             game_data: Default::default(),
             rulebook: Default::default(),
             own_items: Default::default(),
+            books: Default::default(),
             gm_book: Default::default(),
             played: Default::default(),
             throttle: Default::default(),

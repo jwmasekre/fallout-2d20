@@ -39,6 +39,7 @@ impl Site {
         let config = Config {
             data: dir.clone(),
             web: dir.join("web"),
+            books: dir.join("books"),
             listen: String::new(),
             public_url: SITE.parse().unwrap(),
             google,
@@ -54,6 +55,7 @@ impl Site {
             game_data: Default::default(),
             rulebook: Default::default(),
             own_items: Default::default(),
+            books: Default::default(),
             gm_book: Default::default(),
             played: Default::default(),
             throttle: Default::default(),
@@ -64,8 +66,7 @@ impl Site {
     }
 
     async fn send(&self, who: &Browser, request: axum::http::request::Builder, body: Option<Value>) -> (StatusCode, Value, axum::http::HeaderMap) {
-        let cookies: Vec<String> = who.0.lock().unwrap().iter().map(|(k, v)| format!("{k}={v}")).collect();
-        let request = request.header(header::COOKIE, cookies.join("; ")).header(header::CONTENT_TYPE, "application/json");
+        let request = request.header(header::COOKIE, cookies(who)).header(header::CONTENT_TYPE, "application/json");
         let body = body.map(|b| Body::from(b.to_string())).unwrap_or_default();
         let answer = self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap();
         for c in answer.headers().get_all(header::SET_COOKIE) {
@@ -123,6 +124,10 @@ impl Site {
         let url = self.ok(gm, "POST", "/api/gm/invites", json!({"player_id": player_id})).await;
         self.accept(url["url"].as_str().unwrap(), username).await
     }
+}
+
+fn cookies(who: &Browser) -> String {
+    who.0.lock().unwrap().iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
 }
 
 fn token(url: &str) -> String {
@@ -200,6 +205,12 @@ async fn every_route_refuses_whoever_it_should() {
         ("GET", format!("{c}/again"), Value::Null, [401, 404, 200, 200]),
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "from": his}), [401, 404, 200, 200]),
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "player_id": a}), [401, 400, 400, 200]),
+        ("GET", "/api/books".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", "/api/books/1".into(), Value::Null, [401, 403, 403, 404]),
+        ("GET", "/api/books/..%2Faccounts.db".into(), Value::Null, [401, 400, 400, 400]),
+        ("PUT", "/api/gm/books/1".into(), json!({"offset": 2}), [401, 403, 403, 200]),
+        ("PUT", "/api/gm/books/1".into(), json!({"offset": 2000}), [401, 403, 403, 400]),
+        ("PUT", "/api/gm/books/77".into(), json!({"offset": 2}), [401, 403, 403, 404]),
         ("GET", "/api/gm/players".into(), Value::Null, [401, 403, 403, 200]),
         ("GET", "/api/gm/people".into(), Value::Null, [401, 403, 403, 200]),
         ("POST", "/api/gm/players".into(), json!({"name": " "}), [401, 403, 403, 400]),
@@ -784,6 +795,62 @@ async fn a_new_version_and_another_player() {
     s.ok(&other, "GET", &format!("/api/characters/{new}/sheet"), Value::Null).await;
     assert_eq!(s.ask(&gm, "PUT", &format!("/api/gm/characters/{}/place", fallout_db::new_id()), json!({"player_id": b, "party_id": NIL_ID})).await.0, 404);
     assert_eq!(s.ok(&gm, "GET", &format!("/api/gm/characters/{new}/outside/{NIL_ID}"), Value::Null).await, json!([]));
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_gm_s_books() {
+    let s = Site::new("books", None).await;
+    let folder = &s.app.config.books;
+    std::fs::create_dir_all(folder.join("packs")).unwrap();
+    let pdf: Vec<u8> = (0..5000u32).map(|n| (n % 251) as u8).collect();
+    std::fs::write(folder.join("Core Rulebook.pdf"), &pdf).unwrap();
+    std::fs::write(folder.join("packs/Rust Devils.pdf"), b"devils").unwrap();
+    std::fs::write(folder.join("my diary.pdf"), b"secret").unwrap();
+    let gm = s.first_gm().await;
+    let [(a, _), _] = s.two_players().await;
+    let player = s.player(&gm, &a, "reader").await;
+    let read = |who: &Browser, id: i64, range: Option<&str>| {
+        let mut request = Request::builder().method("GET").uri(format!("/api/books/{id}")).header(header::ACCEPT_ENCODING, "gzip").header(header::COOKIE, cookies(who));
+        if let Some(r) = range {
+            request = request.header(header::RANGE, r);
+        }
+        s.router.clone().oneshot(request.body(Body::empty()).unwrap())
+    };
+
+    // what the names say they are, and nothing else
+    let list = s.ok(&gm, "GET", "/api/books", Value::Null).await;
+    let books = list["books"].as_array().unwrap();
+    assert_eq!(books.iter().map(|b| (b["id"].as_i64().unwrap(), b["offset"].as_i64().unwrap())).collect::<Vec<_>>(), [(1, 2), (10, 0)]);
+    assert!(books[0]["file"] == "Core Rulebook.pdf" && list["folder"].is_string());
+    s.ok(&gm, "PUT", "/api/gm/books/10", json!({"offset": -3})).await;
+    assert_eq!(s.ok(&gm, "GET", "/api/app", Value::Null).await["books"], json!([{"id": 1, "offset": 2}, {"id": 10, "offset": -3}]));
+
+    // a part of the file, as it is
+    let part = read(&gm, 1, Some("bytes=1000-1999")).await.unwrap();
+    assert_eq!((part.status().as_u16(), part.headers()["content-range"].to_str().unwrap()), (206, "bytes 1000-1999/5000"));
+    assert_eq!(part.into_body().collect().await.unwrap().to_bytes(), pdf[1000..2000]);
+    let whole = read(&gm, 1, None).await.unwrap();
+    let h = whole.headers().clone();
+    assert!(!h.contains_key("content-encoding") && h["accept-ranges"] == "bytes" && h["content-length"] == "5000");
+    assert!(h["content-type"] == "application/pdf" && h["cache-control"] == "private, no-cache");
+    assert_eq!(read(&gm, 3, None).await.unwrap().status(), 404);
+
+    // a player only with the GM's tick, and no longer than that
+    let line = s.ok(&gm, "GET", "/api/gm/accounts", Value::Null).await["accounts"].as_array().unwrap().iter().find(|x| x["player_id"] == a.as_str()).unwrap().clone();
+    let account = format!("/api/gm/accounts/{}", line["id"].as_str().unwrap());
+    let tick = |books: Value| json!({"gm": false, "disabled": false, "player_id": a, "parties": [], "books": books});
+    for (books, may) in [(json!(false), false), (json!(true), true), (Value::Null, true), (json!(false), false)] {
+        s.ok(&gm, "PUT", &account, tick(books)).await;
+        assert_eq!(read(&player, 1, None).await.unwrap().status().as_u16(), if may { 200 } else { 403 });
+        assert_eq!(s.ok(&player, "GET", "/api/me", Value::Null).await["user"]["books"], may);
+        let app = s.ok(&player, "GET", "/api/app", Value::Null).await;
+        assert_eq!(app["books"].as_array().unwrap().len(), if may { 2 } else { 0 });
+        if may {
+            let list = s.ok(&player, "GET", "/api/books", Value::Null).await;
+            assert!(list["folder"].is_null() && list["books"][0]["file"].is_null());
+        }
+    }
 }
 
 #[tokio::test]

@@ -142,6 +142,8 @@ pub struct PlayerSync {
     pub requests: Vec<ItemRequest>,
     /// For a GM: what players ask for (8.19.0).
     pub asked: Vec<ItemRequest>,
+    /// The sourcebook PDFs they may open (8.25.0).
+    pub books: Vec<BookOnline>,
     items: Vec<ItemDraft>,
     known: HashMap<String, Known>,
     /// Refused as they are: (fingerprint, why). Not sent again until changed.
@@ -151,7 +153,7 @@ pub struct PlayerSync {
 impl PlayerSync {
     /// Fills a database that has only the game data.
     pub async fn open(db: Db, state: AppState) -> Result<PlayerSync, DbError> {
-        let mut s = PlayerSync { db, account: state.account.clone(), rev: String::new(), requests: Vec::new(), asked: Vec::new(), items: Vec::new(), known: HashMap::new(), refused: HashMap::new() };
+        let mut s = PlayerSync { db, account: state.account.clone(), rev: String::new(), requests: Vec::new(), asked: Vec::new(), books: Vec::new(), items: Vec::new(), known: HashMap::new(), refused: HashMap::new() };
         s.take(state).await?;
         Ok(s)
     }
@@ -320,6 +322,7 @@ impl PlayerSync {
         }
         self.requests = state.requests;
         self.asked = state.asked;
+        self.books = state.books;
         for c in &state.characters {
             let same = |k: &Known| (&k.rev, &k.player_id, &k.party_id) == (&c.rev, &c.player_id, &c.party_id);
             if self.known.get(&c.id).is_some_and(same) {

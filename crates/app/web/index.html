@@ -14,11 +14,60 @@
     /* the hidden field egui types through: Safari on an iPhone zooms in on any
        text smaller than this, and the canvas leaves no way to zoom out */
     input { font-size: 16px !important; }
+    /* a sourcebook beside the app; on a small screen, over it */
+    #book { position: absolute; inset: 0 0 0 auto; width: var(--book, 45%); display: flex; background: #121214; }
+    #book[hidden] { display: none; }
+    #book iframe { flex: 1; min-width: 0; border: 0; }
+    #edge { width: 10px; cursor: col-resize; touch-action: none; background: #2a2a30; }
+    #edge:hover, #edge:focus-visible { background: #5a5a66; outline: none; }
+    #book.moving iframe { pointer-events: none; }
+    body.beside canvas { width: calc(100% - var(--book, 45%)); }
+    @media (max-width: 700px) {
+      #book { width: 100%; }
+      #edge { display: none; }
+      body.beside canvas { width: 100%; }
+    }
     #message { color: #6f6; font: 16px monospace; padding: 2em; }
   </style>
 </head>
 <body>
   <p id="message">loading...</p>
   <canvas id="app"></canvas>
+  <div id="book" hidden>
+    <div id="edge" role="separator" aria-label="how wide the book is" aria-orientation="vertical" tabindex="0"></div>
+    <iframe title="sourcebook"></iframe>
+  </div>
+  <script>
+    (() => {
+      const book = document.getElementById('book'), edge = document.getElementById('edge'), frame = book.querySelector('iframe');
+      const canvas = document.getElementById('app');
+      const wide = (part) => {
+        const w = Math.min(75, Math.max(20, part));
+        document.body.style.setProperty('--book', w + '%');
+        return w;
+      };
+      let now = wide(Number(localStorage.getItem('book_width')) || 45);
+      const set = (part) => localStorage.setItem('book_width', now = wide(part));
+      const show = (on) => {
+        book.hidden = !on;
+        document.body.classList.toggle('beside', on);
+        if (!on) canvas.focus();
+      };
+      // the book's own page asks to be closed
+      window.closeBook = () => show(false);
+      window.openBook = (address, beside) => {
+        if (!beside) return !!window.open(address, 'fallout_book');
+        show(true);
+        // (not a step to go back to; only another page of the same book is no new load)
+        if (frame.contentWindow.location.href === 'about:blank') frame.src = address;
+        else frame.contentWindow.location.replace(address);
+        return true;
+      };
+      edge.onpointerdown = (e) => { edge.setPointerCapture(e.pointerId); book.classList.add('moving'); };
+      edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) now = wide(100 - (e.clientX / innerWidth) * 100); };
+      edge.onpointerup = edge.onpointercancel = () => { book.classList.remove('moving'); set(now); };
+      edge.onkeydown = (e) => { if (e.key === 'ArrowLeft') set(now + 5); if (e.key === 'ArrowRight') set(now - 5); };
+    })();
+  </script>
 </body>
 </html>
