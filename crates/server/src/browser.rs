@@ -40,7 +40,7 @@ pub async fn game_data(State(app): State<Shared>, _: User, headers: HeaderMap) -
 #[derive(Deserialize)]
 pub struct Known {
     #[serde(default)]
-    rev: String,
+    pub rev: String,
 }
 
 /// `null` when nothing changed since `rev`.

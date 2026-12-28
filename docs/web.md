@@ -274,13 +274,28 @@ inside it was changed on the other, that stays, by itself.
 Your own tables, the encounter tables and the books' places go to the server for
 this, where only GMs get them.
 
+"Manage campaign" in the app itself is for the GM too (8.14.0): a button above the
+characters, or the link on the party page. It's the desktop app's own page, for a
+computer or a tablet: the party and its awards, encounters with XP and loot after
+the fight, random encounters, scavenging, gambling, settlements and factions. What
+you do there is in your desktop app and on the web's pages within a few seconds. If
+two of them changed the same thing at once, numbers such as HP and materials add up,
+and for the rest the one that was sent last counts.
+
+Characters you change there are kept in the browser until the server has them.
+Everything else on that page isn't: if the server can't be reached, it says so, and
+the browser asks before it closes the page. Your desktop app sends the codex, all
+tables and the books' places for this, which only GMs get. Until it has, the page
+opens without them.
+
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: changing the tables, XP and loot
-after a fight, travel, making NPCs and items, and more. Those are in the desktop
+Your own PDFs, and the rest of the GM's tools: changing the tables, party
+NPCs, storefronts, travel, extended tests, vehicles, making NPCs and items, and which
+rules a party plays with. Those are in the desktop
 app. Hosting on
 your own network still has what it had.
 
@@ -292,7 +307,7 @@ your own network still has what it had.
 | `web` | The site's pages (SvelteKit): signing in, characters, accounts. |
 | `crates/app/src/web.rs`, `crates/app/web` | The app in the browser, at `/app`. |
 | `crates/sqlx_web` | What `crates/db` uses there in place of sqlx. |
-| `crates/net/src/web_sync.rs`, `player_sync.rs`, `merge.rs` | Both clients' syncing, and putting two people's changes together. |
+| `crates/net/src/web_sync.rs`, `player_sync.rs`, `gm_sync.rs`, `merge.rs` | The clients' syncing, and putting two people's changes together. |
 | `tools/web` | The Docker image and the compose file. |
 
 - `game.db` is a database like the desktop app's. `accounts.db` has the accounts,

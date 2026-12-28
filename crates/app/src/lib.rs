@@ -18,9 +18,7 @@ mod upgrade;
 mod background_page;
 #[cfg(not(target_arch = "wasm32"))]
 mod app;
-#[cfg(not(target_arch = "wasm32"))]
 mod campaign_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod clinic_window;
 mod conditions_window;
 mod crafting_page;
@@ -40,11 +38,8 @@ mod menu;
 mod mods_window;
 mod automatron;
 mod dice_window;
-#[cfg(not(target_arch = "wasm32"))]
 mod encounter_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod encounter_tables_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod extended_page;
 #[cfg(not(target_arch = "wasm32"))]
 mod lan_page;
@@ -60,11 +55,8 @@ pub mod books;
 mod hints;
 mod rules_page;
 pub mod scale;
-#[cfg(not(target_arch = "wasm32"))]
 mod scavenging_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod faction_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod settlement_page;
 mod review_page;
 pub mod settings;
@@ -83,16 +75,11 @@ pub mod topbar;
 mod trade_ui;
 #[cfg(computer)]
 mod tui;
-#[cfg(not(target_arch = "wasm32"))]
 mod garage_page;
 mod junk_ui;
-#[cfg(not(target_arch = "wasm32"))]
 mod gambling_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod hazards_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod travel_page;
-#[cfg(not(target_arch = "wasm32"))]
 mod vehicles_page;
 pub mod widgets;
 

@@ -77,6 +77,13 @@ enum View {
     Gambling,
 }
 
+impl View {
+    /// In a browser only what the server keeps the same everywhere (8.14.0).
+    fn here(self) -> bool {
+        !crate::platform::web() || matches!(self, View::Characters | View::Encounters | View::Tables | View::Places | View::Gambling | View::Settlements | View::Factions)
+    }
+}
+
 /// One character in the party, with what its cards need.
 pub(crate) struct Member {
     pub(crate) record: CharacterRecord,
@@ -149,6 +156,7 @@ pub struct CampaignPage {
     /// Whose generic junk is being sorted out.
     sorting: Option<(String, crate::junk_ui::SortJunk)>,
     extended: Option<crate::extended_page::ExtendedTab>,
+    #[cfg(not(target_arch = "wasm32"))]
     stores: Option<crate::store_page::StoreTab>,
     /// `fallout_net::generation()` last seen: players' changes reload the party.
     sync_generation: u64,
@@ -255,6 +263,7 @@ impl CampaignPage {
             sorting: None,
             encounters: None,
             extended: None,
+            #[cfg(not(target_arch = "wasm32"))]
             stores: None,
             sync_generation: fallout_net::generation(),
         }
@@ -522,7 +531,7 @@ impl CampaignPage {
         }
 
         ui.horizontal_wrapped(|ui| {
-            if ui.add(crate::widgets::inverted(ui, "< gm tools")).clicked() {
+            if ui.add(crate::widgets::inverted(ui, if crate::platform::web() { "< characters" } else { "< gm tools" })).clicked() {
                 action = CampaignAction::Back;
             }
             ui.heading("manage campaign");
@@ -536,7 +545,7 @@ impl CampaignPage {
             ui.colored_label(color, text.as_str());
         }
         if self.parties.is_empty() {
-            ui.label("there are no parties yet; make one in manage parties");
+            ui.label(if crate::platform::web() { "no party is online yet; put one online in the desktop app" } else { "there are no parties yet; make one in manage parties" });
             return action;
         }
 
@@ -582,6 +591,10 @@ impl CampaignPage {
             ui.label(egui::RichText::new(self.ap.1.to_string()).strong());
             if ui.small_button("+").clicked() {
                 changes.push(Change::GmAp(1));
+            }
+            // (which rules a party plays with is said in the desktop app)
+            if crate::platform::web() {
+                return;
             }
             // the word and both choices stay together
             if ui.available_size_before_wrap().x < px(ui, 190.0) {
@@ -670,6 +683,9 @@ impl CampaignPage {
                 (View::Factions, "factions", "reputation with factions and places"),
                 (View::Vehicles, "vehicles", "the party's vehicles: fuel, repairs, mods and trunk"),
             ] {
+                if !v.here() {
+                    continue;
+                }
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
                     self.refresh_views(runtime, db);
@@ -728,12 +744,15 @@ impl CampaignPage {
                         self.reread(runtime, db);
                     }
                 } else if self.view == View::Stores {
-                    if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
-                        let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();
-                        self.stores = Some(crate::store_page::StoreTab::new(&party, &books));
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        if self.stores.as_ref().map(|r| r.party_id() != party).unwrap_or(true) {
+                            let books = self.parties.iter().find(|p| p.id == party).map(|p| p.sourcebook_ids.clone()).unwrap_or_default();
+                            self.stores = Some(crate::store_page::StoreTab::new(&party, &books));
+                        }
+                        let tab = self.stores.as_mut().expect("just set");
+                        tab.show(ui, runtime, db, &self.members, &self.details, &self.names);
                     }
-                    let tab = self.stores.as_mut().expect("just set");
-                    tab.show(ui, runtime, db, &self.members, &self.details, &self.names);
                 } else {
                     let mut fight = None;
                     if self.view == View::Tables {

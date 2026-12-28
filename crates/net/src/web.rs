@@ -113,6 +113,9 @@ pub struct ServerInfo {
     pub db_version: i64,
     /// `Db::game_data_rev`, once it has a game.
     pub game_rev: Option<String>,
+    /// Which version of `Db::gm_data` it has, for the GM's browser (8.14.0).
+    #[serde(default)]
+    pub gm_rev: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +148,9 @@ pub struct SyncLine {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SyncList {
+    /// For the app in the GM's browser (8.14.0): ask for news with it.
+    #[serde(default)]
+    pub rev: String,
     pub characters: Vec<SyncLine>,
     /// Deleted on the web: (id, by whom).
     pub deleted: Vec<(String, String)>,

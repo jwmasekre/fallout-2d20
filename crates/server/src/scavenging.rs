@@ -162,16 +162,21 @@ pub async fn create(State(app): State<Shared>, _: Gm, Path(party): Path<String>,
 pub async fn remove(State(app): State<Shared>, _: Gm, Path(id): Path<String>) -> Answer<Json<Value>> {
     let _writing = app.writing.lock().await;
     let db = app.game().await?;
-    let party = db.location(&id).await?.party_id.unwrap_or_default();
-    let mut gone = vec![id.clone()];
+    remove_all(&app, &db, &id).await
+}
+
+/// One, and what's inside it.
+pub async fn remove_all(app: &App, db: &Db, id: &str) -> Answer<Json<Value>> {
+    let party = db.location(id).await?.party_id.unwrap_or_default();
+    let mut gone = vec![id.to_string()];
     for l in outer_first(db.locations(&party).await?) {
         if l.parent.as_ref().is_some_and(|p| gone.contains(p)) {
             gone.push(l.id);
         }
     }
-    db.delete_location(&id).await?;
+    db.delete_location(id).await?;
     for id in gone.iter().rev() {
-        let _ = forget(&app, PlaceKind::Location, id, &party).await?;
+        let _ = forget(app, PlaceKind::Location, id, &party).await?;
     }
     Ok(Json(json!({})))
 }

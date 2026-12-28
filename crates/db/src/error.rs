@@ -41,3 +41,10 @@ impl From<sqlx::migrate::MigrateError> for DbError {
         DbError::Migrate(e)
     }
 }
+
+impl DbError {
+    /// It isn't there (any more): nothing is wrong with the database.
+    pub fn is_missing(&self) -> bool {
+        matches!(self, DbError::NotFound(_) | DbError::Sqlx(sqlx::Error::RowNotFound))
+    }
+}

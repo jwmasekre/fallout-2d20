@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use eframe::egui;
 use fallout_db::Db;
+use fallout_net::gm_sync::{GmSync, Wire};
 use fallout_net::player_sync::{leftover, Leftover, PlayerSync, Refused, Reply, Unsent};
 use fallout_net::web::{AppState, Me, Problem};
 use tokio::runtime::Runtime;
@@ -19,6 +20,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_time::Instant;
 
+use crate::campaign_page::{CampaignAction, CampaignPage};
 use crate::creation::{Creation, Exit};
 use crate::manage_page::{ManageAction, ManagePage};
 use crate::settings::Settings;
@@ -34,6 +36,8 @@ const NEWS: Duration = Duration::from_secs(5);
 /// app is nobody's secret and stays.
 const UNSENT: &str = "fallout.unsent";
 const SETTINGS: &str = "fallout_settings";
+/// The GM's pages, in the address.
+const CAMPAIGN: &str = "campaign";
 
 /// Every query is answered at once (see `fallout_sqlx_web`), so `block_on`
 /// never waits, which a browser wouldn't allow.
@@ -185,9 +189,39 @@ struct Link {
     offline: bool,
     signed_out: bool,
     notes: Vec<String>,
+    /// For a GM (8.14.0): what they run.
+    gm: Option<Table>,
+}
+
+/// How far the things a GM runs are sent.
+#[derive(Default)]
+struct Table {
+    /// `total_changes()` when everything was looked at last.
+    seen: Option<i64>,
+    waiting: usize,
+    refused: Vec<String>,
+}
+
+/// Requests with the GM's session.
+struct Site(String);
+
+impl Wire for Site {
+    async fn ask(&self, method: &'static str, path: String, body: Option<String>) -> Result<Vec<u8>, Refused> {
+        ask(method, &path, body.as_deref(), &self.0).await
+    }
 }
 
 impl Link {
+    fn changes(&self) -> Option<i64> {
+        self.runtime.block_on(self.db.total_changes()).ok()
+    }
+
+    /// Changes that are only in this page: unlike characters, what a GM runs
+    /// isn't kept in the browser.
+    fn unsaved(&self) -> bool {
+        self.gm.as_ref().is_some_and(|g| g.waiting > 0 || g.seen != self.changes())
+    }
+
     fn prefix(&self) -> String {
         format!("{UNSENT}.{}.{}.", self.sync.account.id, self.page)
     }
@@ -273,7 +307,7 @@ impl Link {
 type Shared = Rc<RefCell<Link>>;
 
 /// Runs as long as the page is open. (Never holds the link while waiting.)
-async fn keep_up(link: Shared, ctx: egui::Context) {
+async fn keep_up(link: Shared, mut table: Option<GmSync>, ctx: egui::Context) {
     let mut asked = Instant::now();
     let mut wait = Instant::now();
     loop {
@@ -300,7 +334,13 @@ async fn keep_up(link: Shared, ctx: egui::Context) {
                 break;
             }
         }
-        if trouble.is_none() && !hidden() && asked.elapsed() >= NEWS {
+        let news = !hidden() && asked.elapsed() >= NEWS;
+        let mut ran = false;
+        if let Some(t) = table.as_mut().filter(|_| trouble.is_none() && link.borrow().unsaved()) {
+            ran = true;
+            trouble = run_table(&link, t, &Site(account.clone()), news).await.err();
+        }
+        if trouble.is_none() && news {
             asked = Instant::now();
             let rev = link.borrow().sync.rev.clone();
             match ask("GET", &format!("/api/app?rev={rev}"), None, &account).await.and_then(|b| read::<Option<AppState>>(&b)) {
@@ -308,7 +348,11 @@ async fn keep_up(link: Shared, ctx: egui::Context) {
                 Ok(None) => {}
                 Err(r) => trouble = Some(r),
             }
-        } else if trouble.is_none() && work.is_empty() {
+            // (after the characters and parties it's about)
+            if let Some(t) = table.as_mut().filter(|_| trouble.is_none()) {
+                trouble = run_table(&link, t, &Site(account.clone()), true).await.err();
+            }
+        } else if trouble.is_none() && work.is_empty() && !ran {
             continue;
         }
         if trouble.is_some() {
@@ -317,6 +361,34 @@ async fn keep_up(link: Shared, ctx: egui::Context) {
         link.borrow_mut().went(trouble.as_ref());
         ctx.request_repaint();
     }
+}
+
+/// Sends what the GM changed and, with `news`, takes over what's new.
+async fn run_table(link: &Shared, table: &mut GmSync, site: &Site, news: bool) -> Result<(), Refused> {
+    let seen = link.borrow().changes();
+    let mut done = table.send(site).await;
+    if news && done.is_ok() {
+        done = match table.news(site).await {
+            Ok(more) => done.map(|notes| [notes, more].concat()),
+            e => e,
+        };
+    }
+    let waiting = table.waiting().await;
+    let mut l = link.borrow_mut();
+    let after = l.changes();
+    let g = l.gm.get_or_insert_default();
+    g.refused = table.refused().map(str::to_string).collect();
+    match waiting {
+        // (counted just now, so whatever was changed meanwhile is in it)
+        Ok(n) => (g.waiting, g.seen) = (n, after),
+        Err(_) => g.seen = seen,
+    }
+    for note in done? {
+        if !l.notes.contains(&note) {
+            l.notes.push(note);
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------- starting
@@ -354,14 +426,18 @@ async fn open() -> Result<(), String> {
         return Err("sign in first".into());
     };
     let notes = send_leftovers(&user.id).await;
-    let bytes = ask("GET", "/api/game-data", None, &user.id).await.map_err(why)?;
+    let bytes = ask("GET", if user.gm { "/api/gm/game-data" } else { "/api/game-data" }, None, &user.id).await.map_err(why)?;
     let db = Db::from_bytes(&bytes).map_err(|e| format!("could not open the game data: {e}"))?;
     drop(bytes);
     let state = ask("GET", "/api/app", None, &user.id).await.and_then(|b| read::<Option<AppState>>(&b)).map_err(why)?;
     let sync = PlayerSync::open(db.clone(), state.unwrap_or_default()).await.map_err(|e| format!("could not open your characters: {e}"))?;
+    let mut table = user.gm.then(|| GmSync::new(db.clone()));
     let page = fallout_db::new_id();
-    let link = Link { sync, db, runtime: runtime(), page, seen: None, unsent: Vec::new(), full: false, offline: false, signed_out: false, notes };
+    let link = Link { gm: user.gm.then(Table::default), sync, db, runtime: runtime(), page, seen: None, unsent: Vec::new(), full: false, offline: false, signed_out: false, notes };
     let link: Shared = Rc::new(RefCell::new(link));
+    if let Some(t) = &mut table {
+        run_table(&link, t, &Site(user.id.clone()), true).await.map_err(why)?;
+    }
 
     let document = window().document().ok_or("no page")?;
     let on_hide = {
@@ -378,9 +454,21 @@ async fn open() -> Result<(), String> {
     // for as long as the page is open
     on_hide.forget();
 
+    let on_close = {
+        let link = link.clone();
+        Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            // the browser asks whether to stay
+            if link.try_borrow().is_ok_and(|l| l.unsaved()) {
+                e.prevent_default();
+            }
+        })
+    };
+    window().add_event_listener_with_callback("beforeunload", on_close.as_ref().unchecked_ref()).map_err(words)?;
+    on_close.forget();
+
     let canvas = document.get_element_by_id(CANVAS).and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok()).ok_or("the page has no canvas")?;
     let start = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
-        spawn_local(keep_up(link.clone(), cc.egui_ctx.clone()));
+        spawn_local(keep_up(link.clone(), table, cc.egui_ctx.clone()));
         Ok(Box::new(WebApp::new(link)))
     };
     eframe::WebRunner::new().start(canvas, eframe::WebOptions::default(), Box::new(start)).await.map_err(words)
@@ -455,6 +543,10 @@ struct WebApp {
     palette_name: String,
     manage: ManagePage,
     creation: Option<Creation>,
+    /// The GM's pages (8.14.0), also while a character of the party is open.
+    campaign: Option<CampaignPage>,
+    /// The party that's in the address.
+    shown: Option<String>,
     crafting: crate::crafting_page::CraftingPage,
     crafting_open: bool,
     dice: crate::dice_window::DiceWindow,
@@ -483,6 +575,8 @@ impl WebApp {
             topbar: TopbarState::default(),
             palette_name: String::new(),
             creation: None,
+            campaign: None,
+            shown: None,
             crafting: Default::default(),
             crafting_open: false,
             dice: Default::default(),
@@ -496,7 +590,10 @@ impl WebApp {
         match wanted.trim_start_matches('#') {
             "" => {}
             "new" => app.make_new(),
-            id => app.open(id),
+            id => match id.strip_prefix(CAMPAIGN) {
+                Some(party) => app.run_campaign(party.trim_start_matches('/')),
+                None => app.open(id),
+            },
         }
         app
     }
@@ -529,7 +626,29 @@ impl WebApp {
         }
     }
 
+    /// Only a GM's browser has what these pages need.
+    fn run_campaign(&mut self, party: &str) {
+        if self.link.borrow().gm.is_some() {
+            self.campaign = Some(CampaignPage::on(party));
+            self.shown = None;
+        }
+    }
+
+    /// Back from a character: to the party, or else to the list.
+    fn back(&mut self) {
+        self.creation = None;
+        self.crafting_open = false;
+        match &mut self.campaign {
+            Some(c) => {
+                c.returned(&self.runtime, &self.db);
+                self.shown = None;
+            }
+            None => self.list(),
+        }
+    }
+
     fn list(&mut self) {
+        self.campaign = None;
         self.creation = None;
         self.crafting_open = false;
         self.manage = ManagePage::for_player(self.link.borrow().sync.player_id());
@@ -543,7 +662,7 @@ impl WebApp {
             self.generation = generation;
             let open = self.creation.as_ref().and_then(|c| c.sheet_id());
             if open.is_some_and(|id| self.runtime.block_on(self.db.load_character(&id)).is_err()) {
-                self.list();
+                self.back();
             }
             self.manage.forget();
         }
@@ -559,13 +678,42 @@ impl WebApp {
                         self.crafting_open = true;
                     }
                 }
-                Exit::MainMenu => self.list(),
+                Exit::MainMenu => self.back(),
                 Exit::Stay | Exit::Stores => {}
             }
             return;
         }
-        if ui.button("new character").clicked() {
+        if let Some(c) = &mut self.campaign {
+            let action = c.show(ui, &self.runtime, &self.db);
+            let party = c.party().unwrap_or_default().to_string();
+            if self.shown.as_ref() != Some(&party) {
+                self.note_address(&format!("#{CAMPAIGN}/{party}"));
+                self.shown = Some(party);
+            }
+            match action {
+                CampaignAction::Open(id) => {
+                    self.open(&id);
+                    if self.creation.is_none() {
+                        self.list();
+                    }
+                }
+                CampaignAction::Back => self.list(),
+                // (made from the party's NPCs, which aren't here)
+                CampaignAction::None | CampaignAction::FromNpc(..) => {}
+            }
+            return;
+        }
+        let (mut new, mut run) = (false, false);
+        ui.horizontal_wrapped(|ui| {
+            new = ui.button("new character").clicked();
+            run = self.link.borrow().gm.is_some() && ui.button("manage campaign").on_hover_text("the party, fights, scavenging, settlements and factions").clicked();
+        });
+        if new {
             self.make_new();
+        }
+        if run {
+            self.run_campaign("");
+            return;
         }
         match self.manage.show(ui, &self.runtime, &self.db) {
             ManageAction::Open(id) => self.open(&id),
@@ -586,6 +734,11 @@ impl WebApp {
         let mut l = self.link.borrow_mut();
         let waiting = l.unsent.len();
         let mut lines: Vec<String> = l.sync.refused().map(str::to_string).collect();
+        let table = l.gm.as_ref().map_or(0, |g| g.waiting);
+        lines.extend(l.gm.iter().flat_map(|g| g.refused.iter().cloned()));
+        if table > 0 && (l.offline || l.signed_out) {
+            lines.push("what you changed in the campaign is only in this page: don't close it before it's saved".into());
+        }
         if l.full && waiting > 0 {
             lines.push("this browser can't keep unsent changes: don't close the page before they're saved".into());
         }
@@ -622,7 +775,7 @@ impl WebApp {
         let Some(since) = self.leaving else { return };
         let mut l = self.link.borrow_mut();
         l.look();
-        if l.unsent.is_empty() || l.signed_out || since.elapsed() > Duration::from_secs(3) {
+        if (l.unsent.is_empty() && !l.unsaved()) || l.signed_out || since.elapsed() > Duration::from_secs(3) {
             self.leaving = None;
             go("/");
         }

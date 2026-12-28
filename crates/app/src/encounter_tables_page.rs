@@ -206,7 +206,9 @@ impl TablesTab {
                 });
             }
             ui.add(egui::TextEdit::singleline(&mut self.search).id_salt("enc_tables_find").hint_text("find").desired_width(px(ui, 150.0)));
-            if ui.button("new table").on_hover_text("one of your own, from scratch; or open a table to copy it").clicked() {
+            // (what's made in a browser would stay there)
+            let edits = !crate::platform::web();
+            if edits && ui.button("new table").on_hover_text("one of your own, from scratch; or open a table to copy it").clicked() {
                 ask = Some(Ask::Edit(None));
             }
             match &self.message {
@@ -323,10 +325,11 @@ impl TablesTab {
                     *ask = Some(Ask::Roll(true));
                 }
             }
-            if t.sourcebook_id == CUSTOM && ui.button("edit").clicked() {
+            let edits = !crate::platform::web();
+            if edits && t.sourcebook_id == CUSTOM && ui.button("edit").clicked() {
                 *ask = Some(Ask::Edit(Some((t.id.clone(), false))));
             }
-            if ui.button("copy and edit").on_hover_text("make a table of your own from this one").clicked() {
+            if edits && ui.button("copy and edit").on_hover_text("make a table of your own from this one").clicked() {
                 *ask = Some(Ask::Edit(Some((t.id.clone(), true))));
             }
             if let Some(page) = t.page {

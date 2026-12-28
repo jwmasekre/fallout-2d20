@@ -80,3 +80,32 @@ async fn new_game_data_leaves_the_characters_alone() {
     send().await.unwrap();
     assert_eq!(gm.game_data_rev().await.unwrap(), server.game_data_rev().await.unwrap());
 }
+
+#[tokio::test]
+#[ignore]
+async fn a_gm_gets_the_codex_and_the_books_places_too() {
+    let (dir, db) = copy("for_gm").await;
+    let secret = "the overseer is a synth";
+    let c = db.list_characters().await.unwrap().remove(0);
+    db.set_notes(&c.id, secret).await.unwrap();
+    let party = db.load_parties().await.unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).unwrap().id;
+    let before = db.gm_data_rev().await.unwrap();
+    db.save_location(&fallout_db::Location::new(&party, secret)).await.unwrap();
+    // (that comes by syncing, so it's no other version)
+    assert_eq!(db.gm_data_rev().await.unwrap(), before);
+    sqlx::query("INSERT INTO loot_tables (id, name, category, sourcebook_id) VALUES ('own', 'my table', 'loot', 2)").execute(db.pool()).await.unwrap();
+    assert_ne!(db.gm_data_rev().await.unwrap(), before);
+
+    let bytes = db.gm_data(&dir.join("scratch")).await.unwrap();
+    let has = |text: &str| bytes.windows(text.len()).any(|w| w == text.as_bytes());
+    assert!(!has(secret) && !has(&c.id) && has("my table"));
+    std::fs::write(dir.join("sent.db"), &bytes).unwrap();
+    let sent = Db::open(dir.join("sent.db")).await.unwrap();
+    assert_eq!(sent.list_npcs().await.unwrap(), db.list_npcs().await.unwrap());
+    assert_eq!(sent.encounter_tables().await.unwrap().len(), db.encounter_tables().await.unwrap().len());
+    assert_eq!(sent.book_locations().await.unwrap().len(), db.book_locations().await.unwrap().len());
+    assert!(sent.list_characters().await.unwrap().is_empty() && !sent.book_locations().await.unwrap().is_empty());
+    assert_eq!(sent.gm_data_rev().await.unwrap(), db.gm_data_rev().await.unwrap());
+    let broken = sqlx::query("PRAGMA foreign_key_check").fetch_all(sent.pool()).await.unwrap();
+    assert!(broken.is_empty());
+}

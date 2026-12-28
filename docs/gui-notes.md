@@ -881,3 +881,14 @@ what you see.
   how many searches it saw, so two devices don't take it twice.
 * `LootPage` keeps a `Loot` for rolling and naming things. `PlacesTab::keep` saves
   the open place with what the web did there since.
+
+## "Manage campaign" in the browser (8.14.0)
+
+* `CampaignPage` is compiled for the browser, with the views in `View::here`. The
+  storefronts aren't (`trade_ui` needs LAN hosting); the others are only hidden.
+  Anything that would be saved nowhere but in the page has to be hidden as well,
+  such as "copy and edit" on an encounter table.
+* `WebApp::campaign` stays while a character is open, so "back" goes there. The
+  address is `/app/#campaign/<party>`.
+* `keep_up` runs `GmSync` after the characters. `Link::unsaved` is for the question
+  when the page is closed.

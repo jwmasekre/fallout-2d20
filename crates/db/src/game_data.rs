@@ -50,6 +50,19 @@ const NOT_THESE: [(&str, &str); 2] = [
     ("loot_tables", "sourcebook_id = 2"),
 ];
 
+/// What a GM's browser gets besides all of `SENT` (8.14.0): the codex, the
+/// encounter tables and the books' places. The parties' own come by syncing.
+const FOR_GM: [&str; 7] = ["encounter_rows", "encounter_tables", "locations", "npc_character_skills", "npc_character_special", "npc_characters", "npc_creatures"];
+const NOT_FOR_GM: [(&str, &str); 1] = [("locations", "party_id IS NOT NULL")];
+
+fn goes(table: &str, gm: bool) -> bool {
+    SENT.contains(&table) || (gm && FOR_GM.contains(&table))
+}
+
+fn stays(gm: bool) -> &'static [(&'static str, &'static str)] {
+    if gm { &NOT_FOR_GM } else { &NOT_THESE }
+}
+
 /// The rows nobody owns: "no player" and "no party".
 const NOBODY: [&str; 2] = ["players", "parties"];
 
@@ -74,8 +87,17 @@ impl Db {
 
     /// Changes when the game data does: a fingerprint of the rows.
     pub async fn game_data_rev(&self) -> Result<String, DbError> {
+        self.data_rev(false).await
+    }
+
+    /// The same for `gm_data`.
+    pub async fn gm_data_rev(&self) -> Result<String, DbError> {
+        self.data_rev(true).await
+    }
+
+    async fn data_rev(&self, gm: bool) -> Result<String, DbError> {
         let mut tables = self.tables().await?;
-        tables.retain(|t| SENT.contains(&t.as_str()) && !t.starts_with("sqlite_"));
+        tables.retain(|t| goes(t, gm) && !t.starts_with("sqlite_"));
         let mut all = String::new();
         for table in &tables {
             let columns: Vec<String> = sqlx::query(&format!("PRAGMA table_info(\"{table}\")"))
@@ -90,7 +112,7 @@ impl Db {
                 .filter(|c| table != "_sqlx_migrations" || c == "version" || c == "checksum")
                 .map(|c| format!("quote(\"{c}\")"))
                 .collect();
-            let but = NOT_THESE.iter().find(|(t, _)| t == table).map(|(_, rows)| format!(" WHERE NOT ({rows})")).unwrap_or_default();
+            let but = stays(gm).iter().find(|(t, _)| t == table).map(|(_, rows)| format!(" WHERE NOT ({rows})")).unwrap_or_default();
             let rows: Vec<String> = sqlx::query_scalar(&format!("SELECT {} AS line FROM \"{table}\"{but} ORDER BY line", columns.join(" || ',' || ")))
                 .fetch_all(self.pool())
                 .await?;
@@ -138,9 +160,21 @@ impl Db {
     /// that doesn't exist, and won't afterwards.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn game_data(&self, scratch: &std::path::Path) -> Result<Vec<u8>, DbError> {
+        self.data(scratch, false).await
+    }
+
+    /// The same for a GM's browser (8.14.0): with the codex, the tables to roll
+    /// on and the books' places. Never for players.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn gm_data(&self, scratch: &std::path::Path) -> Result<Vec<u8>, DbError> {
+        self.data(scratch, true).await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn data(&self, scratch: &std::path::Path, gm: bool) -> Result<Vec<u8>, DbError> {
         let made = async {
             self.copy_to(scratch).await?;
-            strip(scratch).await?;
+            strip(scratch, gm).await?;
             std::fs::read(scratch).map_err(|e| DbError::Invalid(format!("{}: {e}", scratch.display())))
         }
         .await;
@@ -187,17 +221,17 @@ impl Db {
 /// Empties every table that isn't on the list, and what's left in the file of
 /// what they held.
 #[cfg(not(target_arch = "wasm32"))]
-async fn strip(file: &std::path::Path) -> Result<(), DbError> {
+async fn strip(file: &std::path::Path, gm: bool) -> Result<(), DbError> {
     use sqlx::Connection;
     let options = sqlx::sqlite::SqliteConnectOptions::new().filename(file).foreign_keys(false);
     let mut conn = sqlx::SqliteConnection::connect_with(&options).await?;
     let tables: Vec<String> =
         sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetch_all(&mut conn).await?;
-    for table in tables.iter().filter(|t| !SENT.contains(&t.as_str())) {
+    for table in tables.iter().filter(|t| !goes(t, gm)) {
         let but = if NOBODY.contains(&table.as_str()) { format!(" WHERE id <> '{NIL_ID}'") } else { String::new() };
         sqlx::query(&format!("DELETE FROM \"{table}\"{but}")).execute(&mut conn).await?;
     }
-    for (table, rows) in NOT_THESE {
+    for (table, rows) in stays(gm) {
         sqlx::query(&format!("DELETE FROM \"{table}\" WHERE {rows}")).execute(&mut conn).await?;
     }
     sqlx::query("VACUUM").execute(&mut conn).await?;
@@ -212,5 +246,6 @@ mod tests {
     #[test]
     fn nothing_is_both_sent_and_kept() {
         assert!(SENT.iter().all(|t| !KEPT.contains(t)));
+        assert!(FOR_GM.iter().all(|t| KEPT.contains(t)));
     }
 }

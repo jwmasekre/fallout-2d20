@@ -49,7 +49,7 @@ pub async fn info(State(app): State<Shared>, _: Key) -> Answer<Json<ServerInfo>>
         Some(db) => (db.version().await?, Some(db.game_data_rev().await?)),
         None => (fallout_db::latest_version(), None),
     };
-    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev }))
+    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev, gm_rev: crate::gm_app::have(&app).await? }))
 }
 
 /// The game data, made by `Db::game_data`. The first becomes the server's
@@ -154,13 +154,31 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
         out.deleted.push((r.try_get("character_id")?, r.try_get("author")?));
     }
     for p in db.load_parties().await? {
-        if p.id != NIL_ID {
-            out.ap.push((p.id.clone(), db.load_party_ap(&p.id).await?));
-        }
         out.stores.extend(db.stores(&p.id).await?.iter().map(|s| (s.id.clone(), store_rev(&store_text(s)))));
-        out.companions.extend(db.party_npcs(&p.id).await?.iter().map(|n| (n.id.clone(), store_rev(&companion_text(n)))));
+        if p.id == NIL_ID {
+            out.companions.extend(companions(&db, &p.id).await?);
+        }
     }
+    run_by_gm(&app, &db, &mut out).await?;
+    for (id, page) in sqlx::query_as::<_, (String, String)>("SELECT party_id, page FROM party_pages").fetch_all(&app.accounts).await? {
+        out.pages.push((id, store_rev(&page)));
+    }
+    out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
+    out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
+    out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
+    Ok(Json(out))
+}
+
+async fn companions(db: &Db, party: &str) -> Answer<Vec<(String, String)>> {
+    Ok(db.party_npcs(party).await?.iter().map(|n| (n.id.clone(), store_rev(&companion_text(n)))).collect())
+}
+
+/// Of each party, what the GM runs, and which version: for the desktop app, and
+/// for the app in a browser.
+pub async fn run_by_gm(app: &App, db: &Db, out: &mut SyncList) -> Answer<()> {
     for p in db.load_parties().await?.iter().filter(|p| p.id != NIL_ID) {
+        out.ap.push((p.id.clone(), db.load_party_ap(&p.id).await?));
+        out.companions.extend(companions(db, &p.id).await?);
         for s in db.settlements(&p.id).await? {
             let text = town_text(&db.town(&s.id).await?);
             out.settlements.push((s.id, p.id.clone(), store_rev(&text)));
@@ -178,16 +196,10 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
         };
         list.push((id, party, DELETED.into()));
     }
-    for (id, page) in sqlx::query_as::<_, (String, String)>("SELECT party_id, page FROM party_pages").fetch_all(&app.accounts).await? {
-        out.pages.push((id, store_rev(&page)));
-    }
     for (id, party, fight) in sqlx::query_as::<_, (String, String, String)>("SELECT id, party_id, fight FROM fights ORDER BY id").fetch_all(&app.accounts).await? {
         out.fights.push((id, party, fight_rev(&fight)));
     }
-    out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
-    out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
-    out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
-    Ok(Json(out))
+    Ok(())
 }
 
 pub async fn read(State(app): State<Shared>, _: Key, Path(id): Path<String>) -> Answer<Json<CharacterDoc>> {
@@ -241,7 +253,7 @@ async fn has_party(db: &Db, id: &str) -> Answer<bool> {
     Ok(id != NIL_ID && db.load_parties().await?.iter().any(|p| p.id == id))
 }
 
-fn changed() -> Error {
+pub fn changed() -> Error {
     Error(StatusCode::CONFLICT, "it changed in the meantime".into())
 }
 
@@ -355,7 +367,7 @@ pub async fn put_ap(State(app): State<Shared>, _: Key, Path(id): Path<String>, J
 
 // --------------------------------------------------------------- fights (8.11.0)
 
-fn fight_rev(text: &str) -> String {
+pub fn fight_rev(text: &str) -> String {
     if text.is_empty() { DELETED.into() } else { store_rev(text) }
 }
 
@@ -409,7 +421,7 @@ async fn place_text(db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>
 }
 
 /// Which version there is; `DELETED` for one that was deleted here.
-async fn place_rev(app: &App, db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>> {
+pub async fn place_rev(app: &App, db: &Db, kind: PlaceKind, id: &str) -> Answer<Option<String>> {
     if let Some(text) = place_text(db, kind, id).await? {
         return Ok(Some(store_rev(&text)));
     }

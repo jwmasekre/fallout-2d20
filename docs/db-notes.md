@@ -418,3 +418,13 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - One place can be inside another, so outer ones go first (`outer_first`). Syncing deletes one at a time (`delete_location_only`), and what was inside is by itself then: it's deleted next, unless somebody went on with it.
 - What was rolled on the web's rolls page is in `accounts.db` (`rolls`) and isn't synced.
 - Tests on a real database: `the_gm_rolls_on_the_tables`, `the_gm_runs_a_place_to_scavenge` and `places_to_scavenge_both_ways` on the server.
+
+## The GM's pages in a browser (8.14.0): `game_data.rs`, `net/src/gm_sync.rs`
+
+- `gm_data` is `game_data` with what only a GM gets (`FOR_GM`): the codex, the encounter tables, the books' places and the GM's own loot tables. The desktop app sends it when `gm_data_rev` changes. On the server it's a file of its own, `gm_game.db`, with its version in `accounts.db` (`gm_game`); `/api/gm/game-data` serves it. No new migration here.
+- `GmSync` fills the browser's database with the fights, settlements, factions, places, decks, party NPCs and action points from `/api/gm/app`, and sends what's different. What both sides had last is in the tables the desktop app uses for that, under the host `gm`.
+- `run.rs` has what each kind is (`Run`), for `web_sync` and `gm_sync`. The two go about it differently: the server forgets what the desktop app deletes, but notes what a browser deletes until the desktop app has heard.
+- With no change of its own a side takes the other's as it is (`adopt`). Putting the two together every time could send small differences back and forth for ever.
+- Party NPCs are only changed there, not made or deleted: the desktop app takes HP, Luck, injuries and the stat block (`with_play`).
+- Not in the browser, as the server doesn't have them: campaigns, travels, vehicles, extended tests, closed stores, reputations with party NPCs, and changes to items, tables and the codex.
+- Tests on a real database: `a_gm_gets_the_codex_and_the_books_places_too`, and `the_gm_s_browser_and_the_desktop_app` on the server.

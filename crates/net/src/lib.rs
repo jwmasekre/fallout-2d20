@@ -21,8 +21,10 @@ pub mod client;
 pub mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
+pub mod gm_sync;
 pub mod merge;
 pub mod player_sync;
+mod run;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod updates;
 pub mod web;

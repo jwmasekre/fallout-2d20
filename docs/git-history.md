@@ -1118,3 +1118,8 @@ $ git commit -m "8.12.0: running settlements and factions on the web"
 
 $ git add -A
 $ git commit -m "8.13.0: loot, encounter and scavenging rolls on the web"
+
+## 2026-12-27: 8.14.0, the campaign page in the browser
+
+$ git add -A
+$ git commit -m "8.14.0: the campaign page in the browser"

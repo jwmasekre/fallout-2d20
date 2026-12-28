@@ -16,6 +16,7 @@ pub mod factions;
 pub mod fights;
 pub mod finds;
 pub mod gm;
+pub mod gm_app;
 pub mod google;
 pub mod making;
 pub mod pages;
@@ -205,6 +206,11 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/trades/{id}", post(shops::answer))
         .route("/api/gm/characters/{id}/place", put(gm::place))
         .route("/api/gm/characters/{id}/outside/{party}", get(gm::outside))
+        .route("/api/gm/app", get(gm_app::list))
+        .route("/api/gm/app/ap/{id}", put(gm_app::put_ap))
+        .route("/api/gm/app/{kind}/{id}", get(gm_app::read).put(gm_app::put))
+        .route("/api/gm/app/{kind}/{id}/{rev}", delete(gm_app::remove))
+        .route("/api/gm/game-data", get(gm_app::game_data))
         .route("/api/gm/deleted", get(gm::deleted))
         .route("/api/gm/deleted/{id}/restore", post(gm::restore_deleted))
         .layer(middleware::from_fn_with_state(app.clone(), same_origin))
@@ -213,6 +219,7 @@ pub fn router(app: Shared) -> Router {
     let sync = Router::new()
         .route("/api/sync", get(sync::info))
         .route("/api/sync/game", put(sync::game).layer(DefaultBodyLimit::max(GAME_LIMIT)))
+        .route("/api/sync/gm-game", put(gm_app::take).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/owners", put(sync::owners))
         .route("/api/sync/characters", get(sync::list))
         .route("/api/sync/characters/{id}", get(sync::read).put(sync::save).delete(sync::remove))

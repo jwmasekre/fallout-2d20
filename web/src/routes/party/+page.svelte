@@ -116,6 +116,7 @@
 		{/each}
 	</div>
 {/if}
+{#if picked}<p class="dim"><a data-sveltekit-reload href="/app/#campaign/{picked}">The app's own page for this party</a> has XP and loot after a fight, and gambling.</p>{/if}
 {#if play && !t && !play.error}<p class="dim">loading...</p>{/if}
 {#if play && t}
 	<div class="ap">

@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use fallout_core::CharacterRecord;
 use fallout_db::{Db, StackKind, NIL_ID};
+use fallout_net::gm_sync::{GmSync, Wire};
+use fallout_net::player_sync::{PlayerSync, Refused};
 use fallout_net::web::{Save, Saved};
 use fallout_net::web_sync::{Missing, WebSync};
 use fallout_server::config::Config;
@@ -103,7 +105,8 @@ impl Pair {
     fn until(&self, what: &str, done: impl Fn(&Pair) -> bool) {
         let start = Instant::now();
         while !done(self) {
-            assert!(start.elapsed() < Duration::from_secs(15), "{what}: {:?}", self.sync.as_ref().map(|s| s.state()));
+            // (the first round sends everything, and all these tests run at once)
+            assert!(start.elapsed() < Duration::from_secs(45), "{what}: {:?}", self.sync.as_ref().map(|s| s.state()));
             std::thread::sleep(Duration::from_millis(30));
         }
     }
@@ -893,4 +896,229 @@ fn places_to_scavenge_both_ways() {
     let left: i64 = p.rt.block_on(sqlx::query_scalar("SELECT COUNT(*) FROM deleted_places").fetch_one(&p.app.accounts)).unwrap();
     assert_eq!(left, 0);
     assert!(p.sync.as_ref().unwrap().state().error.is_none());
+}
+
+/// The GM's browser: a database of its own, filled from the server.
+struct Browser {
+    db: Db,
+    characters: PlayerSync,
+    table: GmSync,
+    site: Site,
+}
+
+struct Site {
+    http: reqwest::Client,
+    address: String,
+    cookie: String,
+}
+
+impl Wire for Site {
+    async fn ask(&self, method: &'static str, path: String, body: Option<String>) -> Result<Vec<u8>, Refused> {
+        let request = self.http.request(method.parse().unwrap(), format!("{}{path}", self.address)).header("origin", &self.address).header("cookie", &self.cookie);
+        let answer = request.header("content-type", "application/json").body(body.unwrap_or_default()).send().await.unwrap();
+        let (status, bytes) = (answer.status().as_u16(), answer.bytes().await.unwrap().to_vec());
+        if status == 200 { Ok(bytes) } else { Err(Refused { status, error: String::from_utf8(bytes).unwrap() }) }
+    }
+}
+
+impl Browser {
+    fn open(p: &Pair, file: &str) -> Browser {
+        p.rt.block_on(async {
+            let site = Site { http: p.http.clone(), address: p.address.clone(), cookie: p.cookie.clone() };
+            let path = p.app.config.data.join(file);
+            std::fs::write(&path, site.ask("GET", "/api/gm/game-data".into(), None).await.unwrap()).unwrap();
+            let db = Db::open(&path).await.unwrap();
+            let state = serde_json::from_slice::<Option<_>>(&site.ask("GET", "/api/app".into(), None).await.unwrap()).unwrap().unwrap();
+            let characters = PlayerSync::open(db.clone(), state).await.unwrap();
+            let mut table = GmSync::new(db.clone());
+            assert_eq!(table.news(&site).await.unwrap(), Vec::<String>::new());
+            assert_eq!(table.waiting().await.unwrap(), 0);
+            Browser { db, characters, table, site }
+        })
+    }
+
+    async fn go(&mut self) -> Vec<String> {
+        for u in self.characters.unsent().await.unwrap() {
+            let r = u.request();
+            let reply = self.site.ask(r.method, r.path, r.body).await.map(|b| u.read(&String::from_utf8(b).unwrap()).unwrap());
+            self.characters.answered(&u, reply).await.unwrap();
+        }
+        let mut notes = self.table.send(&self.site).await.unwrap();
+        let state: Option<_> = serde_json::from_slice(&self.site.ask("GET", format!("/api/app?rev={}", self.characters.rev), None).await.unwrap()).unwrap();
+        if let Some(state) = state {
+            self.characters.take(state).await.unwrap();
+        }
+        notes.extend(self.table.news(&self.site).await.unwrap());
+        notes
+    }
+}
+
+/// Lets the browser and the desktop app go on until `done`; what the browser
+/// had to say.
+fn both(p: &Pair, b: &mut Browser, what: &str, done: impl Fn(&Pair, &Db) -> bool) -> String {
+    let start = Instant::now();
+    let mut notes = Vec::new();
+    loop {
+        notes.extend(p.rt.block_on(b.go()));
+        if done(p, &b.db) && p.rt.block_on(b.table.waiting()).unwrap() == 0 {
+            return notes.join("\n");
+        }
+        assert!(start.elapsed() < Duration::from_secs(45), "{what}: {notes:?} {:?}", p.sync.as_ref().map(|s| s.state()));
+        std::thread::sleep(Duration::from_millis(60));
+    }
+}
+
+#[test]
+#[ignore]
+fn the_gm_s_browser_and_the_desktop_app() {
+    use fallout_core::settlement::Settlement;
+    use fallout_db::{fight_text, location_text, town_text, Location, NpcDraft, NpcKind, NpcRole, PartyNpc};
+    let mut p = Pair::new("gm_browser");
+    let party = p.party.clone();
+    for table in ["combat_encounters", "locations", "party_npcs", "settlements", "factions"] {
+        p.rt.block_on(sqlx::query(&format!("DELETE FROM {table} WHERE party_id = ?1")).bind(&party).execute(p.desk.pool())).unwrap();
+    }
+    p.rt.block_on(p.desk.set_party_ap(&party, 2, 3)).unwrap();
+    let who = p.one();
+    let mut d = NpcDraft::new(NpcKind::Creature);
+    (d.name, d.level, d.body, d.mind) = ("Kellogg".into(), 1, 9, 4);
+    d.apply_derived();
+    let boss = PartyNpc { notes: "a synth".into(), ..PartyNpc::new(&party, d.clone(), None, NpcRole::Npc, None) };
+    p.rt.block_on(p.desk.save_party_npc(&boss)).unwrap();
+    let town = p.rt.block_on(p.desk.create_settlement(&party, "Drumlin", &Settlement { people: 5, ..Default::default() })).unwrap();
+    let e = p.rt.block_on(p.desk.create_encounter(&party, "The ambush")).unwrap();
+    (d.name, d.health) = ("Rat".into(), Some(20));
+    p.rt.block_on(p.desk.add_npcs(&e.id, d, "Rat", 2)).unwrap();
+    p.until("up", |p| {
+        let web = p.web();
+        let have = p.rt.block_on(async { (web.town(&town.id).await.is_ok(), web.companion(&boss.id).await.is_ok(), web.load_party_ap(&p.party).await.unwrap()) });
+        have == (true, true, (2, 3)) && p.app.config.data.join("gm_game.db").exists() && p.rt.block_on(fallout_server::fights::stored(&p.app, &e.id)).unwrap().is_some()
+    });
+
+    // it opens with all of that, and what only a GM gets
+    let mut b = Browser::open(&p, "tab.db");
+    p.rt.block_on(async {
+        assert_eq!(b.db.list_npcs().await.unwrap().len(), p.desk.list_npcs().await.unwrap().len());
+        assert_eq!(b.db.load_party_ap(&party).await.unwrap(), (2, 3));
+        assert_eq!(fight_text(&b.db.fight(&e.id).await.unwrap()), fight_text(&p.desk.fight(&e.id).await.unwrap()));
+        assert_eq!(b.db.party_npc(&boss.id).await.unwrap().notes, "");
+    });
+
+    // everything it does gets to the desktop app
+    let new = p.rt.block_on(async {
+        let mut rat = b.db.fight(&e.id).await.unwrap().combatants[0].clone();
+        rat.current_health -= 3;
+        b.db.save_combatant(&rat).await.unwrap();
+        let mut n = b.db.party_npc(&boss.id).await.unwrap();
+        n.current_health -= 2;
+        b.db.save_party_npc(&n).await.unwrap();
+        b.db.award(std::slice::from_ref(&who.id), 50, 7).await.unwrap();
+        b.db.set_party_ap(&party, 4, 1).await.unwrap();
+        b.db.set_deck_out(&party, &[5]).await.unwrap();
+        let outer = Location::new(&party, "Super Duper Mart");
+        let inner = Location { parent: Some(outer.id.clone()), ..Location::new(&party, "safe") };
+        b.db.save_location(&outer).await.unwrap();
+        b.db.save_location(&inner).await.unwrap();
+        let made = b.db.create_settlement(&party, "Sanctuary", &Settlement::default()).await.unwrap();
+        (outer, inner, made.id)
+    });
+    let same_place = |p: &Pair, web: &Db, id: &str| p.rt.block_on(async {
+        match (p.desk.location(id).await, web.location(id).await) {
+            (Ok(a), Ok(b)) => location_text(&a) == location_text(&b),
+            _ => false,
+        }
+    });
+    let same_town = |p: &Pair, web: &Db, id: &str| p.rt.block_on(async {
+        match (p.desk.town(id).await, web.town(id).await) {
+            (Ok(a), Ok(b)) => town_text(&a) == town_text(&b),
+            _ => false,
+        }
+    });
+    both(&p, &mut b, "down", |p, web| {
+        same_place(p, web, &new.0.id) && same_place(p, web, &new.1.id) && same_town(p, web, &new.2)
+            && p.here(&who.id).xp == who.xp + 50
+            && p.rt.block_on(async {
+                let n = p.desk.party_npc(&boss.id).await.unwrap();
+                (n.current_health, n.notes.as_str()) == (boss.current_health - 2, "a synth")
+                    && p.desk.load_party_ap(&p.party).await.unwrap() == (4, 1)
+                    && p.desk.deck_out(&p.party).await.unwrap() == [5]
+                    && p.desk.fight(&e.id).await.unwrap().combatants[0].current_health == 17
+            })
+    });
+    assert_eq!(p.here(&who.id).caps, who.caps + 7);
+
+    // apart, both change the same things
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    p.rt.block_on(async {
+        for (db, people, name) in [(&p.desk, 2, "Drumlin Diner"), (&b.db, 3, "Drumlin")] {
+            let mut t = db.town(&town.id).await.unwrap();
+            t.s.state.people += people;
+            t.s.name = name.into();
+            db.save_town(&t).await.unwrap();
+            let mut n = db.party_npc(&boss.id).await.unwrap();
+            n.current_health -= 1;
+            if name == "Drumlin Diner" {
+                n.draft.name = "Conrad".into();
+            }
+            db.save_party_npc(&n).await.unwrap();
+        }
+    });
+    p.rt.block_on(b.go());
+    p.connect();
+    let all = |p: &Pair, web: &Db| {
+        same_town(p, web, &town.id) && p.rt.block_on(async {
+            let (a, b) = (p.desk.party_npc(&boss.id).await.unwrap(), web.party_npc(&boss.id).await.unwrap());
+            (a.current_health, a.draft.name.as_str()) == (boss.current_health - 4, "Conrad") && (b.current_health, b.draft.name.as_str()) == (a.current_health, "Conrad")
+        })
+    };
+    both(&p, &mut b, "together", all);
+    let t = p.rt.block_on(p.desk.town(&town.id)).unwrap();
+    assert_eq!((t.s.state.people, t.s.name.as_str()), (10, "Drumlin Diner"));
+    // and then it's quiet: nobody sends anything back and forth
+    for _ in 0..6 {
+        assert!(p.rt.block_on(b.go()).is_empty());
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    assert!(all(&p, &b.db) && p.rt.block_on(p.desk.town(&town.id)).unwrap() == t);
+
+    // deleted in the browser, with what's inside: gone everywhere, for good
+    p.rt.block_on(async {
+        b.db.delete_location(&new.0.id).await.unwrap();
+        b.db.delete_settlement(&new.2).await.unwrap();
+        b.db.delete_encounter(&e.id).await.unwrap();
+    });
+    let gone = |p: &Pair, db: &Db| p.rt.block_on(async {
+        db.location(&new.0.id).await.is_err() && db.location(&new.1.id).await.is_err() && db.settlement(&new.2).await.is_err() && db.fight(&e.id).await.is_err()
+    });
+    both(&p, &mut b, "deleted there", |p, web| gone(p, web) && gone(p, &p.desk));
+    for _ in 0..5 {
+        p.rt.block_on(b.go());
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    assert!(gone(&p, &b.db) && gone(&p, &p.desk) && gone(&p, &p.web()));
+
+    // deleted here, where the browser went on with it, and where it didn't
+    let second = p.rt.block_on(b.db.create_settlement(&party, "Abernathy", &Settlement::default())).unwrap();
+    both(&p, &mut b, "one more", |p, web| same_town(p, web, &second.id));
+    p.rt.block_on(async {
+        p.desk.delete_settlement(&second.id).await.unwrap();
+        p.desk.delete_settlement(&town.id).await.unwrap();
+    });
+    p.until("off the server", |p| {
+        let web = p.web();
+        p.rt.block_on(async { web.settlement(&town.id).await.is_err() && web.settlement(&second.id).await.is_err() })
+    });
+    p.rt.block_on(async {
+        let mut t = b.db.town(&second.id).await.unwrap();
+        t.s.state.notes = "still here".into();
+        b.db.save_town(&t).await.unwrap();
+    });
+    let said = both(&p, &mut b, "one stays", |p, web| same_town(p, web, &second.id) && p.rt.block_on(web.settlement(&town.id)).is_err());
+    assert_eq!(said, "Drumlin Diner was deleted elsewhere");
+
+    // another tab, opened now, has the same
+    let c = Browser::open(&p, "tab2.db");
+    assert!(same_town(&p, &c.db, &second.id));
+    assert!(p.sync.as_ref().unwrap().state().error.is_none(), "{}", p.log());
 }

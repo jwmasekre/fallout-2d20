@@ -23,8 +23,12 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use fallout_core::store::Goods;
-use fallout_db::{faction_from_text, faction_text, fight_from_text, fight_text, town_from_text, town_text, with_ap, with_deeds, with_moves, with_news, FactionRecord, PlaceKind, Town, Ap, Fight, companion_from_text, companion_text, fingerprint, record_from_sync, store_from_text, store_rev, store_text, sync_text, with_play, with_trades, CharacterSummary, Db, DbError, Deal, NpcRole, PartyNpc, RemoteLink, Store, NIL_ID, deck_from_text, deck_text, location_from_text, location_text, outer_first, with_draws, with_searches, Deck, Location};
+use fallout_db::{
+    companion_from_text, companion_text, fingerprint, record_from_sync, store_from_text, store_rev, store_text, sync_text, with_ap, with_play, with_trades, Ap, CharacterSummary, Db, DbError, Deal,
+    Deck, FactionRecord, Fight, Location, NpcRole, PartyNpc, RemoteLink, Store, Town, NIL_ID,
+};
 
+use crate::run::Run;
 use crate::web::*;
 use crate::{Trade, TradeState};
 
@@ -312,214 +316,6 @@ impl Both for PartyNpc {
     }
     async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
         db.forget_agreed_companion(id, host).await
-    }
-}
-
-/// A thing the GM runs on both sides: either makes it, changes it and deletes
-/// it. (For `Both`, players only change what the GM's app sent.)
-trait Run: Clone + Send + Sync {
-    /// Its route: `/api/sync/<path>`.
-    const PATH: &'static str;
-    fn id(&self) -> &str;
-    fn name(&self) -> &str;
-    fn text(&self) -> String;
-    fn read(text: &str) -> Result<Self, DbError>;
-    /// `self`, with what was done on the web between `was` and `there`.
-    fn with(&self, was: &Self, there: &Self) -> Self;
-    /// The ids of a party's.
-    fn of_party(db: &Db, party: &str) -> impl Future<Output = Result<Vec<String>, DbError>> + Send;
-    fn load(db: &Db, id: &str) -> impl Future<Output = Result<Self, DbError>> + Send;
-    fn agreed(db: &Db, host: &str) -> impl Future<Output = Result<HashMap<String, String>, DbError>> + Send;
-    /// Notes what it is there and, with (as it was here, as it is now), saves it.
-    fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Self>, &Self)>) -> impl Future<Output = Result<(), DbError>> + Send;
-    fn forget(db: &Db, id: &str, host: &str) -> impl Future<Output = Result<(), DbError>> + Send;
-    fn delete(db: &Db, id: &str) -> impl Future<Output = Result<(), DbError>> + Send;
-}
-
-impl Run for Fight {
-    const PATH: &'static str = "fights";
-    fn id(&self) -> &str {
-        &self.enc.id
-    }
-    fn name(&self) -> &str {
-        &self.enc.name
-    }
-    fn text(&self) -> String {
-        fight_text(self)
-    }
-    fn read(text: &str) -> Result<Fight, DbError> {
-        fight_from_text(text)
-    }
-    fn with(&self, was: &Fight, there: &Fight) -> Fight {
-        with_moves(self, was, there)
-    }
-    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
-        Ok(db.encounters(party).await?.into_iter().map(|x| x.id).collect())
-    }
-    async fn load(db: &Db, id: &str) -> Result<Fight, DbError> {
-        db.fight(id).await
-    }
-    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
-        db.agreed_fights(host).await
-    }
-    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Fight>, &Fight)>) -> Result<(), DbError> {
-        db.agree_fight(id, host, text, now).await
-    }
-    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
-        db.forget_agreed_fight(id, host).await
-    }
-    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
-        db.delete_encounter(id).await
-    }
-}
-
-impl Run for Town {
-    const PATH: &'static str = "settlements";
-    fn id(&self) -> &str {
-        &self.s.id
-    }
-    fn name(&self) -> &str {
-        &self.s.name
-    }
-    fn text(&self) -> String {
-        town_text(self)
-    }
-    fn read(text: &str) -> Result<Town, DbError> {
-        town_from_text(text)
-    }
-    fn with(&self, was: &Town, there: &Town) -> Town {
-        with_news(self, was, there)
-    }
-    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
-        Ok(db.settlements(party).await?.into_iter().map(|x| x.id).collect())
-    }
-    async fn load(db: &Db, id: &str) -> Result<Town, DbError> {
-        db.town(id).await
-    }
-    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
-        db.agreed_places(PlaceKind::Settlement, host).await
-    }
-    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Town>, &Town)>) -> Result<(), DbError> {
-        db.agree_town(id, host, text, now).await
-    }
-    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
-        db.forget_agreed_place(id, host).await
-    }
-    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
-        db.delete_settlement(id).await
-    }
-}
-
-impl Run for FactionRecord {
-    const PATH: &'static str = "factions";
-    fn id(&self) -> &str {
-        &self.id
-    }
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn text(&self) -> String {
-        faction_text(self)
-    }
-    fn read(text: &str) -> Result<FactionRecord, DbError> {
-        faction_from_text(text)
-    }
-    fn with(&self, was: &FactionRecord, there: &FactionRecord) -> FactionRecord {
-        with_deeds(self, was, there)
-    }
-    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
-        Ok(db.factions(party).await?.into_iter().map(|x| x.id).collect())
-    }
-    async fn load(db: &Db, id: &str) -> Result<FactionRecord, DbError> {
-        db.faction(id).await
-    }
-    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
-        db.agreed_places(PlaceKind::Faction, host).await
-    }
-    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&FactionRecord>, &FactionRecord)>) -> Result<(), DbError> {
-        db.agree_faction(id, host, text, now).await
-    }
-    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
-        db.forget_agreed_place(id, host).await
-    }
-    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
-        db.delete_faction(id).await
-    }
-}
-
-impl Run for Location {
-    const PATH: &'static str = "locations";
-    fn id(&self) -> &str {
-        &self.id
-    }
-    fn name(&self) -> &str {
-        &self.name
-    }
-    fn text(&self) -> String {
-        location_text(self)
-    }
-    fn read(text: &str) -> Result<Location, DbError> {
-        location_from_text(text)
-    }
-    fn with(&self, was: &Location, there: &Location) -> Location {
-        with_searches(self, was, there)
-    }
-    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
-        Ok(outer_first(db.locations(party).await?).into_iter().map(|x| x.id).collect())
-    }
-    async fn load(db: &Db, id: &str) -> Result<Location, DbError> {
-        db.location(id).await
-    }
-    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
-        db.agreed_places(PlaceKind::Location, host).await
-    }
-    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Location>, &Location)>) -> Result<(), DbError> {
-        db.agree_location(id, host, text, now).await
-    }
-    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
-        db.forget_agreed_place(id, host).await
-    }
-    /// (what's inside it that was deleted too comes before it)
-    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
-        db.delete_location_only(id).await
-    }
-}
-
-/// A party always has one; its id is the party's.
-impl Run for Deck {
-    const PATH: &'static str = "decks";
-    fn id(&self) -> &str {
-        &self.party_id
-    }
-    fn name(&self) -> &str {
-        "the encounter deck"
-    }
-    fn text(&self) -> String {
-        deck_text(self)
-    }
-    fn read(text: &str) -> Result<Deck, DbError> {
-        deck_from_text(text)
-    }
-    fn with(&self, was: &Deck, there: &Deck) -> Deck {
-        with_draws(self, was, there)
-    }
-    async fn of_party(_: &Db, party: &str) -> Result<Vec<String>, DbError> {
-        Ok(vec![party.to_string()])
-    }
-    async fn load(db: &Db, id: &str) -> Result<Deck, DbError> {
-        db.deck(id).await
-    }
-    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
-        db.agreed_places(PlaceKind::Deck, host).await
-    }
-    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Deck>, &Deck)>) -> Result<(), DbError> {
-        db.agree_deck(id, host, text, now).await
-    }
-    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
-        db.forget_agreed_place(id, host).await
-    }
-    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
-        db.set_deck_out(id, &[]).await
     }
 }
 
@@ -904,6 +700,11 @@ impl Worker {
             self.note("sent the game data".into());
             // the server may be a new one
             self.owners = None;
+        }
+        if info.gm_rev != Some(self.db.gm_data_rev().await.map_err(text)?) {
+            let scratch = std::env::temp_dir().join(format!("fallout_2d20-{}.db", fallout_db::new_id()));
+            let bytes = self.db.gm_data(&scratch).await.map_err(text)?;
+            let _: serde_json::Value = self.send(self.http.put(self.url("/gm-game")).body(bytes)).await?;
         }
         self.goods = None;
         self.codex = None;
