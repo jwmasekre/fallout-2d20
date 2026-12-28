@@ -1,7 +1,7 @@
 //! What the web server and its clients (the browser app, the GM's desktop app)
 //! say to each other (8.0.0). JSON over https.
 
-use fallout_db::{NpcChange, NpcDraft, ItemChange, ItemAsk, ItemDraft, ItemRequest};
+use fallout_db::{OwnTable, TableChange, NpcChange, NpcDraft, ItemChange, ItemAsk, ItemDraft, ItemRequest};
 use serde::{Deserialize, Serialize};
 
 
@@ -134,6 +134,14 @@ pub struct NpcEdit {
     pub was: Option<NpcDraft>,
 }
 
+/// A GM saves one of their loot or encounter tables in the browser (8.21.0).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TableEdit {
+    pub table: OwnTable,
+    /// As it was when they opened it.
+    pub was: Option<OwnTable>,
+}
+
 /// The GM's answer: the item as it's approved, or None to decline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemAnswer {
@@ -164,6 +172,9 @@ pub struct ServerInfo {
     /// And NPCs of the codex (8.20.0).
     #[serde(default)]
     pub npc_changes: Vec<NpcChange>,
+    /// And loot and encounter tables (8.21.0).
+    #[serde(default)]
+    pub table_changes: Vec<TableChange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,7 +248,7 @@ pub struct SyncList {
     /// Which version of the codex's NPCs it has, for the GM's pages.
     #[serde(default)]
     pub codex: Option<String>,
-    /// There are `ServerInfo::item_changes` or `npc_changes`.
+    /// There are `ServerInfo::item_changes`, `npc_changes` or `table_changes`.
     #[serde(default)]
     pub changes: bool,
     /// Trades waiting for the GM, oldest first.

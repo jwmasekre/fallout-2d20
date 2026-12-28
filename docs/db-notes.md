@@ -425,7 +425,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `GmSync` fills the browser's database with the fights, settlements, factions, places, decks, party NPCs and action points from `/api/gm/app`, and sends what's different. What both sides had last is in the tables the desktop app uses for that, under the host `gm`.
 - `run.rs` has what each kind is (`Run`), for `web_sync` and `gm_sync`. The two go about it differently: the server forgets what the desktop app deletes, but notes what a browser deletes until the desktop app has heard.
 - With no change of its own a side takes the other's as it is (`adopt`). Putting the two together every time could send small differences back and forth for ever.
-- Not in the browser, as the server doesn't have them: campaigns, and changes to tables. (Travels, vehicles and extended tests are since 8.18.0, items since 8.19.0, the codex since 8.20.0.)
+- Not in the browser, as the server doesn't have them: campaigns, and changes to vehicle models. (Travels, vehicles and extended tests are since 8.18.0, items since 8.19.0, the codex since 8.20.0, tables since 8.21.0.)
 - Tests on a real database: `a_gm_gets_the_codex_and_the_books_places_too`, and `the_gm_s_browser_and_the_desktop_app` on the server.
 
 ## Party NPCs and stores from both sides (8.15.0): migration 0087, `net/src/run.rs`
@@ -486,3 +486,11 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `NpcDraft::tidy` is the draft as the database gives it back: fields the other kind has are dropped. A new column has to be there too; `npcs_from_the_web` in `real_db.rs` compares them.
 - `save_npc_over` keeps what changed elsewhere while the NPC was open. `take_npcs` makes an open browser's own NPCs the same as the server's.
 - Tests: `custom_npcs_from_the_browser` on the server, `npcs_from_the_web` in the database, `npcs_on_the_web` and `npcs_on_the_desktop` for the page.
+
+## Tables changed on the web (8.21.0): `db/src/table_changes.rs`
+
+- No migration of the game database; `accounts.db` has `table_changes` (0012).
+- `OwnTable` is a loot or an encounter table. A `TableChange` is one step, for a database (`take_table_change`) and for the server's `GmTables` (`apply`).
+- The dice and the results of a table are one thing when two versions are put together (`over`): ranges for 2d20 make no sense on 1d20.
+- `tidy` is the table as the database gives it back; `tables_from_the_web` in `real_db.rs` compares them.
+- Tests: `custom_tables_from_the_browser` on the server, `loot_tables_of_their_own` and `encounter_tables_on_the_web` for the pages.

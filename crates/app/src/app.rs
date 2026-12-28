@@ -1125,6 +1125,54 @@ mod tests {
         }
     }
 
+    /// Loot tables: in a browser the server saves; on the desktop what the web
+    /// changed on an open one stays.
+    #[test]
+    #[ignore]
+    fn loot_tables_of_their_own() {
+        use crate::table_editor::TableWish;
+        use fallout_db::OwnTable;
+        let path = std::env::temp_dir().join(format!("fallout_loot_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(fallout_db::migrate(&path)).unwrap();
+        let (file, mut settings) = SettingsFile::open(None);
+        settings.db_path = path.to_string_lossy().into_owned();
+        let mut u = User { app: App::with(file, settings), ctx: egui::Context::default(), text: Vec::new(), tall: 6000.0 };
+        let db = u.db();
+        let own = |u: &User| u.app.runtime.block_on(db.gm_tables()).unwrap().every_own();
+        u.app.screen = Screen::Loot;
+        u.app.loot.web = true;
+        u.click("copy and edit");
+        u.click("save");
+        let Some(TableWish::Save(first)) = u.app.loot.table_wish() else { panic!("nothing to save") };
+        assert!(first.was.is_none() && own(&u).is_empty() && u.sees("sending..."));
+        u.app.loot.table_done(Err("no answer".into()));
+        assert!(u.sees("no answer") && u.sees("a new table"));
+        u.click("save");
+        assert!(matches!(u.app.loot.table_wish(), Some(TableWish::Save(e)) if e == first));
+        u.app.loot.table_done(Ok("saved it".into()));
+        u.app.runtime.block_on(db.save_table_over(&first.table, None)).unwrap();
+        fallout_net::mark_changed(fallout_net::TABLES);
+        assert!(u.sees("saved it") && u.sees("YOUR OWN") && u.sees("edit"));
+
+        // at the desktop
+        u.app.loot.web = false;
+        u.click("edit");
+        let OwnTable::Loot(t) = own(&u).remove(0) else { panic!() };
+        u.app.runtime.block_on(db.save_loot_table(&fallout_core::loot::LootTable { note: "from the web".into(), ..t.clone() })).unwrap();
+        u.click(&t.name);
+        u.frame(vec![egui::Event::Text("!".into())]);
+        u.click("save");
+        let OwnTable::Loot(now) = own(&u).remove(0) else { panic!() };
+        assert!(now.name.contains('!') && now.note == "from the web" && now.rows == t.rows, "{now:?}");
+        u.click("edit");
+        u.click("delete");
+        u.click("yes, delete it");
+        assert!(own(&u).is_empty() && u.sees("deleted") && !u.sees("YOUR OWN"));
+        drop(u);
+        let _ = std::fs::remove_file(path);
+    }
+
     /// Reading a magazine and a book, on the sheet.
     #[test]
     #[ignore]

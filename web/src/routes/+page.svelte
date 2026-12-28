@@ -80,6 +80,7 @@
 		<a class="button" href="/new">new character</a>
 		<a class="button" data-sveltekit-reload href="/app/#items">{user.gm ? 'custom items' : 'your own items'}</a>
 		{#if user.gm}<a class="button" data-sveltekit-reload href="/app/#codex">npc codex</a>{/if}
+		{#if user.gm}<a class="button" data-sveltekit-reload href="/app/#loot">loot tables</a>{/if}
 	</p>
 	{#if placing}
 		<Place

@@ -916,6 +916,14 @@ what you see.
 * Files go through `files::ask_file` / `picked` / `give`.
 * A character made from an NPC goes back to the codex.
 
+### Tables on the web (8.21.0)
+
+* `LootPage` at `/app/#loot`, and `TablesTab` in the campaign page. With `web` set,
+  saving and deleting are a `TableWish`; `table_done` says how it went. The editor
+  can't be used while it waits.
+* Both read the tables again when `fallout_net::TABLES` is marked, but not under an
+  open editor. `was` in the editors is the table as it was opened.
+
 ### Players' own items (8.17.0)
 
 * The same page with another `Desk`. `Desk::Player`: "make an item" in a joined game

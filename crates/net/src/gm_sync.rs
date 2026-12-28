@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use fallout_db::{Car, CodexNpc, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
+use fallout_db::{Car, CodexNpc, OwnTable, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
 use serde::de::DeserializeOwned;
 
 use crate::mark_changed;
@@ -67,6 +67,8 @@ pub struct GmSync {
     ap: HashMap<String, Ap>,
     /// The version of the codex that's here (8.20.0).
     codex: Option<String>,
+    /// And of the tables (8.21.0).
+    tables: Option<String>,
 }
 
 /// Does the same with each kind; places after the ones they're inside.
@@ -88,7 +90,7 @@ macro_rules! each {
 
 impl GmSync {
     pub fn new(db: Db) -> GmSync {
-        GmSync { db, rev: String::new(), gone: HashSet::new(), refused: HashMap::new(), ap: HashMap::new(), codex: None }
+        GmSync { db, rev: String::new(), gone: HashSet::new(), refused: HashMap::new(), ap: HashMap::new(), codex: None, tables: None }
     }
 
     /// What the server doesn't take as it is, and why.
@@ -146,6 +148,21 @@ impl GmSync {
                 }
                 Err(e) => {
                     notes.push(format!("the codex: {e}"));
+                    trouble = true;
+                }
+            }
+        }
+        if list.tables.is_some() && list.tables != self.tables {
+            let tables: Vec<OwnTable> = read(&wire.ask("GET", "/api/gm/own-tables".into(), None).await?)?;
+            match self.db.take_tables(&tables).await {
+                Ok(new) => {
+                    if new {
+                        mark_changed(crate::TABLES);
+                    }
+                    self.tables = list.tables.clone();
+                }
+                Err(e) => {
+                    notes.push(format!("the tables: {e}"));
                     trouble = true;
                 }
             }

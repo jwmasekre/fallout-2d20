@@ -176,11 +176,11 @@ impl HowMany {
             return Some(HowMany::Ours(ours.parse().ok()?));
         }
         let n = if let Some(times) = text.strip_suffix("xpcs") {
-            times.parse::<u32>().ok()? * pcs
+            times.parse::<u32>().ok()?.checked_mul(pcs)?
         } else if let Some(more) = text.strip_prefix("pcs") {
             pcs + if more.is_empty() { 0 } else { more.strip_prefix('+')?.parse().ok()? }
         } else if let Some((base, faces)) = text.split_once("+1d") {
-            base.parse::<u32>().ok()? + rng.below(faces.parse().ok()?) + 1
+            base.parse::<u16>().ok().map(u32::from)? + rng.below(faces.parse::<u16>().ok().filter(|f| *f > 0)?.into()) + 1
         } else {
             parse_quantity(text)?;
             roll_quantity(rng, text)

@@ -8,11 +8,19 @@ use fallout_core::custom_tables::{check, d20s_for, span, spread, CATEGORY, CUSTO
 use fallout_core::encounter_tables::{EncounterRow, EncounterTable, Group, HowMany};
 use fallout_core::loot::{chance, LootRow, LootTable};
 use fallout_core::{parse_quantity, Rng};
-use fallout_db::{new_id, ItemNames, NpcKind, NpcSummary};
+use fallout_net::web::TableEdit;
+use fallout_db::{new_id, OwnTable, ItemNames, NpcKind, NpcSummary};
 
 use crate::scale::px;
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
+
+/// In a browser (8.21.0) the server saves and deletes; the page's
+/// `table_done` hears how it went.
+pub enum TableWish {
+    Save(Box<TableEdit>),
+    Delete(OwnTable),
+}
 
 pub enum Edit {
     Save,
@@ -152,6 +160,8 @@ pub(crate) fn search_menu<T: Clone>(ui: &mut egui::Ui, label: &str, find: &mut S
 
 pub struct EncounterEditor {
     pub table: EncounterTable,
+    /// As it was when it was opened; None for a new one.
+    pub was: Option<EncounterTable>,
     head: Head,
     find: String,
     npcs: Vec<(String, (String, String))>,
@@ -203,7 +213,7 @@ impl EncounterEditor {
             .collect();
         list.sort_by_key(|(n, _)| n.to_lowercase());
         let names = list.iter().map(|(n, k)| (k.clone(), n.split(" (level").next().unwrap_or(n).to_string())).collect();
-        EncounterEditor { table, head: Head { new, confirm: false }, find: String::new(), npcs: list, names }
+        EncounterEditor { table, was: from.filter(|_| !new).cloned(), head: Head { new, confirm: false }, find: String::new(), npcs: list, names }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, tables: &[EncounterTable]) -> Option<Edit> {
@@ -358,6 +368,7 @@ struct Result {
 
 pub struct LootEditor {
     pub table: LootTable,
+    pub was: Option<LootTable>,
     results: Vec<Result>,
     head: Head,
     find: String,
@@ -419,7 +430,7 @@ impl LootEditor {
             ("gear", "gear", sorted(&names.gear)),
             ("robot_modules", "robot module", sorted(&names.robot_modules)),
         ];
-        LootEditor { table, results, head: Head { new, confirm: false }, find: String::new(), items }
+        LootEditor { table, was: from.filter(|_| !new).cloned(), results, head: Head { new, confirm: false }, find: String::new(), items }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, tables: &[LootTable], name: &dyn Fn(&LootRow) -> String) -> Option<Edit> {

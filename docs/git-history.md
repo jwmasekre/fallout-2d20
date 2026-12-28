@@ -1153,3 +1153,8 @@ $ git commit -m "8.19.0: custom items in the gm's browser"
 
 $ git add -A
 $ git commit -m "8.20.0: the npc codex in the gm's browser"
+
+## 2026-12-28: 8.21.0, tables in the gm's browser
+
+$ git add -A
+$ git commit -m "8.21.0: loot and encounter tables in the gm's browser"

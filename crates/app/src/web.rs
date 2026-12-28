@@ -42,6 +42,8 @@ const CAMPAIGN: &str = "campaign";
 const ITEMS: &str = "items";
 /// The GM's codex (8.20.0).
 const CODEX: &str = "codex";
+/// The loot tables (8.21.0).
+const LOOT: &str = "loot";
 
 /// Every query is answered at once (see `fallout_sqlx_web`), so `block_on`
 /// never waits, which a browser wouldn't allow.
@@ -314,6 +316,17 @@ impl Link {
 
 type Shared = Rc<RefCell<Link>>;
 
+fn about_table(link: &Shared, ctx: &egui::Context, wish: crate::table_editor::TableWish) {
+    use crate::table_editor::TableWish;
+    match wish {
+        TableWish::Save(e) => about_item(link, ctx, "PUT", "/api/gm/own-tables".into(), serde_json::to_string(&e).ok(), format!("saved {}", e.table.name().trim())),
+        TableWish::Delete(t) => {
+            let kind = if matches!(t, fallout_db::OwnTable::Loot(_)) { "loot" } else { "encounters" };
+            about_item(link, ctx, "DELETE", format!("/api/gm/own-tables/{kind}/{}", t.id()), None, format!("deleted {}", t.name()));
+        }
+    }
+}
+
 /// To the server, about an item they made or an npc; `item_reply` has what
 /// became of it.
 fn about_item(link: &Shared, ctx: &egui::Context, method: &'static str, path: String, body: Option<String>, says: String) {
@@ -575,6 +588,7 @@ struct WebApp {
     workshop: Option<crate::workshop_page::WorkshopPage>,
     /// Also while a character made from an npc is open.
     codex: Option<crate::npc_page::NpcPage>,
+    loot: Option<Box<crate::loot_page::LootPage>>,
     /// The party that's in the address.
     shown: Option<String>,
     crafting: crate::crafting_page::CraftingPage,
@@ -608,6 +622,7 @@ impl WebApp {
             campaign: None,
             workshop: None,
             codex: None,
+            loot: None,
             shown: None,
             crafting: Default::default(),
             crafting_open: false,
@@ -624,6 +639,7 @@ impl WebApp {
             "new" => app.make_new(),
             ITEMS => app.workshop = Some(Default::default()),
             CODEX => app.open_codex(),
+            LOOT => app.open_loot(),
             id => match id.strip_prefix(CAMPAIGN) {
                 Some(party) => app.run_campaign(party.trim_start_matches('/')),
                 None => app.open(id),
@@ -676,6 +692,13 @@ impl WebApp {
         }
     }
 
+    fn open_loot(&mut self) {
+        if self.link.borrow().gm.is_some() {
+            self.loot = Some(Default::default());
+            self.note_address(&format!("#{LOOT}"));
+        }
+    }
+
     /// Back from a character: to the party or the codex, or else to the list.
     fn back(&mut self) {
         self.creation = None;
@@ -696,6 +719,7 @@ impl WebApp {
         self.campaign = None;
         self.workshop = None;
         self.codex = None;
+        self.loot = None;
         self.creation = None;
         self.crafting_open = false;
         self.manage = ManagePage::for_player(self.link.borrow().sync.player_id());
@@ -731,7 +755,13 @@ impl WebApp {
             return;
         }
         if let Some(c) = &mut self.campaign {
+            if let Some(reply) = self.link.borrow_mut().item_reply.take() {
+                c.table_done(reply);
+            }
             let action = c.show(ui, &self.runtime, &self.db);
+            if let Some(wish) = c.table_wish() {
+                about_table(&self.link, ui.ctx(), wish);
+            }
             let party = c.party().unwrap_or_default().to_string();
             if self.shown.as_ref() != Some(&party) {
                 self.note_address(&format!("#{CAMPAIGN}/{party}"));
@@ -770,7 +800,20 @@ impl WebApp {
             self.codex_ui(ui);
             return;
         }
-        let (mut new, mut run, mut codex) = (false, false, false);
+        if let Some(page) = &mut self.loot {
+            if let Some(reply) = self.link.borrow_mut().item_reply.take() {
+                page.table_done(reply);
+            }
+            let stay = page.show(ui, &self.runtime, &self.db);
+            if let Some(wish) = page.table_wish() {
+                about_table(&self.link, ui.ctx(), wish);
+            }
+            if !stay {
+                self.list();
+            }
+            return;
+        }
+        let (mut new, mut run, mut codex, mut loot) = (false, false, false, false);
         ui.horizontal_wrapped(|ui| {
             new = ui.button("new character").clicked();
             let (gm, asked) = (self.link.borrow().gm.is_some(), self.link.borrow().sync.asked.len());
@@ -784,6 +827,7 @@ impl WebApp {
                 self.note_address(&format!("#{ITEMS}"));
             }
             codex = gm && ui.button("npc codex").on_hover_text("the books' npcs, and your own").clicked();
+            loot = gm && ui.button("loot tables").on_hover_text("roll on them, and make your own").clicked();
             run = gm && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
         });
         if new {
@@ -791,6 +835,10 @@ impl WebApp {
         }
         if codex {
             self.open_codex();
+            return;
+        }
+        if loot {
+            self.open_loot();
             return;
         }
         if run {

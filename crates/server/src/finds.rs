@@ -9,7 +9,7 @@ use fallout_core::Rng;
 use fallout_db::casting::Codex;
 use fallout_db::finds::{loot_perks, Haul, Item, Loot};
 use fallout_db::play::Rulebook;
-use fallout_db::{sync_text, Db, GmTables, Location, NpcSummary};
+use fallout_db::{sync_text, Db, Location, NpcSummary};
 use serde::{Deserialize, Serialize};
 
 use crate::characters::note_version;
@@ -47,8 +47,7 @@ pub async fn gm_book(app: &App, db: &Db) -> Answer<Arc<GmBook>> {
             return Ok(all.clone());
         }
     }
-    let text: Option<String> = sqlx::query_scalar("SELECT tables FROM gm_tables").fetch_optional(&app.accounts).await?;
-    let own: GmTables = text.map_or(Ok(GmTables::default()), |t| serde_json::from_str(&t)).map_err(crate::broken)?;
+    let own = crate::tables::all(app).await?.unwrap_or_default();
     let mut tables = own.loot;
     tables.extend(db.loot_tables().await?);
     let npcs: Vec<NpcSummary> = npcs(app).await?.iter().map(|n| n.summary()).collect();

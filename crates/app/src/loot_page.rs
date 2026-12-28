@@ -13,12 +13,13 @@ use fallout_core::custom_tables::CUSTOM;
 use fallout_core::rules::matches;
 use fallout_core::{Perk, Rng};
 use fallout_db::finds::{finds_from, finds_json, loot_perks, Haul, Item, Loot};
-use fallout_db::{CharacterSummary, Db};
+use fallout_net::web::TableEdit;
+use fallout_db::{CharacterSummary, Db, OwnTable};
 use tokio::runtime::Runtime;
 
 use crate::books;
 use crate::scale::px;
-use crate::table_editor::{percent, Edit, LootEditor};
+use crate::table_editor::{percent, Edit, LootEditor, TableWish};
 use crate::widgets::header;
 
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 120);
@@ -59,6 +60,12 @@ pub struct LootPage {
     editor: Option<LootEditor>,
     /// About saving a table.
     said: Option<(bool, String)>,
+    /// `fallout_net::generation()` when the tables were read.
+    generation: u64,
+    /// In a browser: for the server, and whether it's waiting for the answer.
+    wish: Option<TableWish>,
+    waits: bool,
+    pub(crate) web: bool,
 }
 
 /// Rows with the same roll, as one result.
@@ -98,6 +105,10 @@ impl Default for LootPage {
             error: None,
             editor: None,
             said: None,
+            generation: 0,
+            wish: None,
+            waits: false,
+            web: crate::platform::web(),
         }
     }
 }
@@ -121,13 +132,39 @@ impl LootPage {
         *self = LootPage::default();
     }
 
+    pub fn table_wish(&mut self) -> Option<TableWish> {
+        self.wish.take()
+    }
+
+    /// How the last wish went. The table itself comes with the next news.
+    pub fn table_done(&mut self, how: Result<String, String>) {
+        if !std::mem::take(&mut self.waits) {
+            return;
+        }
+        match how {
+            Ok(says) => {
+                if let Some(e) = self.editor.take() {
+                    self.path = vec![e.table.id];
+                }
+                self.search.clear();
+                self.said = Some((true, says));
+            }
+            Err(why) => self.said = Some((false, why)),
+        }
+    }
+
     fn load(&mut self, runtime: &Runtime, db: &Db) {
-        if self.loaded {
+        let changed = self.editor.is_none() && fallout_net::changed_after(fallout_net::TABLES, self.generation);
+        if self.loaded && !changed {
             return;
         }
         self.loaded = true;
+        self.generation = fallout_net::generation();
         match runtime.block_on(async { Ok::<_, fallout_db::DbError>((db.loot_tables().await?, db.load_item_names().await?, db.load_item_details().await?, db.load_perks().await?)) }) {
             Ok((tables, names, details, perks)) => {
+                // (what was open may be deleted)
+                let was = std::mem::take(&mut self.tables);
+                self.path.retain(|id| tables.iter().any(|t| t.id == *id) || !was.iter().any(|t| t.id == *id));
                 if self.path.is_empty() {
                     self.path.extend(tables.first().map(|t| t.id.clone()));
                 }
@@ -172,7 +209,7 @@ impl LootPage {
         // make a table: from scratch, or from one; `true` for a copy
         let mut edit: Option<Option<(String, bool)>> = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.add(crate::widgets::inverted(ui, "< gm tools")).clicked() {
+            if ui.add(crate::widgets::inverted(ui, if self.web { "< back" } else { "< gm tools" })).clicked() {
                 stay = false;
                 // who there is, and what they have, may be different next time
                 self.characters = None;
@@ -307,14 +344,24 @@ impl LootPage {
             None => ui.label(" "),
         };
         let Some(mut editor) = self.editor.take() else { return };
-        let edit = editor.show(ui, &self.tables, &|r| self.loot.describe_as(r, "").0);
+        let waits = self.waits;
+        let edit = ui.add_enabled_ui(!waits, |ui| editor.show(ui, &self.tables, &|r| self.loot.describe_as(r, "").0)).inner.filter(|_| !waits);
         let (id, name) = (editor.table.id.clone(), editor.table.name.clone());
+        let own = OwnTable::Loot(editor.table.clone());
+        let was = editor.was.clone().map(OwnTable::Loot);
+        if self.web && matches!(edit, Some(Edit::Save | Edit::Delete)) {
+            self.wish = Some(if matches!(edit, Some(Edit::Save)) { TableWish::Save(Box::new(TableEdit { table: own, was })) } else { TableWish::Delete(own) });
+            self.waits = true;
+            self.said = Some((true, "sending...".into()));
+            self.editor = Some(editor);
+            return;
+        }
         let done = match edit {
             Some(Edit::Cancel) => {
                 self.said = None;
                 return;
             }
-            Some(Edit::Save) => runtime.block_on(db.save_loot_table(&editor.table)),
+            Some(Edit::Save) => runtime.block_on(db.save_table_over(&own, was.as_ref())),
             Some(Edit::Delete) => runtime.block_on(db.delete_loot_table(&id)),
             None => {
                 self.editor = Some(editor);

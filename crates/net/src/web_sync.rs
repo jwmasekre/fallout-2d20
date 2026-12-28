@@ -22,7 +22,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
-use fallout_db::{ItemChange, NpcChange,
+use fallout_db::{ItemChange, NpcChange, TableChange,
     ItemDraft, ItemRequest,
     fingerprint, record_from_sync, store_rev, sync_text, with_ap, Ap, CharacterSummary, Db, DbError, Deal,
     Car, Trial, Trip, Deck, FactionRecord, Fellow, Fight, Location, RemoteLink, Store, Town, NIL_ID,
@@ -539,6 +539,25 @@ impl Worker {
         Ok(())
     }
 
+    /// And tables to roll on (8.21.0).
+    async fn table_changes(&self, changes: &[TableChange]) -> Result<(), String> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        for c in changes {
+            let name = c.table().map(|t| t.name()).unwrap_or_default();
+            self.note(match self.db.take_table_change(c).await.map_err(text)? {
+                Some(why) => why,
+                None if c.now.is_some() => format!("{name}: from the web"),
+                None => format!("{name} was deleted on the web"),
+            });
+        }
+        crate::mark_changed(crate::TABLES);
+        let have: Vec<i64> = changes.iter().map(|c| c.id).collect();
+        let _: serde_json::Value = self.put("/table-changes", &have).await?;
+        Ok(())
+    }
+
     async fn game_data(&mut self) -> Result<(), String> {
         let hurry = self.shared.hurry.swap(false, Ordering::Relaxed);
         if !hurry && self.game_looked.is_some_and(|t| t.elapsed() < self.every * GAME_EVERY) {
@@ -556,6 +575,7 @@ impl Worker {
         // (before this app's items replace the server's)
         self.item_changes(&info.item_changes).await?;
         self.npc_changes(&info.npc_changes).await?;
+        self.table_changes(&info.table_changes).await?;
         if info.game_rev != Some(self.db.game_data_rev().await.map_err(text)?) {
             let scratch = std::env::temp_dir().join(format!("fallout_2d20-{}.db", fallout_db::new_id()));
             let bytes = self.db.game_data(&scratch).await.map_err(text)?;

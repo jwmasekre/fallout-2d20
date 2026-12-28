@@ -12,13 +12,14 @@ use fallout_core::loot::chance;
 use fallout_core::rules::matches;
 use fallout_core::Rng;
 use fallout_db::casting::{self, Codex, Found, CHECKED};
-use fallout_db::{Db, DbError, Encounter, NpcKind, NpcSummary};
+use fallout_net::web::TableEdit;
+use fallout_db::{OwnTable, Db, DbError, Encounter, NpcKind, NpcSummary};
 use tokio::runtime::Runtime;
 
 use crate::books;
 use crate::campaign_page::Member;
 use crate::scale::px;
-use crate::table_editor::{percent, Edit, EncounterEditor};
+use crate::table_editor::{percent, Edit, EncounterEditor, TableWish};
 use crate::widgets::header;
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
@@ -56,6 +57,12 @@ pub struct TablesTab {
     message: Option<(bool, String)>,
     /// One of the GM's own, being made or changed.
     editor: Option<EncounterEditor>,
+    /// `fallout_net::generation()` when the tables were read.
+    generation: u64,
+    /// In a browser: for the server, and whether it's waiting for the answer.
+    wish: Option<TableWish>,
+    waits: bool,
+    web: bool,
 }
 
 enum Ask {
@@ -109,6 +116,32 @@ impl TablesTab {
             search: String::new(),
             message: None,
             editor: None,
+            generation: 0,
+            wish: None,
+            waits: false,
+            web: crate::platform::web(),
+        }
+    }
+
+    pub fn table_wish(&mut self) -> Option<TableWish> {
+        self.wish.take()
+    }
+
+    /// How the last wish went. The table itself comes with the next news.
+    pub fn table_done(&mut self, how: Result<String, String>) {
+        if !std::mem::take(&mut self.waits) {
+            return;
+        }
+        match how {
+            Ok(says) => {
+                if let Some(e) = self.editor.take() {
+                    self.open = e.table.id;
+                }
+                self.found.clear();
+                self.search.clear();
+                self.message = Some((true, says));
+            }
+            Err(why) => self.message = Some((false, why)),
         }
     }
 
@@ -132,12 +165,17 @@ impl TablesTab {
 
     fn load(&mut self, runtime: &Runtime, db: &Db) {
         self.loaded = true;
+        self.generation = fallout_net::generation();
         let read = runtime.block_on(async {
             Ok::<_, DbError>((db.encounter_tables().await?, db.list_npcs().await?, db.encounters(&self.party_id).await?, db.deck_out(&self.party_id).await?))
         });
         match read {
             Ok((tables, npcs, encounters, out)) => {
                 if self.open.is_empty() {
+                    self.open = tables.first().map(|t| t.id.clone()).unwrap_or_default();
+                }
+                // (the open one was deleted)
+                if self.table(&self.open).is_some() && !tables.iter().any(|t| t.id == self.open) {
                     self.open = tables.first().map(|t| t.id.clone()).unwrap_or_default();
                 }
                 self.tables = tables;
@@ -173,7 +211,7 @@ impl TablesTab {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, members: &[Member]) -> Option<Fight> {
-        if !self.loaded {
+        if !self.loaded || (self.editor.is_none() && fallout_net::changed_after(fallout_net::TABLES, self.generation)) {
             self.load(runtime, db);
         }
         if self.editor.is_some() {
@@ -206,9 +244,7 @@ impl TablesTab {
                 });
             }
             ui.add(egui::TextEdit::singleline(&mut self.search).id_salt("enc_tables_find").hint_text("find").desired_width(px(ui, 150.0)));
-            // (what's made in a browser would stay there)
-            let edits = !crate::platform::web();
-            if edits && ui.button("new table").on_hover_text("one of your own, from scratch; or open a table to copy it").clicked() {
+            if ui.button("new table").on_hover_text("one of your own, from scratch; or open a table to copy it").clicked() {
                 ask = Some(Ask::Edit(None));
             }
             match &self.message {
@@ -273,15 +309,25 @@ impl TablesTab {
             None => ui.label(" "),
         };
         let Some(editor) = &mut self.editor else { return };
-        let Some(edit) = editor.show(ui, &self.tables) else { return };
+        let waits = self.waits;
+        let edit = ui.add_enabled_ui(!waits, |ui| editor.show(ui, &self.tables)).inner;
+        let Some(edit) = edit.filter(|_| !waits) else { return };
         let (id, name) = (editor.table.id.clone(), editor.table.name.clone());
+        let own = OwnTable::Encounters(editor.table.clone());
+        let was = editor.was.clone().map(OwnTable::Encounters);
+        if self.web && !matches!(edit, Edit::Cancel) {
+            self.wish = Some(if matches!(edit, Edit::Save) { TableWish::Save(Box::new(TableEdit { table: own, was })) } else { TableWish::Delete(own) });
+            self.waits = true;
+            self.message = Some((true, "sending...".into()));
+            return;
+        }
         let done = match edit {
             Edit::Cancel => {
                 self.editor = None;
                 self.message = None;
                 return;
             }
-            Edit::Save => runtime.block_on(db.save_encounter_table(&editor.table)),
+            Edit::Save => runtime.block_on(db.save_table_over(&own, was.as_ref())),
             Edit::Delete => runtime.block_on(db.delete_encounter_table(&id)),
         };
         match done {
@@ -325,11 +371,10 @@ impl TablesTab {
                     *ask = Some(Ask::Roll(true));
                 }
             }
-            let edits = !crate::platform::web();
-            if edits && t.sourcebook_id == CUSTOM && ui.button("edit").clicked() {
+            if t.sourcebook_id == CUSTOM && ui.button("edit").clicked() {
                 *ask = Some(Ask::Edit(Some((t.id.clone(), false))));
             }
-            if edits && ui.button("copy and edit").on_hover_text("make a table of your own from this one").clicked() {
+            if ui.button("copy and edit").on_hover_text("make a table of your own from this one").clicked() {
                 *ask = Some(Ask::Edit(Some((t.id.clone(), true))));
             }
             if let Some(page) = t.page {
@@ -580,5 +625,84 @@ impl TablesTab {
         let (name, notes) = casting::scene(&self.tables, &self.found);
         let npcs = casting::fighters(&self.npcs, &self.found);
         Fight { name, notes, npcs, into: self.into.clone(), with_party: self.with_party }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In a browser the server saves; it's there with the news.
+    #[test]
+    #[ignore]
+    fn encounter_tables_on_the_web() {
+        let path = std::env::temp_dir().join(format!("fallout_web_tables_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(fallout_db::migrate(&path)).unwrap();
+        let db = runtime.block_on(Db::open(&path)).unwrap();
+        let mut tab = TablesTab::new("nobody");
+        tab.web = true;
+        let ctx = egui::Context::default();
+        let mut text: Vec<(String, egui::Pos2)> = Vec::new();
+        let mut frame = |tab: &mut TablesTab, events: Vec<egui::Event>| {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 4000.0)));
+            let out = ctx.run(egui::RawInput { screen_rect, events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| drop(tab.show(ui, &runtime, &db, &[])));
+            });
+            let shown = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some((t.galley.text().to_string(), t.visual_bounding_rect().center())) } else { None });
+            text = shown.collect();
+            text.clone()
+        };
+        let mut click = |tab: &mut TablesTab, label: &str| {
+            frame(tab, vec![]);
+            let all = frame(tab, vec![]);
+            let pos = all.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no {label:?} in {all:?}")).1;
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            for e in [egui::Event::PointerMoved(pos), button(true), button(false)] {
+                frame(tab, vec![e]);
+            }
+            frame(tab, vec![])
+        };
+        let own = || runtime.block_on(db.gm_tables()).unwrap().every_own();
+        let saves = |tab: &mut TablesTab| match tab.table_wish() {
+            Some(TableWish::Save(e)) => *e,
+            _ => panic!("nothing to save"),
+        };
+
+        // a copy of a book's; no answer keeps it open
+        click(&mut tab, "copy and edit");
+        click(&mut tab, "save");
+        let first = saves(&mut tab);
+        assert!(first.was.is_none() && first.table.name().ends_with("(mine)") && own().is_empty());
+        // (nothing goes twice while it waits)
+        click(&mut tab, "save");
+        assert!(tab.table_wish().is_none());
+        tab.table_done(Err("no answer".into()));
+        assert!(tab.editor.is_some());
+        click(&mut tab, "save");
+        assert_eq!(saves(&mut tab), first);
+        tab.table_done(Ok("saved it".into()));
+        assert!(tab.editor.is_none());
+        runtime.block_on(db.save_table_over(&first.table, None)).unwrap();
+        fallout_net::mark_changed(fallout_net::TABLES);
+        assert!(click(&mut tab, "edit").iter().any(|(t, _)| t == "changing"));
+        tab.editor.as_mut().unwrap().table.note = "mine now".into();
+        click(&mut tab, "save");
+        let e = saves(&mut tab);
+        assert_eq!((e.was.as_ref(), e.table.id()), (own().first(), first.table.id()));
+        tab.table_done(Ok("saved it".into()));
+
+        click(&mut tab, "edit");
+        click(&mut tab, "delete");
+        click(&mut tab, "yes, delete it");
+        assert!(matches!(tab.table_wish(), Some(TableWish::Delete(t)) if t.id() == first.table.id()));
+        tab.table_done(Ok("deleted it".into()));
+        runtime.block_on(db.delete_own_table(&first.table)).unwrap();
+        fallout_net::mark_changed(fallout_net::TABLES);
+        // (another table shows)
+        assert!(!click(&mut tab, "copy and edit").is_empty() && tab.open != first.table.id());
+        runtime.block_on(db.pool().close());
+        let _ = std::fs::remove_file(path);
     }
 }

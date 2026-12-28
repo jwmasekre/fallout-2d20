@@ -1093,19 +1093,27 @@ impl Db {
         Ok(())
     }
 
-    /// Deletes one of the GM's own, unless another table or a scavenging
-    /// place still uses it.
-    pub async fn delete_loot_table(&self, id: &str) -> Result<(), DbError> {
-        let used: Vec<String> = sqlx::query_scalar(
+    /// The tables and scavenging places that use it.
+    pub async fn loot_table_users(&self, id: &str) -> Result<Vec<String>, DbError> {
+        Ok(sqlx::query_scalar(
             "SELECT DISTINCT t.name FROM loot_rows r JOIN loot_tables t ON t.id = r.table_id WHERE r.target = ?1 AND r.table_id <> ?1 \
              UNION SELECT name FROM locations WHERE instr(lines, ?1) > 0",
         )
         .bind(id)
         .fetch_all(&self.pool)
-        .await?;
+        .await?)
+    }
+
+    /// Deletes one of the GM's own, unless something still uses it.
+    pub async fn delete_loot_table(&self, id: &str) -> Result<(), DbError> {
+        let used = self.loot_table_users(id).await?;
         if !used.is_empty() {
             return Err(DbError::Invalid(format!("not deleted: {} uses it", used.join(", "))));
         }
+        self.drop_loot_table(id).await
+    }
+
+    pub(crate) async fn drop_loot_table(&self, id: &str) -> Result<(), DbError> {
         sqlx::query("DELETE FROM loot_rows WHERE table_id = (SELECT id FROM loot_tables WHERE id = ?1 AND sourcebook_id = 2)").bind(id).execute(&self.pool).await?;
         sqlx::query("DELETE FROM loot_tables WHERE id = ?1 AND sourcebook_id = 2").bind(id).execute(&self.pool).await?;
         Ok(())

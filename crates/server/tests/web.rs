@@ -178,6 +178,10 @@ async fn every_route_refuses_whoever_it_should() {
         ("DELETE", "/api/gm/items/gear/-1".into(), Value::Null, [401, 403, 403, 404]),
         ("DELETE", "/api/gm/items/players/1".into(), Value::Null, [401, 403, 403, 404]),
         ("GET", "/api/gm/npcs".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", "/api/gm/own-tables".into(), Value::Null, [401, 403, 403, 200]),
+        // (without the desktop app's tables there's nothing to change)
+        ("PUT", "/api/gm/own-tables".into(), json!({"table": {"loot": {"id": "x", "name": "x", "category": "", "sourcebook_id": 2, "page": null, "d20s": 1, "note": "", "rows": []}}, "was": null}), [401, 403, 403, 400]),
+        ("DELETE", "/api/gm/own-tables/loot/x".into(), Value::Null, [401, 403, 403, 400]),
         // (without a codex there's nothing to change)
         ("PUT", "/api/gm/npcs".into(), json!([]), [401, 403, 403, 400]),
         ("DELETE", "/api/gm/npcs/creature/1".into(), Value::Null, [401, 403, 403, 400]),
@@ -292,6 +296,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("POST", "/api/sync/item-requests/none", json!({"approved": null})),
         ("PUT", "/api/sync/item-changes", json!([1])),
         ("PUT", "/api/sync/npc-changes", json!([1])),
+        ("PUT", "/api/sync/table-changes", json!([1])),
         ("GET", "/api/sync/companions/none", Value::Null),
         ("PUT", "/api/sync/companions/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/companions/none/none", Value::Null),

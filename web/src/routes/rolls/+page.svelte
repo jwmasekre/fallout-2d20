@@ -75,6 +75,9 @@
 <svelte:head><title>rolls - fallout 2d20</title></svelte:head>
 
 <h1>rolls</h1>
+<p class="dim">
+	To make your own: <a data-sveltekit-reload href="/app/#loot">loot tables</a>{#if picked}, or <a data-sveltekit-reload href="/app/#campaign/{picked}">encounter tables</a>, under "random encounters"{/if}.
+</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if !session.me?.ready}
 	<p>Your game isn't here yet. Make a key on the <a href="/accounts">accounts page</a>, and enter it in the desktop app.</p>

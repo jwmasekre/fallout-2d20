@@ -100,6 +100,10 @@ impl Db {
         if !used.is_empty() {
             return Err(DbError::Invalid(format!("not deleted: {} leads to it", used.join(", "))));
         }
+        self.drop_encounter_table(id).await
+    }
+
+    pub(crate) async fn drop_encounter_table(&self, id: &str) -> Result<(), DbError> {
         sqlx::query("DELETE FROM encounter_rows WHERE table_id = (SELECT id FROM encounter_tables WHERE id = ?1 AND sourcebook_id = ?2)").bind(id).bind(CUSTOM).execute(self.pool()).await?;
         sqlx::query("DELETE FROM encounter_tables WHERE id = ?1 AND sourcebook_id = ?2").bind(id).bind(CUSTOM).execute(self.pool()).await?;
         Ok(())

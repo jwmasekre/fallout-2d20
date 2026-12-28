@@ -1593,3 +1593,91 @@ fn custom_npcs_from_the_browser() {
     assert!(of(&p, &b.db, NpcKind::Character, &boss).is_none());
     p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.settled());
 }
+
+/// The same for loot and encounter tables (8.21.0).
+#[test]
+#[ignore]
+fn custom_tables_from_the_browser() {
+    use fallout_core::encounter_tables::{EncounterRow, EncounterTable};
+    use fallout_core::loot::{LootRow, LootTable};
+    use fallout_db::OwnTable;
+    use fallout_net::web::TableEdit;
+
+    let mut p = Pair::new("custom_tables");
+    let row = |label: &str, target: Option<&str>| LootRow { low: 1, high: 20, kind: if target.is_some() { "table" } else { "text" }.into(), label: label.into(), target: target.map(String::from), ..Default::default() };
+    let loot = |name: &str, rows: Vec<LootRow>| OwnTable::Loot(LootTable { id: fallout_db::new_id(), name: name.into(), d20s: 1, rows, ..Default::default() }).tidy();
+    let of = |p: &Pair, db: &Db, t: &OwnTable| p.rt.block_on(db.own_table(t)).unwrap();
+    let (shelf, box_) = (loot("Shelf", vec![row("dust", None)]), loot("Box", vec![row("a cup", None)]));
+    for t in [&shelf, &box_] {
+        p.rt.block_on(p.desk.save_table_over(t, None)).unwrap();
+    }
+    let on_page = |p: &Pair, name: &str| {
+        let all = p.ask("GET", "/api/gm/tables", Value::Null);
+        ["loot", "encounters"].iter().any(|k| all[*k].as_array().unwrap().iter().any(|t| t["name"] == name))
+    };
+    p.until("up", |p| on_page(p, "Shelf") && p.app.config.data.join("gm_game.db").exists());
+    let mut b = Browser::open(&p, "custom_tables.db");
+    assert_eq!(of(&p, &b.db, &shelf).as_ref(), Some(&shelf));
+    let no = |method: &str, path: &str, body: Value| {
+        p.rt.block_on(async {
+            let request = p.http.request(method.parse().unwrap(), format!("{}{path}", p.address)).header("origin", &p.address).header("cookie", &p.cookie);
+            let answer = request.json(&body).send().await.unwrap();
+            (answer.status().as_u16(), answer.json::<Value>().await.unwrap()["error"].as_str().unwrap().to_string())
+        })
+    };
+
+    // while the desktop app is off
+    drop(p.sync.take());
+    std::thread::sleep(Duration::from_millis(300));
+    let url = "/api/gm/own-tables";
+    let save = |p: &Pair, table: &OwnTable, was: Option<&OwnTable>| assert_eq!(p.ask("PUT", url, json!(TableEdit { table: table.clone(), was: was.cloned() })), json!({}));
+    let OwnTable::Loot(mut t) = shelf.clone() else { panic!() };
+    t.note = "in the kitchen".into();
+    save(&p, &OwnTable::Loot(t), Some(&shelf));
+    let room = loot("Room", vec![row("Shelf", Some(shelf.id()))]);
+    let road = EncounterTable { id: fallout_db::new_id(), name: "Our road".into(), d20s: 1, rows: vec![EncounterRow { low: 1, high: 20, title: "a dog".into(), ..Default::default() }], ..Default::default() };
+    let road = OwnTable::Encounters(road);
+    // (sent twice, it's one)
+    for _ in 0..2 {
+        save(&p, &room, None);
+        save(&p, &road, None);
+    }
+    assert_eq!(p.ask("DELETE", &format!("{url}/loot/{}", box_.id()), Value::Null), json!({}));
+    // what's used, a book's, and what can't be rolled on
+    assert!(no("DELETE", &format!("{url}/loot/{}", shelf.id()), Value::Null).1.contains("Room uses it"));
+    let book = p.rt.block_on(p.desk.encounter_tables()).unwrap().into_iter().find(|t| t.sourcebook_id == 1).unwrap();
+    assert_eq!(no("DELETE", &format!("{url}/encounters/{}", book.id), Value::Null).0, 404);
+    assert!(no("PUT", url, json!({"table": OwnTable::Encounters(book), "was": null})).1.contains("a book's"));
+    assert!(no("PUT", url, json!({"table": loot("Empty", vec![]), "was": null})).1.contains("results"));
+    assert!(no("PUT", url, json!({"table": loot(" ", vec![row("x", None)]), "was": null})).1.contains("a name"));
+
+    assert!(on_page(&p, "Room") && on_page(&p, "Our road") && !on_page(&p, "Box"));
+    p.rt.block_on(b.go());
+    assert!(of(&p, &b.db, &room).is_some() && of(&p, &b.db, &road).is_some() && of(&p, &b.db, &box_).is_none());
+    // (and in one that's opened now)
+    let late = Browser::open(&p, "custom_tables_late.db");
+    assert!(of(&p, &late.db, &road).is_some() && of(&p, &late.db, &box_).is_none());
+
+    // meanwhile, at the desktop
+    let OwnTable::Loot(mut t) = shelf.clone() else { panic!() };
+    t.rows.push(row("a spoon", None));
+    p.rt.block_on(p.desk.save_loot_table(&t)).unwrap();
+    p.connect();
+    let same = |p: &Pair| {
+        let here = p.rt.block_on(p.desk.gm_tables()).unwrap();
+        p.rt.block_on(fallout_server::tables::all(&p.app)).unwrap() == Some(here) && p.rt.block_on(fallout_server::tables::changes(&p.app)).unwrap().is_empty()
+    };
+    p.until("down", same);
+    let Some(OwnTable::Loot(now)) = of(&p, &p.desk, &shelf) else { panic!() };
+    assert_eq!((now.note.as_str(), now.rows.len()), ("in the kitchen", 2));
+    assert!(of(&p, &p.desk, &room).is_some() && of(&p, &p.desk, &road).is_some() && of(&p, &p.desk, &box_).is_none());
+
+    // connected
+    assert_eq!(p.ask("DELETE", &format!("{url}/loot/{}", room.id()), Value::Null), json!({}));
+    p.until("gone", |p| of(p, &p.desk, &room).is_none() && same(p));
+    p.rt.block_on(p.desk.delete_own_table(&road)).unwrap();
+    p.until("gone there", |p| !on_page(p, "Our road") && same(p));
+    p.rt.block_on(b.go());
+    assert!(of(&p, &b.db, &road).is_none() && of(&p, &b.db, &room).is_none());
+    p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.settled());
+}

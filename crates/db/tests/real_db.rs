@@ -3018,3 +3018,40 @@ async fn npcs_from_the_web() {
     db.pool().close().await;
     let _ = std::fs::remove_file(path);
 }
+
+/// Needs FALLOUT_DB (works on a copy): a table the server keeps is the same as
+/// the one that comes back from the database.
+#[tokio::test]
+#[ignore]
+async fn tables_from_the_web() {
+    use fallout_db::{new_id, OwnTable, TableChange};
+    let path = temp_copy("tables_from_the_web");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let mut all = db.gm_tables().await.unwrap();
+    assert!(all.every_own().is_empty());
+    let loot = db.loot_tables().await.unwrap().into_iter().map(|t| OwnTable::Loot(fallout_core::loot::LootTable { id: new_id(), name: format!(" {} ", t.name), note: " x ".into(), ..t }));
+    let encounters = db.encounter_tables().await.unwrap().into_iter().map(|t| OwnTable::Encounters(fallout_core::encounter_tables::EncounterTable { id: new_id(), ..t }));
+    let steps: Vec<TableChange> = loot.chain(encounters).filter(|t| t.clone().tidy().problem().is_none()).map(|t| TableChange { id: 0, was: None, now: Some(t) }).collect();
+    assert!(steps.len() > 60, "{}", steps.len());
+    for s in &steps {
+        all.apply(s);
+        assert_eq!(db.take_table_change(s).await.unwrap(), None);
+        assert_eq!(db.take_table_change(s).await.unwrap(), None);
+    }
+    let sorted = |mut l: Vec<OwnTable>| {
+        l.sort_by_key(|t| t.id().to_string());
+        l
+    };
+    let now = db.gm_tables().await.unwrap();
+    assert_eq!(sorted(all.every_own()), sorted(now.every_own()));
+    assert_eq!(all.places, now.places);
+    // a page that's open: the same, one gone
+    let mut own = all.every_own();
+    assert!(!db.take_tables(&own).await.unwrap());
+    let gone = own.remove(0);
+    assert!(db.take_tables(&own).await.unwrap() && !db.take_tables(&own).await.unwrap());
+    assert!(db.own_table(&gone).await.unwrap().is_none());
+    db.pool().close().await;
+    let _ = std::fs::remove_file(path);
+}

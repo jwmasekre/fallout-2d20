@@ -123,7 +123,7 @@ pub async fn save(State(app): State<Shared>, _: Gm, Json(edits): Json<Vec<NpcEdi
     change(&app, steps).await
 }
 
-fn uuid_like(id: &str) -> bool {
+pub fn uuid_like(id: &str) -> bool {
     id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 

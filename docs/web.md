@@ -319,10 +319,26 @@ open. Players never get the codex.
 * An open app asks for your own NPCs again when `/api/gm/app` says that the codex has
   another version.
 
+## Your own tables (8.21.0)
+
+"loot tables" on a GM's front page (and above the characters in the app) opens the
+desktop app's page: roll on the tables, give what's found to characters, and make
+tables of your own. Your own encounter tables are under "random encounters" of a party
+in the app. They're saved on the server at once, so the "rolls" page has them too, and
+your desktop app takes them over when it's connected.
+
+Changed in both places, the name, the note, and the dice with their results each go
+their own way, and for the rest the desktop app's counts. A table that another table or
+a place leads to can't be deleted. Players never get your tables.
+
+* `GET` and `PUT /api/gm/own-tables` (a `TableEdit`), `DELETE
+  /api/gm/own-tables/{loot|encounters}/{id}`.
+* Each change is a step in `table_changes` in `accounts.db` until the desktop app has
+  said `PUT /api/sync/table-changes`.
+
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: changing the tables,
-vehicle models and mods of your own, campaigns, and which
+Your own PDFs, and the rest of the GM's tools: vehicle models and mods of your own, campaigns, and which
 rules a party plays with (thirst, junk). Those are in the desktop
 app. Hosting on
 your own network still has what it had.

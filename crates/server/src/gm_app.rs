@@ -89,6 +89,7 @@ pub async fn list(State(app): State<Shared>, _: Gm, Query(known): Query<Known>) 
     let mut out = SyncList::default();
     sync::run_by_gm(&app, &db, &mut out).await?;
     out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
+    out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
     out.rev = secrets::hash(&serde_json::to_string(&out).map_err(crate::broken)?)[..22].to_string();
     Ok(Json((out.rev != known.rev).then_some(out)))
 }

@@ -172,6 +172,17 @@ impl CampaignPage {
         self.refresh_views(runtime, db);
     }
 
+    /// In a browser (8.21.0): a table to save on the server.
+    pub fn table_wish(&mut self) -> Option<crate::table_editor::TableWish> {
+        self.tables.as_mut()?.table_wish()
+    }
+
+    pub fn table_done(&mut self, how: Result<String, String>) {
+        if let Some(t) = &mut self.tables {
+            t.table_done(how);
+        }
+    }
+
     /// Views that show the same things read them again.
     fn refresh_views(&mut self, runtime: &Runtime, db: &Db) {
         if let Some(t) = &mut self.tables {

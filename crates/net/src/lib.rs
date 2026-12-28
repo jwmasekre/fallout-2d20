@@ -91,6 +91,8 @@ static CHANGED: Mutex<Option<(u64, HashMap<String, u64>)>> = Mutex::new(None);
 pub const ITEMS: &str = "own items";
 /// And for their own NPCs in the codex (8.20.0).
 pub const NPCS: &str = "own npcs";
+/// And for their loot and encounter tables (8.21.0).
+pub const TABLES: &str = "own tables";
 
 /// Note that a character was changed by the other side.
 pub fn mark_changed(id: &str) {
