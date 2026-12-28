@@ -28,6 +28,7 @@ pub mod places;
 pub mod rolls;
 pub mod scavenging;
 pub mod party;
+pub mod people;
 pub mod secrets;
 pub mod session;
 pub mod sheet;
@@ -194,8 +195,11 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/invites/{id}", delete(gm::cancel_invite))
         .route("/api/gm/keys", post(gm::new_key))
         .route("/api/gm/keys/{id}", delete(gm::delete_key))
-        .route("/api/gm/players", get(gm::players))
-        .route("/api/gm/parties/{id}", get(party::read).post(party::play))
+        .route("/api/gm/players", get(gm::players).post(people::add_player))
+        .route("/api/gm/players/{id}", put(people::change_player).delete(people::remove_player))
+        .route("/api/gm/people", get(people::list))
+        .route("/api/gm/parties", post(people::add_party))
+        .route("/api/gm/parties/{id}", get(party::read).post(party::play).put(people::change_party).delete(people::remove_party))
         .route("/api/gm/parties/{id}/fights", get(fights::list).post(fights::create))
         .route("/api/gm/fights/{id}", get(fights::read).post(fights::play).delete(fights::remove))
         .route("/api/gm/codex", get(fights::codex))

@@ -502,6 +502,15 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - The models are in the game data that everyone gets, as before.
 - Tests: `custom_vehicles_and_rules_from_the_browser` on the server, `vehicles_of_their_own` for the page.
 
+## Players and parties made on the web (8.24.0): `db/src/web_owners.rs`
+
+- No migration. Two more kinds of `GmStep`: `Player` and `Party`, each with what it `was` and what it is `now`.
+- `sync::owners` deletes what the desktop app doesn't list. Not what `GmStep::makes` says was made here and the desktop app hasn't heard of.
+- After any step the desktop app sends its players and parties again, so that a name it refused goes back on the server.
+- A party from the web gets its row in `web_ap` at once. `remembered_parties` reads those too, so it's online even when the app closed before saving its settings. Taking a party offline removes the row (`forget_ap`).
+- A round looks up which parties are online after it took the steps: a character that was put in the new party already would be taken off the web otherwise.
+- Tests: `players_and_parties_from_the_browser` in `tests/sync.rs`, `the_gm_s_players_and_parties` in `tests/web.rs`.
+
 ## Campaigns on the web (8.23.0): `db/src/web_campaigns.rs`
 
 - No migration: what both sides last had is in `web_places` (kind `campaign`), and one deleted in a browser is in the server's `deleted_places`.

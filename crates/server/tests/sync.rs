@@ -146,6 +146,10 @@ impl Pair {
         self.rt.block_on(self.desk.load_character(id)).unwrap()
     }
 
+    fn there_is(&self, id: &str) -> bool {
+        self.rt.block_on(self.web().load_character(id)).is_ok()
+    }
+
     fn there(&self, id: &str) -> CharacterRecord {
         self.rt.block_on(self.web().load_character(id)).unwrap()
     }
@@ -1863,4 +1867,96 @@ fn campaigns_both_ways() {
     }
     p.until("nothing left over", |p| p.rt.block_on(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM deleted_places").fetch_one(&p.app.accounts)).unwrap() == 0);
     p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none());
+}
+
+/// Players and parties made in a browser (8.24.0), also while the desktop app is
+/// off, and both changing them.
+#[test]
+#[ignore]
+fn players_and_parties_from_the_browser() {
+    use fallout_net::web_sync::remembered_parties;
+    let mut p = Pair::new("people");
+    let id_of = |v: Value| v["id"].as_str().unwrap().to_string();
+    let books: Vec<i64> = p.rt.block_on(p.desk.load_sourcebooks()).unwrap().into_iter().map(|b| b.id).collect();
+    let card = |p: &Pair, db: &Db, id: &str| p.rt.block_on(db.party_card(id)).unwrap();
+    let name = |p: &Pair, db: &Db, id: &str| p.rt.block_on(db.player_name(id)).unwrap();
+    let heard = |p: &Pair| p.rt.block_on(fallout_server::models::changes(&p.app)).unwrap().is_empty();
+    // (as the app does it)
+    let again = |p: &mut Pair| {
+        let parties = remembered_parties(&p.rt, &p.desk, &p.address);
+        p.sync = Some(WebSync::start(&p.rt, p.desk.clone(), &p.address, &p.key, parties, Duration::from_millis(60)).unwrap());
+    };
+    p.until("ready", |p| p.app.config.data.join("gm_game.db").exists());
+    let mut b = Browser::open(&p, "people.db");
+
+    // connected: a party with a fight in it, and a character moved there, whose player is new
+    let party = id_of(p.ask("POST", "/api/gm/parties", json!({"name": "Night shift", "sourcebooks": [books[0], books[1]]})));
+    let player = id_of(p.ask("POST", "/api/gm/players", json!({"name": "Nora"})));
+    let fight = id_of(p.ask("POST", &format!("/api/gm/parties/{party}/fights"), json!({"name": "Rats"})));
+    let hero = p.one();
+    let place = |p: &Pair, player: &str, party: &str| p.ask("PUT", &format!("/api/gm/characters/{}/place", hero.id), json!({"player_id": player, "party_id": party}));
+    place(&p, &player, &party);
+    p.until("all of it at the desktop", |p| {
+        let h = p.here(&hero.id);
+        (h.player_id.as_str(), h.party_id.as_str()) == (&player, &party) && p.rt.block_on(p.desk.encounter(&fight)).is_ok() && heard(p)
+    });
+    assert_eq!(p.sync.as_ref().unwrap().made_there(), [party.clone()]);
+    assert!(p.sync.as_ref().unwrap().made_there().is_empty());
+    assert_eq!(card(&p, &p.desk, &party), card(&p, &p.web(), &party));
+    assert!(p.log().contains("the party Night shift: from the web") && p.log().contains("the player Nora: from the web"), "{}", p.log());
+    let before = fallout_net::generation();
+    p.rt.block_on(b.go());
+    assert!(card(&p, &b.db, &party).is_some() && fallout_net::changed_after(fallout_net::OWNERS, before));
+
+    // the desktop app is off: it's online there again without the settings,
+    // and what both sides changed is put together
+    p.disconnect();
+    assert!(remembered_parties(&p.rt, &p.desk, &p.address).contains(&party));
+    let second = id_of(p.ask("POST", "/api/gm/parties", json!({"name": "Twins", "sourcebooks": []})));
+    let empty = id_of(p.ask("POST", "/api/gm/parties", json!({"name": "Nobody's", "sourcebooks": []})));
+    let extra = id_of(p.ask("POST", "/api/gm/players", json!({"name": "Shaun"})));
+    p.ask("PUT", &format!("/api/gm/parties/{party}"), json!({"name": "Day shift", "sourcebooks": [books[1], books[2]]}));
+    p.ask("PUT", &format!("/api/gm/players/{player}"), json!({"name": "Nate"}));
+    let theirs = p.rt.block_on(async {
+        // (the same names, at the desktop; "Nate" too)
+        let theirs = p.desk.add_party("Twins", &[]).await.unwrap();
+        p.desk.add_player("Nate").await.unwrap();
+        p.desk.set_party_sourcebooks(&party, &[books[0], books[1], books[3]]).await.unwrap();
+        theirs
+    });
+    again(&mut p);
+    p.until("together", |p| heard(p) && card(p, &p.desk, &party) == card(p, &p.web(), &party) && name(p, &p.web(), &player).as_deref() == Some("Nora"));
+    let c = card(&p, &p.desk, &party).unwrap();
+    assert_eq!((c.name.as_str(), c.sourcebooks), ("Day shift", vec![books[1], books[2], books[3]]));
+    p.until("another name there too", |p| card(p, &p.web(), &second).is_some_and(|c| c.name == "Twins (2)"));
+    assert_eq!((card(&p, &p.desk, &second).unwrap().name.as_str(), card(&p, &p.desk, &theirs).unwrap().name.as_str()), ("Twins (2)", "Twins"));
+    // (that one was never online)
+    assert!(card(&p, &p.web(), &theirs).is_none() && card(&p, &p.web(), &empty).is_some());
+    assert!(p.log().contains("'Nate' is already used"), "{}", p.log());
+
+    // deleted there; but one that got a character here stays
+    p.disconnect();
+    for path in [format!("parties/{second}"), format!("parties/{empty}"), format!("players/{extra}")] {
+        p.ask("DELETE", &format!("/api/gm/{path}"), Value::Null);
+    }
+    let copy = p.rt.block_on(p.desk.duplicate_character(&hero.id)).unwrap();
+    p.rt.block_on(p.desk.set_character_owner(&copy, &extra, &second)).unwrap();
+    again(&mut p);
+    p.until("one of them gone", |p| heard(p) && card(p, &p.desk, &empty).is_none() && p.there_is(&copy));
+    assert!(card(&p, &p.web(), &second).is_some() && name(&p, &p.web(), &extra).is_some() && card(&p, &p.web(), &empty).is_none());
+    assert_eq!(p.there(&copy).party_id, second);
+
+    // empty again, it goes on both sides with its fight, and from the page
+    place(&p, &hero.player_id, &hero.party_id);
+    p.until("moved back", |p| p.here(&hero.id).party_id == hero.party_id);
+    p.ask("DELETE", &format!("/api/gm/parties/{party}"), Value::Null);
+    p.until("gone", |p| card(p, &p.desk, &party).is_none() && heard(p) && p.rt.block_on(p.desk.encounter(&fight)).is_err());
+    p.rt.block_on(b.go());
+    assert!(card(&p, &b.db, &party).is_none() && card(&p, &b.db, &second).is_some());
+    p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.settled());
+    assert!(card(&p, &p.web(), &party).is_none());
+
+    // taken offline by hand, it isn't remembered
+    p.sync.as_ref().unwrap().set_parties(HashSet::from([p.party.clone()]));
+    p.until("offline", |p| !remembered_parties(&p.rt, &p.desk, &p.address).contains(&second) && !p.there_is(&copy));
 }

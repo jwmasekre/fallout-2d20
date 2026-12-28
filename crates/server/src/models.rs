@@ -29,7 +29,7 @@ pub async fn once_more(app: &App, db: &Db) -> Answer<()> {
     Ok(())
 }
 
-async fn note(app: &App, step: GmStep) -> Answer<Json<Value>> {
+pub async fn note(app: &App, step: GmStep) -> Answer<Json<Value>> {
     sqlx::query("INSERT INTO gm_changes (change) VALUES (?1)").bind(serde_json::to_string(&step).map_err(crate::broken)?).execute(&app.accounts).await?;
     crate::items::forget_made(app).await;
     Ok(Json(json!({})))

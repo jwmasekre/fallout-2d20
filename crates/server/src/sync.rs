@@ -104,20 +104,22 @@ pub async fn owners(State(app): State<Shared>, _: Key, Json(o): Json<Owners>) ->
     for p in o.parties.iter().filter(|p| p.id != NIL_ID) {
         db.put_party(&p.id, &p.name, &p.sourcebooks, p.specific_junk, p.parched).await?;
     }
-    // (the rules, when the desktop app hasn't heard of them)
+    // (the rules, and players and parties, when the desktop app hasn't heard of them)
     crate::models::once_more(&app, &db).await?;
+    let waiting = crate::models::changes(&app).await?;
+    let new: HashSet<&str> = waiting.iter().filter_map(|c| c.step.makes()).collect();
     let mut tx = db.pool().begin().await?;
     // the ones that are gone, once nothing uses them
     let used: Vec<(String, String)> = sqlx::query_as("SELECT player_id, party_id FROM characters").fetch_all(&mut *tx).await?;
     let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM players").fetch_all(&mut *tx).await?;
     for id in ids {
-        if id != NIL_ID && !o.players.iter().any(|p| p.id == id) && !used.iter().any(|(p, _)| *p == id) && !accounts.contains(&id) {
+        if id != NIL_ID && !new.contains(id.as_str()) && !o.players.iter().any(|p| p.id == id) && !used.iter().any(|(p, _)| *p == id) && !accounts.contains(&id) {
             sqlx::query("DELETE FROM players WHERE id = ?1").bind(id).execute(&mut *tx).await?;
         }
     }
     let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM parties").fetch_all(&mut *tx).await?;
     for id in ids {
-        if id != NIL_ID && !o.parties.iter().any(|p| p.id == id) && !used.iter().any(|(_, p)| *p == id) {
+        if id != NIL_ID && !new.contains(id.as_str()) && !o.parties.iter().any(|p| p.id == id) && !used.iter().any(|(_, p)| *p == id) {
             sqlx::query("DELETE FROM party_sourcebooks WHERE party_id = ?1").bind(&id).execute(&mut *tx).await?;
             sqlx::query("DELETE FROM parties WHERE id = ?1").bind(&id).execute(&mut *tx).await?;
         }

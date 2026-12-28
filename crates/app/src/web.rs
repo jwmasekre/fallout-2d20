@@ -630,6 +630,8 @@ struct WebApp {
     lifted: bool,
     /// Off to the site's own pages, once everything is sent.
     leaving: Option<Instant>,
+    /// Where to.
+    leaving_to: &'static str,
 }
 
 impl WebApp {
@@ -663,6 +665,7 @@ impl WebApp {
             generation: fallout_net::generation(),
             lifted: false,
             leaving: None,
+            leaving_to: "/",
         };
         // the site's pages link to a character, or to a new one
         let wanted = window().location().hash().unwrap_or_default();
@@ -909,6 +912,9 @@ impl WebApp {
             loot = gm && ui.button("loot tables").on_hover_text("roll on them, and make your own").clicked();
             vehicles = gm && ui.button("vehicles").on_hover_text("the books' models and mods, and your own").clicked();
             write = gm && ui.button("campaign builder").on_hover_text("write a campaign: its quests, fights, cast and what happened").clicked();
+            if gm && ui.button("players and parties").on_hover_text("add and rename them, and choose whose a character is").clicked() {
+                (self.leaving, self.leaving_to) = (Some(Instant::now()), "/players");
+            }
             run = gm && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
         });
         if new {
@@ -943,7 +949,7 @@ impl WebApp {
                     Err(e) => self.manage.set_error(e.to_string()),
                 }
             }
-            ManageAction::Back => self.leaving = Some(Instant::now()),
+            ManageAction::Back => (self.leaving, self.leaving_to) = (Some(Instant::now()), "/"),
             _ => {}
         }
     }
@@ -1091,7 +1097,7 @@ impl WebApp {
         l.look();
         if (l.unsent.is_empty() && !l.unsaved()) || l.signed_out || since.elapsed() > Duration::from_secs(3) {
             self.leaving = None;
-            go("/");
+            go(self.leaving_to);
         }
         ctx.request_repaint_after(Duration::from_millis(100));
     }

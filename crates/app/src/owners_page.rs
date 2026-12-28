@@ -61,6 +61,7 @@ struct Owner {
 pub struct OwnersPage {
     kind: OwnerKind,
     loaded: bool,
+    generation: u64,
     owners: Vec<Owner>,
     characters: Vec<CharacterSummary>,
     sourcebooks: Vec<SourcebookRow>,
@@ -79,6 +80,7 @@ impl OwnersPage {
         OwnersPage {
             kind,
             loaded: false,
+            generation: 0,
             owners: Vec::new(),
             characters: Vec::new(),
             sourcebooks: Vec::new(),
@@ -107,6 +109,7 @@ impl OwnersPage {
 
     fn load(&mut self, runtime: &Runtime, db: &Db) {
         self.loaded = true;
+        self.generation = fallout_net::generation();
         let loaded = runtime.block_on(async {
             let owners: Vec<Owner> = match self.kind {
                 OwnerKind::Players => db
@@ -173,8 +176,19 @@ impl OwnersPage {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> OwnersAction {
-        if !self.loaded {
+        // (also when some came from the web; what's being typed stays)
+        if !self.loaded || fallout_net::changed_after(fallout_net::OWNERS, self.generation) {
+            let was = self.selected.as_ref().and_then(|id| self.owners.iter().find(|o| o.id == *id)).cloned();
+            let typed = (self.rename.clone(), self.books.clone());
             self.load(runtime, db);
+            if let Some(was) = was.filter(|w| self.selected.as_ref() == Some(&w.id)) {
+                if typed.0 != was.name {
+                    self.rename = typed.0;
+                }
+                if typed.1 != was.sourcebook_ids.iter().copied().collect() {
+                    self.books = typed.1;
+                }
+            }
         }
         let mut action = OwnersAction::None;
         let kind = self.kind;

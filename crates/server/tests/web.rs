@@ -201,6 +201,14 @@ async fn every_route_refuses_whoever_it_should() {
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "from": his}), [401, 404, 200, 200]),
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "player_id": a}), [401, 400, 400, 200]),
         ("GET", "/api/gm/players".into(), Value::Null, [401, 403, 403, 200]),
+        ("GET", "/api/gm/people".into(), Value::Null, [401, 403, 403, 200]),
+        ("POST", "/api/gm/players".into(), json!({"name": " "}), [401, 403, 403, 400]),
+        ("PUT", format!("/api/gm/players/{NIL_ID}"), json!({"name": "x"}), [401, 403, 403, 404]),
+        // (has a character, and an account)
+        ("DELETE", format!("/api/gm/players/{a}"), Value::Null, [401, 403, 403, 409]),
+        ("POST", "/api/gm/parties".into(), json!({"name": "x", "sourcebooks": [-5]}), [401, 403, 403, 400]),
+        ("PUT", format!("/api/gm/parties/{party}"), json!({}), [401, 403, 403, 200]),
+        ("DELETE", format!("/api/gm/parties/{NIL_ID}"), Value::Null, [401, 403, 403, 404]),
         ("GET", format!("/api/gm/parties/{party}"), Value::Null, [401, 403, 403, 200]),
         ("POST", format!("/api/gm/parties/{party}"), json!({"changes": [{"do": "ap", "by": 1}]}), [401, 403, 403, 200]),
         ("GET", format!("/api/gm/parties/{NIL_ID}"), Value::Null, [401, 403, 403, 404]),
@@ -776,6 +784,61 @@ async fn a_new_version_and_another_player() {
     s.ok(&other, "GET", &format!("/api/characters/{new}/sheet"), Value::Null).await;
     assert_eq!(s.ask(&gm, "PUT", &format!("/api/gm/characters/{}/place", fallout_db::new_id()), json!({"player_id": b, "party_id": NIL_ID})).await.0, 404);
     assert_eq!(s.ok(&gm, "GET", &format!("/api/gm/characters/{new}/outside/{NIL_ID}"), Value::Null).await, json!([]));
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_gm_s_players_and_parties() {
+    let s = Site::new("people", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), _] = s.two_players().await;
+    s.player(&gm, &a, "owner").await;
+    let steps = || async { fallout_server::models::changes(&s.app).await.unwrap() };
+    let books = s.ok(&gm, "GET", "/api/gm/people", Value::Null).await["sourcebooks"].as_array().unwrap().iter().map(|b| b["id"].clone()).collect::<Vec<_>>();
+    let before = steps().await.len();
+    let made = |v: Value| v["id"].as_str().unwrap().to_string();
+    let party = made(s.ok(&gm, "POST", "/api/gm/parties", json!({"name": " Night shift ", "sourcebooks": [books[1], books[0], books[0]]})).await);
+    let player = made(s.ok(&gm, "POST", "/api/gm/players", json!({"name": "Nora"})).await);
+    let people = s.ok(&gm, "GET", "/api/gm/people", Value::Null).await;
+    let of = |v: &Value, kind: &str, id: &str| v[kind].as_array().unwrap().iter().find(|p| p["id"] == id).cloned();
+    assert_eq!(of(&people, "parties", &party).unwrap(), json!({"id": party, "name": "Night shift", "sourcebooks": [books[0], books[1]]}));
+    assert_eq!(of(&people, "players", &player).unwrap()["account"], false);
+    assert_eq!(of(&people, "players", &a).unwrap()["account"], true);
+
+    // a name that's taken, or too long, and nothing else is saved with it
+    for (path, name) in [(format!("/api/gm/parties/{party}"), "x".repeat(101)), (format!("/api/gm/players/{player}"), " ".into()), ("/api/gm/players/none".into(), "x".into())] {
+        let no = s.ask(&gm, "PUT", &path, json!({"name": name, "sourcebooks": []})).await.0;
+        assert_eq!(no, if path.ends_with("none") { 404 } else { 400 });
+    }
+    assert_eq!(s.ask(&gm, "POST", "/api/gm/players", json!({"name": "nora"})).await.0, 400);
+    s.ok(&gm, "PUT", &format!("/api/gm/parties/{party}"), json!({"sourcebooks": [books[1]]})).await;
+    s.ok(&gm, "PUT", &format!("/api/gm/parties/{party}"), json!({"name": "Day shift"})).await;
+    // (the same again is no change)
+    s.ok(&gm, "PUT", &format!("/api/gm/parties/{party}"), json!({"name": "Day shift", "sourcebooks": [books[1]]})).await;
+    assert_eq!(steps().await.len(), before + 4);
+
+    // not while there are characters, or an account
+    let was = s.db.load_character(&id).await.unwrap();
+    s.ok(&gm, "PUT", &format!("/api/gm/characters/{id}/place"), json!({"player_id": player, "party_id": party})).await;
+    for path in [format!("/api/gm/parties/{party}"), format!("/api/gm/players/{player}")] {
+        let (status, why) = s.ask(&gm, "DELETE", &path, Value::Null).await;
+        assert!(status == 409 && why["error"].as_str().unwrap().contains("still has characters"), "{why}");
+    }
+    s.ok(&gm, "PUT", &format!("/api/gm/characters/{id}/place"), json!({"player_id": was.player_id, "party_id": was.party_id})).await;
+
+    // what an account and a link say about them goes with them
+    let account = s.ok(&gm, "GET", "/api/gm/accounts", Value::Null).await["accounts"].as_array().unwrap().iter().find(|x| x["player_id"] == a.as_str()).unwrap().clone();
+    let path = format!("/api/gm/accounts/{}", account["id"].as_str().unwrap());
+    s.ok(&gm, "PUT", &path, json!({"gm": false, "disabled": false, "player_id": a, "parties": [party]})).await;
+    s.ok(&gm, "POST", "/api/gm/invites", json!({"player_id": player, "party_id": party})).await;
+    s.ok(&gm, "DELETE", &format!("/api/gm/parties/{party}"), Value::Null).await;
+    let left = s.ok(&gm, "GET", "/api/gm/accounts", Value::Null).await;
+    assert!(!left.to_string().contains(&party) && left["invites"].as_array().unwrap().len() == 1);
+    s.ok(&gm, "DELETE", &format!("/api/gm/players/{player}"), Value::Null).await;
+    assert_eq!(s.ok(&gm, "GET", "/api/gm/accounts", Value::Null).await["invites"], json!([]));
+    let people = s.ok(&gm, "GET", "/api/gm/people", Value::Null).await;
+    assert!(of(&people, "parties", &party).is_none() && of(&people, "players", &player).is_none());
+    assert_eq!(steps().await.len(), before + 6);
 }
 
 #[tokio::test]

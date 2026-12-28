@@ -31,6 +31,12 @@ impl Db {
         Ok(rows.into_iter().map(|(id, players, gm)| (id, (players, gm))).collect())
     }
 
+    /// The party isn't online there any more.
+    pub async fn forget_ap(&self, party: &str, host: &str) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM web_ap WHERE party_id = ?1 AND host = ?2").bind(party).bind(host).execute(self.pool()).await?;
+        Ok(())
+    }
+
     /// Notes what they are at `host`, and saves them as they became here, if
     /// they're still as they were: both or neither.
     pub async fn agree_ap(&self, party: &str, host: &str, agreed: Ap, now: Option<(Ap, Ap)>) -> Result<(), DbError> {

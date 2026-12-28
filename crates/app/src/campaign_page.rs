@@ -545,6 +545,19 @@ impl CampaignPage {
                     e.refresh(runtime, db);
                 }
             }
+            // (parties made, renamed or deleted on the web)
+            if fallout_net::changed_after(fallout_net::OWNERS, since) {
+                if let Ok(parties) = runtime.block_on(db.load_parties()) {
+                    self.parties = parties.into_iter().filter(|p| p.id != NIL_ID).collect();
+                }
+                if !self.party_id.as_ref().is_some_and(|id| self.parties.iter().any(|p| p.id == *id)) {
+                    self.party_id = None;
+                    match self.parties.first().map(|p| p.id.clone()) {
+                        Some(first) => self.choose_party(runtime, db, &first),
+                        None => self.members.clear(),
+                    }
+                }
+            }
             if self.party_changed(runtime, db, since) {
                 // a new player's name is wanted too
                 if let Ok(players) = runtime.block_on(db.load_players()) {
@@ -574,7 +587,7 @@ impl CampaignPage {
             ui.colored_label(color, text.as_str());
         }
         if self.parties.is_empty() {
-            ui.label(if crate::platform::web() { "no party is online yet; put one online in the desktop app" } else { "there are no parties yet; make one in manage parties" });
+            ui.label(if crate::platform::web() { "no party is online yet: make one on the site, under players, or put one online in the desktop app" } else { "there are no parties yet; make one in manage parties" });
             return action;
         }
 

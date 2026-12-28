@@ -133,7 +133,11 @@
 				{#each free as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 			</select>
 		</label>
-		{#if !all.players.length}<p class="dim">Your players show up here once your desktop app has connected.</p>{/if}
+		{#if !all.players.length}
+			<p class="dim">Your players show up here once your desktop app has connected.</p>
+		{:else}
+			<p class="dim">Someone new? Add them on the <a href="/players">players page</a> first.</p>
+		{/if}
 		<label>
 			a party they can make characters in
 			<select bind:value={party}>

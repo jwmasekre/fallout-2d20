@@ -1,11 +1,11 @@
 //! Vehicle models and mods of the GM's own, and the rules a party plays with,
-//! changed in a browser (8.22.0). As in `table_changes`, each change is a step
+//! changed in a browser (8.22.0); and players and parties (8.24.0, `web_owners`). As in `table_changes`, each change is a step
 //! that the desktop app does as well.
 
 use fallout_core::vehicle::{Mod, Vehicle};
 use serde::{Deserialize, Serialize};
 
-use crate::{Db, DbError, VehicleMod, VehicleRecord, CUSTOM_BOOK};
+use crate::{Db, DbError, PartyCard, VehicleMod, VehicleRecord, CUSTOM_BOOK};
 
 /// More than any vehicle has of anything.
 const MOST: i64 = 1_000_000;
@@ -31,6 +31,9 @@ pub enum GmStep {
     /// Without `was` it's a new one, without `now` it was deleted.
     Model { was: Option<OwnModel>, now: Option<OwnModel> },
     Rule { party: String, rule: PartyRule, on: bool },
+    /// The same, by name.
+    Player { id: String, was: Option<String>, now: Option<String> },
+    Party { id: String, was: Option<PartyCard>, now: Option<PartyCard> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,7 +115,15 @@ impl GmStep {
     pub fn model(&self) -> Option<&OwnModel> {
         match self {
             GmStep::Model { was, now } => now.as_ref().or(was.as_ref()),
-            GmStep::Rule { .. } => None,
+            _ => None,
+        }
+    }
+
+    /// The player or party that it makes.
+    pub fn makes(&self) -> Option<&str> {
+        match self {
+            GmStep::Player { id, was: None, now: Some(_) } | GmStep::Party { id, was: None, now: Some(_) } => Some(id),
+            _ => None,
         }
     }
 }
@@ -179,6 +190,8 @@ impl Db {
     pub async fn take_gm_change(&self, c: &GmChange) -> Result<Option<String>, DbError> {
         let (was, now) = match &c.step {
             GmStep::Rule { party, rule, on } => return self.set_party_rule(party, *rule, *on).await.map(|_| None),
+            GmStep::Player { id, was, now } => return self.take_player(id, was.as_deref(), now.as_deref()).await,
+            GmStep::Party { id, was, now } => return self.take_party(id, was.as_ref(), now.as_ref()).await,
             GmStep::Model { was, now } => (was, now),
         };
         let Some(m) = c.step.model() else { return Ok(None) };

@@ -74,6 +74,8 @@ struct Shared {
     hurry: AtomicBool,
     state: Mutex<WebState>,
     parties: Mutex<HashSet<String>>,
+    /// Made on the web, so they're online.
+    made: Mutex<Vec<String>>,
     decided: Mutex<Vec<(String, Missing)>>,
 }
 
@@ -121,7 +123,8 @@ pub fn clean_address(text: &str) -> Result<String, String> {
 pub fn remembered_parties(runtime: &Runtime, db: &Db, address: &str) -> HashSet<String> {
     let host = format!("web:{address}");
     let links = runtime.block_on(db.remote_links()).unwrap_or_default();
-    links.into_iter().filter(|l| l.host == host && l.remote_party_id != NIL_ID).map(|l| l.remote_party_id).collect()
+    let known = runtime.block_on(db.agreed_ap(&host)).unwrap_or_default();
+    links.into_iter().filter(|l| l.host == host && l.remote_party_id != NIL_ID).map(|l| l.remote_party_id).chain(known.into_keys()).collect()
 }
 
 impl WebSync {
@@ -133,7 +136,7 @@ impl WebSync {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
-        let shared = Arc::new(Shared { hurry: Default::default(), state: Default::default(), parties: Mutex::new(parties), decided: Default::default() });
+        let shared = Arc::new(Shared { hurry: Default::default(), state: Default::default(), parties: Mutex::new(parties), made: Default::default(), decided: Default::default() });
         let (stop, mut stopped) = watch::channel(false);
         let (ours, own_key) = (http.clone(), key.trim().to_string());
         let mut worker = Worker { db, http, address: address.clone(), key: key.trim().to_string(), shared: shared.clone(), owners: None, codex: None, tables: None, game_looked: None, every };
@@ -169,6 +172,11 @@ impl WebSync {
 
     pub fn set_parties(&self, parties: HashSet<String>) {
         *self.shared.parties.lock().unwrap_or_else(|e| e.into_inner()) = parties;
+    }
+
+    /// Parties made on the web since this was asked last; they're online already.
+    pub fn made_there(&self) -> Vec<String> {
+        std::mem::take(&mut *self.shared.made.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn decide(&self, id: &str, what: Missing) {
@@ -303,15 +311,21 @@ impl Worker {
         self.send(self.http.put(self.url(path)).json(body)).await
     }
 
+    fn online(&self) -> HashSet<String> {
+        self.shared.parties.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     async fn round(&mut self) -> Result<(), String> {
-        let online = self.shared.parties.lock().unwrap_or_else(|e| e.into_inner()).clone();
         self.game_data().await?;
+        // (after that: a party made on the web is one of them)
+        let mut online = self.online();
         self.send_owners(&online).await?;
         let list: SyncList = self.get("/characters").await?;
         if list.changes {
             // (before the characters who have the items)
             self.shared.hurry.store(true, Ordering::Relaxed);
             self.game_data().await?;
+            online = self.online();
         }
         {
             let mut s = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -346,6 +360,9 @@ impl Worker {
     async fn action_points(&self, online: &HashSet<String>, there: &[(String, Ap)]) -> Result<(), String> {
         let host = self.host();
         let agreed = self.db.agreed_ap(&host).await.map_err(text)?;
+        for party in agreed.keys().filter(|id| !online.contains(*id)) {
+            self.db.forget_ap(party, &host).await.map_err(text)?;
+        }
         for (party, there) in there.iter().filter(|(id, _)| online.contains(id)) {
             let here = self.db.load_party_ap(party).await.map_err(text)?;
             let was = agreed.get(party).copied();
@@ -580,9 +597,14 @@ impl Worker {
         }
         for c in changes {
             let stayed = self.db.take_gm_change(c).await.map_err(text)?;
-            let gone = matches!(c.step, GmStep::Model { now: None, .. });
+            if let (GmStep::Party { id, .. }, Some(_)) = (&c.step, c.step.makes()) {
+                self.put_online(id).await?;
+            }
+            let gone = matches!(c.step, GmStep::Model { now: None, .. } | GmStep::Player { now: None, .. } | GmStep::Party { now: None, .. });
             match (&c.step, stayed) {
                 (_, Some(why)) => self.note(why),
+                (GmStep::Player { was, now, .. }, _) => self.from_the_web("the player ", now.as_ref().or(was.as_ref()), gone),
+                (GmStep::Party { was, now, .. }, _) => self.from_the_web("the party ", now.as_ref().or(was.as_ref()).map(|p| &p.name), gone),
                 (GmStep::Rule { party, .. }, _) => {
                     crate::mark_party(&self.db, party).await.map_err(text)?;
                     let name = self.db.load_parties().await.map_err(text)?.into_iter().find(|p| p.id == *party).map(|p| p.name);
@@ -595,8 +617,32 @@ impl Worker {
             }
         }
         crate::mark_changed(crate::MODELS);
+        if changes.iter().any(|c| matches!(c.step, GmStep::Player { .. } | GmStep::Party { .. })) {
+            crate::mark_changed(crate::OWNERS);
+        }
         let have: Vec<i64> = changes.iter().map(|c| c.id).collect();
         let _: serde_json::Value = self.put("/gm-changes", &have).await?;
+        Ok(())
+    }
+
+    fn from_the_web(&self, what: &str, name: Option<&String>, gone: bool) {
+        let name = name.map(String::as_str).unwrap_or_default();
+        self.note(if gone { format!("{what}{name} was deleted on the web") } else { format!("{what}{name}: from the web") });
+    }
+
+    /// A party that was made on the web is online from the start, also when
+    /// this app closes before its settings are saved (`remembered_parties`).
+    async fn put_online(&self, party: &str) -> Result<(), String> {
+        if self.db.party_card(party).await.map_err(text)?.is_none() {
+            return Ok(());
+        }
+        let host = self.host();
+        if !self.db.agreed_ap(&host).await.map_err(text)?.contains_key(party) {
+            self.db.agree_ap(party, &host, (0, 0), None).await.map_err(text)?;
+        }
+        if self.shared.parties.lock().unwrap_or_else(|e| e.into_inner()).insert(party.into()) {
+            self.shared.made.lock().unwrap_or_else(|e| e.into_inner()).push(party.into());
+        }
         Ok(())
     }
 
@@ -619,6 +665,10 @@ impl Worker {
         self.npc_changes(&info.npc_changes).await?;
         self.table_changes(&info.table_changes).await?;
         self.gm_changes(&info.gm_changes).await?;
+        if !info.gm_changes.is_empty() {
+            // (what stayed as it was here goes back there)
+            self.owners = None;
+        }
         if info.game_rev != Some(self.db.game_data_rev().await.map_err(text)?) {
             let scratch = std::env::temp_dir().join(format!("fallout_2d20-{}.db", fallout_db::new_id()));
             let bytes = self.db.game_data(&scratch).await.map_err(text)?;

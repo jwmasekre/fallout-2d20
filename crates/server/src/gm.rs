@@ -118,6 +118,10 @@ pub async fn accounts(State(app): State<Shared>, _: Gm) -> Answer<Json<Overview>
         players = db.load_players().await?.into_iter().filter(|p| p.id != NIL_ID).map(|p| Named { id: p.id, name: p.username }).collect();
         parties = db.load_parties().await?.into_iter().filter(|p| p.id != NIL_ID).map(|p| Named { id: p.id, name: p.name }).collect();
     }
+    // (a party that went offline can't be saved with the account again)
+    for a in &mut accounts {
+        a.parties.retain(|id| parties.iter().any(|p| p.id == *id));
+    }
     Ok(Json(Overview { accounts, invites, keys, players, parties }))
 }
 

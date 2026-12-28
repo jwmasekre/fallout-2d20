@@ -26,6 +26,7 @@ pub struct WebPage {
     typed: Option<(String, String)>,
     message: Option<String>,
     parties: Option<Vec<PartyRow>>,
+    generation: u64,
     /// The party about to go offline.
     asking: Option<String>,
 }
@@ -50,7 +51,16 @@ impl WebPage {
                 self.running = Some(with);
             }
         }
-        if self.sync.is_some() {
+        if let Some(sync) = &self.sync {
+            for id in sync.made_there() {
+                if !web.parties.contains(&id) {
+                    web.parties.push(id);
+                }
+            }
+            if fallout_net::changed_after(fallout_net::OWNERS, self.generation) {
+                self.parties = None;
+            }
+            self.generation = fallout_net::generation();
             // changes from the web arrive in the background
             ctx.request_repaint_after(Duration::from_secs(1));
         }

@@ -378,10 +378,30 @@ outline, levels, map, cast and places, play and export.
 - What you type is sent within a second or so. The browser doesn't keep it when the
   server can't be reached: the page says so, and asks before it closes.
 
+## Players and parties (8.24.0)
+
+"players" at the top of a GM's pages has every player, every party that's online, and
+their characters. Add, rename and delete them there, choose a party's sourcebooks, and
+move a character to another player or party. "players and parties" in the app goes there.
+
+- **A party made on the web is online** in your desktop app from the start. Take it
+  offline there like any other; then it's off the web, and stays in the app.
+- A player or a party can be **deleted on the web only without characters**, and a player
+  only without an account. A party's fights, stores, settlements, vehicles and so on go
+  with it, in the desktop app too. Its campaigns stay in the campaign builder, for no party.
+- If one that was deleted on the web still has characters in your desktop app, for
+  example in a party that isn't online, it stays there and comes back to the web.
+- It works while the desktop app is off. A name you changed on both sides is the desktop
+  app's, and a sourcebook counts for itself. When the desktop app has another player or
+  party of that name already, a new one gets a number ("Night shift (2)").
+- To let a new player in, add them first and then send a link from "accounts".
+
+* `GET /api/gm/people`, `POST /api/gm/{players|parties}`, `PUT` and `DELETE
+  /api/gm/{players|parties}/{id}`. The steps are in `gm_changes`, like the rules above.
+
 ## What isn't on the web yet
 
-Your own PDFs, and making parties and choosing who owns a character. Those are
-in the desktop app. Hosting on your own network still has what it had.
+Your own PDFs. Those are in the desktop app. Hosting on your own network still has what it had.
 
 ## What is where
 

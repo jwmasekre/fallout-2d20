@@ -289,6 +289,7 @@ impl PlayerSync {
     /// The server's news. What's changed here and not sent yet stays: the
     /// server puts it together with the rest when it arrives there.
     pub async fn take(&mut self, state: AppState) -> Result<Vec<String>, DbError> {
+        let owners = (self.db.load_players().await?, self.db.load_parties().await?);
         for p in state.players.iter().filter(|p| p.id != NIL_ID) {
             self.db.put_player(&p.id, &p.name).await?;
         }
@@ -306,6 +307,8 @@ impl PlayerSync {
             }
             self.items = state.items;
         }
+        let state_gm = state.account.gm;
+        let parties: HashSet<String> = state.parties.iter().map(|p| p.id.clone()).collect();
         self.account = state.account;
         self.rev = state.rev;
         let unsent: HashMap<String, Unsent> = self.unsent().await?.into_iter().map(|u| (u.id.clone(), u)).collect();
@@ -343,6 +346,17 @@ impl PlayerSync {
                 notes.push(gone(&named(&k.text)));
             }
             self.forget(&id).await?;
+        }
+        if state_gm {
+            for p in self.db.load_parties().await?.iter().filter(|p| p.id != NIL_ID && !parties.contains(&p.id)) {
+                // (one with a character that isn't sent yet stays)
+                if self.db.characters_in_party(&p.id).await? == 0 {
+                    self.db.delete_party(&p.id).await?;
+                }
+            }
+        }
+        if owners != (self.db.load_players().await?, self.db.load_parties().await?) {
+            mark_changed(crate::OWNERS);
         }
         // (deleted there, or since the game data was made; after the characters
         // who had them)

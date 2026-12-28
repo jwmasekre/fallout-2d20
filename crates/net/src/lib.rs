@@ -95,6 +95,8 @@ pub const NPCS: &str = "own npcs";
 pub const TABLES: &str = "own tables";
 /// And for their vehicle models and mods (8.22.0).
 pub const MODELS: &str = "own vehicle models";
+/// And there are other players or parties, or other names for them (8.24.0).
+pub const OWNERS: &str = "players and parties";
 
 /// Note that a character was changed by the other side.
 pub fn mark_changed(id: &str) {
