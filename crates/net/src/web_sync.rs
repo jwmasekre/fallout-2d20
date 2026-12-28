@@ -22,7 +22,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
-use fallout_db::{ItemChange, NpcChange, TableChange,
+use fallout_db::{ItemChange, NpcChange, TableChange, GmChange, GmStep,
     ItemDraft, ItemRequest,
     fingerprint, record_from_sync, store_rev, sync_text, with_ap, Ap, CharacterSummary, Db, DbError, Deal,
     Car, Trial, Trip, Deck, FactionRecord, Fellow, Fight, Location, RemoteLink, Store, Town, NIL_ID,
@@ -558,6 +558,33 @@ impl Worker {
         Ok(())
     }
 
+    /// And vehicle models, and the parties' rules (8.22.0).
+    async fn gm_changes(&self, changes: &[GmChange]) -> Result<(), String> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        for c in changes {
+            let stayed = self.db.take_gm_change(c).await.map_err(text)?;
+            let gone = matches!(c.step, GmStep::Model { now: None, .. });
+            match (&c.step, stayed) {
+                (_, Some(why)) => self.note(why),
+                (GmStep::Rule { party, .. }, _) => {
+                    crate::mark_party(&self.db, party).await.map_err(text)?;
+                    let name = self.db.load_parties().await.map_err(text)?.into_iter().find(|p| p.id == *party).map(|p| p.name);
+                    self.note(format!("{}: other rules, from the web", name.unwrap_or_default()));
+                }
+                (step, _) => {
+                    let name = step.model().map(|m| m.name()).unwrap_or_default();
+                    self.note(if gone { format!("{name} was deleted on the web") } else { format!("{name}: from the web") });
+                }
+            }
+        }
+        crate::mark_changed(crate::MODELS);
+        let have: Vec<i64> = changes.iter().map(|c| c.id).collect();
+        let _: serde_json::Value = self.put("/gm-changes", &have).await?;
+        Ok(())
+    }
+
     async fn game_data(&mut self) -> Result<(), String> {
         let hurry = self.shared.hurry.swap(false, Ordering::Relaxed);
         if !hurry && self.game_looked.is_some_and(|t| t.elapsed() < self.every * GAME_EVERY) {
@@ -576,6 +603,7 @@ impl Worker {
         self.item_changes(&info.item_changes).await?;
         self.npc_changes(&info.npc_changes).await?;
         self.table_changes(&info.table_changes).await?;
+        self.gm_changes(&info.gm_changes).await?;
         if info.game_rev != Some(self.db.game_data_rev().await.map_err(text)?) {
             let scratch = std::env::temp_dir().join(format!("fallout_2d20-{}.db", fallout_db::new_id()));
             let bytes = self.db.game_data(&scratch).await.map_err(text)?;

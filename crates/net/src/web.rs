@@ -1,7 +1,7 @@
 //! What the web server and its clients (the browser app, the GM's desktop app)
 //! say to each other (8.0.0). JSON over https.
 
-use fallout_db::{OwnTable, TableChange, NpcChange, NpcDraft, ItemChange, ItemAsk, ItemDraft, ItemRequest};
+use fallout_db::{GmChange, OwnModel, PartyRule, OwnTable, TableChange, NpcChange, NpcDraft, ItemChange, ItemAsk, ItemDraft, ItemRequest};
 use serde::{Deserialize, Serialize};
 
 
@@ -142,6 +142,21 @@ pub struct TableEdit {
     pub was: Option<OwnTable>,
 }
 
+/// A GM saves a vehicle model or mod of their own in the browser (8.22.0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEdit {
+    pub model: OwnModel,
+    /// As it was when they opened it.
+    pub was: Option<OwnModel>,
+}
+
+/// And chooses a rule for a party.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleEdit {
+    pub rule: PartyRule,
+    pub on: bool,
+}
+
 /// The GM's answer: the item as it's approved, or None to decline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemAnswer {
@@ -175,6 +190,9 @@ pub struct ServerInfo {
     /// And loot and encounter tables (8.21.0).
     #[serde(default)]
     pub table_changes: Vec<TableChange>,
+    /// And vehicle models and the parties' rules (8.22.0).
+    #[serde(default)]
+    pub gm_changes: Vec<GmChange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,7 +266,11 @@ pub struct SyncList {
     /// Which version of the codex's NPCs it has, for the GM's pages.
     #[serde(default)]
     pub codex: Option<String>,
-    /// There are `ServerInfo::item_changes`, `npc_changes` or `table_changes`.
+    /// And of the vehicle models and mods, for the GM's browser.
+    #[serde(default)]
+    pub models: Option<String>,
+    /// There are `ServerInfo::item_changes`, `npc_changes`,
+    /// `table_changes` or `gm_changes`.
     #[serde(default)]
     pub changes: bool,
     /// Trades waiting for the GM, oldest first.

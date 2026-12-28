@@ -93,6 +93,8 @@ pub const ITEMS: &str = "own items";
 pub const NPCS: &str = "own npcs";
 /// And for their loot and encounter tables (8.21.0).
 pub const TABLES: &str = "own tables";
+/// And for their vehicle models and mods (8.22.0).
+pub const MODELS: &str = "own vehicle models";
 
 /// Note that a character was changed by the other side.
 pub fn mark_changed(id: &str) {
@@ -100,6 +102,13 @@ pub fn mark_changed(id: &str) {
     let (gen, map) = guard.get_or_insert_with(|| (0, HashMap::new()));
     *gen += 1;
     map.insert(id.to_string(), *gen);
+}
+
+/// The party plays with other rules now: that goes for every sheet, too.
+pub(crate) async fn mark_party(db: &fallout_db::Db, party: &str) -> Result<(), fallout_db::DbError> {
+    mark_changed(party);
+    db.list_characters().await?.iter().filter(|c| c.party_id == party).for_each(|c| mark_changed(&c.id));
+    Ok(())
 }
 
 /// Goes up each time a character is changed by syncing.

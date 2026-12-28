@@ -110,6 +110,7 @@ impl EncounterTab {
                 return;
             }
             t.reload(runtime, db);
+            t.garage = runtime.block_on(db.vehicles()).unwrap_or_default();
         }
     }
 

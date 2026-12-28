@@ -293,7 +293,11 @@ impl PlayerSync {
             self.db.put_player(&p.id, &p.name).await?;
         }
         for p in state.parties.iter().filter(|p| p.id != NIL_ID) {
+            let rules = (self.db.specific_junk(&p.id).await?, self.db.parched(&p.id).await?);
             self.db.put_party(&p.id, &p.name, &p.sourcebooks, p.specific_junk, p.parched).await?;
+            if rules != (p.specific_junk, p.parched) {
+                crate::mark_party(&self.db, &p.id).await?;
+            }
         }
         // (before the characters that have them)
         if state.items != self.items || self.rev.is_empty() {

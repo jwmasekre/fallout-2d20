@@ -1125,6 +1125,77 @@ mod tests {
         }
     }
 
+    /// Vehicle models and mods, the same way (8.22.0).
+    #[test]
+    #[ignore]
+    fn vehicles_of_their_own() {
+        use crate::vehicles_page::ModelWish;
+        use fallout_core::vehicle::Vehicle;
+        use fallout_db::OwnModel;
+        let path = std::env::temp_dir().join(format!("fallout_vehicles_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(fallout_db::migrate(&path)).unwrap();
+        let (file, mut settings) = SettingsFile::open(None);
+        settings.db_path = path.to_string_lossy().into_owned();
+        let mut u = User { app: App::with(file, settings), ctx: egui::Context::default(), text: Vec::new(), tall: 6000.0 };
+        let db = u.db();
+        let own = |u: &User| u.app.runtime.block_on(db.own_models()).unwrap();
+        let model = u.app.runtime.block_on(db.vehicles()).unwrap().remove(0).vehicle;
+        u.app.screen = Screen::Vehicles;
+        u.app.vehicles.web = true;
+        u.click(&model.name);
+        u.click("copy and edit");
+        u.click("save and close");
+        let Some(ModelWish::Save(first)) = u.app.vehicles.wish() else { panic!("nothing to save") };
+        assert!(first.was.is_none() && own(&u).is_empty() && u.sees("sending..."));
+        u.app.vehicles.done(Err("no answer".into()));
+        assert!(u.sees("no answer") && u.sees("save and close"));
+        // saved without closing: from then on it's a change to that one
+        u.click("save");
+        assert!(matches!(u.app.vehicles.wish(), Some(ModelWish::Save(e)) if e == first));
+        u.app.vehicles.done(Ok("saved it".into()));
+        u.app.runtime.block_on(db.save_model_over(&first.model, None)).unwrap();
+        fallout_net::mark_changed(fallout_net::MODELS);
+        assert!(u.sees("saved it") && u.sees("save and close"));
+        u.click("save and close");
+        assert!(matches!(u.app.vehicles.wish(), Some(ModelWish::Save(e)) if e.was.as_ref() == Some(&first.model)));
+        u.app.vehicles.done(Ok("saved it".into()));
+        assert!(!u.sees("save and close") && u.sees("edit"));
+        u.click("delete");
+        u.click("yes, delete");
+        assert!(matches!(u.app.vehicles.wish(), Some(ModelWish::Delete(m)) if m == first.model));
+        u.app.vehicles.done(Err("no answer".into()));
+
+        // at the desktop, where the web changed it meanwhile
+        u.app.vehicles.web = false;
+        let OwnModel::Vehicle { id, vehicle } = own(&u).remove(0) else { panic!() };
+        let vehicle = Vehicle { name: "Rustbucket".into(), ..vehicle };
+        u.app.runtime.block_on(db.put_model(&OwnModel::Vehicle { id: id.clone(), vehicle: vehicle.clone() })).unwrap();
+        fallout_net::mark_changed(fallout_net::MODELS);
+        u.click("Rustbucket");
+        u.click("edit");
+        let there = OwnModel::Vehicle { id, vehicle: Vehicle { health: 77, ..vehicle.clone() } };
+        u.app.runtime.block_on(db.put_model(&there)).unwrap();
+        u.click(&vehicle.name);
+        u.frame(vec![egui::Event::Text("!".into())]);
+        u.click("save and close");
+        let OwnModel::Vehicle { vehicle: now, .. } = own(&u).remove(0) else { panic!() };
+        assert!(now.name.contains('!') && now.health == 77, "{now:?}");
+        u.click("delete");
+        u.click("yes, delete");
+        assert!(own(&u).is_empty() && u.sees("deleted"));
+
+        // and a mod
+        u.click("vehicle mods");
+        u.click("copy and edit");
+        u.click("save");
+        assert!(matches!(own(&u).as_slice(), [OwnModel::Mod { .. }]) && u.sees("saved"));
+        u.click("delete");
+        assert!(own(&u).is_empty());
+        drop(u);
+        let _ = std::fs::remove_file(path);
+    }
+
     /// Loot tables: in a browser the server saves; on the desktop what the web
     /// changed on an open one stays.
     #[test]

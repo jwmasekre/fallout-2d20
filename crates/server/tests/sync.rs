@@ -1681,3 +1681,98 @@ fn custom_tables_from_the_browser() {
     assert!(of(&p, &b.db, &road).is_none() && of(&p, &b.db, &room).is_none());
     p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.settled());
 }
+
+/// And for vehicle models, mods and the parties' rules (8.22.0).
+#[test]
+#[ignore]
+fn custom_vehicles_and_rules_from_the_browser() {
+    use fallout_core::vehicle::{Mod, Vehicle};
+    use fallout_db::{OwnModel, PartyRule};
+    use fallout_net::web::{ModelEdit, RuleEdit};
+
+    let mut p = Pair::new("custom_vehicles");
+    let car = |id: &str, vehicle: Vehicle| OwnModel::Vehicle { id: id.into(), vehicle };
+    let of = |p: &Pair, db: &Db, m: &OwnModel| p.rt.block_on(db.own_model(m)).unwrap();
+    let model = p.rt.block_on(p.desk.vehicles()).unwrap().remove(0).vehicle;
+    let (van_id, bike_id) = (fallout_db::new_id(), fallout_db::new_id());
+    let van = car(&van_id, Vehicle { name: "Van".into(), ..model.clone() });
+    let bike = car(&bike_id, Vehicle { name: "Bike".into(), ..model.clone() });
+    for m in [&van, &bike] {
+        p.rt.block_on(p.desk.save_model_over(m, None)).unwrap();
+    }
+    p.rt.block_on(async {
+        p.desk.set_parched(&p.party, false).await.unwrap();
+        p.desk.set_specific_junk(&p.party, false).await.unwrap();
+    });
+    let rules = |p: &Pair, db: &Db| p.rt.block_on(async { (db.parched(&p.party).await.unwrap(), db.specific_junk(&p.party).await.unwrap()) });
+    p.until("up", |p| of(p, &p.web(), &bike).is_some() && rules(p, &p.web()) == (false, false) && p.app.config.data.join("gm_game.db").exists());
+    let mut b = Browser::open(&p, "custom_vehicles.db");
+    assert_eq!(of(&p, &b.db, &van).as_ref(), Some(&van));
+    let no = |method: &str, path: &str, body: Value| {
+        p.rt.block_on(async {
+            let request = p.http.request(method.parse().unwrap(), format!("{}{path}", p.address)).header("origin", &p.address).header("cookie", &p.cookie);
+            let answer = request.json(&body).send().await.unwrap();
+            (answer.status().as_u16(), answer.json::<Value>().await.unwrap()["error"].as_str().unwrap().to_string())
+        })
+    };
+
+    // while the desktop app is off
+    drop(p.sync.take());
+    std::thread::sleep(Duration::from_millis(300));
+    let url = "/api/gm/own-models";
+    let save = |p: &Pair, model: &OwnModel, was: Option<&OwnModel>| assert_eq!(p.ask("PUT", url, json!(ModelEdit { model: model.clone(), was: was.cloned() })), json!({}));
+    let rule = |p: &Pair, rule, on| p.ask("PUT", &format!("/api/gm/party-rules/{}", p.party), json!(RuleEdit { rule, on }));
+    save(&p, &car(&van_id, Vehicle { name: "Van".into(), about: "with curtains".into(), ..model.clone() }), Some(&van));
+    let horn = OwnModel::Mod { id: fallout_db::new_id(), data: Mod { name: "Horn".into(), effects: vec!["it honks".into()], cost: 5, ..Default::default() } };
+    // (sent twice, it's one)
+    for _ in 0..2 {
+        save(&p, &horn, None);
+        rule(&p, PartyRule::Parched, true);
+    }
+    rule(&p, PartyRule::SpecificJunk, true);
+    assert_eq!(p.ask("DELETE", &format!("{url}/vehicle/{bike_id}"), Value::Null), json!({}));
+    assert_eq!(p.rt.block_on(fallout_server::models::changes(&p.app)).unwrap().len(), 5);
+    // a book's, and what isn't a vehicle
+    let book = p.rt.block_on(p.desk.vehicles()).unwrap().remove(0);
+    assert_eq!(no("DELETE", &format!("{url}/vehicle/{}", book.id), Value::Null).0, 404);
+    assert_eq!(no("DELETE", &format!("{url}/mod/{van_id}"), Value::Null).0, 404);
+    assert_eq!(no("PUT", url, json!({"model": car(&book.id, model.clone()), "was": null})).0, 400);
+    assert!(no("PUT", url, json!({"model": car(&fallout_db::new_id(), Vehicle::default()), "was": null})).1.contains("a name"));
+    assert!(no("PUT", url, json!({"model": car(&fallout_db::new_id(), Vehicle { mph: -1, ..model.clone() }), "was": null})).1.contains("a number"));
+
+    let before = fallout_net::generation();
+    p.rt.block_on(b.go());
+    assert!(of(&p, &b.db, &horn).is_some() && of(&p, &b.db, &bike).is_none());
+    assert_eq!(rules(&p, &b.db), (true, true));
+    assert!(fallout_net::changed_after(&p.party, before) && fallout_net::changed_after(&p.one().id, before));
+    // (and in one that's opened now)
+    let late = Browser::open(&p, "custom_vehicles_late.db");
+    assert!(of(&p, &late.db, &horn).is_some() && of(&p, &late.db, &bike).is_none() && rules(&p, &late.db) == (true, true));
+
+    // meanwhile, at the desktop
+    p.rt.block_on(p.desk.save_model_over(&car(&van_id, Vehicle { name: "Van".into(), health: 77, ..model.clone() }), Some(&van))).unwrap();
+    p.connect();
+    let same = |p: &Pair| {
+        let models = |db: &Db| p.rt.block_on(db.own_models()).unwrap();
+        models(&p.desk) == models(&p.web()) && rules(p, &p.desk) == rules(p, &p.web()) && p.rt.block_on(fallout_server::models::changes(&p.app)).unwrap().is_empty()
+    };
+    // (its own rules are the old ones, but they came first)
+    p.until("down", |p| p.sync.as_ref().unwrap().state().connected && same(p));
+    assert_eq!(rules(&p, &p.desk), (true, true));
+    let Some(OwnModel::Vehicle { vehicle: now, .. }) = of(&p, &p.desk, &van) else { panic!() };
+    assert_eq!((now.about.as_str(), now.health), ("with curtains", 77));
+    assert!(of(&p, &p.desk, &horn).is_some() && of(&p, &p.desk, &bike).is_none());
+
+    // connected
+    rule(&p, PartyRule::SpecificJunk, false);
+    assert_eq!(p.ask("DELETE", &format!("{url}/mod/{}", horn.id()), Value::Null), json!({}));
+    p.until("gone", |p| of(p, &p.desk, &horn).is_none() && rules(p, &p.desk) == (true, false) && same(p));
+    p.rt.block_on(async {
+        p.desk.set_parched(&p.party, false).await.unwrap();
+        p.desk.delete_model(&van).await.unwrap();
+    });
+    p.until("gone there", |p| of(p, &p.web(), &van).is_none() && same(p));
+    p.rt.block_on(b.go());
+    assert!(p.rt.block_on(b.db.own_models()).unwrap().is_empty() && rules(&p, &b.db) == (false, false));
+    p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.settled());
+}

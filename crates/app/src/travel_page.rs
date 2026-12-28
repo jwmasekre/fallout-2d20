@@ -1033,9 +1033,7 @@ impl TravelTab {
                 (false, "core rules", "quenched, hydrated, thirsty, dehydrated"),
                 (true, "optional rules", "Royal Flush: three states, a step down every four hours, Fatigue as soon as they're thirsty, and a dehydration table"),
             ] {
-                // (the rules a party plays with are the desktop app's)
-                let here = !crate::platform::web() || parched == on;
-                if ui.add_enabled(here, egui::SelectableLabel::new(parched == on, label)).on_hover_text(tip).on_disabled_hover_text("choose the rules in the desktop app").clicked() && parched != on {
+                if ui.selectable_label(parched == on, label).on_hover_text(tip).clicked() && parched != on {
                     *wish = Some(Wish::Parched(on));
                 }
             }

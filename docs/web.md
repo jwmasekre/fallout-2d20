@@ -336,12 +336,29 @@ a place leads to can't be deleted. Players never get your tables.
 * Each change is a step in `table_changes` in `accounts.db` until the desktop app has
   said `PUT /api/sync/table-changes`.
 
+## Vehicle models, mods and a party's rules (8.22.0)
+
+"vehicles" on a GM's front page (and above the characters in the app) opens the desktop
+app's page: the books' vehicles and mods, and your own to make, copy, change and delete.
+Vehicles that a party already has are copies, and stay as they are.
+
+Which junk a party has (generic or specific) is chosen at the top of its page in the
+app, and its thirst rules under "travel". Players' sheets follow.
+
+It's all on the server at once, and your desktop app takes it over when it's connected.
+A vehicle changed in both places is put together field by field (hit locations and
+weapons are one), and for the rest the desktop app's counts. Of a rule, what was chosen
+on the web counts until the desktop app has heard of it.
+
+* `GET` and `PUT /api/gm/own-models` (a `ModelEdit`), `DELETE
+  /api/gm/own-models/{vehicle|mod}/{id}`, `PUT /api/gm/party-rules/{party}` (a `RuleEdit`).
+* Each change is a step in `gm_changes` in `accounts.db` until the desktop app has said
+  `PUT /api/sync/gm-changes`.
+
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: vehicle models and mods of your own, campaigns, and which
-rules a party plays with (thirst, junk). Those are in the desktop
-app. Hosting on
-your own network still has what it had.
+Your own PDFs, and the rest of the GM's tools: campaigns, and making parties. Those are
+in the desktop app. Hosting on your own network still has what it had.
 
 ## What is where
 

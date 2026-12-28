@@ -5,7 +5,8 @@ use eframe::egui;
 use fallout_core::combat::RangeBand;
 use fallout_core::rules::about_vehicle_quality;
 use fallout_core::vehicle::{miles_per_fuel, Change, Driven, Mod, Mounted, Part, Place, Vehicle, NUMBERS, QUALITIES};
-use fallout_db::{damage_type_name, Db, VehicleMod, VehicleRecord};
+use fallout_db::{damage_type_name, Db, OwnModel, VehicleMod, VehicleRecord};
+use fallout_net::web::ModelEdit;
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -197,6 +198,8 @@ struct Editor {
     /// effects / qualities of each weapon
     text: Vec<[String; 2]>,
     saved: Vehicle,
+    /// Not saved yet.
+    new: bool,
     sure: bool,
 }
 
@@ -205,11 +208,12 @@ fn split(text: &str) -> Vec<String> {
 }
 
 impl Editor {
-    fn new(record: VehicleRecord, title: String) -> Editor {
+    fn new(record: VehicleRecord, title: String, new: bool) -> Editor {
         Editor {
             cargo: record.vehicle.cargo(),
             text: record.vehicle.weapons.iter().map(|w| [w.effects.join(", "), w.qualities.join(", ")]).collect(),
             saved: record.vehicle.clone(),
+            new,
             sure: false,
             record,
             title,
@@ -346,6 +350,8 @@ impl Editor {
 /// A mod being written, with its effects as text.
 struct ModEditor {
     record: VehicleMod,
+    /// As it was when it was opened; none for a new one.
+    was: Option<Mod>,
     effects: String,
     gun: [String; 2],
     /// What the row of pickers would add.
@@ -355,8 +361,9 @@ struct ModEditor {
 }
 
 impl ModEditor {
-    fn new(record: VehicleMod) -> ModEditor {
+    fn new(record: VehicleMod, new: bool) -> ModEditor {
         ModEditor {
+            was: (!new).then(|| record.data.clone()),
             effects: record.data.effects.join("\n"),
             gun: record.data.weapon.as_ref().map(|w| [w.effects.join(", "), w.qualities.join(", ")]).unwrap_or_default(),
             record,
@@ -438,8 +445,26 @@ impl ModEditor {
     }
 }
 
+/// In a browser (8.22.0): what the server has to do.
+pub enum ModelWish {
+    Save(Box<ModelEdit>),
+    Delete(OwnModel),
+}
+
+/// What it was asked to do, until it's known how that went.
+enum Sent {
+    /// And whether to close the editor then.
+    Save(OwnModel, bool),
+    Delete,
+}
+
 #[derive(Default)]
 pub struct VehiclesPage {
+    pub(crate) web: bool,
+    wish: Option<ModelWish>,
+    sent: Option<Sent>,
+    /// `fallout_net::generation()` when they were read.
+    generation: u64,
     loaded: bool,
     list: Vec<VehicleRecord>,
     search: String,
@@ -453,8 +478,79 @@ pub struct VehiclesPage {
 }
 
 impl VehiclesPage {
+    pub fn on_the_web() -> VehiclesPage {
+        VehiclesPage { web: true, ..Default::default() }
+    }
+
+    pub fn wish(&mut self) -> Option<ModelWish> {
+        self.wish.take()
+    }
+
+    /// How the last wish went. The model itself comes with the next news.
+    pub fn done(&mut self, how: Result<String, String>) {
+        let Some(sent) = self.sent.take() else { return };
+        self.message = Some(match how {
+            Ok(says) => {
+                if let Sent::Save(m, close) = sent {
+                    self.kept(m, close);
+                }
+                (true, says)
+            }
+            Err(why) => (false, why),
+        });
+    }
+
+    /// It's saved.
+    fn kept(&mut self, m: OwnModel, close: bool) {
+        match m {
+            OwnModel::Vehicle { id, vehicle } => {
+                if let Some(e) = &mut self.editor {
+                    (e.saved, e.new) = (vehicle, false);
+                }
+                if close {
+                    self.editor = None;
+                }
+                self.selected = Some(id);
+            }
+            OwnModel::Mod { .. } => self.mod_editor = None,
+        }
+    }
+
+    fn save(&mut self, runtime: &Runtime, db: &Db, m: OwnModel, was: Option<OwnModel>, close: bool) {
+        self.sent = Some(Sent::Save(m.clone(), close));
+        self.message = None;
+        if self.web {
+            self.wish = Some(ModelWish::Save(Box::new(ModelEdit { model: m, was })));
+            return;
+        }
+        let done = runtime.block_on(db.save_model_over(&m, was.as_ref()));
+        self.here(runtime, db, done.map(|_| format!("saved {}", m.name())).map_err(|e| e.to_string()));
+    }
+
+    fn delete(&mut self, runtime: &Runtime, db: &Db, m: OwnModel) {
+        self.sent = Some(Sent::Delete);
+        self.message = None;
+        if self.web {
+            self.wish = Some(ModelWish::Delete(m));
+            return;
+        }
+        let done = runtime.block_on(db.delete_model(&m));
+        self.here(runtime, db, done.map(|_| format!("deleted {}", m.name())).map_err(|e| e.to_string()));
+    }
+
+    /// Done at the desktop, where nobody has to be waited for.
+    fn here(&mut self, runtime: &Runtime, db: &Db, how: Result<String, String>) {
+        if how.is_ok() {
+            // (the parties' pages choose from them)
+            fallout_net::mark_changed(fallout_net::MODELS);
+        }
+        self.done(how);
+        self.load(runtime, db);
+    }
+
     fn load(&mut self, runtime: &Runtime, db: &Db) {
         self.loaded = true;
+        self.generation = fallout_net::generation();
         match runtime.block_on(db.vehicles()) {
             Ok(list) => self.list = list,
             Err(e) => self.message = Some((false, e.to_string())),
@@ -467,7 +563,8 @@ impl VehiclesPage {
 
     /// False to go back.
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> bool {
-        if !self.loaded {
+        let open = self.editor.is_some() || self.mod_editor.is_some();
+        if !self.loaded || (!open && fallout_net::changed_after(fallout_net::MODELS, self.generation)) {
             self.load(runtime, db);
         }
         if self.editor.is_some() {
@@ -491,7 +588,7 @@ impl VehiclesPage {
             ui.label("search");
             ui.add(egui::TextEdit::singleline(&mut self.search).id_salt("veh_search").hint_text("name or quality").desired_width(px(ui, 200.0)));
             if ui.button("new vehicle").clicked() {
-                self.edit(VehicleRecord::custom(Vehicle::blank()), "new vehicle".into());
+                self.edit(VehicleRecord::custom(Vehicle::blank()), "new vehicle".into(), true);
             }
             let Some(v) = &picked else { return };
             if ui.button("copy and edit").on_hover_text("one of your own, starting from this").clicked() {
@@ -499,24 +596,20 @@ impl VehiclesPage {
                 if v.is_custom() {
                     mine.vehicle.name.push_str(" (copy)");
                 }
-                self.edit(mine, format!("copy of {}", v.vehicle.name));
+                self.edit(mine, format!("copy of {}", v.vehicle.name), true);
             }
             if v.is_custom() {
                 if ui.button("edit").clicked() {
-                    self.edit(v.clone(), format!("editing {}", v.vehicle.name));
+                    self.edit(v.clone(), format!("editing {}", v.vehicle.name), false);
                 }
                 if !self.confirm_delete {
-                    self.confirm_delete = ui.button("delete").clicked();
+                    self.confirm_delete = ui.add_enabled(self.sent.is_none(), egui::Button::new("delete")).clicked();
                 } else {
                     ui.colored_label(WARN, format!("delete {}?", v.vehicle.name));
                     if ui.button("yes, delete").clicked() {
                         self.confirm_delete = false;
                         self.selected = None;
-                        self.message = Some(match runtime.block_on(db.delete_vehicle(&v.id)) {
-                            Ok(()) => (true, format!("deleted {}", v.vehicle.name)),
-                            Err(e) => (false, e.to_string()),
-                        });
-                        self.load(runtime, db);
+                        self.delete(runtime, db, OwnModel::Vehicle { id: v.id.clone(), vehicle: v.vehicle.clone() });
                     }
                     if ui.button("keep").clicked() {
                         self.confirm_delete = false;
@@ -527,6 +620,7 @@ impl VehiclesPage {
         // always one line, so the page doesn't jump
         match &self.message {
             Some((ok, text)) => ui.colored_label(if *ok { OK } else { WARN }, text.as_str()),
+            None if self.sent.is_some() => ui.weak("sending..."),
             None => ui.weak("put them in a fight from an encounter: manage campaign, encounters"),
         };
         let height = (ui.available_height() - px(ui, 44.0)).max(px(ui, 160.0));
@@ -586,34 +680,34 @@ impl VehiclesPage {
     fn mods_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> bool {
         match &self.message {
             Some((ok, text)) => ui.colored_label(if *ok { OK } else { WARN }, text.as_str()),
+            None if self.sent.is_some() => ui.weak("sending..."),
             None => ui.weak("put them on a party's vehicle: manage campaign, vehicles"),
         };
         if let Some(e) = self.mod_editor.as_mut() {
-            let (mut close, mut saved) = (false, false);
+            let (mut close, mut save) = (false, None);
+            let free = self.sent.is_none();
             egui::ScrollArea::vertical().id_salt("mod_editor").auto_shrink([false, false]).show(ui, |ui| {
-                e.form_ui(ui);
+                ui.add_enabled_ui(free, |ui| e.form_ui(ui));
                 ui.add_space(px(ui, 8.0));
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!e.record.data.name.trim().is_empty(), egui::Button::new("save")).clicked() {
-                        match runtime.block_on(db.save_vehicle_mod(&e.record)) {
-                            Ok(()) => (close, saved) = (true, true),
-                            Err(err) => self.message = Some((false, err.to_string())),
-                        }
+                    if ui.add_enabled(free && !e.record.data.name.trim().is_empty(), egui::Button::new("save")).clicked() {
+                        let of = |data: &Mod| OwnModel::Mod { id: e.record.id.clone(), data: data.clone() };
+                        save = Some((of(&e.record.data), e.was.as_ref().map(of)));
                     }
-                    close |= ui.add(crate::widgets::inverted(ui, "cancel")).clicked();
+                    close |= ui.add_enabled(free, crate::widgets::inverted(ui, "cancel")).clicked();
                 });
             });
-            if saved {
-                self.message = Some((true, format!("saved {}", e.record.data.name.trim())));
-                self.load(runtime, db);
-            }
             if close {
                 self.mod_editor = None;
+                self.message = None;
+            }
+            if let Some((m, was)) = save {
+                self.save(runtime, db, m, was, true);
             }
             return true;
         }
         if ui.button("new mod").clicked() {
-            self.mod_editor = Some(ModEditor::new(VehicleMod::custom(Mod::default())));
+            self.mod_editor = Some(ModEditor::new(VehicleMod::custom(Mod::default()), true));
             self.message = None;
         }
         let height = (ui.available_height() - px(ui, 44.0)).max(px(ui, 160.0));
@@ -631,14 +725,14 @@ impl VehiclesPage {
                             }
                         }
                         if ui.small_button("copy and edit").clicked() {
-                            edit = Some(VehicleMod::custom(m.data.clone()));
+                            edit = Some((VehicleMod::custom(m.data.clone()), true));
                         }
                         if m.is_custom() {
                             if ui.small_button("edit").clicked() {
-                                edit = Some(m.clone());
+                                edit = Some((m.clone(), false));
                             }
-                            if ui.small_button("delete").on_hover_text("vehicles that have it keep it").clicked() {
-                                delete = Some(m.id.clone());
+                            if ui.add_enabled(self.sent.is_none(), egui::Button::new("delete").small()).on_hover_text("vehicles that have it keep it").clicked() {
+                                delete = Some(OwnModel::Mod { id: m.id.clone(), data: m.data.clone() });
                             }
                         }
                     });
@@ -650,20 +744,19 @@ impl VehiclesPage {
                 });
             }
         });
-        if let Some(m) = edit {
-            self.mod_editor = Some(ModEditor::new(m));
+        if let Some((m, new)) = edit {
+            self.mod_editor = Some(ModEditor::new(m, new));
             self.message = None;
         }
-        if let Some(id) = delete {
-            self.message = runtime.block_on(db.delete_vehicle_mod(&id)).err().map(|e| (false, e.to_string()));
-            self.load(runtime, db);
+        if let Some(m) = delete {
+            self.delete(runtime, db, m);
         }
         ui.add_space(px(ui, 6.0));
         !(ui.add(crate::widgets::inverted(ui, "back")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)))
     }
 
-    fn edit(&mut self, record: VehicleRecord, title: String) {
-        self.editor = Some(Editor::new(record, title));
+    fn edit(&mut self, record: VehicleRecord, title: String, new: bool) {
+        self.editor = Some(Editor::new(record, title, new));
         self.confirm_delete = false;
         self.message = None;
     }
@@ -672,10 +765,11 @@ impl VehiclesPage {
         let Some(e) = self.editor.as_mut() else { return };
         ui.heading(e.title.as_str());
         let problem = e.record.vehicle.problem();
+        let free = self.sent.is_none();
         match (&problem, &self.message) {
             (Some(p), _) => ui.colored_label(WARN, p.as_str()),
             (None, Some((ok, text))) => ui.colored_label(if *ok { OK } else { WARN }, text.as_str()),
-            (None, None) => ui.weak("ready to save"),
+            (None, None) => ui.weak(if free { "ready to save" } else { "sending..." }),
         };
         let height = (ui.available_height() - px(ui, 44.0)).max(px(ui, 160.0));
         let left = (ui.available_width() * 0.55).max(px(ui, 400.0)).min(ui.available_width() - px(ui, 200.0));
@@ -685,7 +779,7 @@ impl VehiclesPage {
                 ui.set_max_width(left);
                 egui::ScrollArea::both().id_salt("veh_form").auto_shrink([false, false]).show(ui, |ui| {
                     ui.set_max_width((left - px(ui, 16.0)).max(px(ui, 120.0)));
-                    e.form_ui(ui);
+                    ui.add_enabled_ui(free, |ui| e.form_ui(ui));
                 });
             });
             ui.add_sized([px(ui, 10.0), height], egui::Separator::default().vertical());
@@ -698,19 +792,12 @@ impl VehiclesPage {
             });
         });
         ui.add_space(px(ui, 6.0));
-        let (mut close, mut saved) = (false, None);
+        let (mut close, mut save) = (false, None);
         ui.horizontal_wrapped(|ui| {
             for (label, done) in [("save", false), ("save and close", true)] {
-                if ui.add_enabled(problem.is_none(), egui::Button::new(label)).clicked() {
-                    match runtime.block_on(db.save_vehicle(&e.record)) {
-                        Ok(()) => {
-                            e.saved = e.record.vehicle.clone();
-                            saved = Some(e.record.id.clone());
-                            self.message = Some((true, format!("saved {}", e.record.vehicle.name.trim())));
-                            close = done;
-                        }
-                        Err(err) => self.message = Some((false, err.to_string())),
-                    }
+                if ui.add_enabled(free && problem.is_none(), egui::Button::new(label)).clicked() {
+                    let of = |vehicle: &Vehicle| OwnModel::Vehicle { id: e.record.id.clone(), vehicle: vehicle.clone() };
+                    save = Some((of(&e.record.vehicle), (!e.new).then(|| of(&e.saved)), done));
                 }
             }
             if e.sure {
@@ -719,7 +806,7 @@ impl VehiclesPage {
                 if ui.button("keep editing").clicked() {
                     e.sure = false;
                 }
-            } else if ui.add(crate::widgets::inverted(ui, "close")).clicked() {
+            } else if ui.add_enabled(free, crate::widgets::inverted(ui, "close")).clicked() {
                 if e.saved == e.record.vehicle {
                     close = true;
                 } else {
@@ -727,12 +814,11 @@ impl VehiclesPage {
                 }
             }
         });
-        if saved.is_some() {
-            self.selected = saved;
-            self.load(runtime, db);
-        }
         if close {
             self.editor = None;
+        }
+        if let Some((m, was, done)) = save {
+            self.save(runtime, db, m, was, done);
         }
     }
 }

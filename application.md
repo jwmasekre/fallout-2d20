@@ -152,8 +152,9 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.19.0 - custom items in the gm's browser: make, change and delete them, and approve or decline what players ask for, also while the desktop app is off
     * 8.20.0 - the npc codex in the gm's browser: look through it, make, copy, change, delete, import and export npcs, and make a character from one, also while the desktop app is off
     * 8.21.0 - loot and encounter tables of the gm's own in the browser: make, copy, change and delete them, also while the desktop app is off; the loot tables page is in the browser app too, to roll on and to give what's found to characters
-    * next: vehicle models and a party's rules in the browser
-    * later: the rest of the desktop app's gm pages in the browser (vehicle models of your own, campaigns), then the desktop app's own pages in the browser for the rest
+    * 8.22.0 - vehicle models and mods of the gm's own in the browser, and which thirst and junk rules a party plays with, also while the desktop app is off
+    * next: campaigns in the browser
+    * later: the rest of the desktop app's gm pages in the browser, then the desktop app's own pages in the browser for the rest
 
 ## app flow
 

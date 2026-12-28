@@ -20,6 +20,7 @@ pub mod gm_app;
 pub mod google;
 pub mod items;
 pub mod making;
+pub mod models;
 pub mod npcs;
 pub mod tables;
 pub mod pages;
@@ -220,6 +221,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/items", put(items::save))
         .route("/api/gm/own-tables", get(tables::list).put(tables::save))
         .route("/api/gm/own-tables/{kind}/{id}", delete(tables::remove))
+        .route("/api/gm/own-models", get(models::list).put(models::save))
+        .route("/api/gm/own-models/{kind}/{id}", delete(models::remove))
+        .route("/api/gm/party-rules/{id}", put(models::rule))
         .route("/api/gm/npcs", get(npcs::list).put(npcs::save))
         .route("/api/gm/npcs/{kind}/{id}", delete(npcs::remove))
         .route("/api/gm/items/{kind}/{id}", delete(items::remove))
@@ -263,6 +267,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/codex", put(sync::codex).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/trades/{id}", post(sync::trade))
         .route("/api/sync/table-changes", put(sync::have_tables))
+        .route("/api/sync/gm-changes", put(sync::have_gm_changes))
         .route("/api/sync/npc-changes", put(sync::have_npcs))
         .route("/api/sync/item-changes", put(sync::have_items))
         .route("/api/sync/item-requests/{id}", post(sync::item_request))

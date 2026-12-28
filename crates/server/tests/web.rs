@@ -182,6 +182,10 @@ async fn every_route_refuses_whoever_it_should() {
         // (without the desktop app's tables there's nothing to change)
         ("PUT", "/api/gm/own-tables".into(), json!({"table": {"loot": {"id": "x", "name": "x", "category": "", "sourcebook_id": 2, "page": null, "d20s": 1, "note": "", "rows": []}}, "was": null}), [401, 403, 403, 400]),
         ("DELETE", "/api/gm/own-tables/loot/x".into(), Value::Null, [401, 403, 403, 400]),
+        ("GET", "/api/gm/own-models".into(), Value::Null, [401, 403, 403, 200]),
+        ("PUT", "/api/gm/own-models".into(), json!({"model": {"mod": {"id": "tune_up", "data": {"name": "x"}}}, "was": null}), [401, 403, 403, 400]),
+        ("DELETE", "/api/gm/own-models/mod/tune_up".into(), Value::Null, [401, 403, 403, 404]),
+        ("PUT", "/api/gm/party-rules/none".into(), json!({"rule": "parched", "on": true}), [401, 403, 403, 404]),
         // (without a codex there's nothing to change)
         ("PUT", "/api/gm/npcs".into(), json!([]), [401, 403, 403, 400]),
         ("DELETE", "/api/gm/npcs/creature/1".into(), Value::Null, [401, 403, 403, 400]),
@@ -297,6 +301,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("PUT", "/api/sync/item-changes", json!([1])),
         ("PUT", "/api/sync/npc-changes", json!([1])),
         ("PUT", "/api/sync/table-changes", json!([1])),
+        ("PUT", "/api/sync/gm-changes", json!([1])),
         ("GET", "/api/sync/companions/none", Value::Null),
         ("PUT", "/api/sync/companions/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/companions/none/none", Value::Null),

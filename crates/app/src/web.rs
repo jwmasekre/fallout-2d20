@@ -13,7 +13,7 @@ use eframe::egui;
 use fallout_db::Db;
 use fallout_net::gm_sync::{GmSync, Wire};
 use fallout_net::player_sync::{leftover, Leftover, PlayerSync, Refused, Reply, Unsent};
-use fallout_net::web::{AppState, Me, Problem};
+use fallout_net::web::{AppState, Me, Problem, RuleEdit};
 use tokio::runtime::Runtime;
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen::{JsCast, JsValue};
@@ -44,6 +44,8 @@ const ITEMS: &str = "items";
 const CODEX: &str = "codex";
 /// The loot tables (8.21.0).
 const LOOT: &str = "loot";
+/// The vehicle models and mods (8.22.0).
+const VEHICLES: &str = "vehicles";
 
 /// Every query is answered at once (see `fallout_sqlx_web`), so `block_on`
 /// never waits, which a browser wouldn't allow.
@@ -327,6 +329,21 @@ fn about_table(link: &Shared, ctx: &egui::Context, wish: crate::table_editor::Ta
     }
 }
 
+/// Another rule for a party. It's here with the next news.
+fn about_rule(link: &Shared, ctx: &egui::Context, party: &str, edit: RuleEdit) {
+    let (link, ctx, path) = (link.clone(), ctx.clone(), format!("/api/gm/party-rules/{party}"));
+    let account = link.borrow().sync.account.id.clone();
+    spawn_local(async move {
+        let reply = ask("PUT", &path, serde_json::to_string(&edit).ok().as_deref(), &account).await;
+        let mut l = link.borrow_mut();
+        l.look_now = true;
+        if let Err(r) = reply {
+            l.notes.push(if r.status == 0 { "can't reach the server: the party's rules are as they were".into() } else { r.error });
+        }
+        ctx.request_repaint();
+    });
+}
+
 /// To the server, about an item they made or an npc; `item_reply` has what
 /// became of it.
 fn about_item(link: &Shared, ctx: &egui::Context, method: &'static str, path: String, body: Option<String>, says: String) {
@@ -589,6 +606,7 @@ struct WebApp {
     /// Also while a character made from an npc is open.
     codex: Option<crate::npc_page::NpcPage>,
     loot: Option<Box<crate::loot_page::LootPage>>,
+    vehicles: Option<crate::vehicles_page::VehiclesPage>,
     /// The party that's in the address.
     shown: Option<String>,
     crafting: crate::crafting_page::CraftingPage,
@@ -623,6 +641,7 @@ impl WebApp {
             workshop: None,
             codex: None,
             loot: None,
+            vehicles: None,
             shown: None,
             crafting: Default::default(),
             crafting_open: false,
@@ -640,6 +659,7 @@ impl WebApp {
             ITEMS => app.workshop = Some(Default::default()),
             CODEX => app.open_codex(),
             LOOT => app.open_loot(),
+            VEHICLES => app.open_vehicles(),
             id => match id.strip_prefix(CAMPAIGN) {
                 Some(party) => app.run_campaign(party.trim_start_matches('/')),
                 None => app.open(id),
@@ -699,6 +719,13 @@ impl WebApp {
         }
     }
 
+    fn open_vehicles(&mut self) {
+        if self.link.borrow().gm.is_some() {
+            self.vehicles = Some(crate::vehicles_page::VehiclesPage::on_the_web());
+            self.note_address(&format!("#{VEHICLES}"));
+        }
+    }
+
     /// Back from a character: to the party or the codex, or else to the list.
     fn back(&mut self) {
         self.creation = None;
@@ -720,6 +747,7 @@ impl WebApp {
         self.workshop = None;
         self.codex = None;
         self.loot = None;
+        self.vehicles = None;
         self.creation = None;
         self.crafting_open = false;
         self.manage = ManagePage::for_player(self.link.borrow().sync.player_id());
@@ -761,6 +789,9 @@ impl WebApp {
             let action = c.show(ui, &self.runtime, &self.db);
             if let Some(wish) = c.table_wish() {
                 about_table(&self.link, ui.ctx(), wish);
+            }
+            if let Some((party, rule, on)) = c.rule_wish() {
+                about_rule(&self.link, ui.ctx(), &party, RuleEdit { rule, on });
             }
             let party = c.party().unwrap_or_default().to_string();
             if self.shown.as_ref() != Some(&party) {
@@ -813,7 +844,24 @@ impl WebApp {
             }
             return;
         }
-        let (mut new, mut run, mut codex, mut loot) = (false, false, false, false);
+        if let Some(page) = &mut self.vehicles {
+            use crate::vehicles_page::ModelWish;
+            if let Some(reply) = self.link.borrow_mut().item_reply.take() {
+                page.done(reply);
+            }
+            let stay = page.show(ui, &self.runtime, &self.db);
+            const MODELS: &str = "/api/gm/own-models";
+            match page.wish() {
+                Some(ModelWish::Save(e)) => about_item(&self.link, ui.ctx(), "PUT", MODELS.into(), serde_json::to_string(&e).ok(), format!("saved {}", e.model.name())),
+                Some(ModelWish::Delete(m)) => about_item(&self.link, ui.ctx(), "DELETE", format!("{MODELS}/{}/{}", m.kind(), m.id()), None, format!("deleted {}", m.name())),
+                None => {}
+            }
+            if !stay {
+                self.list();
+            }
+            return;
+        }
+        let (mut new, mut run, mut codex, mut loot, mut vehicles) = (false, false, false, false, false);
         ui.horizontal_wrapped(|ui| {
             new = ui.button("new character").clicked();
             let (gm, asked) = (self.link.borrow().gm.is_some(), self.link.borrow().sync.asked.len());
@@ -828,6 +876,7 @@ impl WebApp {
             }
             codex = gm && ui.button("npc codex").on_hover_text("the books' npcs, and your own").clicked();
             loot = gm && ui.button("loot tables").on_hover_text("roll on them, and make your own").clicked();
+            vehicles = gm && ui.button("vehicles").on_hover_text("the books' models and mods, and your own").clicked();
             run = gm && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
         });
         if new {
@@ -839,6 +888,10 @@ impl WebApp {
         }
         if loot {
             self.open_loot();
+            return;
+        }
+        if vehicles {
+            self.open_vehicles();
             return;
         }
         if run {

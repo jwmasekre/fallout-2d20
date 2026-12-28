@@ -49,7 +49,7 @@ pub async fn info(State(app): State<Shared>, _: Key) -> Answer<Json<ServerInfo>>
         Some(db) => (db.version().await?, Some(db.game_data_rev().await?)),
         None => (fallout_db::latest_version(), None),
     };
-    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev, gm_rev: crate::gm_app::have(&app).await?, item_changes: items::changes(&app).await?, npc_changes: npcs::changes(&app).await?, table_changes: crate::tables::changes(&app).await? }))
+    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev, gm_rev: crate::gm_app::have(&app).await?, item_changes: items::changes(&app).await?, npc_changes: npcs::changes(&app).await?, table_changes: crate::tables::changes(&app).await?, gm_changes: crate::models::changes(&app).await? }))
 }
 
 /// The game data, made by `Db::game_data`. The first becomes the server's
@@ -62,6 +62,7 @@ pub async fn game(State(app): State<Shared>, _: Key, body: Bytes) -> Answer<Json
     let _ = tokio::fs::remove_file(&file).await;
     done?;
     items::once_more(&app).await?;
+    crate::models::once_more(&app, &app.game().await?).await?;
     items::forget_made(&app).await;
     Ok(Json(json!({})))
 }
@@ -103,6 +104,8 @@ pub async fn owners(State(app): State<Shared>, _: Key, Json(o): Json<Owners>) ->
     for p in o.parties.iter().filter(|p| p.id != NIL_ID) {
         db.put_party(&p.id, &p.name, &p.sourcebooks, p.specific_junk, p.parched).await?;
     }
+    // (the rules, when the desktop app hasn't heard of them)
+    crate::models::once_more(&app, &db).await?;
     let mut tx = db.pool().begin().await?;
     // the ones that are gone, once nothing uses them
     let used: Vec<(String, String)> = sqlx::query_as("SELECT player_id, party_id FROM characters").fetch_all(&mut *tx).await?;
@@ -158,7 +161,7 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
     out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
     out.requests = db.waiting_item_requests().await?;
-    out.changes = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM item_changes) OR EXISTS (SELECT 1 FROM npc_changes) OR EXISTS (SELECT 1 FROM table_changes)").fetch_one(&app.accounts).await?;
+    out.changes = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM item_changes) OR EXISTS (SELECT 1 FROM npc_changes) OR EXISTS (SELECT 1 FROM table_changes) OR EXISTS (SELECT 1 FROM gm_changes)").fetch_one(&app.accounts).await?;
     out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
 }
@@ -317,6 +320,14 @@ pub async fn item_request(State(app): State<Shared>, _: Key, Path(id): Path<Stri
 pub async fn have_tables(State(app): State<Shared>, _: Key, Json(ids): Json<Vec<i64>>) -> Answer<Json<Value>> {
     for id in ids {
         sqlx::query("DELETE FROM table_changes WHERE id = ?1").bind(id).execute(&app.accounts).await?;
+    }
+    Ok(Json(json!({})))
+}
+
+/// And these to vehicle models and the parties' rules (8.22.0).
+pub async fn have_gm_changes(State(app): State<Shared>, _: Key, Json(ids): Json<Vec<i64>>) -> Answer<Json<Value>> {
+    for id in ids {
+        sqlx::query("DELETE FROM gm_changes WHERE id = ?1").bind(id).execute(&app.accounts).await?;
     }
     Ok(Json(json!({})))
 }

@@ -916,6 +916,14 @@ what you see.
 * Files go through `files::ask_file` / `picked` / `give`.
 * A character made from an NPC goes back to the codex.
 
+### Vehicle models on the web (8.22.0)
+
+* `VehiclesPage` at `/app/#vehicles`: with `web` set, saving and deleting are a
+  `ModelWish`, and `done` says how it went. "save" keeps the editor open, so after it
+  the next one is a change to what was sent.
+* `CampaignPage::rule_wish` is a rule to change; the button is chosen once the news has it.
+* The garage and an open fight read the models again when `fallout_net::MODELS` is marked.
+
 ### Tables on the web (8.21.0)
 
 * `LootPage` at `/app/#loot`, and `TablesTab` in the campaign page. With `web` set,

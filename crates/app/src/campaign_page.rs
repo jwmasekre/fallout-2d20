@@ -144,6 +144,7 @@ pub struct CampaignPage {
     gambling: Option<crate::gambling_page::GamblingTab>,
     /// The party plays with the optional thirst rules (6.3.0).
     parched: bool,
+    rule_wish: Option<(String, fallout_db::PartyRule, bool)>,
     /// The party plays with specific junk (5.3.0).
     specific_junk: bool,
     /// Whose generic junk is being sorted out.
@@ -175,6 +176,12 @@ impl CampaignPage {
     /// In a browser (8.21.0): a table to save on the server.
     pub fn table_wish(&mut self) -> Option<crate::table_editor::TableWish> {
         self.tables.as_mut()?.table_wish()
+    }
+
+    /// And a rule to change for a party (8.22.0). It's another one here once
+    /// the server says so.
+    pub fn rule_wish(&mut self) -> Option<(String, fallout_db::PartyRule, bool)> {
+        self.rule_wish.take()
     }
 
     pub fn table_done(&mut self, how: Result<String, String>) {
@@ -269,6 +276,7 @@ impl CampaignPage {
             travel: None,
             gambling: None,
             parched: false,
+            rule_wish: None,
             sorting: None,
             encounters: None,
             extended: None,
@@ -358,10 +366,14 @@ impl CampaignPage {
         }
     }
 
-    /// Generic or specific junk, for the whole party.
-    fn switch_junk(&mut self, runtime: &Runtime, db: &Db, on: bool) {
+    /// Another rule for the whole party.
+    fn choose_rule(&mut self, runtime: &Runtime, db: &Db, rule: fallout_db::PartyRule, on: bool) {
         let Some(party) = self.party_id.clone() else { return };
-        if let Err(e) = runtime.block_on(db.set_specific_junk(&party, on)) {
+        if crate::platform::web() {
+            self.rule_wish = Some((party, rule, on));
+            return;
+        }
+        if let Err(e) = runtime.block_on(db.set_party_rule(&party, rule, on)) {
             return self.say(false, e.to_string());
         }
         // open sheets and joined players read it again
@@ -369,6 +381,11 @@ impl CampaignPage {
             fallout_net::mark_changed(&m.record.id);
         }
         self.reread(runtime, db);
+    }
+
+    /// The junk is specific now, or it isn't any more.
+    fn say_junk(&mut self) {
+        let on = self.specific_junk;
         let who: Vec<&str> = self.members.iter().filter(|m| crate::junk_ui::generic_text(&m.record).is_some()).map(|m| m.record.name.as_str()).collect();
         let text = match (on, who.is_empty()) {
             (false, _) => "generic junk: what was specific is remembered in case you switch back".to_string(),
@@ -394,16 +411,7 @@ impl CampaignPage {
                 self.tables.as_mut().expect("just set").roll_on(runtime, db, &id, &self.members);
                 self.view = View::Tables;
             }
-            Some(Wish::Parched(on)) => {
-                if let Err(e) = runtime.block_on(db.set_parched(party, on)) {
-                    return self.say(false, e.to_string());
-                }
-                // open sheets and joined players read it again
-                for m in &self.members {
-                    fallout_net::mark_changed(&m.record.id);
-                }
-                self.reread(runtime, db);
-            }
+            Some(Wish::Parched(on)) => self.choose_rule(runtime, db, fallout_db::PartyRule::Parched, on),
         }
     }
 
@@ -413,8 +421,12 @@ impl CampaignPage {
         let unticked: HashSet<String> =
             self.members.iter().map(|m| m.record.id.clone()).filter(|id| !self.chosen.contains(id)).collect();
         if let Some(id) = self.party_id.clone() {
+            let junk = self.specific_junk;
             self.choose_party(runtime, db, &id);
             self.chosen.retain(|id| !unticked.contains(id));
+            if self.specific_junk != junk {
+                self.say_junk();
+            }
         }
     }
 
@@ -524,6 +536,15 @@ impl CampaignPage {
         if generation != self.sync_generation {
             let since = self.sync_generation;
             self.sync_generation = generation;
+            // (vehicles to choose from, in the garage and in a fight)
+            if fallout_net::changed_after(fallout_net::MODELS, since) {
+                if let Some(g) = &mut self.garage {
+                    g.refresh(runtime, db);
+                }
+                if let Some(e) = &mut self.encounters {
+                    e.refresh(runtime, db);
+                }
+            }
             if self.party_changed(runtime, db, since) {
                 // a new player's name is wanted too
                 if let Ok(players) = runtime.block_on(db.load_players()) {
@@ -600,10 +621,6 @@ impl CampaignPage {
             if ui.small_button("+").clicked() {
                 changes.push(Change::GmAp(1));
             }
-            // (which rules a party plays with is said in the desktop app)
-            if crate::platform::web() {
-                return;
-            }
             // the word and both choices stay together
             if ui.available_size_before_wrap().x < px(ui, 190.0) {
                 ui.end_row();
@@ -621,7 +638,7 @@ impl CampaignPage {
             }
         });
         if let Some(on) = specific {
-            self.switch_junk(runtime, db, on);
+            self.choose_rule(runtime, db, fallout_db::PartyRule::SpecificJunk, on);
         }
         self.sort_window(ui.ctx(), runtime, db);
         if ap_max > PARTY_AP_MAX {

@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use fallout_db::{Car, CodexNpc, OwnTable, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
+use fallout_db::{Car, CodexNpc, OwnModel, OwnTable, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
 use serde::de::DeserializeOwned;
 
 use crate::mark_changed;
@@ -69,6 +69,8 @@ pub struct GmSync {
     codex: Option<String>,
     /// And of the tables (8.21.0).
     tables: Option<String>,
+    /// And of the vehicle models and mods (8.22.0).
+    models: Option<String>,
 }
 
 /// Does the same with each kind; places after the ones they're inside.
@@ -90,7 +92,7 @@ macro_rules! each {
 
 impl GmSync {
     pub fn new(db: Db) -> GmSync {
-        GmSync { db, rev: String::new(), gone: HashSet::new(), refused: HashMap::new(), ap: HashMap::new(), codex: None, tables: None }
+        GmSync { db, rev: String::new(), gone: HashSet::new(), refused: HashMap::new(), ap: HashMap::new(), codex: None, tables: None, models: None }
     }
 
     /// What the server doesn't take as it is, and why.
@@ -163,6 +165,21 @@ impl GmSync {
                 }
                 Err(e) => {
                     notes.push(format!("the tables: {e}"));
+                    trouble = true;
+                }
+            }
+        }
+        if list.models.is_some() && list.models != self.models {
+            let models: Vec<OwnModel> = read(&wire.ask("GET", "/api/gm/own-models".into(), None).await?)?;
+            match self.db.take_models(&models).await {
+                Ok(new) => {
+                    if new {
+                        mark_changed(crate::MODELS);
+                    }
+                    self.models = list.models.clone();
+                }
+                Err(e) => {
+                    notes.push(format!("the vehicle models: {e}"));
                     trouble = true;
                 }
             }
