@@ -4,6 +4,7 @@
 	import Count from '#lib/Count.svelte';
 	import Dialog from '#lib/Dialog.svelte';
 	import ModList from '#lib/ModList.svelte';
+	import Page from '#lib/Page.svelte';
 	import { words } from '#lib/api.ts';
 	import type { Play } from '#lib/play.svelte.ts';
 	import { fits, type Item, type Slot, type Stack, type Weapon, type Worn } from '#lib/sheet.ts';
@@ -98,6 +99,8 @@
 			{/if}
 		{/if}
 
+		<p><Page kind={{ weapon: 'weapons', apparel: 'apparel', module: 'robot_modules' }[opened.kind]} id={opened.id} /></p>
+
 		{#if worn?.frame}
 			<div class="row">
 				<button class={{ main: !worn.on }} disabled={play.unsent} onclick={() => play.do({ do: 'wear', at: worn.at, id: worn.id, on: !worn.on })}>{worn.on ? 'get out' : 'get in'}</button>
@@ -139,7 +142,7 @@
 			<h2>legendary effect</h2>
 			{#if thing.legendary}
 				<div class="line">
-					<span class="grow"><b>{thing.legendary.name}</b> <span class="dim">{thing.legendary.text}</span></span>
+					<span class="grow"><b>{thing.legendary.name}</b> <span class="dim">{thing.legendary.text}</span>{#if thing.legendary.of} <Page kind={thing.legendary.of[0]} id={thing.legendary.of[1]} />{/if}</span>
 					<button disabled={play.unsent} onclick={() => set(null)}>remove</button>
 				</div>
 			{:else}

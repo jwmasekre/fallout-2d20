@@ -1178,3 +1178,8 @@ $ git commit -m "8.24.0: players and parties on the web"
 
 $ git add -A
 $ git commit -m "8.25.0: sourcebook PDFs on the web, in a new tab or beside the app"
+
+## 2026-12-28: 8.25.1, page references on the phone pages
+
+$ git add -A
+$ git commit -m "8.25.1: page references on the phone pages, in new tabs"

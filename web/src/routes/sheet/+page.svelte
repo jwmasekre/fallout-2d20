@@ -7,6 +7,7 @@
 	import Dialog from '#lib/Dialog.svelte';
 	import ItemWindow, { type Opened } from '#lib/Item.svelte';
 	import Level from '#lib/Level.svelte';
+	import Page from '#lib/Page.svelte';
 	import Party from '#lib/Party.svelte';
 	import Reading from '#lib/Reading.svelte';
 	import { Play } from '#lib/play.svelte.ts';
@@ -84,7 +85,7 @@
 {#snippet told(list: Told[])}
 	{#each list as t, i (i)}
 		{#if t.text}
-			<details><summary>{t.name}</summary><p class="text">{t.text}</p></details>
+			<details><summary>{t.name}</summary><p class="text">{t.text}</p>{#if t.of}<p><Page kind={t.of[0]} id={t.of[1]} /></p>{/if}</details>
 		{:else}
 			<p>{t.name}</p>
 		{/if}
@@ -112,13 +113,13 @@
 	</ul>
 {/snippet}
 
-{#snippet counted(title: string, list: (Stack | Carried)[], amount: (x: Stack | Carried) => Amount)}
+{#snippet counted(title: string, kind: string, list: (Stack | Carried)[], amount: (x: Stack | Carried) => Amount)}
 	{#if list.length}
 		<h2>{title}</h2>
 		<ul class="steps">
 			{#each list as x, i (i)}
 				<li class="line">
-					<span class="grow">{x.name} <span class="dim">{x.text}</span></span>
+					<span class="grow">{x.name} <span class="dim">{x.text}</span>{#if kind} <Page {kind} id={x.id} />{/if}</span>
 					<Count label={x.name} show={false} value={now(x.have, amount(x))} change={by(amount(x))} />
 				</li>
 			{/each}
@@ -413,9 +414,9 @@
 			<h2>modules</h2>
 			{@render wearing(s.modules, 'module')}
 		{/if}
-		{@render counted('ammo', s.ammo, (x) => ({ do: 'ammo', id: x.id, by: 0 }))}
-		{@render counted('gear', s.gear, (x) => ({ do: 'stack', kind: 'gear', id: x.id, by: 0 }))}
-		{@render counted('mods', s.mods, (x) => ({ do: 'carried_mod', kind: (x as Carried).kind, id: x.id, for_id: (x as Carried).for_id, by: 0 }))}
+		{@render counted('ammo', 'ammo', s.ammo, (x) => ({ do: 'ammo', id: x.id, by: 0 }))}
+		{@render counted('gear', 'gear', s.gear, (x) => ({ do: 'stack', kind: 'gear', id: x.id, by: 0 }))}
+		{@render counted('mods', '', s.mods, (x) => ({ do: 'carried_mod', kind: (x as Carried).kind, id: x.id, for_id: (x as Carried).for_id, by: 0 }))}
 		{#if s.misc.length}
 			<h2>misc</h2>
 			{#each s.misc as m, i (i)}
@@ -473,6 +474,7 @@
 	{#if eaten}
 		<Dialog title={eaten.name} {play} close={() => (consumable = null)}>
 			<p>{eaten.text}</p>
+			<p><Page kind="consumables" id={eaten.id} /></p>
 			<div class="row">
 				<Count label="how many" value={now(eaten.have, { do: 'stack', kind: 'consumable', id: eaten.id, by: 0 })} change={by({ do: 'stack', kind: 'consumable', id: eaten.id, by: 0 })} />
 			</div>

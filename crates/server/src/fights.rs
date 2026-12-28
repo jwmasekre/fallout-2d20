@@ -550,7 +550,7 @@ pub struct Shown {
 }
 
 fn told(name: &str, text: impl ToString) -> Told {
-    Told { name: name.into(), text: text.to_string() }
+    Told { name: name.into(), text: text.to_string(), of: None }
 }
 
 impl Stage<'_> {

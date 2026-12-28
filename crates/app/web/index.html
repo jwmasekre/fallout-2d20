@@ -27,6 +27,9 @@
       #edge { display: none; }
       body.beside canvas { width: 100%; }
     }
+    #ask { position: absolute; bottom: 0; left: 0; right: 0; margin: 0; padding: 1em; background: #121214; color: #6f6; font: 16px monospace; border-top: 1px solid #6f6; }
+    #ask[hidden] { display: none; }
+    #ask a, #ask button { display: inline-block; color: #6f6; font: inherit; padding: .5em; background: none; }
     #message { color: #6f6; font: 16px monospace; padding: 2em; }
   </style>
 </head>
@@ -37,6 +40,7 @@
     <div id="edge" role="separator" aria-label="how wide the book is" aria-orientation="vertical" tabindex="0"></div>
     <iframe title="sourcebook"></iframe>
   </div>
+  <p id="ask" hidden>your browser blocked the new tab: <a target="fallout_book">open the book</a> <button>close</button></p>
   <script>
     (() => {
       const book = document.getElementById('book'), edge = document.getElementById('edge'), frame = book.querySelector('iframe');
@@ -53,15 +57,23 @@
         document.body.classList.toggle('beside', on);
         if (!on) canvas.focus();
       };
+      const ask = document.getElementById('ask');
+      ask.onclick = (e) => { if (e.target.matches('a, button')) ask.hidden = true; };
+      // a phone has no room for both, whichever way it's held: always a new tab
+      window.booksBeside = () => innerWidth > 700 && Math.min(screen.width, screen.height) > 600;
       // the book's own page asks to be closed
       window.closeBook = () => show(false);
       window.openBook = (address, beside) => {
-        if (!beside) return !!window.open(address, 'fallout_book');
+        if (!beside || !window.booksBeside()) {
+          // (not allowed to: a link they tap themselves always works)
+          ask.hidden = !!window.open(address, 'fallout_book');
+          ask.querySelector('a').href = address;
+          return;
+        }
         show(true);
         // (not a step to go back to; only another page of the same book is no new load)
         if (frame.contentWindow.location.href === 'about:blank') frame.src = address;
         else frame.contentWindow.location.replace(address);
-        return true;
       };
       edge.onpointerdown = (e) => { edge.setPointerCapture(e.pointerId); book.classList.add('moving'); };
       edge.onpointermove = (e) => { if (edge.hasPointerCapture(e.pointerId)) now = wide(100 - (e.clientX / innerWidth) * 100); };

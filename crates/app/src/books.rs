@@ -412,9 +412,14 @@ pub fn settings_ui(ui: &mut egui::Ui, settings: &mut BookSettings) {
             ui.label("there are no sourcebooks on the site for your account: ask your GM");
             return;
         }
-        ui.label("click a page reference to open the book there:");
-        ui.radio_value(&mut settings.beside, false, "in a new tab");
-        ui.radio_value(&mut settings.beside, true, "beside the app");
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::books_beside() {
+            ui.label("click a page reference to open the book there:");
+            ui.radio_value(&mut settings.beside, false, "in a new tab");
+            ui.radio_value(&mut settings.beside, true, "beside the app");
+        } else {
+            ui.label("tap a page reference to open the book there, in a new tab");
+        }
         ui.weak(titles.join(", "));
         return;
     }

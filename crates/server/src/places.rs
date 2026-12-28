@@ -406,7 +406,7 @@ impl Stage<'_> {
             work: work.collect(),
             sites: sites.collect(),
             characters: self.people.iter().map(|p| Hand { id: p.r.id.clone(), name: p.r.name.clone(), does: settle::doing(state, &p.r.id) }).collect(),
-            tasks: if state.reputation >= 3 { TASKS.iter().map(|(name, at, what)| Told { name: format!("{name} ({at})"), text: (*what).into() }).collect() } else { Vec::new() },
+            tasks: if state.reputation >= 3 { TASKS.iter().map(|(name, at, what)| Told { name: format!("{name} ({at})"), text: (*what).into(), of: None }).collect() } else { Vec::new() },
             built,
             rooms: (t.rooms_used, t.rooms),
             trips: state.trips.iter().map(|t| t.days).collect(),

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// the books and magazines they've read, and the perks those teach
 	import Dialog from '#lib/Dialog.svelte';
+	import Page from '#lib/Page.svelte';
 	import { words } from '#lib/api.ts';
 	import type { Play } from '#lib/play.svelte.ts';
 	import { catalog, type Item } from '#lib/sheet.ts';
@@ -25,7 +26,7 @@
 	{#each s.reading as x (x.id)}
 		<div class="card">
 			<p><b>{x.name}</b> <span class="dim">{x.says}</span></p>
-			<p>{x.text}</p>
+			<p>{x.text} <Page kind="perks" id={x.id} /></p>
 			<div class="row">
 				{#if x.state === 'forgotten'}<button disabled={play.unsent} onclick={() => read(x.id, true)}>read again</button>{/if}
 				<button disabled={play.unsent} aria-label="remove {x.name}" onclick={() => read(x.id, false)}>remove</button>

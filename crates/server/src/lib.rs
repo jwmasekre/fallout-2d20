@@ -189,6 +189,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/characters", get(characters::list).post(characters::create))
         .route("/api/characters/{id}", get(characters::read).put(characters::save).delete(characters::remove))
         .route("/api/books", get(books::list))
+        .route("/api/pages", get(books::pages))
         .route("/api/books/{id}", get(books::read))
         .route("/api/gm/books/{id}", put(books::set_offset))
         .route("/api/items", get(sheet::items))

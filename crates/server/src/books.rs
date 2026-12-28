@@ -1,6 +1,7 @@
 //! The GM's sourcebook PDFs (8.25.0): files in a folder of the server, for GMs
 //! and the accounts a GM ticked. Which book a file is, its name says.
 
+use std::collections::BTreeMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -8,7 +9,7 @@ use axum::extract::{Path, Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use fallout_core::books::{book, find_below};
+use fallout_core::books::{book, find_below, BOOKS};
 use fallout_net::web::BookOnline;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -96,6 +97,34 @@ pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<i64>, re
     // kept by the browser, but asked for each time: the account may have changed
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     Ok(response)
+}
+
+/// What a player's pages say the book and page of; a GM's NPCs aren't in it.
+const TOLD: [&str; 13] = [
+    "weapons", "apparel", "robot_modules", "consumables", "ammo", "gear", "weapon_legendary", "armor_legendary", "perks", "traits", "origins", "backgrounds", "diseases",
+];
+
+#[derive(Serialize)]
+pub struct Pages {
+    titles: BTreeMap<i64, &'static str>,
+    /// The ones this account may open.
+    open: Vec<i64>,
+    /// By table and id: the book and its printed page.
+    pages: BTreeMap<String, BTreeMap<String, (i64, i64)>>,
+}
+
+/// Where things are in the books (8.25.1). For everyone: they may have the book
+/// on their table.
+pub async fn pages(State(app): State<Shared>, user: User) -> Answer<Json<Pages>> {
+    let db = app.game().await?;
+    let mut pages: BTreeMap<String, BTreeMap<String, (i64, i64)>> = BTreeMap::new();
+    for ((kind, id), at) in &crate::sheet::rulebook(&app, &db).await?.pages {
+        if TOLD.contains(&kind.as_str()) {
+            pages.entry(kind.clone()).or_default().insert(id.clone(), *at);
+        }
+    }
+    let open = online(&app, &user).await?.into_iter().map(|b| b.id).collect();
+    Ok(Json(Pages { titles: BOOKS.iter().map(|b| (b.id, b.title)).collect(), open, pages }))
 }
 
 #[derive(Deserialize)]

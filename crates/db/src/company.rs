@@ -88,7 +88,7 @@ pub struct VehicleSheet {
 }
 
 fn told(name: impl Into<String>, text: impl Into<String>) -> Told {
-    Told { name: name.into(), text: text.into() }
+    Told { name: name.into(), text: text.into(), of: None }
 }
 
 fn named(list: &[NamedText]) -> Vec<Told> {

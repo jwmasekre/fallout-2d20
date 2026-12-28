@@ -404,7 +404,11 @@ move a character to another player or party. "players and parties" in the app go
 Page references in the app ("Core Rulebook p. 96", and the names of items, perks and
 NPCs) open your PDF at that page. In the app's settings, "sourcebook PDFs", each person
 chooses whether that's **in a new tab** or **beside the app**, in a panel whose edge can be
-dragged. On a small screen the panel covers the app until it's closed.
+dragged. On a phone it's always a new tab.
+
+The quick sheet, making a character and levelling up have the page references too, on every
+device in a new tab (8.25.1). Someone without the PDFs sees the book and page, without a
+link. If a browser blocks the new tab, the app shows a link to tap instead.
 
 1. Put the PDFs in a folder on the server: with Docker a folder `books` beside
    `compose.yml`, or the one that `FALLOUT_BOOKS` names in `.env`. Without Docker it's
@@ -427,6 +431,7 @@ The books aren't in the nightly backups.
   file in the browser's own viewer, to print it for example.
 - Books on the server have nothing to do with the paths in your desktop app's settings.
 
+* `GET /api/pages`: where things are in the books, and which books this account may open.
 * `GET /api/books`, `GET /api/books/{id}` (the file, also parts of it), `PUT
   /api/gm/books/{id}` (`{"offset": 2}`).
 

@@ -253,7 +253,7 @@ impl Rulebook {
     }
 
     fn trait_told(&self, id: i64) -> Told {
-        self.traits.iter().find(|t| t.id == id).map_or_else(|| Told { name: format!("trait {id}"), text: String::new() }, |t| Told { name: t.name.clone(), text: t.description.clone() })
+        self.traits.iter().find(|t| t.id == id).map_or_else(|| Told { name: format!("trait {id}"), text: String::new(), of: None }, |t| Told { name: t.name.clone(), text: t.description.clone(), of: Some(("traits", t.id)) })
     }
 
     fn perk_name(&self, id: i64) -> String {

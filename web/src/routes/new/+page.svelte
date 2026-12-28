@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { goto, replaceState } from '$app/navigation';
 	import Count from '#lib/Count.svelte';
+	import Page from '#lib/Page.svelte';
 	import Perks from '#lib/Perks.svelte';
 	import { api, words, type Named } from '#lib/api.ts';
 	import { session } from '#lib/me.svelte.ts';
@@ -194,7 +195,7 @@
 {#snippet told(list: Told[])}
 	{#each list as t, i (i)}
 		{#if t.text}
-			<details><summary>{t.name}</summary><p class="text">{t.text}</p></details>
+			<details><summary>{t.name}</summary><p class="text">{t.text}</p>{#if t.of}<p><Page kind={t.of[0]} id={t.of[1]} /></p>{/if}</details>
 		{:else}
 			<p>{t.name}</p>
 		{/if}
@@ -272,6 +273,7 @@
 		<label class="check"><input type="checkbox" bind:checked={draft.ghoul} onchange={() => ask()} /> a ghoul</label>
 	{/if}
 	{#if v.text}<p class="text">{v.text}</p>{/if}
+	{#if draft.origin !== null}<p><Page kind="origins" id={draft.origin} /></p>{/if}
 	{#if v.given.length}
 		<h2>traits</h2>
 		{@render told(v.given)}
@@ -293,6 +295,7 @@
 					{t.name}
 				</label>
 				<p class="text dim">{t.text}</p>
+				<p><Page kind="traits" id={t.id} /></p>
 				{#if t.pack.length}
 					<details><summary>its equipment</summary><ul>{#each t.pack as line, i (i)}<li class="dim">{line}</li>{/each}</ul></details>
 				{/if}
@@ -396,6 +399,7 @@
 			{@render offers(v.list)}
 		</select>
 	</label>
+	{#if chosen}<p><Page kind="backgrounds" id={chosen.id} /></p>{/if}
 	{#if v.text}<p class="text">{v.text}</p>{/if}
 	{#if chosen?.kept && draft.again}
 		<!-- what they carry is on the review -->

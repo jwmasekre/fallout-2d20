@@ -205,6 +205,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("GET", format!("{c}/again"), Value::Null, [401, 404, 200, 200]),
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "from": his}), [401, 404, 200, 200]),
         ("POST", format!("/api/characters/{}/making", fallout_db::new_id()), json!({"party_id": NIL_ID, "draft": {}, "step": "origin", "player_id": a}), [401, 400, 400, 200]),
+        ("GET", "/api/pages".into(), Value::Null, [401, 200, 200, 200]),
         ("GET", "/api/books".into(), Value::Null, [401, 403, 403, 200]),
         ("GET", "/api/books/1".into(), Value::Null, [401, 403, 403, 404]),
         ("GET", "/api/books/..%2Faccounts.db".into(), Value::Null, [401, 400, 400, 400]),
@@ -844,6 +845,11 @@ async fn the_gm_s_books() {
         s.ok(&gm, "PUT", &account, tick(books)).await;
         assert_eq!(read(&player, 1, None).await.unwrap().status().as_u16(), if may { 200 } else { 403 });
         assert_eq!(s.ok(&player, "GET", "/api/me", Value::Null).await["user"]["books"], may);
+        // where things are is no secret, but the GM's NPCs are
+        let pages = s.ok(&player, "GET", "/api/pages", Value::Null).await;
+        assert_eq!(pages["open"], if may { json!([1, 10]) } else { json!([]) });
+        assert!(pages["titles"]["1"] == "Core Rulebook" && pages["pages"]["perks"]["1"][1].is_i64());
+        assert!(pages["pages"].as_object().unwrap().keys().all(|k| !k.starts_with("npc")));
         let app = s.ok(&player, "GET", "/api/app", Value::Null).await;
         assert_eq!(app["books"].as_array().unwrap().len(), if may { 2 } else { 0 });
         if may {

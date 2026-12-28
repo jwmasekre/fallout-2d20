@@ -84,7 +84,7 @@ pub struct Table {
 }
 
 fn told(name: &str, text: String) -> Told {
-    Told { name: name.into(), text }
+    Told { name: name.into(), text, of: None }
 }
 
 fn member(s: Sheet, companions: Vec<Fellow>) -> Member {

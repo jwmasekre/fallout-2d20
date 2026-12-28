@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::rows::{self, INJURY_SLOT_NAMES};
 use crate::items::{self, Carried, Item, MaterialLine, Misc, Slot};
 use crate::catalog::PerkStep;
-use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, ModChange, ModKind, OriginRow, SkillRow, SourcebookRow, SpecialRow, StackKind, TraitRow, NIL_ID};
+use crate::{ActiveEffect, BackgroundRow, Conditions, Db, DbError, ItemDetails, ItemNames, ModChange, ModKind, OriginRow, SkillRow, SourcebookRow, SpecialRow, StackKind, TraitRow, NIL_ID, PageRefs};
 
 /// The part of the game data that changes are decided by.
 #[derive(Clone, Copy)]
@@ -604,6 +604,7 @@ impl Db {
             skill_info: self.load_skill_info().await?,
             tables: self.load_loot_tables().await?,
             goods: self.load_goods().await?,
+            pages: self.load_page_refs().await?,
         })
     }
 }
@@ -626,6 +627,8 @@ pub struct Rulebook {
     pub tables: LootTables,
     // (for trading)
     pub goods: Goods,
+    /// Where things are in the books.
+    pub pages: PageRefs,
 }
 
 // ------------------------------------------------------------------ the sheet
@@ -634,6 +637,9 @@ pub struct Rulebook {
 pub struct Told {
     pub name: String,
     pub text: String,
+    /// What it is in `Rulebook::pages`: ("perks", 12).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<(&'static str, i64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1034,8 +1040,8 @@ impl Rulebook {
         };
         let mods = r.weapon_mods.iter().map(|m| carried(ModKind::Weapon, m)).chain(r.apparel_mods.iter().map(|m| carried(ModKind::Apparel, m)));
         let addictions = crate::addictions_by_type(&self.conditions, &r.addictions).into_iter().map(|(kind, from)| match self.conditions.addiction_types.get(&kind) {
-            Some(t) => Told { name: t.name.clone(), text: t.effect.clone() },
-            None => Told { name: from.iter().map(|c| name_of(&self.names.consumables, *c, "consumable")).collect::<Vec<_>>().join(", "), text: String::new() },
+            Some(t) => Told { name: t.name.clone(), text: t.effect.clone(), of: None },
+            None => Told { name: from.iter().map(|c| name_of(&self.names.consumables, *c, "consumable")).collect::<Vec<_>>().join(", "), text: String::new(), of: None },
         });
         let diseases = r.diseases.iter().filter_map(|id| self.conditions.diseases.iter().find(|x| x.id == *id));
         let origin = self.origins.iter().find(|o| o.id == r.origin_id);
@@ -1046,8 +1052,8 @@ impl Rulebook {
             name: r.name.clone(),
             player: if r.player_id == NIL_ID { String::new() } else { player.to_string() },
             party: if r.party_id == NIL_ID { String::new() } else { party.to_string() },
-            origin: origin.map(|o| Told { name: o.name.clone(), text: o.description.clone() }).unwrap_or_default(),
-            background: background.map(|b| Told { name: b.name.clone(), text: b.description.clone() }).unwrap_or_default(),
+            origin: origin.map(|o| Told { name: o.name.clone(), text: o.description.clone(), of: Some(("origins", o.id)) }).unwrap_or_default(),
+            background: background.map(|b| Told { name: b.name.clone(), text: b.description.clone(), of: Some(("backgrounds", b.id)) }).unwrap_or_default(),
             level: r.level,
             xp: r.xp,
             xp_left: xp_to_next_level(r.level, r.xp),
@@ -1069,11 +1075,11 @@ impl Rulebook {
             poison: resistance(resists.poison),
             fatigue: r.needs.total_fatigue() + facts.conditions.fatigue,
             addictions: addictions.collect(),
-            diseases: diseases.map(|x| Told { name: x.name.clone(), text: x.effect.clone() }).collect(),
+            diseases: diseases.map(|x| Told { name: x.name.clone(), text: x.effect.clone(), of: Some(("diseases", x.id)) }).collect(),
             states,
             effects: effects
                 .iter()
-                .map(|e| Told { name: e.name.clone(), text: format!("{} ({})", e.effects.join(", "), fallout_core::duration_label(&e.duration)) })
+                .map(|e| Told { name: e.name.clone(), text: format!("{} ({})", e.effects.join(", "), fallout_core::duration_label(&e.duration)), of: None })
                 .collect(),
             skills: Skill::ALL
                 .into_iter()
@@ -1109,7 +1115,7 @@ impl Rulebook {
                 .trait_ids
                 .iter()
                 .filter_map(|id| self.traits.iter().find(|t| t.id == *id))
-                .map(|t| Told { name: t.name.clone(), text: t.description.clone() })
+                .map(|t| Told { name: t.name.clone(), text: t.description.clone(), of: Some(("traits", t.id)) })
                 .collect(),
             perks: r
                 .perks
@@ -1118,6 +1124,7 @@ impl Rulebook {
                 .map(|(p, rank)| Told {
                     name: if p.ranks > 1 { format!("{} (rank {rank})", p.name) } else { p.name.clone() },
                     text: fallout_core::render_description(&p.description, rank),
+                    of: Some(("perks", p.id)),
                 })
                 .collect(),
             reading: reading(&self.perks, &self.consumables, r),

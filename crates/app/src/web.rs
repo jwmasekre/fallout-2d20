@@ -89,17 +89,21 @@ pub fn today() -> String {
 
 #[wasm_bindgen]
 extern "C" {
-    /// In `crates/app/web/index.html`. False when the browser didn't let it.
+    // in `crates/app/web/index.html`
     #[wasm_bindgen(js_name = openBook, catch)]
-    fn show_book(address: &str, beside: bool) -> Result<bool, JsValue>;
+    fn show_book(address: &str, beside: bool) -> Result<(), JsValue>;
+    #[wasm_bindgen(js_name = booksBeside, catch)]
+    fn room_for_books() -> Result<bool, JsValue>;
 }
 
 pub fn open_book(address: &str, beside: bool) -> Result<Option<String>, String> {
-    match show_book(address, beside) {
-        Ok(true) => Ok(None),
-        Ok(false) => Err("your browser blocked the new tab: allow pop-ups for this site, or open books beside the app (settings, \"sourcebook PDFs\")".into()),
-        Err(e) => Err(words(e)),
-    }
+    show_book(address, beside).map(|()| None).map_err(words)
+}
+
+/// Whether a book fits beside the app. Not on a phone: there it's always in a
+/// new tab (8.25.1).
+pub fn books_beside() -> bool {
+    room_for_books().unwrap_or(false)
 }
 
 fn go(address: &str) {

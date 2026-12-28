@@ -288,8 +288,8 @@ pub(crate) fn blocked(d: &ItemDetails, kind: ModKind, item: i64, on: &[i64], mod
 }
 
 pub(crate) fn legendary(d: &ItemDetails, kind: ModKind, id: Option<i64>) -> Option<Told> {
-    let list = if kind == ModKind::Weapon { &d.weapon_legendary } else { &d.armor_legendary };
-    list.iter().find(|l| Some(l.id) == id).map(|l| Told { name: l.name.clone(), text: l.effect.clone() })
+    let (list, table) = if kind == ModKind::Weapon { (&d.weapon_legendary, "weapon_legendary") } else { (&d.armor_legendary, "armor_legendary") };
+    list.iter().find(|l| Some(l.id) == id).map(|l| Told { name: l.name.clone(), text: l.effect.clone(), of: Some((table, l.id)) })
 }
 
 // --------------------------------------------------------------------- junk

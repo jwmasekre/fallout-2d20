@@ -3,6 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import Dialog from '#lib/Dialog.svelte';
 	import ModList from '#lib/ModList.svelte';
+	import Page from '#lib/Page.svelte';
 	import { words } from '#lib/api.ts';
 	import type { Play } from '#lib/play.svelte.ts';
 	import { catalog, type Change, type Group, type Item, type ModKind, type Shelf } from '#lib/sheet.ts';
@@ -20,6 +21,7 @@
 		find = '';
 		target = null;
 	}
+	const tables: Record<string, string> = { weapon: 'weapons', apparel: 'apparel', consumable: 'consumables', ammo: 'ammo', gear: 'gear', module: 'robot_modules' };
 	const amount = (kind: string, id: number) =>
 		kind === 'ammo' ? ({ do: 'ammo', id, by: 1 } as const) : ({ do: 'stack', kind: kind as 'consumable' | 'gear', id, by: 1 } as const);
 	const stacked = (kind: string) => ['consumable', 'ammo', 'gear'].includes(kind);
@@ -68,7 +70,7 @@
 
 {#snippet thing(i: Item)}
 	<li class="line">
-		<span class="grow">{i.name} <span class="dim">{i.text}</span></span>
+		<span class="grow">{i.name} <span class="dim">{i.text}</span> <Page kind={tables[shelf]} id={i.id} /></span>
 		{#if have(shelf, i.id)}<span class="dim">have {have(shelf, i.id)}</span>{/if}
 		<button aria-label="add {i.name}" onclick={() => play.do(add(shelf, i.id))}>add</button>
 	</li>

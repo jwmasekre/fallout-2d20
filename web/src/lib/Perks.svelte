@@ -1,5 +1,6 @@
 <script lang="ts">
 	// the perks to choose from, for a level up or down and for a new character
+	import Page from '#lib/Page.svelte';
 	import type { PerkCard, Pick } from '#lib/sheet.ts';
 
 	let { cards, up, busy, take, flag }: { cards: PerkCard[]; up: boolean; busy: boolean; take: (pick: Pick) => void; flag: (id: number, on: boolean) => void } = $props();
@@ -86,6 +87,7 @@
 			</div>
 			{#each p.why as w (w)}<p class="bad">{w}</p>{/each}
 			<p class={{ text: true, dim: true, short: open !== p.id }}>{p.text}</p>
+			{#if open === p.id}<p><Page kind="perks" id={p.id} /></p>{/if}
 			{#if open === p.id && !p.why.length}
 				{#if p.ask}
 					<p>{p.ask.text}</p>

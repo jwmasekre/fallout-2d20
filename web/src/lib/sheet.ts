@@ -1,7 +1,8 @@
 import { api } from '#lib/api.ts';
 
 // what `crates/db/src/play.rs` says about a character, and what can be done
-export type Told = { name: string; text: string };
+/** `of`: what it is in the books' pages. */
+export type Told = { name: string; text: string; of?: [string, number] };
 export type Stack = { id: number; name: string; have: number; text: string };
 export type ModKind = 'weapon' | 'apparel';
 export type Carried = { kind: ModKind; id: number; for_id: number | null; name: string; have: number; text: string };
