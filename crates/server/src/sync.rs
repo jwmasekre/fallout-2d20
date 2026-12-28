@@ -9,13 +9,13 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
-use fallout_db::{car_from_text, car_text, trial_from_text, trial_text, trip_from_text, trip_text, deck_from_text, deck_text, location_from_text, location_text, outer_first, GmTables, faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, CodexNpc, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
+use fallout_db::{car_from_text, car_text, trial_from_text, trial_text, trip_from_text, trip_text, deck_from_text, deck_text, location_from_text, location_text, outer_first, GmTables, faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
 use fallout_net::web::{ItemAnswer, CharacterDoc, Owners, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList, DELETED};
 use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::store::now;
-use crate::{bad, characters, fights, items, merge, secrets, shops, store, Answer, App, Error, Shared};
+use crate::{bad, characters, fights, items, merge, npcs, secrets, shops, store, Answer, App, Error, Shared};
 
 /// How the GM's changes from the desktop are signed.
 const AUTHOR: &str = "the GM's app";
@@ -49,7 +49,7 @@ pub async fn info(State(app): State<Shared>, _: Key) -> Answer<Json<ServerInfo>>
         Some(db) => (db.version().await?, Some(db.game_data_rev().await?)),
         None => (fallout_db::latest_version(), None),
     };
-    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev, gm_rev: crate::gm_app::have(&app).await?, item_changes: items::changes(&app).await? }))
+    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev, gm_rev: crate::gm_app::have(&app).await?, item_changes: items::changes(&app).await?, npc_changes: npcs::changes(&app).await? }))
 }
 
 /// The game data, made by `Db::game_data`. The first becomes the server's
@@ -158,7 +158,7 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
     out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
     out.requests = db.waiting_item_requests().await?;
-    out.item_changes = !items::changes(&app).await?.is_empty();
+    out.changes = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM item_changes) OR EXISTS (SELECT 1 FROM npc_changes)").fetch_one(&app.accounts).await?;
     out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
 }
@@ -310,6 +310,14 @@ pub async fn trade(State(app): State<Shared>, _: Key, Path(id): Path<i64>, Json(
 pub async fn item_request(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(a): Json<ItemAnswer>) -> Answer<Json<Value>> {
     let _writing = app.writing.lock().await;
     app.game().await?.answer_item_request(&id, a.approved.as_ref(), &a.words).await?;
+    Ok(Json(json!({})))
+}
+
+/// And these to NPCs (8.20.0).
+pub async fn have_npcs(State(app): State<Shared>, _: Key, Json(ids): Json<Vec<i64>>) -> Answer<Json<Value>> {
+    for id in ids {
+        sqlx::query("DELETE FROM npc_changes WHERE id = ?1").bind(id).execute(&app.accounts).await?;
+    }
     Ok(Json(json!({})))
 }
 
@@ -627,7 +635,7 @@ pub async fn tables(State(app): State<Shared>, _: Key, text: String) -> Answer<J
 
 /// The NPCs of the codex, for the GM's pages only.
 pub async fn codex(State(app): State<Shared>, _: Key, text: String) -> Answer<Json<Value>> {
-    serde_json::from_str::<Vec<CodexNpc>>(&text).map_err(|_| bad("those aren't the codex's NPCs"))?;
-    sqlx::query("INSERT INTO codex (id, rev, npcs) VALUES (1, ?1, ?2) ON CONFLICT (id) DO UPDATE SET rev = ?1, npcs = ?2").bind(store_rev(&text)).bind(&text).execute(&app.accounts).await?;
+    let _writing = app.writing.lock().await;
+    npcs::take(&app, text).await?;
     Ok(Json(json!({})))
 }

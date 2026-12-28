@@ -40,6 +40,11 @@ pub struct CodexNpc {
 }
 
 impl CodexNpc {
+    /// By name.
+    pub fn order(&self) -> (String, String) {
+        (self.draft.name.to_lowercase(), self.id.clone())
+    }
+
     /// As the codex lists it.
     pub fn summary(&self) -> NpcSummary {
         let d = &self.draft;
@@ -377,10 +382,14 @@ impl Db {
     pub async fn codex(&self) -> Result<Vec<CodexNpc>, DbError> {
         let mut out = Vec::new();
         for s in self.list_npcs().await? {
-            out.push(CodexNpc { draft: self.npc_draft(s.kind, &s.id).await?, kind: s.kind, id: s.id, book: s.sourcebook, book_id: s.sourcebook_id });
+            let draft = match self.npc_draft(s.kind, &s.id).await {
+                // (deleted since the list was read)
+                Err(DbError::Sqlx(sqlx::Error::RowNotFound)) => continue,
+                d => d?,
+            };
+            out.push(CodexNpc { draft, kind: s.kind, id: s.id, book: s.sourcebook, book_id: s.sourcebook_id });
         }
-        let key = |n: &CodexNpc| (n.draft.name.to_lowercase(), n.id.clone());
-        out.sort_by_key(key);
+        out.sort_by_cached_key(CodexNpc::order);
         Ok(out)
     }
 }

@@ -299,10 +299,30 @@ opens without them. What players ask to buy or sell isn't on this page: that's o
 Tap your name at the top for your account: password, Google, and the pages'
 theme (8.5.1), which goes with you to other devices.
 
+## The NPC codex (8.20.0)
+
+"npc codex" on a GM's front page (and above the characters in the app) opens the
+desktop app's page: the books' NPCs and your own, with everything it can do, such as
+building an automatron, files of NPCs, and making a character from one. What you save
+or delete is on the server at once, also for the fight pages. Your desktop app does
+the same when it's connected again. Changed in both places, it goes as for items. One
+that was deleted on the web but changed in the desktop app stays.
+
+An NPC that couldn't be sent isn't kept in the browser: the page says so and stays
+open. Players never get the codex.
+
+* `GET` and `PUT /api/gm/npcs` (your own; a list of `NpcEdit`), `DELETE
+  /api/gm/npcs/{creature|character}/{id}`.
+* Each change is a step in `npc_changes` in `accounts.db` until the desktop app has
+  said `PUT /api/sync/npc-changes`. The server does them again after each codex the
+  desktop app sends.
+* An open app asks for your own NPCs again when `/api/gm/app` says that the codex has
+  another version.
+
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: changing the tables, making NPCs
-and vehicles for the codex and the lists, and which
+Your own PDFs, and the rest of the GM's tools: changing the tables,
+vehicle models and mods of your own, campaigns, and which
 rules a party plays with (thirst, junk). Those are in the desktop
 app. Hosting on
 your own network still has what it had.

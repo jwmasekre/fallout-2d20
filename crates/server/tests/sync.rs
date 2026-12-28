@@ -1509,3 +1509,87 @@ fn custom_items_from_the_browser() {
     assert!(of(&p, &b.db, ItemKind::Weapon, holy).is_none());
     p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.rt.block_on(fallout_server::items::changes(&p.app)).unwrap().is_empty() && p.settled());
 }
+
+/// The same for NPCs of the codex (8.20.0).
+#[test]
+#[ignore]
+fn custom_npcs_from_the_browser() {
+    use fallout_db::{NpcDraft, NpcKind};
+    use fallout_net::web::NpcEdit;
+
+    let mut p = Pair::new("custom_npcs");
+    let npc = |kind, name: &str| NpcDraft { name: name.into(), health: Some(10), xp: Some(20), ..NpcDraft::new(kind) };
+    let of = |p: &Pair, db: &Db, kind: NpcKind, id: &str| p.rt.block_on(db.npc_draft(kind, id)).ok();
+    let rat = p.rt.block_on(p.desk.save_npc(&npc(NpcKind::Creature, "Lucky Rat"))).unwrap();
+    let ghost = p.rt.block_on(p.desk.save_npc(&npc(NpcKind::Character, "Ghost"))).unwrap();
+    let on_page = |p: &Pair, name: &str| p.ask("GET", "/api/gm/codex", Value::Null).as_array().unwrap().iter().any(|n| n["name"] == name);
+    p.until("up", |p| on_page(p, "Ghost") && p.app.config.data.join("gm_game.db").exists());
+    let mut b = Browser::open(&p, "custom_npcs.db");
+    let opened = of(&p, &b.db, NpcKind::Creature, &rat).unwrap();
+    assert_eq!(opened.name, "Lucky Rat");
+    let edit = |npc: &NpcDraft, was: Option<&NpcDraft>| NpcEdit { id: npc.id.clone().unwrap(), npc: npc.clone(), was: was.cloned() };
+    let no = |method: &str, path: &str, body: Value| {
+        p.rt.block_on(async {
+            let request = p.http.request(method.parse().unwrap(), format!("{}{path}", p.address)).header("origin", &p.address).header("cookie", &p.cookie);
+            let answer = request.json(&body).send().await.unwrap();
+            (answer.status().as_u16(), answer.json::<Value>().await.unwrap()["error"].as_str().unwrap().to_string())
+        })
+    };
+
+    // while the desktop app is off
+    drop(p.sync.take());
+    std::thread::sleep(Duration::from_millis(300));
+    let save = |p: &Pair, all: &[NpcEdit]| assert_eq!(p.ask("PUT", "/api/gm/npcs", json!(all)), json!({}));
+    save(&p, &[edit(&NpcDraft { name: "Unlucky Rat".into(), health: Some(30), ..opened.clone() }, Some(&opened))]);
+    let (dog, boss) = (npc(NpcKind::Creature, " Web Dog ").with_id(), npc(NpcKind::Character, "Web Boss").with_id());
+    // (sent twice, they're one each)
+    for _ in 0..2 {
+        save(&p, &[edit(&dog, None), edit(&boss, None)]);
+    }
+    assert_eq!(p.ask("DELETE", &format!("/api/gm/npcs/character/{ghost}"), Value::Null), json!({}));
+    let (dog, boss) = (dog.id.unwrap(), boss.id.unwrap());
+    // not a book's, not without a name, and not one that isn't there
+    let book = p.rt.block_on(p.desk.list_npcs()).unwrap().into_iter().find(|n| n.sourcebook_id == 1 && n.kind == NpcKind::Creature).unwrap();
+    let theirs = p.rt.block_on(p.desk.npc_draft(book.kind, &book.id)).unwrap();
+    assert!(no("PUT", "/api/gm/npcs", json!([edit(&theirs, Some(&theirs))])).1.contains("a book's"));
+    assert!(no("DELETE", &format!("/api/gm/npcs/creature/{}", book.id), Value::Null).1.contains("a book's"));
+    assert!(no("PUT", "/api/gm/npcs", json!([edit(&npc(NpcKind::Creature, " ").with_id(), None)])).1.contains("a name"));
+    assert_eq!(no("PUT", "/api/gm/npcs", json!([NpcEdit { id: "900".into(), npc: npc(NpcKind::Creature, "x"), was: None }])).0, 400);
+    assert_eq!(no("DELETE", "/api/gm/npcs/creature/-1", Value::Null).0, 404);
+
+    // on the web's own pages at once, and in the app with the next news
+    assert!(on_page(&p, "Web Dog") && on_page(&p, "Unlucky Rat") && !on_page(&p, "Ghost") && !on_page(&p, "Lucky Rat"));
+    p.rt.block_on(b.go());
+    assert!(of(&p, &b.db, NpcKind::Character, &boss).is_some() && of(&p, &b.db, NpcKind::Character, &ghost).is_none());
+    assert_eq!(of(&p, &b.db, NpcKind::Creature, &rat).unwrap().health, Some(30));
+    // and in one that's opened now, though its game data is older
+    let late = Browser::open(&p, "custom_npcs_late.db");
+    assert!(of(&p, &late.db, NpcKind::Creature, &dog).is_some() && of(&p, &late.db, NpcKind::Character, &ghost).is_none());
+
+    // meanwhile, at the desktop
+    let here = of(&p, &p.desk, NpcKind::Creature, &rat).unwrap();
+    p.rt.block_on(p.desk.save_npc(&NpcDraft { health: Some(12), body: 9, ..here })).unwrap();
+    p.connect();
+    let same = |p: &Pair| {
+        let text = serde_json::to_string(&p.rt.block_on(p.desk.codex()).unwrap()).unwrap();
+        let there = p.rt.block_on(fallout_server::fights::npcs(&p.app)).unwrap();
+        text == serde_json::to_string(&there).unwrap() && p.rt.block_on(fallout_server::npcs::changes(&p.app)).unwrap().is_empty()
+    };
+    p.until("down", same);
+    let now = of(&p, &p.desk, NpcKind::Creature, &rat).unwrap();
+    assert_eq!((now.name.as_str(), now.health, now.body), ("Unlucky Rat", Some(12), 9));
+    assert_eq!(of(&p, &p.desk, NpcKind::Creature, &dog).unwrap().name, "Web Dog");
+    assert!(of(&p, &p.desk, NpcKind::Character, &boss).is_some() && of(&p, &p.desk, NpcKind::Character, &ghost).is_none());
+
+    // connected: what was made there is used and deleted here
+    p.rt.block_on(b.go());
+    assert_eq!(of(&p, &b.db, NpcKind::Creature, &rat), Some(now));
+    assert_eq!(p.ask("DELETE", &format!("/api/gm/npcs/creature/{dog}"), Value::Null), json!({}));
+    p.until("gone", |p| of(p, &p.desk, NpcKind::Creature, &dog).is_none() && same(p));
+    p.rt.block_on(p.desk.delete_custom_npc(NpcKind::Character, &boss)).unwrap();
+
+    p.until("gone there", |p| !on_page(p, "Web Boss") && same(p));
+    p.rt.block_on(b.go());
+    assert!(of(&p, &b.db, NpcKind::Character, &boss).is_none());
+    p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.settled());
+}

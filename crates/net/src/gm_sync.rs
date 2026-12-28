@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use fallout_db::{Car, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
+use fallout_db::{Car, CodexNpc, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
 use serde::de::DeserializeOwned;
 
 use crate::mark_changed;
@@ -65,6 +65,8 @@ pub struct GmSync {
     /// Not taken as they are: (fingerprint, why). Not sent again until changed.
     refused: HashMap<String, (String, String)>,
     ap: HashMap<String, Ap>,
+    /// The version of the codex that's here (8.20.0).
+    codex: Option<String>,
 }
 
 /// Does the same with each kind; places after the ones they're inside.
@@ -86,7 +88,7 @@ macro_rules! each {
 
 impl GmSync {
     pub fn new(db: Db) -> GmSync {
-        GmSync { db, rev: String::new(), gone: HashSet::new(), refused: HashMap::new(), ap: HashMap::new() }
+        GmSync { db, rev: String::new(), gone: HashSet::new(), refused: HashMap::new(), ap: HashMap::new(), codex: None }
     }
 
     /// What the server doesn't take as it is, and why.
@@ -130,6 +132,22 @@ impl GmSync {
             if let Err(e) = self.take_ap(party, *there).await {
                 notes.push(format!("action points: {e}"));
                 trouble = true;
+            }
+        }
+        if list.codex.is_some() && list.codex != self.codex {
+            // the GM's own; the books' came with the game data
+            let npcs: Vec<CodexNpc> = read(&wire.ask("GET", "/api/gm/npcs".into(), None).await?)?;
+            match self.db.take_npcs(&npcs).await {
+                Ok(new) => {
+                    if new {
+                        mark_changed(crate::NPCS);
+                    }
+                    self.codex = list.codex.clone();
+                }
+                Err(e) => {
+                    notes.push(format!("the codex: {e}"));
+                    trouble = true;
+                }
             }
         }
         // (with trouble all of it is looked at again)

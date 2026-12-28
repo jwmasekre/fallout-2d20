@@ -177,6 +177,10 @@ async fn every_route_refuses_whoever_it_should() {
         ("PUT", "/api/gm/items".into(), json!({"item": fallout_db::ItemDraft::blank(fallout_db::ItemKind::Gear), "was": null}), [401, 403, 403, 400]),
         ("DELETE", "/api/gm/items/gear/-1".into(), Value::Null, [401, 403, 403, 404]),
         ("DELETE", "/api/gm/items/players/1".into(), Value::Null, [401, 403, 403, 404]),
+        ("GET", "/api/gm/npcs".into(), Value::Null, [401, 403, 403, 200]),
+        // (without a codex there's nothing to change)
+        ("PUT", "/api/gm/npcs".into(), json!([]), [401, 403, 403, 400]),
+        ("DELETE", "/api/gm/npcs/creature/1".into(), Value::Null, [401, 403, 403, 400]),
         ("POST", "/api/gm/item-requests/none".into(), json!({"approved": null}), [401, 403, 403, 400]),
         ("GET", format!("{c}/sheet"), Value::Null, [401, 404, 200, 200]),
         // (they may see it, but haven't the xp)
@@ -287,6 +291,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("POST", "/api/sync/trades/1", json!({"deal": null})),
         ("POST", "/api/sync/item-requests/none", json!({"approved": null})),
         ("PUT", "/api/sync/item-changes", json!([1])),
+        ("PUT", "/api/sync/npc-changes", json!([1])),
         ("GET", "/api/sync/companions/none", Value::Null),
         ("PUT", "/api/sync/companions/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/companions/none/none", Value::Null),
@@ -1798,7 +1803,10 @@ async fn the_gm_runs_a_settlement() {
     assert!(have(&t, "common") >= left);
 
     // a character takes some of it, and puts it back: it's in their history
-    let key = t["stock"].as_array().unwrap().iter().find(|x| x["name"].as_str().unwrap().to_lowercase().contains("common")).unwrap()["key"].clone();
+    // (however little they scavenged)
+    assert_eq!(t["day"], 2);
+    let t = play(json!([{"do": "materials", "slot": 0, "by": 10}])).await;
+    let key = t["stock"].as_array().unwrap().iter().find(|x| x["name"] == "Common materials").unwrap()["key"].clone();
     let before = have(&t, "common");
     let t = play(json!([{"do": "take", "who": one, "key": key, "n": 4}])).await;
     assert!(t["played"][0]["refused"].is_null(), "{t}");

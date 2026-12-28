@@ -40,6 +40,8 @@ const SETTINGS: &str = "fallout_settings";
 const CAMPAIGN: &str = "campaign";
 /// And the items people make themselves (8.17.0), or the GM's (8.19.0).
 const ITEMS: &str = "items";
+/// The GM's codex (8.20.0).
+const CODEX: &str = "codex";
 
 /// Every query is answered at once (see `fallout_sqlx_web`), so `block_on`
 /// never waits, which a browser wouldn't allow.
@@ -312,7 +314,8 @@ impl Link {
 
 type Shared = Rc<RefCell<Link>>;
 
-/// To the server, about an item they made; `item_reply` has what became of it.
+/// To the server, about an item they made or an npc; `item_reply` has what
+/// became of it.
 fn about_item(link: &Shared, ctx: &egui::Context, method: &'static str, path: String, body: Option<String>, says: String) {
     let (link, ctx) = (link.clone(), ctx.clone());
     let account = link.borrow().sync.account.id.clone();
@@ -570,6 +573,8 @@ struct WebApp {
     /// The GM's pages (8.14.0), also while a character of the party is open.
     campaign: Option<CampaignPage>,
     workshop: Option<crate::workshop_page::WorkshopPage>,
+    /// Also while a character made from an npc is open.
+    codex: Option<crate::npc_page::NpcPage>,
     /// The party that's in the address.
     shown: Option<String>,
     crafting: crate::crafting_page::CraftingPage,
@@ -602,6 +607,7 @@ impl WebApp {
             creation: None,
             campaign: None,
             workshop: None,
+            codex: None,
             shown: None,
             crafting: Default::default(),
             crafting_open: false,
@@ -617,6 +623,7 @@ impl WebApp {
             "" => {}
             "new" => app.make_new(),
             ITEMS => app.workshop = Some(Default::default()),
+            CODEX => app.open_codex(),
             id => match id.strip_prefix(CAMPAIGN) {
                 Some(party) => app.run_campaign(party.trim_start_matches('/')),
                 None => app.open(id),
@@ -661,10 +668,21 @@ impl WebApp {
         }
     }
 
-    /// Back from a character: to the party, or else to the list.
+    /// Only for a GM, too.
+    fn open_codex(&mut self) {
+        if self.link.borrow().gm.is_some() {
+            self.codex = Some(crate::npc_page::NpcPage::on_the_web());
+            self.note_address(&format!("#{CODEX}"));
+        }
+    }
+
+    /// Back from a character: to the party or the codex, or else to the list.
     fn back(&mut self) {
         self.creation = None;
         self.crafting_open = false;
+        if self.codex.is_some() {
+            return self.note_address(&format!("#{CODEX}"));
+        }
         match &mut self.campaign {
             Some(c) => {
                 c.returned(&self.runtime, &self.db);
@@ -677,6 +695,7 @@ impl WebApp {
     fn list(&mut self) {
         self.campaign = None;
         self.workshop = None;
+        self.codex = None;
         self.creation = None;
         self.crafting_open = false;
         self.manage = ManagePage::for_player(self.link.borrow().sync.player_id());
@@ -747,7 +766,11 @@ impl WebApp {
             self.items_ui(ui);
             return;
         }
-        let (mut new, mut run) = (false, false);
+        if self.codex.is_some() {
+            self.codex_ui(ui);
+            return;
+        }
+        let (mut new, mut run, mut codex) = (false, false, false);
         ui.horizontal_wrapped(|ui| {
             new = ui.button("new character").clicked();
             let (gm, asked) = (self.link.borrow().gm.is_some(), self.link.borrow().sync.asked.len());
@@ -760,10 +783,15 @@ impl WebApp {
                 self.workshop = Some(Default::default());
                 self.note_address(&format!("#{ITEMS}"));
             }
-            run = self.link.borrow().gm.is_some() && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
+            codex = gm && ui.button("npc codex").on_hover_text("the books' npcs, and your own").clicked();
+            run = gm && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
         });
         if new {
             self.make_new();
+        }
+        if codex {
+            self.open_codex();
+            return;
         }
         if run {
             self.run_campaign("");
@@ -780,6 +808,37 @@ impl WebApp {
             }
             ManageAction::Back => self.leaving = Some(Instant::now()),
             _ => {}
+        }
+    }
+
+    fn codex_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::npc_page::NpcAction;
+        let Some(page) = &mut self.codex else { return };
+        if let Some(reply) = self.link.borrow_mut().item_reply.take() {
+            page.done(reply);
+        }
+        match page.show(ui, &self.runtime, &self.db) {
+            NpcAction::None => {}
+            NpcAction::Back => self.list(),
+            NpcAction::Save(all) => {
+                let says = match all.as_slice() {
+                    [one] => format!("saved {}", one.npc.name.trim()),
+                    all => format!("saved {} npcs", all.len()),
+                };
+                about_item(&self.link, ui.ctx(), "PUT", "/api/gm/npcs".into(), serde_json::to_string(&all).ok(), says);
+            }
+            NpcAction::Delete(kind, id) => {
+                let kind = if kind == fallout_db::NpcKind::Creature { "creature" } else { "character" };
+                about_item(&self.link, ui.ctx(), "DELETE", format!("/api/gm/npcs/{kind}/{id}"), None, "deleted it".into());
+            }
+            // (the GM's own until it's given to a player)
+            NpcAction::Character(draft) => match Creation::from_npc(&self.runtime, &self.db, *draft, None) {
+                Ok(mut c) => {
+                    c.set_player(self.link.borrow().sync.player_id());
+                    self.creation = Some(c);
+                }
+                Err(e) => page.set_error(e.to_string()),
+            },
         }
     }
 

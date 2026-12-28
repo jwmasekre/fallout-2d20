@@ -1148,3 +1148,8 @@ $ git commit -m "8.18.0: travel, extended tests and vehicles in the browser"
 
 $ git add -A
 $ git commit -m "8.19.0: custom items in the gm's browser"
+
+## 2026-12-27: 8.20.0, the npc codex in the gm's browser
+
+$ git add -A
+$ git commit -m "8.20.0: the npc codex in the gm's browser"

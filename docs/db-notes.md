@@ -425,7 +425,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `GmSync` fills the browser's database with the fights, settlements, factions, places, decks, party NPCs and action points from `/api/gm/app`, and sends what's different. What both sides had last is in the tables the desktop app uses for that, under the host `gm`.
 - `run.rs` has what each kind is (`Run`), for `web_sync` and `gm_sync`. The two go about it differently: the server forgets what the desktop app deletes, but notes what a browser deletes until the desktop app has heard.
 - With no change of its own a side takes the other's as it is (`adopt`). Putting the two together every time could send small differences back and forth for ever.
-- Not in the browser, as the server doesn't have them: campaigns, and changes to items, tables and the codex. (Travels, vehicles and extended tests are since 8.18.0.)
+- Not in the browser, as the server doesn't have them: campaigns, and changes to tables. (Travels, vehicles and extended tests are since 8.18.0, items since 8.19.0, the codex since 8.20.0.)
 - Tests on a real database: `a_gm_gets_the_codex_and_the_books_places_too`, and `the_gm_s_browser_and_the_desktop_app` on the server.
 
 ## Party NPCs and stores from both sides (8.15.0): migration 0087, `net/src/run.rs`
@@ -477,3 +477,12 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `take_item_change` does a step, and done twice it's the same as once. `item_over` puts two versions together; `save_item_over` uses it when an open item was changed meanwhile, in the desktop app too.
 - `drop_other_items` takes deleted items out of an open browser's database (`PlayerSync::take`), unless something there has them.
 - Tests: `custom_items_from_the_browser` on the server.
+
+## The codex changed on the web (8.20.0): `db/src/npc_changes.rs`
+
+- No migration of the game database; `accounts.db` has `npc_changes` (0011).
+- An `NpcChange` is one step on one NPC: before (none: new) and after (none: deleted). It does the same to a database (`take_npc_change`) and to the server's `codex` (`apply`), and done twice it's the same as once.
+- `save_npc` keeps the id of an NPC that isn't here yet. Creatures made on the web have a random id below 0, characters a uuid (`NpcDraft::with_id`).
+- `NpcDraft::tidy` is the draft as the database gives it back: fields the other kind has are dropped. A new column has to be there too; `npcs_from_the_web` in `real_db.rs` compares them.
+- `save_npc_over` keeps what changed elsewhere while the NPC was open. `take_npcs` makes an open browser's own NPCs the same as the server's.
+- Tests: `custom_npcs_from_the_browser` on the server, `npcs_from_the_web` in the database, `npcs_on_the_web` and `npcs_on_the_desktop` for the page.

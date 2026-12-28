@@ -585,7 +585,7 @@ impl App {
             return;
         };
         match self.npcs.show(ui, &self.runtime, db) {
-            crate::npc_page::NpcAction::None => {}
+            crate::npc_page::NpcAction::None | crate::npc_page::NpcAction::Save(_) | crate::npc_page::NpcAction::Delete(..) => {}
             crate::npc_page::NpcAction::Back => {
                 self.screen = Screen::GmTools;
                 self.focus_menu = true;

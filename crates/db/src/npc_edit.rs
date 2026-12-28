@@ -706,11 +706,25 @@ impl Db {
         Ok(book == Some(CUSTOM_BOOK))
     }
 
+    /// Is there an NPC with that id?
+    pub(crate) async fn npc_exists(&self, kind: NpcKind, id: &str) -> Result<bool, DbError> {
+        let there: i64 = match kind {
+            NpcKind::Creature => sqlx::query_scalar("SELECT COUNT(*) FROM npc_creatures WHERE id = ?1").bind(id.parse::<i64>().unwrap_or(0)).fetch_one(self.pool()).await?,
+            NpcKind::Character => sqlx::query_scalar("SELECT COUNT(*) FROM npc_characters WHERE id = ?1").bind(id).fetch_one(self.pool()).await?,
+        };
+        Ok(there > 0)
+    }
+
     /// Save a draft as a Custom NPC: a new one when it has no id (or its id
-    /// is a book NPC's), otherwise the custom NPC it came from. Returns the id.
+    /// is a book NPC's), otherwise the custom NPC it came from. One that isn't
+    /// here gets the id it has. Returns the id.
     pub async fn save_npc(&self, draft: &NpcDraft) -> Result<String, DbError> {
         let existing = match &draft.id {
             Some(id) if self.npc_is_custom(draft.kind, id).await? => Some(id.clone()),
+            _ => None,
+        };
+        let new = match &draft.id {
+            Some(id) if existing.is_none() && !self.npc_exists(draft.kind, id).await? => Some(id.clone()),
             _ => None,
         };
         let mut tx = self.pool().begin().await?;
@@ -726,9 +740,9 @@ impl Db {
                     None => "INSERT INTO npc_creatures (name, lvl, type, keywords, body, mind, melee, guns, other, defense, \
                         initiative, health, phys_dr, enrg_dr, rads_dr, pois_dr, attacks, abilities, butcher, salvage, caps, junk, \
                         inventory, sourcebook_id, xp, description, family, family_text, defense_note, dr_note, options, items, rank, \
-                        templates, hit_table) \
+                        templates, hit_table, id) \
                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, \
-                        ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35)"
+                        ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36)"
                         .to_string(),
                 };
                 let mut q = sqlx::query(&query)
@@ -767,14 +781,16 @@ impl Db {
                     .bind(blank(&draft.rank_override))
                     .bind(templates_json(&draft.templates))
                     .bind(blank(&draft.hit_table));
-                if let Some(id) = &existing {
-                    q = q.bind(id.parse::<i64>().unwrap_or(-1));
-                }
+                // (without an id it gets the next)
+                q = match &existing {
+                    Some(id) => q.bind(id.parse::<i64>().unwrap_or(-1)),
+                    None => q.bind(new.as_ref().and_then(|id| id.parse::<i64>().ok())),
+                };
                 let done = q.execute(&mut *tx).await?;
                 existing.clone().unwrap_or_else(|| done.last_insert_rowid().to_string())
             }
             NpcKind::Character => {
-                let id = existing.clone().unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
+                let id = existing.clone().or(new).unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
                 if existing.is_some() {
                     for table in ["npc_character_special", "npc_character_skills"] {
                         sqlx::query(&format!("DELETE FROM {table} WHERE npc_character_id = ?1"))
@@ -920,6 +936,15 @@ impl Db {
     /// Import drafts as new custom NPCs. A name already used by a custom NPC
     /// of the same kind gets " (imported)" added. Returns how many were added.
     pub async fn import_npcs(&self, drafts: &[NpcDraft]) -> Result<usize, DbError> {
+        for d in self.npcs_to_import(drafts).await? {
+            self.save_npc(&d).await?;
+        }
+        Ok(drafts.len())
+    }
+
+    /// The drafts as they would be imported.
+    pub async fn npcs_to_import(&self, drafts: &[NpcDraft]) -> Result<Vec<NpcDraft>, DbError> {
+        let mut out = Vec::new();
         let mut taken: BTreeSet<(bool, String)> = BTreeSet::new();
         for (table, creature) in [("npc_creatures", true), ("npc_characters", false)] {
             let names: Vec<Option<String>> =
@@ -939,9 +964,9 @@ impl Db {
                 d.name = format!("{} (imported)", d.name);
             }
             taken.insert((creature, d.name.to_lowercase()));
-            self.save_npc(&d).await?;
+            out.push(d);
         }
-        Ok(drafts.len())
+        Ok(out)
     }
 
     /// Abilities used by any NPC, one per name (the first text found), for

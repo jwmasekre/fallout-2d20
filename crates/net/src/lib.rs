@@ -89,6 +89,8 @@ static CHANGED: Mutex<Option<(u64, HashMap<String, u64>)>> = Mutex::new(None);
 
 /// Stands for the GM's own items, in `mark_changed`: there are new ones (8.17.0).
 pub const ITEMS: &str = "own items";
+/// And for their own NPCs in the codex (8.20.0).
+pub const NPCS: &str = "own npcs";
 
 /// Note that a character was changed by the other side.
 pub fn mark_changed(id: &str) {

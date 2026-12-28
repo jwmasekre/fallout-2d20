@@ -62,6 +62,15 @@ pub struct Builder {
     pub result: Option<NpcDraft>,
     saved: Option<(NpcKind, String)>,
     dirty: bool,
+    /// The draft as it was opened, or saved last.
+    opened: NpcDraft,
+    /// In a browser (8.20.0): the server saves it, and `done` says how that
+    /// went.
+    pub web: bool,
+    /// To be sent: the npc, and as it was.
+    pub outgoing: Option<(NpcDraft, Option<NpcDraft>)>,
+    /// What was sent, and whether to close once it's saved.
+    sent: Option<(NpcDraft, bool)>,
 }
 
 fn split_list(text: &str, sep: char) -> Vec<String> {
@@ -204,6 +213,10 @@ impl Builder {
             keywords_text: draft.keywords.join(", "),
             items_text: draft.items.join("\n"),
             attack_text: Vec::new(),
+            opened: draft.clone(),
+            web: false,
+            outgoing: None,
+            sent: None,
             draft,
             ignore_limits,
             title,
@@ -238,6 +251,39 @@ impl Builder {
         let mut b = Builder::new(runtime, db, npc.draft.clone(), title);
         b.party = Some(npc);
         b
+    }
+
+    /// As it's in the database now.
+    fn take(&mut self, now: NpcDraft) {
+        self.keywords_text = now.keywords.join(", ");
+        self.items_text = now.items.join("\n");
+        self.opened = now.clone();
+        self.draft = now;
+        self.attack_text.clear();
+        self.sync_attack_text();
+    }
+
+    /// How saving on the server went; true: close it.
+    pub fn done(&mut self, how: Result<(), String>) -> bool {
+        let Some((sent, close)) = self.sent.take() else { return false };
+        match how {
+            Ok(()) => {
+                self.flash = Some(format!("saved \"{}\" as a custom npc", sent.name.trim()));
+                self.saved = sent.id.clone().map(|id| (sent.kind, id));
+                // (they may have gone on)
+                self.dirty = self.draft != sent;
+                self.opened = sent;
+                close && !self.dirty
+            }
+            Err(why) => {
+                self.flash = Some(format!("couldn't save: {why}"));
+                false
+            }
+        }
+    }
+
+    pub fn saved(&self) -> Option<(NpcKind, String)> {
+        self.saved.clone()
     }
 
     fn sync_attack_text(&mut self) {
@@ -375,9 +421,22 @@ impl Builder {
                         }
                     };
                 }
-                match runtime.block_on(db.save_npc(&this.draft)) {
+                if this.web {
+                    let new = this.opened.id.is_none();
+                    // (its id stays, should it be sent again)
+                    this.draft = this.draft.clone().with_id();
+                    this.outgoing = Some((this.draft.clone(), (!new).then(|| this.opened.clone())));
+                    this.sent = Some((this.draft.clone(), false));
+                    this.flash = Some("sending...".into());
+                    return false;
+                }
+                match runtime.block_on(db.save_npc_over(&this.draft, &this.opened)) {
                     Ok(id) => {
                         this.draft.id = Some(id.clone());
+                        if let Ok(now) = runtime.block_on(db.npc_draft(this.draft.kind, &id)) {
+                            // (with what changed on it elsewhere)
+                            this.take(now);
+                        }
                         this.saved = Some((this.draft.kind, id));
                         this.dirty = false;
                         this.flash = Some(format!("saved \"{}\" as a custom npc", this.draft.name.trim()));
@@ -394,11 +453,16 @@ impl Builder {
                     action = BuilderAction::Close(None);
                 }
             } else {
-                if ui.button("save").clicked() {
+                let ready = self.sent.is_none();
+                if ui.add_enabled(ready, egui::Button::new("save")).clicked() {
                     save(self);
                 }
-                if ui.button("save and close").clicked() && save(self) {
-                    action = BuilderAction::Close(self.saved.clone());
+                if ui.add_enabled(ready, egui::Button::new("save and close")).clicked() {
+                    if save(self) {
+                        action = BuilderAction::Close(self.saved.clone());
+                    } else if let Some((_, close)) = &mut self.sent {
+                        *close = true;
+                    }
                 }
             }
             let close_label = if self.dirty && !self.detached { "close without saving" } else if self.detached { "cancel" } else { "close" };

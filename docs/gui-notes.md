@@ -907,6 +907,15 @@ what you see.
   deleting are `Wish`es, the server does them, and the page shows them with the next
   news. Nothing is saved in the browser's own database first.
 
+### The codex on the web (8.20.0)
+
+* `NpcPage::on_the_web()`, at `/app/#codex`, only for a GM. `Save` and `Delete` come
+  back as an `NpcAction`, `done` says how it went, and the list is read again when
+  `fallout_net::NPCS` is marked. The builder has `web` for this: `outgoing` is what's
+  to be sent, and it only closes when that's saved.
+* Files go through `files::ask_file` / `picked` / `give`.
+* A character made from an NPC goes back to the codex.
+
 ### Players' own items (8.17.0)
 
 * The same page with another `Desk`. `Desk::Player`: "make an item" in a joined game

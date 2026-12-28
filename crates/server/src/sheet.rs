@@ -99,7 +99,7 @@ async fn vehicles(db: &Db, party: &str, goods: &Goods) -> Answer<Vec<VehicleShee
     Ok(out)
 }
 
-async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
+async fn shown(db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
     let effects = db.load_effects(&r.id).await?;
     let player = db.load_players().await?.into_iter().find(|p| p.id == r.player_id && p.id != NIL_ID).map(|p| p.username);
     let party = db.load_parties().await?.into_iter().find(|p| p.id == r.party_id && p.id != NIL_ID).map(|p| p.name);
@@ -132,7 +132,7 @@ pub struct Known {
 pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<String>, Query(known): Query<Known>) -> Answer<Json<Option<Shown>>> {
     let (db, r) = open(&app, &user, &id).await?;
     finished(&r)?;
-    let now = shown(&app, &db, &*rulebook(&app, &db).await?, &r).await?;
+    let now = shown(&db, &*rulebook(&app, &db).await?, &r).await?;
     Ok(Json((now.rev != known.rev).then_some(now)))
 }
 
@@ -247,7 +247,7 @@ pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>,
     let once = format!("{} {id} {}", user.id, p.once);
     if !p.once.is_empty() {
         if let Some((_, played, problem)) = remembered(&app, &once).await {
-            return Ok(Json(Answered { shown: shown(&app, &db, &book, &before).await?, played, problem }));
+            return Ok(Json(Answered { shown: shown(&db, &book, &before).await?, played, problem }));
         }
     }
     let (played, problem) = change(&app, &db, &book, &user, &before, &p.changes).await?;
@@ -256,5 +256,5 @@ pub async fn play(State(app): State<Shared>, user: User, Path(id): Path<String>,
         remember(&app, (once, played.clone(), problem.clone())).await;
     }
     let after = db.load_character(&id).await?;
-    Ok(Json(Answered { shown: shown(&app, &db, &book, &after).await?, played, problem }))
+    Ok(Json(Answered { shown: shown(&db, &book, &after).await?, played, problem }))
 }

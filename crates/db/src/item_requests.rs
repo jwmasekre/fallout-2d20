@@ -277,6 +277,14 @@ impl Db {
         Ok(d)
     }
 
+    /// None: it was deleted since the list was read.
+    async fn sent_if_there(&self, kind: ItemKind, id: i64) -> Result<Option<ItemDraft>, DbError> {
+        match self.sent_item(kind, id).await {
+            Err(_) if !self.has_item(kind, id).await? => Ok(None),
+            d => d.map(Some),
+        }
+    }
+
     async fn sent_items(&self, goes: impl Fn(ItemKind, i64, bool, Option<&str>) -> bool) -> Result<Vec<ItemDraft>, DbError> {
         let own: Vec<(String, i64, i64, Option<String>)> = sqlx::query_as("SELECT kind, item_id, secret, party_id FROM own_items ORDER BY kind, item_id").fetch_all(self.pool()).await?;
         let mut ids: HashSet<(ItemKind, i64)> = HashSet::new();
@@ -291,14 +299,16 @@ impl Db {
             let mut these: Vec<i64> = ids.iter().filter(|(k, _)| *k == kind).map(|(_, id)| *id).collect();
             these.sort_unstable();
             for id in these {
-                out.push(self.sent_item(kind, id).await?);
+                out.extend(self.sent_if_there(kind, id).await?);
             }
         }
         // (what a weapon shoots, when that isn't for everyone)
         let shot: Vec<i64> = out.iter().filter_map(|d| if let What::Weapon(w) = &d.what { if let Shots::Ammo(a) = w.shots { Some(a) } else { None } } else { None }).collect();
         for a in shot {
             if own.iter().any(|(t, id, ..)| *id == a && t == ItemKind::Ammo.table()) && ids.insert((ItemKind::Ammo, a)) {
-                out.insert(0, self.sent_item(ItemKind::Ammo, a).await?);
+                if let Some(d) = self.sent_if_there(ItemKind::Ammo, a).await? {
+                    out.insert(0, d);
+                }
             }
         }
         Ok(out)

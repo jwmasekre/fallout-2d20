@@ -22,7 +22,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
-use fallout_db::{ItemChange,
+use fallout_db::{ItemChange, NpcChange,
     ItemDraft, ItemRequest,
     fingerprint, record_from_sync, store_rev, sync_text, with_ap, Ap, CharacterSummary, Db, DbError, Deal,
     Car, Trial, Trip, Deck, FactionRecord, Fellow, Fight, Location, RemoteLink, Store, Town, NIL_ID,
@@ -299,8 +299,8 @@ impl Worker {
         self.game_data().await?;
         self.send_owners(&online).await?;
         let list: SyncList = self.get("/characters").await?;
-        if list.item_changes {
-            // (before the characters who have them)
+        if list.changes {
+            // (before the characters who have the items)
             self.shared.hurry.store(true, Ordering::Relaxed);
             self.game_data().await?;
         }
@@ -520,6 +520,25 @@ impl Worker {
         Ok(())
     }
 
+    /// And NPCs of the codex (8.20.0).
+    async fn npc_changes(&self, changes: &[NpcChange]) -> Result<(), String> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        for c in changes {
+            let name = c.now.as_ref().or(c.was.as_ref()).map(|d| d.name.as_str()).unwrap_or_default();
+            self.note(match self.db.take_npc_change(c).await.map_err(text)? {
+                Some(why) => why,
+                None if c.now.is_some() => format!("{name}: from the web"),
+                None => format!("{name} was deleted on the web"),
+            });
+        }
+        crate::mark_changed(crate::NPCS);
+        let have: Vec<i64> = changes.iter().map(|c| c.id).collect();
+        let _: serde_json::Value = self.put("/npc-changes", &have).await?;
+        Ok(())
+    }
+
     async fn game_data(&mut self) -> Result<(), String> {
         let hurry = self.shared.hurry.swap(false, Ordering::Relaxed);
         if !hurry && self.game_looked.is_some_and(|t| t.elapsed() < self.every * GAME_EVERY) {
@@ -536,6 +555,7 @@ impl Worker {
         }
         // (before this app's items replace the server's)
         self.item_changes(&info.item_changes).await?;
+        self.npc_changes(&info.npc_changes).await?;
         if info.game_rev != Some(self.db.game_data_rev().await.map_err(text)?) {
             let scratch = std::env::temp_dir().join(format!("fallout_2d20-{}.db", fallout_db::new_id()));
             let bytes = self.db.game_data(&scratch).await.map_err(text)?;

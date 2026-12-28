@@ -2972,3 +2972,49 @@ async fn a_player_s_item_and_the_gm_s_answer() {
         let _ = std::fs::remove_file(&p);
     }
 }
+
+/// Needs FALLOUT_DB (works on a copy): what the server keeps of an NPC is what
+/// comes back from the database, and one that's new here keeps its id.
+#[tokio::test]
+#[ignore]
+async fn npcs_from_the_web() {
+    use fallout_db::{CodexNpc, NpcChange, NpcDraft, NpcKind};
+    let path = temp_copy("npcs_from_the_web");
+    migrate(&path).await.unwrap();
+    let db = Db::open(&path).await.unwrap();
+    let mut codex = db.codex().await.unwrap();
+    let mut steps = Vec::new();
+    for (i, n) in codex.clone().into_iter().enumerate() {
+        // (all fields filled, and some with spaces)
+        let say = |t: &str| Some(format!(" {t} \n"));
+        let mut d = NpcDraft { id: None, name: format!("  Web {i} "), butcher: say("a"), junk: say("b"), salvage: Some("  ".into()), loot_note: say("c"), health_note: say("d"), special_note: say("e"), rank_override: say("f"), description: say("g"), ..n.draft }.with_id();
+        (d.special[0], d.skills[3], d.tags[3], d.body, d.phys_loc[2], d.carry_weight) = (9, 4, true, 8, Some(3), Some(150));
+        let id = d.id.clone().unwrap();
+        db.save_npc(&d).await.unwrap();
+        let back = db.npc_draft(d.kind, &id).await.unwrap();
+        assert_eq!(back, d.tidy(), "{}", d.name);
+        assert!(back.problem().is_none());
+        steps.push(NpcChange { id: 0, kind: d.kind, npc: id.clone(), was: None, now: Some(d.tidy()) });
+        db.delete_custom_npc(d.kind, &id).await.unwrap();
+    }
+    // step by step, a database and the server's text come to the same
+    for s in &steps {
+        s.apply(&mut codex, "Custom");
+        assert_eq!(db.take_npc_change(s).await.unwrap(), None);
+    }
+    let text = |c: &[CodexNpc]| serde_json::to_string(c).unwrap();
+    assert_eq!(text(&codex), text(&db.codex().await.unwrap()));
+    // a page that's open: the same, one changed, one gone
+    let mut own: Vec<CodexNpc> = codex.into_iter().filter(|n| n.book_id == 2).collect();
+    assert!(!db.take_npcs(&own).await.unwrap());
+    let gone = own.remove(3);
+    own[0].draft.name = "Somebody Else".into();
+    assert!(db.take_npcs(&own).await.unwrap() && !db.take_npcs(&own).await.unwrap());
+    assert!(!db.npc_is_custom(gone.kind, &gone.id).await.unwrap());
+    assert_eq!(db.npc_draft(own[0].kind, &own[0].id).await.unwrap().name, "Somebody Else");
+    // a type nobody knows doesn't get in the way of the next step
+    let odd = NpcChange { now: Some(NpcDraft { npc_type: 77, name: "Odd".into(), ..NpcDraft::new(NpcKind::Creature) }), npc: "-5".into(), kind: NpcKind::Creature, was: None, id: 0 };
+    assert!(db.take_npc_change(&odd).await.unwrap().unwrap().contains("type"));
+    db.pool().close().await;
+    let _ = std::fs::remove_file(path);
+}

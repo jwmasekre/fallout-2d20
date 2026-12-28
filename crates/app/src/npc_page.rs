@@ -7,6 +7,7 @@ use eframe::egui;
 use crate::scale::px;
 use crate::widgets::{cell, header, pad_center, text_width};
 use crate::npc_builder::{Builder, BuilderAction};
+use fallout_net::web::NpcEdit;
 use fallout_db::{dr_cell, dr_text, export_npcs, parse_npc_file, Db, NamedText, NpcBlock, NpcDraft, NpcKind, NpcStats, NpcSummary, CUSTOM_BOOK};
 use tokio::runtime::Runtime;
 
@@ -15,6 +16,10 @@ pub enum NpcAction {
     Back,
     /// A new player's character from this npc.
     Character(Box<NpcDraft>),
+    /// In a browser (8.20.0) the server does these; `NpcPage::done` hears how
+    /// it went.
+    Save(Vec<NpcEdit>),
+    Delete(NpcKind, String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -119,6 +124,14 @@ impl NpcFilter {
     }
 }
 
+fn b_saved(builder: &Option<Builder>) -> Option<(NpcKind, String)> {
+    builder.as_ref().and_then(Builder::saved)
+}
+
+fn edit(npc: NpcDraft, was: Option<NpcDraft>) -> NpcEdit {
+    NpcEdit { id: npc.id.clone().unwrap_or_default(), npc, was }
+}
+
 enum Open {
     New(NpcKind),
     Copy(NpcSummary),
@@ -144,11 +157,48 @@ pub struct NpcPage {
     find_character: String,
     /// Asked to make a character from this one.
     to_character: Option<Box<NpcDraft>>,
+    /// In a browser.
+    web: bool,
+    /// For the server.
+    wish: Option<NpcAction>,
+    waits: bool,
+    /// `fallout_net::generation()` when the list was read.
+    generation: u64,
 }
 
 impl NpcPage {
     pub fn new() -> NpcPage {
         NpcPage::default()
+    }
+
+    pub fn on_the_web() -> NpcPage {
+        NpcPage { web: true, ..Default::default() }
+    }
+
+    /// How the last wish went.
+    pub fn done(&mut self, how: Result<String, String>) {
+        self.waits = false;
+        if let Some(b) = &mut self.builder {
+            if b.done(how.map(|_| ())) {
+                self.closed(b_saved(&self.builder));
+            }
+            return;
+        }
+        match how {
+            Ok(says) => (self.message, self.error) = (Some(says), None),
+            Err(why) => self.error = Some(why),
+        }
+    }
+
+    /// The builder was closed, with what was saved.
+    fn closed(&mut self, saved: Option<(NpcKind, String)>) {
+        self.builder = None;
+        if saved.is_some() {
+            // a saved automatron is done; unsaved goes back to its parts
+            self.automatron = None;
+            self.selected = saved;
+        }
+        self.loaded = false;
     }
 
     pub fn set_error(&mut self, message: String) {
@@ -158,7 +208,9 @@ impl NpcPage {
     fn load(&mut self, runtime: &Runtime, db: &Db) {
         match runtime.block_on(db.list_npcs()) {
             Ok(list) => {
-                self.filter.max_level = list.iter().map(|s| s.level).max().unwrap_or(0).max(1);
+                if self.list.is_empty() {
+                    self.filter.max_level = list.iter().map(|s| s.level).max().unwrap_or(0).max(1);
+                }
                 self.list = list;
             }
             Err(e) => self.error = Some(e.to_string()),
@@ -172,6 +224,12 @@ impl NpcPage {
             .collect();
         self.characters.sort_by_key(|(n, _)| n.to_lowercase());
         self.loaded = true;
+        self.generation = fallout_net::generation();
+        // (one that's new on the server comes with the next news)
+        match self.selected_summary() {
+            Some(s) => self.select(runtime, db, &s),
+            None => self.block = None,
+        }
     }
 
     /// The builder with a copy of a player's character.
@@ -261,7 +319,11 @@ impl NpcPage {
                     }
                     if self.confirm_delete {
                         ui.colored_label(egui::Color32::from_rgb(255, 150, 110), format!("delete {}?", s.name));
-                        if ui.button("yes, delete").clicked() {
+                        let sure = ui.button("yes, delete").clicked();
+                        if sure && self.web {
+                            self.wish = Some(NpcAction::Delete(s.kind, s.id.clone()));
+                            self.confirm_delete = false;
+                        } else if sure {
                             match runtime.block_on(db.delete_custom_npc(s.kind, &s.id)) {
                                 Ok(()) => {
                                     self.message = Some(format!("deleted {}", s.name));
@@ -276,7 +338,7 @@ impl NpcPage {
                         if ui.button("no").clicked() {
                             self.confirm_delete = false;
                         }
-                    } else if ui.button("delete").clicked() {
+                    } else if ui.add_enabled(!self.waits, egui::Button::new("delete")).clicked() {
                         self.confirm_delete = true;
                     }
                 }
@@ -289,7 +351,9 @@ impl NpcPage {
                     Err(e) => self.error = Some(e.to_string()),
                 }
             }
-            if ui.button("import").clicked() {
+            if self.web {
+                self.import_ui(ui, runtime, db);
+            } else if ui.button("import").clicked() {
                 if let Some(path) = crate::files::pick_file("choose an npc file", &crate::files::NPCS, &self.file_path) {
                     self.file_path = path.clone();
                     let result = std::fs::read_to_string(&path)
@@ -308,7 +372,30 @@ impl NpcPage {
         });
     }
 
+    /// In a browser, which gives the file later.
+    fn import_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
+        if ui.add_enabled(!self.waits, egui::Button::new("import")).clicked() {
+            crate::files::ask_file("npcs", "choose an npc file", &crate::files::NPCS, "");
+        }
+        let Some(name) = crate::files::picked("npcs") else { return };
+        let drafts = name
+            .and_then(|n| crate::files::read_text(&n))
+            .and_then(|t| parse_npc_file(&t))
+            .and_then(|all| runtime.block_on(db.npcs_to_import(&all)).map_err(|e| e.to_string()));
+        match drafts {
+            Ok(all) => self.wish = Some(NpcAction::Save(all.into_iter().map(|d| edit(d.with_id(), None)).collect())),
+            Err(e) => self.error = Some(format!("couldn't import: {e}")),
+        }
+    }
+
     fn export(&mut self, drafts: &[NpcDraft], file_name: &str) {
+        if self.web {
+            match crate::files::give(file_name, &export_npcs(drafts)) {
+                Ok(()) => self.message = Some(format!("exported {} npc{}", drafts.len(), if drafts.len() == 1 { "" } else { "s" })),
+                Err(e) => self.error = Some(format!("couldn't export: {e}")),
+            }
+            return;
+        }
         let start = std::path::Path::new(&self.file_path)
             .parent()
             .map(|p| p.join(file_name).to_string_lossy().into_owned())
@@ -340,7 +427,7 @@ impl NpcPage {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> NpcAction {
-        if !self.loaded {
+        if !self.loaded || (self.builder.is_none() && fallout_net::changed_after(fallout_net::NPCS, self.generation)) {
             self.load(runtime, db);
         }
         let mut action = NpcAction::None;
@@ -359,20 +446,15 @@ impl NpcPage {
             }
         }
         if let Some(builder) = &mut self.builder {
-            if let BuilderAction::Close(saved) = builder.show(ui, runtime, db) {
-                self.builder = None;
-                if saved.is_some() {
-                    // a saved automatron is done; unsaved goes back to its parts
-                    self.automatron = None;
-                }
+            builder.web = self.web;
+            let closed = builder.show(ui, runtime, db);
+            if let Some((npc, was)) = builder.outgoing.take() {
+                self.waits = true;
+                return NpcAction::Save(vec![edit(npc, was)]);
+            }
+            if let BuilderAction::Close(saved) = closed {
+                self.closed(saved);
                 self.load(runtime, db);
-                if let Some((kind, id)) = saved {
-                    if let Some(s) = self.list.iter().find(|s| s.kind == kind && s.id == id).cloned() {
-                        self.select(runtime, db, &s);
-                    }
-                } else if let Some(s) = self.selected_summary() {
-                    self.select(runtime, db, &s);
-                }
             }
             return action;
         }
@@ -382,6 +464,11 @@ impl NpcPage {
         self.actions_ui(ui, runtime, db);
         if let Some(d) = self.to_character.take() {
             return NpcAction::Character(d);
+        }
+        if let Some(w) = self.wish.take() {
+            (self.waits, self.error) = (true, None);
+            self.message = Some("sending...".into());
+            return w;
         }
         if let Some(e) = &self.error {
             ui.colored_label(egui::Color32::from_rgb(255, 120, 100), e.as_str());
@@ -832,5 +919,149 @@ mod tests {
         assert!(f.allows(&bug));
         f.search = "deathclaw".into();
         assert!(!f.allows(&bug));
+    }
+
+    /// The page without a window.
+    struct User {
+        page: NpcPage,
+        runtime: Runtime,
+        db: Db,
+        ctx: egui::Context,
+        text: Vec<(String, egui::Pos2)>,
+    }
+
+    impl User {
+        fn frame(&mut self, events: Vec<egui::Event>) -> NpcAction {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 4000.0)));
+            let input = egui::RawInput { screen_rect, events, ..Default::default() };
+            let mut action = NpcAction::None;
+            let out = self.ctx.clone().run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let a = self.page.show(ui, &self.runtime, &self.db);
+                    if !matches!(a, NpcAction::None) {
+                        action = a;
+                    }
+                });
+            });
+            self.text = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.visual_bounding_rect().center())),
+                    _ => None,
+                })
+                .collect();
+            action
+        }
+
+        fn sees(&mut self, text: &str) -> bool {
+            self.frame(vec![]);
+            self.frame(vec![]);
+            self.text.iter().any(|(t, _)| t.contains(text))
+        }
+
+        /// Clicks this, and gives what the page asks for.
+        fn click(&mut self, label: &str) -> NpcAction {
+            self.frame(vec![]);
+            self.frame(vec![]);
+            let at = self.text.iter().find(|(t, _)| t.trim() == label).or(self.text.iter().find(|(t, _)| t.trim().starts_with(label)));
+            let pos = at.unwrap_or_else(|| panic!("no {label:?} in {:?}", self.text)).1;
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![button(true)]);
+            match self.frame(vec![button(false)]) {
+                NpcAction::None => self.frame(vec![]),
+                a => a,
+            }
+        }
+
+        fn saves(&mut self, label: &str) -> NpcEdit {
+            match self.click(label) {
+                NpcAction::Save(mut all) if all.len() == 1 => all.remove(0),
+                _ => panic!("nothing to save"),
+            }
+        }
+    }
+
+    /// In a browser the server saves, and the page shows it with the news.
+    #[test]
+    #[ignore]
+    fn npcs_on_the_web() {
+        let path = std::env::temp_dir().join(format!("fallout_web_npcs_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(fallout_db::migrate(&path)).unwrap();
+        let db = runtime.block_on(Db::open(&path)).unwrap();
+        let mut u = User { page: NpcPage::on_the_web(), runtime, db, ctx: egui::Context::default(), text: Vec::new() };
+        let own = |u: &User| u.runtime.block_on(u.db.custom_npc_drafts()).unwrap();
+        // what the server and the next news do
+        let news = |u: &User, e: &NpcEdit| {
+            u.runtime.block_on(u.db.save_npc(&NpcDraft { id: Some(e.id.clone()), ..e.npc.clone() })).unwrap();
+            fallout_net::mark_changed(fallout_net::NPCS);
+        };
+
+        // a copy of a book's: nothing is saved here, and trying again is the
+        // same one
+        u.page.filter.search = "bloodbug".into();
+        u.click("Bloodbug");
+        assert!(!u.sees("delete"), "a book's can't be changed");
+        u.click("copy and edit");
+        u.page.builder.as_mut().unwrap().draft.name = "Web Bug".into();
+        let first = u.saves("save and close");
+        assert!(first.was.is_none() && first.id.starts_with('-') && own(&u).is_empty());
+        u.page.done(Err("no answer".into()));
+        assert!(u.sees("couldn't save: no answer") && u.page.builder.is_some());
+        let again = u.saves("save and close");
+        assert_eq!((again.id.clone(), again.was.is_none()), (first.id, true));
+        // (another word before the answer: it stays open)
+        u.page.builder.as_mut().unwrap().draft.name = "Web Bugs".into();
+        u.page.done(Ok("saved".into()));
+        assert!(u.page.builder.is_some());
+        news(&u, &again);
+        let more = u.saves("save and close");
+        assert_eq!((more.id.clone(), more.was.unwrap().name), (again.id.clone(), "Web Bug".to_string()));
+        u.page.done(Ok("saved".into()));
+        assert!(u.page.builder.is_none());
+        u.page.filter.search = "web bug".into();
+        // it's there when the news is, with its stat block
+        news(&u, &NpcEdit { was: None, id: more.id, npc: more.npc });
+        assert!(u.sees("Web Bugs") && u.page.block.is_some());
+
+        // deleting asks first
+        u.click("delete");
+        let NpcAction::Delete(kind, id) = u.click("yes, delete") else { panic!("not deleted") };
+        assert_eq!((kind, &id, own(&u).len()), (NpcKind::Creature, &again.id, 1));
+        u.page.done(Ok("deleted it".into()));
+        u.runtime.block_on(u.db.delete_custom_npc(kind, &id)).unwrap();
+        fallout_net::mark_changed(fallout_net::NPCS);
+        assert!(u.sees("deleted it") && !u.sees("Web Bugs") && u.page.block.is_none());
+        u.runtime.block_on(u.db.pool().close());
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// On the desktop: what the web changed on an open one stays.
+    #[test]
+    #[ignore]
+    fn npcs_on_the_desktop() {
+        let path = std::env::temp_dir().join(format!("fallout_desk_npcs_{}.db", std::process::id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").expect("set FALLOUT_DB"), &path).unwrap();
+        let runtime = Runtime::new().unwrap();
+        runtime.block_on(fallout_db::migrate(&path)).unwrap();
+        let db = runtime.block_on(Db::open(&path)).unwrap();
+        let mut u = User { page: NpcPage::new(), runtime, db, ctx: egui::Context::default(), text: Vec::new() };
+        u.click("new character");
+        u.page.builder.as_mut().unwrap().draft.name = "Desk".into();
+        u.click("save");
+        let made = u.runtime.block_on(u.db.custom_npc_drafts()).unwrap().remove(0);
+        u.runtime.block_on(u.db.save_npc(&NpcDraft { level: 7, ..made.clone() })).unwrap();
+        u.page.builder.as_mut().unwrap().draft.name = "Desk Two".into();
+        u.click("save");
+        assert_eq!(u.page.builder.as_ref().unwrap().draft.level, 7);
+        u.click("save and close");
+        assert!(u.page.builder.is_none() && u.sees("Desk Two"));
+        let now = u.runtime.block_on(u.db.custom_npc_drafts()).unwrap();
+        assert_eq!((now.len(), now[0].name.as_str(), now[0].level, &now[0].id), (1, "Desk Two", 7, &made.id));
+        u.runtime.block_on(u.db.pool().close());
+        let _ = std::fs::remove_file(path);
     }
 }
