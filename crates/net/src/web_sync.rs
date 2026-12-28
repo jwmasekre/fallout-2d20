@@ -22,7 +22,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
-use fallout_db::{
+use fallout_db::{ItemChange,
     ItemDraft, ItemRequest,
     fingerprint, record_from_sync, store_rev, sync_text, with_ap, Ap, CharacterSummary, Db, DbError, Deal,
     Car, Trial, Trip, Deck, FactionRecord, Fellow, Fight, Location, RemoteLink, Store, Town, NIL_ID,
@@ -299,6 +299,11 @@ impl Worker {
         self.game_data().await?;
         self.send_owners(&online).await?;
         let list: SyncList = self.get("/characters").await?;
+        if list.item_changes {
+            // (before the characters who have them)
+            self.shared.hurry.store(true, Ordering::Relaxed);
+            self.game_data().await?;
+        }
         {
             let mut s = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
             (s.trades, s.requests) = (list.trades.clone(), list.requests.clone());
@@ -495,6 +500,26 @@ impl Worker {
         Ok(())
     }
 
+    /// Custom items the GM changed in a browser (8.19.0).
+    async fn item_changes(&self, changes: &[ItemChange]) -> Result<(), String> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        for c in changes {
+            if let Some(why) = self.db.take_item_change(c).await.map_err(text)? {
+                self.note(why);
+            } else if let Some(d) = c.now.last() {
+                self.note(format!("{}: from the web", d.name));
+            } else if let Some(d) = c.was.last() {
+                self.note(format!("{} was deleted on the web", d.name));
+            }
+        }
+        crate::mark_changed(crate::ITEMS);
+        let have: Vec<i64> = changes.iter().map(|c| c.id).collect();
+        let _: serde_json::Value = self.put("/item-changes", &have).await?;
+        Ok(())
+    }
+
     async fn game_data(&mut self) -> Result<(), String> {
         let hurry = self.shared.hurry.swap(false, Ordering::Relaxed);
         if !hurry && self.game_looked.is_some_and(|t| t.elapsed() < self.every * GAME_EVERY) {
@@ -509,6 +534,8 @@ impl Worker {
             let older = if info.db_version < ours { "the server" } else { "this app" };
             return Err(format!("the server (version {}) and this app (version {}) have to be the same version: update {older}", info.version, crate::app_version()));
         }
+        // (before this app's items replace the server's)
+        self.item_changes(&info.item_changes).await?;
         if info.game_rev != Some(self.db.game_data_rev().await.map_err(text)?) {
             let scratch = std::env::temp_dir().join(format!("fallout_2d20-{}.db", fallout_db::new_id()));
             let bytes = self.db.game_data(&scratch).await.map_err(text)?;

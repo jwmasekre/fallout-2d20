@@ -38,7 +38,7 @@ const UNSENT: &str = "fallout.unsent";
 const SETTINGS: &str = "fallout_settings";
 /// The GM's pages, in the address.
 const CAMPAIGN: &str = "campaign";
-/// And the items people make themselves (8.17.0).
+/// And the items people make themselves (8.17.0), or the GM's (8.19.0).
 const ITEMS: &str = "items";
 
 /// Every query is answered at once (see `fallout_sqlx_web`), so `block_on`
@@ -750,7 +750,13 @@ impl WebApp {
         let (mut new, mut run) = (false, false);
         ui.horizontal_wrapped(|ui| {
             new = ui.button("new character").clicked();
-            if ui.button("your own items").on_hover_text("make a weapon, some armor or anything else, for your GM to approve").clicked() {
+            let (gm, asked) = (self.link.borrow().gm.is_some(), self.link.borrow().sync.asked.len());
+            let (says, about) = match (gm, asked) {
+                (false, _) => ("your own items".to_string(), "make a weapon, some armor or anything else, for your GM to approve"),
+                (true, 0) => ("custom items".to_string(), "weapons, armor and anything else of your own"),
+                (true, n) => (format!("custom items ({n} asked for)"), "your own, and what players ask for"),
+            };
+            if ui.button(says).on_hover_text(about).clicked() {
                 self.workshop = Some(Default::default());
                 self.note_address(&format!("#{ITEMS}"));
             }
@@ -780,16 +786,17 @@ impl WebApp {
     fn items_ui(&mut self, ui: &mut egui::Ui) {
         use crate::workshop_page::{Desk, Wish};
         let Some(page) = &mut self.workshop else { return };
-        let requests = {
+        let (requests, asked, gm) = {
             let mut l = self.link.borrow_mut();
             if let Some(reply) = l.item_reply.take() {
                 page.done(reply);
             }
-            l.sync.requests.clone()
+            (l.sync.requests.clone(), l.sync.asked.clone(), l.gm.is_some())
         };
         let parties = self.runtime.block_on(self.db.load_parties()).unwrap_or_default();
         let parties: Vec<(String, String)> = parties.into_iter().filter(|p| p.id != fallout_db::NIL_ID).map(|p| (p.id, p.name)).collect();
-        match page.show(ui, &self.runtime, &self.db, Desk::Player { parties: &parties, requests: &requests }) {
+        let desk = if gm { Desk::Gm { requests: &asked, web: true } } else { Desk::Player { parties: &parties, requests: &requests } };
+        match page.show(ui, &self.runtime, &self.db, desk) {
             Wish::Back => self.list(),
             Wish::Send(party_id, ask) => {
                 let says = format!("sent {} to the GM", ask.draft.name.trim());
@@ -797,7 +804,19 @@ impl WebApp {
                 about_item(&self.link, ui.ctx(), "POST", "/api/item-requests".into(), body, says);
             }
             Wish::Drop(id) => about_item(&self.link, ui.ctx(), "DELETE", format!("/api/item-requests/{id}"), None, "it's off the list".into()),
-            Wish::Answer(..) | Wish::None => {}
+            Wish::Save(item, was) => {
+                let says = format!("saved {}", item.name.trim());
+                let body = serde_json::to_string(&fallout_net::web::ItemEdit { item: *item, was: was.map(|w| *w) }).ok();
+                about_item(&self.link, ui.ctx(), "PUT", "/api/gm/items".into(), body, says);
+            }
+            Wish::Delete(kind, id) => about_item(&self.link, ui.ctx(), "DELETE", format!("/api/gm/items/{}/{id}", kind.table()), None, "deleted it".into()),
+            Wish::Answer(id, approved, words) => {
+                let q = asked.iter().find(|q| q.id == id);
+                let says = q.map(|q| crate::workshop_page::answered(q, approved.as_ref())).unwrap_or_default();
+                let body = serde_json::to_string(&fallout_net::web::ItemAnswer { approved, words }).ok();
+                about_item(&self.link, ui.ctx(), "POST", format!("/api/gm/item-requests/{id}"), body, says);
+            }
+            Wish::None => {}
         }
     }
 

@@ -1143,3 +1143,8 @@ $ git commit -m "8.17.0: players make items for the gm to approve"
 
 $ git add -A
 $ git commit -m "8.18.0: travel, extended tests and vehicles in the browser"
+
+## 2026-12-27: 8.19.0, custom items in the gm's browser
+
+$ git add -A
+$ git commit -m "8.19.0: custom items in the gm's browser"

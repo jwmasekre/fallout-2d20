@@ -54,8 +54,9 @@ fn takes_number(name: &str) -> bool {
 /// Whose page it is.
 #[derive(Clone, Copy)]
 pub enum Desk<'a> {
-    /// What players ask for.
-    Gm { requests: &'a [ItemRequest] },
+    /// What players ask for. `web`: in a browser (8.19.0), where the server
+    /// saves and deletes, and the page hears of it afterwards.
+    Gm { requests: &'a [ItemRequest], web: bool },
     /// Where they can ask, as (id, name), and what they asked for.
     Player { parties: &'a [(String, String)], requests: &'a [ItemRequest] },
 }
@@ -70,13 +71,24 @@ impl Desk<'_> {
 pub enum Wish {
     None,
     Back,
+    /// On the web: the item, and as it was when it was opened.
+    Save(Box<ItemDraft>, Option<Box<ItemDraft>>),
+    Delete(ItemKind, i64),
     /// To the GM of this party.
     Send(String, ItemAsk),
     /// Take back a request, or put away the answer.
     Drop(String),
-    /// The GM's answer: the item as it's approved, which is saved already, or
-    /// None to decline.
+    /// The GM's answer: the item as it's approved, which is saved already
+    /// (except on the web), or None to decline.
     Answer(String, Option<ItemDraft>, String),
+}
+
+/// What to say after an answer.
+pub fn answered(q: &ItemRequest, item: Option<&ItemDraft>) -> String {
+    match item {
+        Some(d) => format!("approved {} for {}", d.name.trim(), q.player),
+        None => format!("declined {}: {} hears of it", q.draft.name.trim(), q.player),
+    }
 }
 
 /// Every item's name, for choosing from.
@@ -158,6 +170,9 @@ pub struct WorkshopPage {
     message: Option<(bool, String)>,
     /// What was sent, until it's known how that went.
     waits: bool,
+    /// One that the server was told to delete, and that it has deleted.
+    wiping: Option<(ItemKind, i64)>,
+    wiped: Option<(ItemKind, i64)>,
 }
 
 /// The campaign an item is in.
@@ -601,6 +616,13 @@ impl WorkshopPage {
         self.loaded = true;
         self.generation = fallout_net::generation();
         let kind = self.kind();
+        if let Some((kind, id)) = self.wiped.take() {
+            // (here too, without waiting for the news)
+            let _ = runtime.block_on(db.delete_item(kind, id));
+        }
+        if let Some(id) = self.shown.as_ref().and_then(|d| d.id) {
+            self.shown = runtime.block_on(db.item_draft(kind, id)).ok();
+        }
         let read = runtime.block_on(async {
             let lists = Lists {
                 weapons: Lists::of(db.item_lines(ItemKind::Weapon).await?),
@@ -749,8 +771,10 @@ impl WorkshopPage {
     pub fn done(&mut self, how: Result<String, String>) {
         // (while something else was sent, they may have begun another one)
         let sent = std::mem::take(&mut self.waits);
+        let wiping = self.wiping.take();
         match how {
             Ok(says) => {
+                self.wiped = wiping;
                 if sent {
                     self.editor = None;
                 }
@@ -771,13 +795,13 @@ impl WorkshopPage {
         }
         let mut wish = Wish::None;
         ui.horizontal(|ui| {
-            if ui.add(inverted(ui, if desk.player() { "< back" } else { "< gm tools" })).clicked() {
+            if ui.add(inverted(ui, if matches!(desk, Desk::Gm { web: false, .. }) { "< gm tools" } else { "< back" })).clicked() {
                 wish = Wish::Back;
             }
             ui.heading(if desk.player() { "your own items" } else { "custom items" });
         });
         match desk {
-            Desk::Gm { requests } => self.asked_ui(ui, runtime, db, requests),
+            Desk::Gm { requests, .. } => self.asked_ui(ui, runtime, db, requests),
             Desk::Player { parties, requests } => {
                 ui.weak("make a weapon, some armor or anything else, and send it to your GM. Once it's approved, that campaign's characters can have it.");
                 if parties.is_empty() {
@@ -826,10 +850,16 @@ impl WorkshopPage {
                     self.edit(d.clone(), title, desk);
                 }
                 if !self.confirm_delete {
-                    self.confirm_delete = ui.button("delete").clicked();
+                    self.confirm_delete = ui.add_enabled(self.wiping.is_none(), egui::Button::new("delete")).clicked();
                 } else {
                     ui.colored_label(WARN, format!("delete {}?", d.name));
-                    if ui.button("yes, delete").clicked() {
+                    let sure = ui.button("yes, delete").clicked();
+                    if let (true, Desk::Gm { web: true, .. }, Some(id)) = (sure, desk, d.id) {
+                        self.confirm_delete = false;
+                        self.message = None;
+                        self.wiping = Some((d.kind(), id));
+                        wish = Wish::Delete(d.kind(), id);
+                    } else if sure {
                         self.confirm_delete = false;
                         self.message = Some(match runtime.block_on(db.delete_item(d.kind(), d.id.unwrap_or(0))) {
                             Ok(()) => {
@@ -1104,8 +1134,16 @@ impl WorkshopPage {
         } else if let (true, Some((q, words))) = (decline, &e.answers) {
             self.waits = true;
             wish = Wish::Answer(q.id.clone(), None, words.clone());
+        } else if let (true, Desk::Gm { web: true, .. }) = (save, desk) {
+            // (its id stays, should it be sent again)
+            e.draft = e.draft.clone().with_id();
+            self.waits = true;
+            wish = match &e.answers {
+                Some((q, words)) => Wish::Answer(q.id.clone(), Some(e.draft.clone()), words.clone()),
+                None => Wish::Save(Box::new(e.draft.clone()), e.saved.id.is_some().then(|| Box::new(e.saved.clone()))),
+            };
         } else if save {
-            match runtime.block_on(db.save_item(&e.draft)) {
+            match runtime.block_on(db.save_item_over(&e.draft, e.answers.is_none().then_some(&e.saved))) {
                 Ok(id) => {
                     fallout_net::mark_changed(fallout_net::ITEMS);
                     self.load(runtime, db, desk);

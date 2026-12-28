@@ -469,3 +469,11 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `PartyPage` and `/api/sync/pages` are gone: the sheet reads vehicles from the game database. Migration 0009 of `accounts.db` drops the table.
 - The thirst rules (`parties.parched`) come from the desktop app, so the browser can't switch them.
 - Tests on a real database: `on_the_road_both_ways` on the server, `the_open_one_takes_over_what_the_web_did` (twice) and `there_and_a_night_out` for the pages.
+
+## Custom items changed on the web (8.19.0): `db/src/item_changes.rs`
+
+- No migration of the game database; `accounts.db` has `item_changes` (0010).
+- An `ItemChange` is one step: the item before and after, as `every_own_item` has it. A thrown weapon's ammunition is in it with its id, so it's the same one on every side.
+- `take_item_change` does a step, and done twice it's the same as once. `item_over` puts two versions together; `save_item_over` uses it when an open item was changed meanwhile, in the desktop app too.
+- `drop_other_items` takes deleted items out of an open browser's database (`PlayerSync::take`), unless something there has them.
+- Tests: `custom_items_from_the_browser` on the server.

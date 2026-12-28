@@ -266,7 +266,7 @@ impl Db {
 
     /// As it's sent: a thrown weapon's ammunition goes along by itself, with
     /// the id it has.
-    async fn sent_item(&self, kind: ItemKind, id: i64) -> Result<ItemDraft, DbError> {
+    pub(crate) async fn sent_item(&self, kind: ItemKind, id: i64) -> Result<ItemDraft, DbError> {
         let mut d = self.item_draft(kind, id).await?;
         if let What::Weapon(w) = &mut d.what {
             if w.shots == Shots::Itself {

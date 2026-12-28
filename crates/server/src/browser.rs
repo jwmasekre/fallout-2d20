@@ -39,7 +39,7 @@ pub async fn game_data(State(app): State<Shared>, _: User, headers: HeaderMap) -
 }
 
 /// Something the person made, for the GM to approve (8.17.0). The answer comes
-/// from the GM's desktop app, which has the items.
+/// from the GM's desktop app, or their browser (`items.rs`).
 pub async fn ask_item(State(app): State<Shared>, user: User, Json(new): Json<NewItem>) -> Answer<Json<Value>> {
     let player = user.player_id.clone().ok_or_else(|| bad("your account has no player yet: ask your GM"))?;
     if new.party_id == NIL_ID {
@@ -105,5 +105,6 @@ async fn everything(app: &App, db: &Db, user: &User) -> Answer<AppState> {
         Some(id) => db.item_requests_of(id).await?,
         None => Vec::new(),
     };
-    Ok(AppState { items, requests, rev: String::new(), account: user.clone().into(), players: named.map(|p| Named { id: p.id, name: p.username }).collect(), parties, characters })
+    let asked = if user.gm { db.waiting_item_requests().await? } else { Vec::new() };
+    Ok(AppState { asked, items, requests, rev: String::new(), account: user.clone().into(), players: named.map(|p| Named { id: p.id, name: p.username }).collect(), parties, characters })
 }

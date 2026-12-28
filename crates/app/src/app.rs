@@ -124,13 +124,6 @@ pub struct App {
     updates: crate::updates::Updates,
 }
 
-fn answered(q: &fallout_db::ItemRequest, item: Option<&fallout_db::ItemDraft>) -> String {
-    match item {
-        Some(d) => format!("approved {} for {}", d.name.trim(), q.player),
-        None => format!("declined {}: {} hears of it", q.draft.name.trim(), q.player),
-    }
-}
-
 impl App {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> App {
         let (settings_file, settings) = SettingsFile::open(Settings::config_path());
@@ -513,10 +506,10 @@ impl App {
         if on_web {
             let web = self.web.sync().ok_or("the web server isn't connected")?;
             web.answer_item(&self.runtime, id, item, words)?;
-            return Ok(answered(&q, item));
+            return Ok(crate::workshop_page::answered(&q, item));
         }
         self.runtime.block_on(db.answer_item_request(id, item, words)).map_err(|e| e.to_string())?;
-        Ok(answered(&q, item))
+        Ok(crate::workshop_page::answered(&q, item))
     }
 
     fn workshop_ui(&mut self, ui: &mut egui::Ui) {
@@ -524,7 +517,7 @@ impl App {
         self.read_asked();
         let requests: Vec<_> = self.asked.iter().map(|(_, q)| q.clone()).collect();
         let stay = match &self.db {
-            DbState::Ready(db) => match self.workshop.show(ui, &self.runtime, db, Desk::Gm { requests: &requests }) {
+            DbState::Ready(db) => match self.workshop.show(ui, &self.runtime, db, Desk::Gm { requests: &requests, web: false }) {
                 Wish::Back => false,
                 Wish::Answer(id, item, words) => {
                     let done = self.answer_item(&id, item.as_ref(), &words);

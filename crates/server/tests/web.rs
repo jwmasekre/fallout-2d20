@@ -174,6 +174,10 @@ async fn every_route_refuses_whoever_it_should() {
         // (nobody's campaign; and the GM has no player)
         ("POST", "/api/item-requests".into(), json!({"party_id": NIL_ID, "ask": {"id": "x", "draft": fallout_db::ItemDraft::blank(fallout_db::ItemKind::Gear)}}), [401, 400, 400, 400]),
         ("DELETE", "/api/item-requests/none".into(), Value::Null, [401, 200, 200, 200]),
+        ("PUT", "/api/gm/items".into(), json!({"item": fallout_db::ItemDraft::blank(fallout_db::ItemKind::Gear), "was": null}), [401, 403, 403, 400]),
+        ("DELETE", "/api/gm/items/gear/-1".into(), Value::Null, [401, 403, 403, 404]),
+        ("DELETE", "/api/gm/items/players/1".into(), Value::Null, [401, 403, 403, 404]),
+        ("POST", "/api/gm/item-requests/none".into(), json!({"approved": null}), [401, 403, 403, 400]),
         ("GET", format!("{c}/sheet"), Value::Null, [401, 404, 200, 200]),
         // (they may see it, but haven't the xp)
         ("POST", format!("{c}/level"), json!({"up": true, "skill": null, "picks": []}), [401, 404, 400, 400]),
@@ -282,6 +286,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("DELETE", "/api/sync/stores/none/none", Value::Null),
         ("POST", "/api/sync/trades/1", json!({"deal": null})),
         ("POST", "/api/sync/item-requests/none", json!({"approved": null})),
+        ("PUT", "/api/sync/item-changes", json!([1])),
         ("GET", "/api/sync/companions/none", Value::Null),
         ("PUT", "/api/sync/companions/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/companions/none/none", Value::Null),
@@ -2141,6 +2146,8 @@ async fn a_player_makes_an_item() {
     s.ok(&other, "DELETE", "/api/item-requests/one", Value::Null).await;
     let state = s.ok(&owner, "GET", "/api/app", Value::Null).await;
     assert_eq!((state["requests"].as_array().unwrap().len(), &state["requests"][0]["state"]), (1, &json!("waiting")));
+    // what others ask for is for a GM
+    assert_eq!(state["asked"], json!([]));
     assert!(!s.ok(&other, "GET", "/api/app", Value::Null).await.to_string().contains("Lucky Rock"));
     assert!(!s.ok(&owner, "GET", &format!("/api/items?character={id}"), Value::Null).await.to_string().contains("Lucky Rock"));
 

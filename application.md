@@ -149,7 +149,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.16.0 - custom items under gm tools: weapons, apparel, consumables, ammunition, gear, robot modules and mods of the gm's own, from scratch or from any other item, with their mod slots and the mods that fit
     * 8.17.0 - players make their own items, in a joined game or in the browser, and send them to the gm, who approves, changes or declines each one for that campaign. an item can be in one campaign only, and a host sends its custom items to the players' apps
     * 8.18.0 - travel, extended tests and the party's vehicles in the browser, the same on both sides; what players see of a vehicle stays up to date while the desktop app is off
-    * next: the npc codex, custom items, tables and a party's rules in the browser
+    * 8.19.0 - custom items in the gm's browser: make, change and delete them, and approve or decline what players ask for, also while the desktop app is off
+    * next: the npc codex, tables, vehicle models and a party's rules in the browser
     * later: the rest of the desktop app's gm pages in the browser (travel, extended tests, vehicles, the npc codex, items and tables of your own), then the desktop app's own pages in the browser for the rest
 
 ## app flow

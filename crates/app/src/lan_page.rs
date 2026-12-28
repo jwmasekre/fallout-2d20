@@ -586,7 +586,7 @@ impl JoinPage {
                 Wish::Back => self.workshop = None,
                 Wish::Send(_, ask) => page.done(s.ask_item(runtime, &ask).map(|_| format!("sent {} to the GM", ask.draft.name.trim()))),
                 Wish::Drop(id) => page.done(s.drop_item(runtime, &id).map(|_| "it's off the list".into())),
-                Wish::Answer(..) | Wish::None => {}
+                Wish::Answer(..) | Wish::Save(..) | Wish::Delete(..) | Wish::None => {}
             }
             if leave {
                 self.leave(runtime);

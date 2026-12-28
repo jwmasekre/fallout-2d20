@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::store::now;
-use crate::{bad, characters, fights, merge, secrets, shops, store, Answer, App, Error, Shared};
+use crate::{bad, characters, fights, items, merge, secrets, shops, store, Answer, App, Error, Shared};
 
 /// How the GM's changes from the desktop are signed.
 const AUTHOR: &str = "the GM's app";
@@ -49,7 +49,7 @@ pub async fn info(State(app): State<Shared>, _: Key) -> Answer<Json<ServerInfo>>
         Some(db) => (db.version().await?, Some(db.game_data_rev().await?)),
         None => (fallout_db::latest_version(), None),
     };
-    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev, gm_rev: crate::gm_app::have(&app).await? }))
+    Ok(Json(ServerInfo { version: env!("CARGO_PKG_VERSION").into(), db_version, game_rev, gm_rev: crate::gm_app::have(&app).await?, item_changes: items::changes(&app).await? }))
 }
 
 /// The game data, made by `Db::game_data`. The first becomes the server's
@@ -61,9 +61,8 @@ pub async fn game(State(app): State<Shared>, _: Key, body: Bytes) -> Answer<Json
     let done = take(&app, &file).await;
     let _ = tokio::fs::remove_file(&file).await;
     done?;
-    app.game_data.lock().await.take();
-    app.rulebook.lock().await.take();
-    app.own_items.lock().await.take();
+    items::once_more(&app).await?;
+    items::forget_made(&app).await;
     Ok(Json(json!({})))
 }
 
@@ -159,6 +158,7 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
     out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
     out.requests = db.waiting_item_requests().await?;
+    out.item_changes = !items::changes(&app).await?.is_empty();
     out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
 }
@@ -310,6 +310,14 @@ pub async fn trade(State(app): State<Shared>, _: Key, Path(id): Path<i64>, Json(
 pub async fn item_request(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(a): Json<ItemAnswer>) -> Answer<Json<Value>> {
     let _writing = app.writing.lock().await;
     app.game().await?.answer_item_request(&id, a.approved.as_ref(), &a.words).await?;
+    Ok(Json(json!({})))
+}
+
+/// The desktop app has these changes to items now (8.19.0).
+pub async fn have_items(State(app): State<Shared>, _: Key, Json(ids): Json<Vec<i64>>) -> Answer<Json<Value>> {
+    for id in ids {
+        sqlx::query("DELETE FROM item_changes WHERE id = ?1").bind(id).execute(&app.accounts).await?;
+    }
     Ok(Json(json!({})))
 }
 

@@ -301,8 +301,8 @@ theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: changing the tables, making NPCs,
-items and vehicles for the codex and the lists, and which
+Your own PDFs, and the rest of the GM's tools: changing the tables, making NPCs
+and vehicles for the codex and the lists, and which
 rules a party plays with (thirst, junk). Those are in the desktop
 app. Hosting on
 your own network still has what it had.
@@ -371,9 +371,9 @@ FALLOUT_DB=/path/to/copy.db cargo test -p fallout_server -p fallout_db -- --incl
 ## Players' own items (8.17.0)
 
 "your own items" on the front page opens the editor in the app (`/app/#items`). What
-a player sends waits on the server until the GM answers in the desktop app, under gm
-tools, custom items; a GM can't answer in the browser. The approved item goes up with
-the game data right after, and open browsers take it over within seconds: `/api/app`
+a player sends waits on the server until the GM answers, in the desktop app under gm
+tools, custom items, or in the browser (below). Approved in the desktop app, the item
+goes up with the game data right after, and open browsers take it over within seconds: `/api/app`
 has the GM's own items, which `PlayerSync::take` writes before the characters.
 
 * `POST /api/item-requests`, `DELETE /api/item-requests/{id}`: the person's own, and
@@ -382,3 +382,24 @@ has the GM's own items, which `PlayerSync::take` writes before the characters.
   ones are in the sync list.
 * `/api/items` and `/api/items/{kind}/{id}` take `?character=` or `?party=`, because
   an item can be in one campaign only.
+
+## The GM's custom items (8.19.0)
+
+For a GM, "custom items" on the front page (and above the characters in the app) opens
+the desktop app's page for them, with what players ask for on top. It works while your
+desktop app is off: the server saves an item at once, and players can have it within
+seconds. Your desktop app does the same when it's connected again. Changed in both
+places, what only one of them changed is kept, and for the rest the desktop app's
+counts. An item someone still has in your desktop app isn't deleted there: it comes
+back on the web, and the web server section says why.
+
+Unlike characters, an item that couldn't be sent isn't kept in the browser. The page
+says so and stays open, so you can try again.
+
+* `PUT /api/gm/items` (`ItemEdit`: the item, and as it was when it was opened),
+  `DELETE /api/gm/items/{table}/{id}`, `POST /api/gm/item-requests/{id}`
+  (`ItemAnswer`; approving saves the item too).
+* The desktop app has the game data, and replaces the server's with it. So each change is
+  also a step in `item_changes` in `accounts.db`. The app gets them with `/api/sync`,
+  does the same before it sends its game data, and says so with `PUT
+  /api/sync/item-changes`. Until then, the server does them again after each game data.

@@ -78,7 +78,7 @@
 	</ul>
 	<p class="row">
 		<a class="button" href="/new">new character</a>
-		<a class="button" data-sveltekit-reload href="/app/#items">your own items</a>
+		<a class="button" data-sveltekit-reload href="/app/#items">{user.gm ? 'custom items' : 'your own items'}</a>
 	</p>
 	{#if placing}
 		<Place

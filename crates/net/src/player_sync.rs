@@ -140,6 +140,8 @@ pub struct PlayerSync {
     pub rev: String,
     /// What they asked the GM to add (8.17.0).
     pub requests: Vec<ItemRequest>,
+    /// For a GM: what players ask for (8.19.0).
+    pub asked: Vec<ItemRequest>,
     items: Vec<ItemDraft>,
     known: HashMap<String, Known>,
     /// Refused as they are: (fingerprint, why). Not sent again until changed.
@@ -149,7 +151,7 @@ pub struct PlayerSync {
 impl PlayerSync {
     /// Fills a database that has only the game data.
     pub async fn open(db: Db, state: AppState) -> Result<PlayerSync, DbError> {
-        let mut s = PlayerSync { db, account: state.account.clone(), rev: String::new(), requests: Vec::new(), items: Vec::new(), known: HashMap::new(), refused: HashMap::new() };
+        let mut s = PlayerSync { db, account: state.account.clone(), rev: String::new(), requests: Vec::new(), asked: Vec::new(), items: Vec::new(), known: HashMap::new(), refused: HashMap::new() };
         s.take(state).await?;
         Ok(s)
     }
@@ -294,7 +296,7 @@ impl PlayerSync {
             self.db.put_party(&p.id, &p.name, &p.sourcebooks, p.specific_junk, p.parched).await?;
         }
         // (before the characters that have them)
-        if state.items != self.items {
+        if state.items != self.items || self.rev.is_empty() {
             if self.db.take_items(&state.items, None).await? {
                 mark_changed(crate::ITEMS);
             }
@@ -310,6 +312,7 @@ impl PlayerSync {
             }
         }
         self.requests = state.requests;
+        self.asked = state.asked;
         for c in &state.characters {
             let same = |k: &Known| (&k.rev, &k.player_id, &k.party_id) == (&c.rev, &c.player_id, &c.party_id);
             if self.known.get(&c.id).is_some_and(same) {
@@ -336,6 +339,11 @@ impl PlayerSync {
                 notes.push(gone(&named(&k.text)));
             }
             self.forget(&id).await?;
+        }
+        // (deleted there, or since the game data was made; after the characters
+        // who had them)
+        if self.db.drop_other_items(&self.items).await? {
+            mark_changed(crate::ITEMS);
         }
         Ok(notes)
     }

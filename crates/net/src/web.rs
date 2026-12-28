@@ -1,7 +1,7 @@
 //! What the web server and its clients (the browser app, the GM's desktop app)
 //! say to each other (8.0.0). JSON over https.
 
-use fallout_db::{ItemAsk, ItemDraft, ItemRequest};
+use fallout_db::{ItemChange, ItemAsk, ItemDraft, ItemRequest};
 use serde::{Deserialize, Serialize};
 
 
@@ -104,6 +104,9 @@ pub struct AppState {
     /// What the person asked the GM to add, and the answers.
     #[serde(default)]
     pub requests: Vec<ItemRequest>,
+    /// For a GM: what players ask for (8.19.0).
+    #[serde(default)]
+    pub asked: Vec<ItemRequest>,
 }
 
 /// A player asks for an item in one of their parties.
@@ -111,6 +114,14 @@ pub struct AppState {
 pub struct NewItem {
     pub party_id: String,
     pub ask: ItemAsk,
+}
+
+/// A GM saves an item in the browser (8.19.0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemEdit {
+    pub item: ItemDraft,
+    /// As it was when they opened it.
+    pub was: Option<ItemDraft>,
 }
 
 /// The GM's answer: the item as it's approved, or None to decline.
@@ -136,6 +147,10 @@ pub struct ServerInfo {
     /// Which version of `Db::gm_data` it has, for the GM's browser (8.14.0).
     #[serde(default)]
     pub gm_rev: Option<String>,
+    /// Custom items the GM changed in a browser (8.19.0), until the desktop app
+    /// says that it has them.
+    #[serde(default)]
+    pub item_changes: Vec<ItemChange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +224,9 @@ pub struct SyncList {
     /// Which version of the codex's NPCs it has, for the GM's pages.
     #[serde(default)]
     pub codex: Option<String>,
+    /// There are `ServerInfo::item_changes`.
+    #[serde(default)]
+    pub item_changes: bool,
     /// Trades waiting for the GM, oldest first.
     #[serde(default)]
     pub trades: Vec<WebTrade>,

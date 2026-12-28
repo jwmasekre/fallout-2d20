@@ -18,6 +18,7 @@ pub mod finds;
 pub mod gm;
 pub mod gm_app;
 pub mod google;
+pub mod items;
 pub mod making;
 pub mod pages;
 pub mod places;
@@ -214,6 +215,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/gm/app/ap/{id}", put(gm_app::put_ap))
         .route("/api/gm/app/{kind}/{id}", get(gm_app::read).put(gm_app::put))
         .route("/api/gm/app/{kind}/{id}/{rev}", delete(gm_app::remove))
+        .route("/api/gm/items", put(items::save))
+        .route("/api/gm/items/{kind}/{id}", delete(items::remove))
+        .route("/api/gm/item-requests/{id}", post(items::answer))
         .route("/api/gm/game-data", get(gm_app::game_data))
         .route("/api/gm/deleted", get(gm::deleted))
         .route("/api/gm/deleted/{id}/restore", post(gm::restore_deleted))
@@ -252,6 +256,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/tables", put(sync::tables).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/codex", put(sync::codex).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/trades/{id}", post(sync::trade))
+        .route("/api/sync/item-changes", put(sync::have_items))
         .route("/api/sync/item-requests/{id}", post(sync::item_request))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     Router::new()

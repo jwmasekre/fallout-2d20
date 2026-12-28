@@ -903,8 +903,9 @@ what you see.
   window the item as it is so far is beside the form, else under it.
 * The mods of a slot are those that go on something with the same skill (or type of
   apparel), and any already chosen; "every mod" has the rest.
-* It isn't on the web: the site's items come from the desktop app and replace what's
-  there.
+* On the web it's there for the GM since 8.19.0 (`Desk::Gm { web: true }`): saving and
+  deleting are `Wish`es, the server does them, and the page shows them with the next
+  news. Nothing is saved in the browser's own database first.
 
 ### Players' own items (8.17.0)
 

@@ -1422,3 +1422,90 @@ fn on_the_road_both_ways() {
     assert_eq!(p.rt.block_on(p.desk.fight(&e.id)).unwrap().combatants.len(), 1);
     p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none());
 }
+
+/// Custom items made, changed, approved and deleted in the GM's browser
+/// (8.19.0) get to the desktop app, whose game data doesn't undo them.
+#[test]
+#[ignore]
+fn custom_items_from_the_browser() {
+    use fallout_db::{AskState, ItemAsk, ItemDraft, ItemKind, Shots, What};
+
+    let mut p = Pair::new("custom_items");
+    let who = p.one();
+    let gear = |name: &str| ItemDraft { name: name.into(), cost: 10, ..ItemDraft::blank(ItemKind::Gear) };
+    let of = |p: &Pair, db: &Db, kind: ItemKind, id: i64| p.rt.block_on(db.item_draft(kind, id)).ok();
+    let rock = p.rt.block_on(p.desk.save_item(&gear("Lucky Rock"))).unwrap();
+    let bait = p.rt.block_on(p.desk.save_item(&gear("Bait"))).unwrap();
+    p.until("up", |p| of(p, &p.web(), ItemKind::Gear, bait).is_some() && p.app.config.data.join("gm_game.db").exists());
+    let ask = ItemAsk { id: "one".into(), draft: gear("Teddy"), note: "please".into() };
+    p.rt.block_on(p.web().ask_item(&p.party, &p.player, &ask)).unwrap();
+    let mut b = Browser::open(&p, "custom_items.db");
+    assert_eq!((b.characters.asked.len(), b.characters.asked[0].note.as_str()), (1, "please"));
+
+    // while the desktop app is off
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(300));
+    let was = of(&p, &b.db, ItemKind::Gear, rock).unwrap();
+    let ok = |v: Value| assert_eq!(v, json!({}));
+    let no = |method: &str, path: &str, body: Value| {
+        p.rt.block_on(async {
+            let request = p.http.request(method.parse().unwrap(), format!("{}{path}", p.address)).header("origin", &p.address).header("cookie", &p.cookie);
+            let answer = request.json(&body).send().await.unwrap();
+            assert_eq!(answer.status().as_u16(), 400);
+            answer.json::<Value>().await.unwrap()["error"].as_str().unwrap().to_string()
+        })
+    };
+    ok(p.ask("PUT", "/api/gm/items", json!({"item": ItemDraft { weight: 3, cost: 50, ..was.clone() }, "was": was})));
+    let mut holy = ItemDraft { name: "Holy Handful".into(), ..ItemDraft::blank(ItemKind::Weapon) }.with_id();
+    let What::Weapon(w) = &mut holy.what else { panic!() };
+    w.shots = Shots::Itself;
+    // (sent twice, it's one)
+    for _ in 0..2 {
+        ok(p.ask("PUT", "/api/gm/items", json!({"item": holy, "was": null})));
+    }
+    let teddy = ItemDraft { party: Some(p.party.clone()), cost: 99, ..b.characters.asked[0].draft.clone() };
+    ok(p.ask("POST", "/api/gm/item-requests/one", json!({"approved": teddy, "words": "enjoy"})));
+    assert!(no("POST", "/api/gm/item-requests/one", json!({"approved": teddy})).contains("answered already"));
+    ok(p.ask("DELETE", &format!("/api/gm/items/gear/{bait}"), Value::Null));
+    assert!(no("PUT", "/api/gm/items", json!({"item": gear("lucky rock").with_id(), "was": null})).contains("another name"));
+    assert!(no("PUT", "/api/gm/items", json!({"item": ItemDraft { party: Some("nowhere".into()), ..gear("X").with_id() }, "was": null})).contains("that campaign"));
+    let (holy, teddy) = (holy.id.unwrap(), teddy.id.unwrap());
+    let ammo = |p: &Pair, db: &Db| p.rt.block_on(sqlx::query_scalar::<_, Option<i64>>("SELECT ammo FROM weapons WHERE id = ?1").bind(holy).fetch_optional(db.pool())).unwrap().flatten();
+
+    // the browser has it with the next news, and players can have it at once
+    p.rt.block_on(b.go());
+    assert!(b.characters.asked.is_empty() && of(&p, &b.db, ItemKind::Gear, bait).is_none());
+    assert_eq!(of(&p, &b.db, ItemKind::Gear, rock).unwrap().cost, 50);
+    assert_eq!(p.rt.block_on(p.web().item_requests_of(&p.player)).unwrap()[0].state, AskState::Approved);
+    p.change(&who.id, |r| r.gear.push((teddy, 1)));
+
+    // meanwhile, at the desktop
+    let here = of(&p, &p.desk, ItemKind::Gear, rock).unwrap();
+    p.rt.block_on(p.desk.save_item(&ItemDraft { cost: 20, rarity: 2, ..here })).unwrap();
+    p.connect();
+    let done = |p: &Pair| {
+        let web = p.web();
+        let all = |db: &Db| p.rt.block_on(db.every_own_item()).unwrap();
+        all(&p.desk) == all(&web) && of(p, &p.desk, ItemKind::Weapon, holy).is_some() && p.here(&who.id).gear.contains(&(teddy, 1))
+    };
+    p.until("down", done);
+    let now = of(&p, &p.desk, ItemKind::Gear, rock).unwrap();
+    assert_eq!((now.weight, now.cost, now.rarity), (3, 20, 2));
+    assert!(of(&p, &p.desk, ItemKind::Gear, bait).is_none());
+    assert_eq!(of(&p, &p.desk, ItemKind::Gear, teddy).unwrap().cost, 99);
+    // a thrown weapon's ammunition is the same one everywhere
+    assert!(ammo(&p, &p.desk).is_some() && ammo(&p, &p.desk) == ammo(&p, &p.web()));
+
+    // connected: someone at the desk has it, so it can't go
+    let hero = p.rt.block_on(p.desk.list_characters()).unwrap().into_iter().find(|c| c.party_id != p.party).map(|c| c.id);
+    if let Some(hero) = &hero {
+        p.rt.block_on(sqlx::query("INSERT INTO character_gear (character_id, gear_id, quantity) VALUES (?1, ?2, 1)").bind(hero).bind(rock).execute(p.desk.pool())).unwrap();
+    }
+    ok(p.ask("DELETE", &format!("/api/gm/items/gear/{rock}"), Value::Null));
+    ok(p.ask("DELETE", &format!("/api/gm/items/weapons/{holy}"), Value::Null));
+    p.until("gone", |p| of(p, &p.desk, ItemKind::Weapon, holy).is_none() && of(p, &p.desk, ItemKind::Gear, rock).is_some() == hero.is_some() && of(p, &p.web(), ItemKind::Gear, rock).is_some() == hero.is_some());
+    p.rt.block_on(b.go());
+    assert_eq!(of(&p, &b.db, ItemKind::Gear, rock).is_some(), hero.is_some());
+    assert!(of(&p, &b.db, ItemKind::Weapon, holy).is_none());
+    p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none() && p.rt.block_on(fallout_server::items::changes(&p.app)).unwrap().is_empty() && p.settled());
+}
