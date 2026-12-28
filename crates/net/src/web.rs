@@ -4,8 +4,6 @@
 use fallout_db::{ItemAsk, ItemDraft, ItemRequest};
 use serde::{Deserialize, Serialize};
 
-#[cfg(not(target_arch = "wasm32"))]
-use crate::VehicleView;
 
 /// Who is signed in, and what the front page has to know before that.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -198,15 +196,19 @@ pub struct SyncList {
     pub locations: Vec<(String, String, String)>,
     #[serde(default)]
     pub decks: Vec<(String, String, String)>,
+    /// Vehicles, journeys and camps, and extended tests (8.18.0), as the fights.
+    #[serde(default)]
+    pub vehicles: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub travels: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub tests: Vec<(String, String, String)>,
     /// Which version of `fallout_db::GmTables`.
     #[serde(default)]
     pub tables: Option<String>,
     /// Which version of the codex's NPCs it has, for the GM's pages.
     #[serde(default)]
     pub codex: Option<String>,
-    /// The `PartyPage` of each party, and which version.
-    #[serde(default)]
-    pub pages: Vec<(String, String)>,
     /// Trades waiting for the GM, oldest first.
     #[serde(default)]
     pub trades: Vec<WebTrade>,
@@ -233,15 +235,6 @@ pub struct WebTrade {
     pub sell: Vec<(String, u32)>,
     pub note: String,
     pub summary: String,
-}
-
-/// What players see of their party that only the GM changes (8.8.0). (The app
-/// in a browser has nothing of the LAN's, which this is made of.)
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct PartyPage {
-    #[serde(default)]
-    pub vehicles: Vec<VehicleView>,
 }
 
 /// A store as the GM's app has it (`fallout_db::store_text`), or a companion

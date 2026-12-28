@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use fallout_db::{
-    companion_from_text, companion_text, store_from_text, store_text, with_play, with_trades, Fellow, NpcRole, Store, deck_from_text, deck_text, faction_from_text, faction_text, fight_from_text, fight_text, location_from_text, location_text, outer_first, town_from_text, town_text, with_deeds, with_draws,
+    car_from_text, car_text, trial_from_text, trial_text, trip_from_text, trip_text, with_attempts, with_miles, with_rides, Car, Trial, Trip, companion_from_text, companion_text, store_from_text, store_text, with_play, with_trades, Fellow, NpcRole, Store, deck_from_text, deck_text, faction_from_text, faction_text, fight_from_text, fight_text, location_from_text, location_text, outer_first, town_from_text, town_text, with_deeds, with_draws,
     with_moves, with_news, with_searches, Db, DbError, Deck, FactionRecord, Fight, Location, PlaceKind, Town,
 };
 
@@ -311,6 +311,139 @@ impl Run for Fellow {
     }
     async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
         db.drop_party_npc(id).await
+    }
+}
+
+/// What a party has on the road (8.18.0): its vehicles.
+impl Run for Car {
+    const PATH: &'static str = "vehicles";
+    fn id(&self) -> &str {
+        &self.v.id
+    }
+    fn name(&self) -> &str {
+        &self.v.name
+    }
+    fn party(&self) -> &str {
+        &self.v.party_id
+    }
+    fn text(&self) -> String {
+        car_text(self)
+    }
+    fn read(text: &str) -> Result<Car, DbError> {
+        car_from_text(text)
+    }
+    fn with(&self, was: &Car, there: &Car) -> Car {
+        with_rides(self, was, there)
+    }
+    fn adopt(&self, mut there: Car) -> Car {
+        there.trunk.rev = self.trunk.rev;
+        there
+    }
+    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
+        Ok(db.party_vehicles(party).await?.into_iter().map(|v| v.id).collect())
+    }
+    /// (whose it is isn't in the party)
+    async fn left_out(db: &Db, party: &str) -> Result<HashSet<String>, DbError> {
+        let members = db.party_members(party).await?;
+        let lost = |v: &fallout_db::PartyVehicle| v.owner_id.as_ref().is_some_and(|o| !members.iter().any(|m| m.id == *o));
+        Ok(db.party_vehicles(party).await?.into_iter().filter(lost).map(|v| v.id).collect())
+    }
+    async fn load(db: &Db, id: &str) -> Result<Car, DbError> {
+        db.car(id).await
+    }
+    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
+        db.agreed_places(PlaceKind::Vehicle, host).await
+    }
+    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Car>, &Car)>) -> Result<(), DbError> {
+        db.agree_car(id, host, text, now).await
+    }
+    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
+        db.forget_agreed_place(id, host).await
+    }
+    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
+        db.delete_party_vehicle(id).await
+    }
+}
+
+/// Journeys and camps.
+impl Run for Trip {
+    const PATH: &'static str = "travels";
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn name(&self) -> &str {
+        Trip::name(self)
+    }
+    fn party(&self) -> &str {
+        &self.party_id
+    }
+    fn text(&self) -> String {
+        trip_text(self)
+    }
+    fn read(text: &str) -> Result<Trip, DbError> {
+        trip_from_text(text)
+    }
+    fn with(&self, was: &Trip, there: &Trip) -> Trip {
+        with_miles(self, was, there)
+    }
+    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
+        db.trip_ids(party).await
+    }
+    async fn load(db: &Db, id: &str) -> Result<Trip, DbError> {
+        db.trip(id).await
+    }
+    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
+        db.agreed_places(PlaceKind::Travel, host).await
+    }
+    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Trip>, &Trip)>) -> Result<(), DbError> {
+        db.agree_trip(id, host, text, now).await
+    }
+    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
+        db.forget_agreed_place(id, host).await
+    }
+    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
+        db.delete_travel(id).await
+    }
+}
+
+/// Extended tests, by what's their id everywhere.
+impl Run for Trial {
+    const PATH: &'static str = "tests";
+    fn id(&self) -> &str {
+        &self.test.uid
+    }
+    fn name(&self) -> &str {
+        &self.test.name
+    }
+    fn party(&self) -> &str {
+        &self.test.party_id
+    }
+    fn text(&self) -> String {
+        trial_text(self)
+    }
+    fn read(text: &str) -> Result<Trial, DbError> {
+        trial_from_text(text)
+    }
+    fn with(&self, was: &Trial, there: &Trial) -> Trial {
+        with_attempts(self, was, there)
+    }
+    async fn of_party(db: &Db, party: &str) -> Result<Vec<String>, DbError> {
+        db.trial_ids(party).await
+    }
+    async fn load(db: &Db, id: &str) -> Result<Trial, DbError> {
+        db.trial(id).await
+    }
+    async fn agreed(db: &Db, host: &str) -> Result<HashMap<String, String>, DbError> {
+        db.agreed_places(PlaceKind::Test, host).await
+    }
+    async fn agree(db: &Db, id: &str, host: &str, text: &str, now: Option<(Option<&Trial>, &Trial)>) -> Result<(), DbError> {
+        db.agree_trial(id, host, text, now).await
+    }
+    async fn forget(db: &Db, id: &str, host: &str) -> Result<(), DbError> {
+        db.forget_agreed_place(id, host).await
+    }
+    async fn delete(db: &Db, id: &str) -> Result<(), DbError> {
+        db.delete_trial(id).await
     }
 }
 

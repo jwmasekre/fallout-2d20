@@ -27,9 +27,13 @@ impl TestSkill {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtendedTest {
+    /// Only this database's.
+    #[serde(skip)]
     pub id: i64,
+    /// The same everywhere (8.18.0).
+    pub uid: String,
     pub party_id: String,
     pub name: String,
     /// Breakthroughs needed.
@@ -58,8 +62,9 @@ pub struct ExtendedTest {
     pub participants: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Attempt {
+    #[serde(skip)]
     pub id: i64,
     pub character_id: Option<String>,
     pub who: String,
@@ -117,6 +122,7 @@ impl ExtendedTest {
         let skill = |a: &str, s: &str, note: &str| TestSkill { attribute: a.into(), skill: s.into(), note: note.into() };
         ExtendedTest {
             id: 0,
+            uid: String::new(),
             party_id: party_id.into(),
             name: "Scavenging the ruins".into(),
             required: 4,
@@ -158,6 +164,7 @@ fn row_to_test(r: &sqlx::sqlite::SqliteRow) -> Result<ExtendedTest, DbError> {
         .unwrap_or_default();
     Ok(ExtendedTest {
         id: r.try_get("id")?,
+        uid: r.try_get::<Option<String>, _>("uid")?.unwrap_or_default(),
         party_id: r.try_get::<Option<String>, _>("party_id")?.unwrap_or_default(),
         name: r.try_get::<Option<String>, _>("name")?.unwrap_or_default(),
         required: r.try_get::<Option<i64>, _>("breakthroughs")?.unwrap_or(1),
@@ -217,9 +224,10 @@ impl Db {
         if t.name.trim().is_empty() {
             return Err(DbError::Invalid("give the extended test a name".into()));
         }
-        let done = sqlx::query("INSERT INTO extended_tests (party_id, name, created) VALUES (?1, ?2, datetime('now'))")
+        let done = sqlx::query("INSERT INTO extended_tests (party_id, name, created, uid) VALUES (?1, ?2, datetime('now'), ?3)")
             .bind(&t.party_id)
             .bind(t.name.trim())
+            .bind(uuid::Uuid::now_v7().to_string())
             .execute(self.pool())
             .await?;
         let mut saved = t.clone();
@@ -230,6 +238,13 @@ impl Db {
 
     pub async fn save_extended_test(&self, t: &ExtendedTest) -> Result<(), DbError> {
         let mut tx = self.pool().begin().await?;
+        Self::save_extended_test_in(&mut tx, t).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// (who isn't here can't work on it)
+    pub(crate) async fn save_extended_test_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, t: &ExtendedTest) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE extended_tests SET name = ?2, breakthroughs = ?3, effort = ?4, effort_left = ?5, achieved = ?6, \
              resistance = ?7, difficulty = ?8, difficulty_reduction = ?9, resistance_reduction = ?10, extra_dice = ?11, \
@@ -254,17 +269,16 @@ impl Db {
         .bind(serde_json::to_string(&t.skills).unwrap_or_else(|_| "[]".into()))
         .bind(if t.notes.trim().is_empty() { None } else { Some(t.notes.as_str()) })
         .bind(t.ended as i64)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        sqlx::query("DELETE FROM extended_test_characters WHERE test_id = ?1").bind(t.id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM extended_test_characters WHERE test_id = ?1").bind(t.id).execute(&mut **tx).await?;
         for c in &t.participants {
-            sqlx::query("INSERT INTO extended_test_characters (test_id, character_id) VALUES (?1, ?2)")
+            sqlx::query("INSERT INTO extended_test_characters (test_id, character_id) SELECT ?1, id FROM characters WHERE id = ?2")
                 .bind(t.id)
                 .bind(c)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
         }
-        tx.commit().await?;
         Ok(())
     }
 
@@ -307,13 +321,21 @@ impl Db {
 
     /// Save the test as changed by an attempt, and log the attempt.
     pub async fn record_attempt(&self, t: &ExtendedTest, a: &Attempt) -> Result<(), DbError> {
-        self.save_extended_test(t).await?;
+        let mut tx = self.pool().begin().await?;
+        Self::save_extended_test_in(&mut tx, t).await?;
+        Self::save_attempt_in(&mut tx, t.id, &Attempt { effort_left: t.effort_left, ..a.clone() }, None).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// `created`: now, without one.
+    pub(crate) async fn save_attempt_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, test_id: i64, a: &Attempt, created: Option<&str>) -> Result<(), DbError> {
         sqlx::query(
             "INSERT INTO extended_test_attempts (test_id, character_id, who, test, success, dice, rolled, damage, \
-             breakthroughs, effort_left, ap_spent, minutes, note) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+             breakthroughs, effort_left, ap_spent, minutes, note, created) \
+             VALUES (?1, (SELECT id FROM characters WHERE id = ?2), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, COALESCE(?14, datetime('now')))",
         )
-        .bind(t.id)
+        .bind(test_id)
         .bind(&a.character_id)
         .bind(&a.who)
         .bind(&a.test)
@@ -322,11 +344,12 @@ impl Db {
         .bind(a.rolled)
         .bind(a.damage)
         .bind(a.breakthroughs)
-        .bind(t.effort_left)
+        .bind(a.effort_left)
         .bind(a.ap_spent)
         .bind(a.minutes)
         .bind(if a.note.trim().is_empty() { None } else { Some(a.note.as_str()) })
-        .execute(self.pool())
+        .bind(created)
+        .execute(&mut **tx)
         .await?;
         Ok(())
     }

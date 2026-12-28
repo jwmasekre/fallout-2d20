@@ -836,7 +836,7 @@ what you see.
 
 * The server makes them with what the LAN host uses (`settlement_views`,
   `faction_view`), so both show the same. Since 8.12.0 from its own database, not
-  from what the desktop app sends in `PartyPage`.
+  from the game database (8.18.0).
 * `reputation` in the server's `sheet.rs` picks this character's own rank: the
   others' never leave the server.
 
@@ -884,8 +884,9 @@ what you see.
 
 ## "Manage campaign" in the browser (8.14.0)
 
-* `CampaignPage` is compiled for the browser, with the views in `View::here`.
-  The others are only hidden. Of `trade_ui` only the players' requests (`TradeDesk`)
+* `CampaignPage` is compiled for the browser, since 8.18.0 with all its views.
+  `refresh_shared` has every tab read again what changed elsewhere; a tab first
+  saves what's open. Of `trade_ui` only the players' requests (`TradeDesk`)
   aren't compiled: they need a host. "Trades" on the site has them.
   Anything that would be saved nowhere but in the page has to be hidden as well,
   such as "copy and edit" on an encounter table.

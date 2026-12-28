@@ -2,6 +2,7 @@
 
 use fallout_core::store::{StoreKind, StoreSize};
 use fallout_core::vehicle::{Mod, Owned, Vehicle};
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use crate::{Combatant, Db, DbError, Store, CUSTOM_BOOK};
@@ -99,7 +100,7 @@ impl VehicleMod {
 
 /// A vehicle of the party's, or of one of its characters. Its trunk is a
 /// store with the same id, left out of the storefronts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartyVehicle {
     pub id: String,
     pub party_id: String,
@@ -197,6 +198,13 @@ impl Db {
     }
 
     pub async fn save_party_vehicle(&self, v: &PartyVehicle) -> Result<(), DbError> {
+        let mut tx = self.pool().begin().await?;
+        Self::save_party_vehicle_in(&mut tx, v).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn save_party_vehicle_in(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, v: &PartyVehicle) -> Result<(), DbError> {
         let state = serde_json::to_string(&v.state).map_err(|e| DbError::Invalid(e.to_string()))?;
         sqlx::query(
             "INSERT INTO party_vehicles (id, party_id, owner_id, name, visible, state) VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
@@ -208,7 +216,7 @@ impl Db {
         .bind(&v.name)
         .bind(v.visible)
         .bind(state)
-        .execute(self.pool())
+        .execute(&mut **tx)
         .await?;
         Ok(())
     }
@@ -225,7 +233,7 @@ impl Db {
 
     /// A fight's copy of an owned vehicle, brought up to date: its condition
     /// is kept with the vehicle, like a character's HP.
-    pub(crate) async fn refresh_owned(&self, c: &mut Combatant) -> Result<(), DbError> {
+    pub async fn refresh_owned(&self, c: &mut Combatant) -> Result<(), DbError> {
         let Some(id) = c.driven.as_ref().and_then(|d| d.owned.clone()) else { return Ok(()) };
         let Some(v) = self.party_vehicle(&id).await? else { return Ok(()) };
         let built = v.state.built();
@@ -242,7 +250,7 @@ impl Db {
     }
 
     /// And the other way, when the fight changed it.
-    pub(crate) async fn store_owned(&self, c: &Combatant) -> Result<(), DbError> {
+    pub async fn store_owned(&self, c: &Combatant) -> Result<(), DbError> {
         let Some(d) = &c.driven else { return Ok(()) };
         let Some(id) = &d.owned else { return Ok(()) };
         let Some(mut v) = self.party_vehicle(id).await? else { return Ok(()) };

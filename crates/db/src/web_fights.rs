@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use fallout_core::combat::RangeBand;
-use fallout_core::vehicle::Driven;
+use fallout_core::vehicle::{Driven, Vehicle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -121,9 +121,31 @@ struct Shared {
     ranges: BTreeMap<String, i64>,
 }
 
+/// A party's own vehicle as a fight goes by: its condition is the vehicle's
+/// (8.18.0, `web_road.rs`).
+fn without_condition(c: &Combatant) -> Combatant {
+    let mut c = c.clone();
+    if let Some(d) = c.driven.as_mut().filter(|d| d.owned.is_some()) {
+        d.vehicle = Vehicle { name: std::mem::take(&mut d.vehicle.name), ..Default::default() };
+        d.fuel = 0;
+        (c.current_health, c.max_health, c.dead) = (0, 0, false);
+        c.injuries.clear();
+    }
+    c
+}
+
+/// What `without_condition` left out, as `c` had it.
+fn with_condition(new: &mut Combatant, c: &Combatant) {
+    let (Some(d), Some(had)) = (&mut new.driven, &c.driven) else { return };
+    (d.vehicle, d.fuel) = (had.vehicle.clone(), had.fuel);
+    (new.current_health, new.max_health, new.dead) = (c.current_health, c.max_health, c.dead);
+    new.injuries = c.injuries.clone();
+}
+
 pub fn fight_text(f: &Fight) -> String {
     let e = &f.enc;
     let one = |c: &Combatant| {
+        let c = &without_condition(c);
         let (kind, of) = match &c.source {
             Source::Character(id) => ("character", Some(id.clone())),
             Source::PartyNpc(id) => ("party_npc", Some(id.clone())),
@@ -314,7 +336,15 @@ impl Db {
         };
         let there: Vec<&Combatant> = now.combatants.iter().filter(known).collect();
         for c in &there {
-            Self::save_combatant_in(&mut tx, c, c.sort).await?;
+            let mut c = (*c).clone();
+            if c.driven.as_ref().is_some_and(|d| d.owned.is_some()) {
+                // (one that's gone stays in the fight as it was)
+                if let Some(old) = was.and_then(|w| w.combatants.iter().find(|o| o.id == c.id)) {
+                    with_condition(&mut c, old);
+                }
+                self.refresh_owned(&mut c).await?;
+            }
+            Self::save_combatant_in(&mut tx, &c, c.sort).await?;
         }
         for ((a, b), n) in &now.ranges.zone_distances {
             sqlx::query("INSERT INTO combat_zone_distances (encounter_id, zone_a, zone_b, distance) VALUES (?1, ?2, ?3, ?4)")
@@ -335,9 +365,6 @@ impl Db {
                 .await?;
         }
         tx.commit().await?;
-        for c in there.iter().filter(|c| c.is_vehicle()) {
-            self.store_owned(c).await?;
-        }
         Ok(())
     }
 

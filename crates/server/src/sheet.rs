@@ -7,13 +7,13 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use fallout_core::settlement::REPUTATION;
+use fallout_core::store::Goods;
 use fallout_core::{CharacterRecord, LevelChange, Rng};
 use fallout_db::company::{vehicle_sheet, CompanionSheet, VehicleSheet};
 use fallout_db::play::{Change, Played, Rulebook, Sheet};
 use fallout_db::items::{Catalog, Fits};
 use fallout_db::level::Levelling;
 use fallout_db::{sync_text, Db, FactionRecord, ModKind, NIL_ID};
-use fallout_net::web::PartyPage;
 use fallout_net::{faction_view, settlement_views, SettlementView};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -84,10 +84,19 @@ fn reputation(f: &FactionRecord, r: &CharacterRecord) -> Reputation {
     Reputation { party: ranked(party.rank, &party.meaning), own: own.map(|rank| ranked(rank, f.state.meaning(rank))), name: party.name, about: party.about }
 }
 
-/// What the GM shows this character's party.
-async fn party_page(app: &App, r: &CharacterRecord) -> Answer<PartyPage> {
-    let page: Option<String> = sqlx::query_scalar("SELECT page FROM party_pages WHERE party_id = ?1").bind(&r.party_id).fetch_optional(&app.accounts).await?;
-    Ok(page.map(|p| serde_json::from_str(&p)).transpose().map_err(crate::broken)?.unwrap_or_default())
+/// The party's vehicles that players see, without the GM's notes.
+async fn vehicles(db: &Db, party: &str, goods: &Goods) -> Answer<Vec<VehicleSheet>> {
+    let mut out = Vec::new();
+    let members = db.party_members(party).await?;
+    for mut c in db.party_vehicles(party).await?.into_iter().filter(|v| v.visible) {
+        c.state.notes.clear();
+        let car = db.car(&c.id).await?;
+        let mut trunk: Vec<String> = car.trunk.stock.iter().filter(|s| s.quantity > 0).map(|s| format!("{} x{}", goods.stock_name(s), s.quantity)).collect();
+        trunk.sort_by_key(|t| t.to_lowercase());
+        let owner = members.iter().find(|m| Some(&m.id) == c.owner_id.as_ref()).map(|m| m.name.as_str());
+        out.push(vehicle_sheet(&c.id, &c.name, owner, &c.state, &trunk));
+    }
+    Ok(out)
 }
 
 async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answer<Shown> {
@@ -95,13 +104,12 @@ async fn shown(app: &App, db: &Db, book: &Rulebook, r: &CharacterRecord) -> Answ
     let player = db.load_players().await?.into_iter().find(|p| p.id == r.player_id && p.id != NIL_ID).map(|p| p.username);
     let party = db.load_parties().await?.into_iter().find(|p| p.id == r.party_id && p.id != NIL_ID).map(|p| p.name);
     let sheet = book.sheet(r, &effects, &player.unwrap_or_default(), &party.unwrap_or_default())?;
-    let page = party_page(app, r).await?;
     let in_party = r.party_id != NIL_ID;
     let mut now = Shown {
         rev: String::new(),
         sheet,
         companions: db.companions(r).await?,
-        vehicles: page.vehicles.iter().map(|v| vehicle_sheet(&v.id, &v.name, v.owner.as_deref(), &v.state, &v.trunk)).collect(),
+        vehicles: if in_party { vehicles(db, &r.party_id, &book.goods).await? } else { Vec::new() },
         // (from what's here, so also while the GM's app is off: 8.12.0)
         factions: if in_party { db.factions(&r.party_id).await?.iter().filter(|f| f.visible).map(|f| reputation(f, r)).collect() } else { Vec::new() },
         settlements: if in_party { settlement_views(db, &r.party_id, &book.goods).await? } else { Vec::new() },

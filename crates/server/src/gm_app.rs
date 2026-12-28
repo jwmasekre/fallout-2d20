@@ -102,6 +102,9 @@ pub async fn read(app: State<Shared>, _: Gm, Path((kind, id)): Path<(String, Str
         "factions" => sync::faction(app, Key, id).await,
         "locations" => sync::location(app, Key, id).await,
         "decks" => sync::deck(app, Key, id).await,
+        "vehicles" => sync::vehicle(app, Key, id).await,
+        "travels" => sync::travel(app, Key, id).await,
+        "tests" => sync::test(app, Key, id).await,
         _ => Err(crate::not_found()),
     }
 }
@@ -117,6 +120,9 @@ pub async fn put(app: State<Shared>, _: Gm, Path((kind, id)): Path<(String, Stri
         "factions" => sync::put_faction(app, Key, id, doc).await,
         "locations" => sync::put_location(app, Key, id, doc).await,
         "decks" => sync::put_deck(app, Key, id, doc).await,
+        "vehicles" => sync::put_vehicle(app, Key, id, doc).await,
+        "travels" => sync::put_travel(app, Key, id, doc).await,
+        "tests" => sync::put_test(app, Key, id, doc).await,
         _ => Err(crate::not_found()),
     }
 }
@@ -143,6 +149,9 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
         "locations" => PlaceKind::Location,
         "stores" => PlaceKind::Store,
         "companions" => PlaceKind::Companion,
+        "vehicles" => PlaceKind::Vehicle,
+        "travels" => PlaceKind::Travel,
+        "tests" => PlaceKind::Test,
         _ => return Err(crate::not_found()),
     };
     match sync::place_rev(&app, &db, place, &id).await? {
@@ -156,6 +165,9 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
         PlaceKind::Faction => db.faction(&id).await?.party_id,
         PlaceKind::Store => db.store(&id).await?.party_id,
         PlaceKind::Companion => db.companion(&id).await?.party_id,
+        PlaceKind::Vehicle => db.car(&id).await?.v.party_id,
+        PlaceKind::Travel => db.trip(&id).await?.party_id,
+        PlaceKind::Test => db.trial(&id).await?.test.party_id,
         _ => return scavenging::remove_all(&app, &db, &id).await,
     };
     match place {
@@ -165,6 +177,9 @@ pub async fn remove(State(app): State<Shared>, _: Gm, Path((kind, id, rev)): Pat
             shops::close(&app, &id).await?;
         }
         PlaceKind::Companion => db.drop_party_npc(&id).await?,
+        PlaceKind::Vehicle => db.delete_party_vehicle(&id).await?,
+        PlaceKind::Travel => db.delete_travel(&id).await?,
+        PlaceKind::Test => db.delete_trial(&id).await?,
         _ => db.delete_faction(&id).await?,
     }
     places::forget(&app, place, &id, &party).await

@@ -77,13 +77,6 @@ enum View {
     Gambling,
 }
 
-impl View {
-    /// In a browser only what the server keeps the same everywhere (8.14.0).
-    fn here(self) -> bool {
-        !crate::platform::web() || matches!(self, View::Characters | View::PartyNpcs | View::Stores | View::Encounters | View::Tables | View::Places | View::Gambling | View::Settlements | View::Factions)
-    }
-}
-
 /// One character in the party, with what its cards need.
 pub(crate) struct Member {
     pub(crate) record: CharacterRecord,
@@ -184,18 +177,21 @@ impl CampaignPage {
         if let Some(t) = &mut self.tables {
             t.refresh();
         }
-        // a fight and the vehicles tab change the same ones
-        if let Some(g) = &mut self.garage {
-            g.refresh();
-        }
-        if let Some(t) = &mut self.travel {
-            t.refresh();
-        }
         self.refresh_shared(runtime, db);
     }
 
     /// What the GM also runs on the web.
     fn refresh_shared(&mut self, runtime: &Runtime, db: &Db) {
+        // (a fight, a journey and the vehicles tab change the same vehicles)
+        if let Some(g) = &mut self.garage {
+            g.refresh(runtime, db);
+        }
+        if let Some(t) = &mut self.travel {
+            t.refresh(runtime, db);
+        }
+        if let Some(t) = &mut self.extended {
+            t.refresh(runtime, db);
+        }
         if let Some(e) = &mut self.encounters {
             e.refresh(runtime, db);
         }
@@ -684,9 +680,6 @@ impl CampaignPage {
                 (View::Factions, "factions", "reputation with factions and places"),
                 (View::Vehicles, "vehicles", "the party's vehicles: fuel, repairs, mods and trunk"),
             ] {
-                if !v.here() {
-                    continue;
-                }
                 if ui.selectable_label(self.view == v, label).on_hover_text(tip).clicked() {
                     self.view = v;
                     self.refresh_views(runtime, db);

@@ -228,9 +228,19 @@ impl TravelTab {
         &self.party_id
     }
 
-    /// The vehicles may have changed on their own page.
-    pub fn refresh(&mut self) {
-        self.loaded = false;
+    /// The vehicles may have changed on their own page, and any of it on the
+    /// web: reads it all again. What's open and isn't saved yet counts.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        self.write(runtime, db);
+        self.load(runtime, db);
+        let journey = self.journey.take().map(|(id, ..)| id);
+        let camp = self.camp.take().map(|(id, ..)| id);
+        let gone = |had: &Option<String>, there: bool| had.is_some() && !there;
+        self.journey = journey.as_ref().and_then(|id| self.journeys.iter().find(|(x, _)| x == id)).map(|(id, j)| (id.clone(), j.clone(), j.clone()));
+        self.camp = camp.as_ref().and_then(|id| self.camps.iter().find(|(x, _)| x == id)).map(|(id, c)| (id.clone(), c.clone(), c.clone()));
+        if gone(&journey, self.journey.is_some()) || gone(&camp, self.camp.is_some()) {
+            self.say(false, "it was deleted on the web");
+        }
     }
 
     fn say(&mut self, ok: bool, text: impl Into<String>) {
@@ -1023,7 +1033,9 @@ impl TravelTab {
                 (false, "core rules", "quenched, hydrated, thirsty, dehydrated"),
                 (true, "optional rules", "Royal Flush: three states, a step down every four hours, Fatigue as soon as they're thirsty, and a dehydration table"),
             ] {
-                if ui.selectable_label(parched == on, label).on_hover_text(tip).clicked() && parched != on {
+                // (the rules a party plays with are the desktop app's)
+                let here = !crate::platform::web() || parched == on;
+                if ui.add_enabled(here, egui::SelectableLabel::new(parched == on, label)).on_hover_text(tip).on_disabled_hover_text("choose the rules in the desktop app").clicked() && parched != on {
                     *wish = Some(Wish::Parched(on));
                 }
             }
@@ -1664,7 +1676,18 @@ mod tests {
         assert_eq!((j.weather.as_ref(), t.trouble, j.log.len()), (None, Some((1, None)), 1));
         t.journey = Some((id.clone(), j.clone(), Journey::default()));
         t.write(&rt, &db);
-        assert_eq!(rt.block_on(db.travels::<Journey>(&who.party_id)).unwrap(), vec![(id, j)]);
+        assert_eq!(rt.block_on(db.travels::<Journey>(&who.party_id)).unwrap(), vec![(id.clone(), j)]);
+
+        // it went on in a browser (8.18.0), and then it was deleted there; the
+        // pages with vehicles and extended tests go along the same way
+        let j = rt.block_on(db.travels::<Journey>(&who.party_id)).unwrap()[0].1.clone();
+        rt.block_on(db.save_travel(&id, &Journey { done: j.done + 60, ..j.clone() })).unwrap();
+        t.refresh(&rt, &db);
+        assert_eq!(t.journey.as_ref().unwrap().1.done, j.done + 60);
+        t.write(&rt, &db);
+        rt.block_on(db.delete_travel(&id)).unwrap();
+        t.refresh(&rt, &db);
+        assert!(t.journey.is_none() && t.journeys.is_empty() && t.message.as_ref().unwrap().1.contains("deleted on the web"));
 
         // what's shown is what happens, however often it's asked
         let load = || {

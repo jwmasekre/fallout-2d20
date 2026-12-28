@@ -49,7 +49,13 @@ pub async fn store(app: &App, f: &Fight) -> Answer<()> {
 
 async fn load(app: &App, id: &str) -> Answer<Fight> {
     let text = stored(app, id).await?.filter(|t| !t.is_empty()).ok_or_else(not_found)?;
-    Ok(fight_from_text(&text)?)
+    let mut f = fight_from_text(&text)?;
+    // (the condition of the party's own is the vehicle's)
+    let db = app.game().await?;
+    for c in &mut f.combatants {
+        db.refresh_owned(c).await?;
+    }
+    Ok(f)
 }
 
 pub async fn party_name(db: &Db, id: &str) -> Answer<String> {
@@ -180,7 +186,7 @@ pub async fn set_up(app: &App, user: &User, new: SetUp<'_>) -> Answer<String> {
         }
     }
     stage.newcomers();
-    store(app, &stage.fight).await?;
+    stage.keep().await?;
     Ok(stage.fight.enc.id)
 }
 
@@ -279,6 +285,14 @@ impl<'a> Stage<'a> {
         let people = members(&db, &fight.enc.party_id).await?.into_iter().filter_map(|r| Person::of(&book, r)).collect();
         let npcs = db.party_npcs(&fight.enc.party_id).await?;
         Ok(Stage { app, db, book, fight, people, npcs, rng: Rng::new(rand::thread_rng().next_u64()) })
+    }
+
+    /// Saves the fight, and what became of the party's vehicles in it.
+    async fn keep(&self) -> Answer<()> {
+        for c in &self.fight.combatants {
+            self.db.store_owned(c).await?;
+        }
+        store(self.app, &self.fight).await
     }
 
     fn one(&self, id: &str) -> Option<&Combatant> {
@@ -1251,7 +1265,7 @@ pub async fn play(State(app): State<Shared>, Gm(user): Gm, Path(id): Path<String
             }
         }
     }
-    store(&app, &stage.fight).await?;
+    stage.keep().await?;
     let played = serde_json::to_value(played).map_err(crate::broken)?;
     if !p.once.is_empty() {
         remember(&app, (once, played.clone(), problem.clone())).await;

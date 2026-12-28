@@ -10,7 +10,7 @@ use fallout_core::store::{Goods, Stock};
 use fallout_core::trade::sellables;
 use fallout_core::vehicle::{Part, BOTTLES, SEAT};
 use fallout_core::{effective_facts, Attribute, CharacterRecord, Rng, Skill};
-use fallout_db::{Db, DbError, Deal, ItemDetails, PartyVehicle, StackKind, VehicleMod, VehicleRecord};
+use fallout_db::{with_repairs, Db, DbError, Deal, ItemDetails, PartyVehicle, StackKind, VehicleMod, VehicleRecord};
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -108,9 +108,46 @@ impl GarageTab {
         &self.party_id
     }
 
-    /// Read again: a fight may have changed them.
-    pub fn refresh(&mut self) {
-        self.loaded = false;
+    /// Read again: a fight may have changed them, or the web. What isn't saved
+    /// yet is kept.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        if let Some(i) = self.open.filter(|i| self.saved.as_ref() != Some(&self.list[*i])) {
+            self.store(i, runtime, db);
+        }
+        let (name, rolled) = (self.open.map(|i| self.list[i].name.clone()), self.rolled.take());
+        self.load(runtime, db);
+        match (self.open, name) {
+            (Some(_), _) => self.rolled = rolled,
+            (None, Some(name)) => self.say(false, format!("{name} was deleted on the web")),
+            _ => {}
+        }
+    }
+
+    /// Saves one, with what was done to it on the web since it was read.
+    fn store(&mut self, i: usize, runtime: &Runtime, db: &Db) {
+        let v = self.list[i].clone();
+        let was = self.saved.clone().filter(|w| w.id == v.id);
+        let done = runtime.block_on(async {
+            let there = db.party_vehicle(&v.id).await?.ok_or_else(|| DbError::NotFound("it's gone".into()))?;
+            let now = match &was {
+                Some(was) if *was != there => with_repairs(&v, was, &there),
+                _ => v.clone(),
+            };
+            db.save_party_vehicle(&now).await?;
+            Ok::<_, DbError>(now)
+        });
+        match done {
+            Ok(now) => {
+                self.saved = Some(now.clone());
+                self.list[i] = now;
+            }
+            Err(DbError::NotFound(_)) => {
+                self.list.remove(i);
+                (self.open, self.saved) = (None, None);
+                self.say(false, format!("{} was deleted on the web", v.name));
+            }
+            Err(e) => self.say(false, format!("not saved: {e}")),
+        }
     }
 
     fn say(&mut self, ok: bool, text: impl Into<String>) {
@@ -172,13 +209,10 @@ impl GarageTab {
             self.answer(ask, &mut v, runtime, db);
         }
         let changed = self.saved.as_ref() != Some(&v);
-        self.list[i] = v.clone();
+        self.list[i] = v;
         // not in the middle of a drag
         if changed && (close || !ui.input(|i| i.pointer.any_down())) {
-            match runtime.block_on(db.save_party_vehicle(&v)) {
-                Ok(()) => self.saved = Some(v),
-                Err(e) => self.say(false, format!("not saved: {e}")),
-            }
+            self.store(i, runtime, db);
         }
         if close {
             self.open = None;
@@ -209,7 +243,7 @@ impl GarageTab {
                     Err(e) => self.say(false, e.to_string()),
                 }
             }
-            ui.weak("make your own vehicles and mods under gm tools, vehicles");
+            ui.weak(if crate::platform::web() { "make your own vehicles and mods in the desktop app" } else { "make your own vehicles and mods under gm tools, vehicles" });
         });
         ui.separator();
         if self.list.is_empty() {
@@ -730,5 +764,41 @@ mod tests {
     #[test]
     fn times_read_well() {
         assert_eq!([45, 60, 200].map(super::time_text), ["45 min", "1 h", "3 h 20 min"]);
+    }
+}
+
+#[cfg(test)]
+mod real {
+    use super::*;
+
+    /// Needs FALLOUT_DB; works on a copy.
+    #[test]
+    #[ignore]
+    fn the_open_one_takes_over_what_the_web_did() {
+        let path = std::env::temp_dir().join(format!("fallout_garage_{}.db", fallout_db::new_id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").unwrap(), &path).unwrap();
+        let rt = Runtime::new().unwrap();
+        let db = rt.block_on(Db::open_and_migrate(&path)).unwrap();
+        let party = rt.block_on(db.load_parties()).unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).unwrap().id;
+        let model = rt.block_on(db.vehicles()).unwrap().remove(0).vehicle;
+        let car = rt.block_on(db.create_party_vehicle(&party, "Betsy", model)).unwrap();
+        let mut tab = GarageTab::new(&party);
+        tab.load(&rt, &db);
+        let i = tab.list.iter().position(|v| v.id == car.id).unwrap();
+        tab.open_one(i, &rt, &db);
+        // a name being typed here, a hit there
+        tab.list[i].name = "Old Betsy".into();
+        let mut there = car.clone();
+        there.state.health -= 2;
+        rt.block_on(db.save_party_vehicle(&there)).unwrap();
+        tab.refresh(&rt, &db);
+        let v = &tab.list[tab.open.unwrap()];
+        assert_eq!((v.name.as_str(), v.state.health), ("Old Betsy", car.state.health - 2));
+        assert_eq!(rt.block_on(db.party_vehicle(&car.id)).unwrap().as_ref(), Some(v));
+        rt.block_on(db.delete_party_vehicle(&car.id)).unwrap();
+        tab.refresh(&rt, &db);
+        assert!(tab.open.is_none() && tab.message.as_ref().unwrap().1.contains("deleted on the web"));
+        rt.block_on(db.pool().close());
+        let _ = std::fs::remove_file(path);
     }
 }

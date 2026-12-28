@@ -1297,3 +1297,128 @@ fn item_requests_both_ways() {
     assert!(p.rt.block_on(page.load_character(&who.id)).unwrap().gear.contains(&(id, 1)));
     p.until("quiet", |p| p.settled());
 }
+
+/// Vehicles, journeys, camps and extended tests, between the desktop app, the
+/// server and the GM's browser (8.18.0).
+#[test]
+#[ignore]
+fn on_the_road_both_ways() {
+    use fallout_core::camp::Camp;
+    use fallout_core::journey::Journey;
+    use fallout_core::store::Stock;
+    use fallout_core::vehicle::Vehicle;
+    use fallout_db::{car_text, fight_text, trial_text, trip_text, Attempt, Combatant, ExtendedTest, OnTheRoad};
+    let mut p = Pair::new("road");
+    let party = p.party.clone();
+    for table in ["combat_encounters", "party_vehicles", "travels", "extended_tests"] {
+        p.rt.block_on(sqlx::query(&format!("DELETE FROM {table} WHERE party_id = ?1")).bind(&party).execute(p.desk.pool())).unwrap();
+    }
+    let who = p.one();
+    let model = Vehicle { name: "Buggy".into(), health: 30, max_fuel: 20, ..Vehicle::blank() };
+    let mut car = p.rt.block_on(p.desk.create_party_vehicle(&party, "Betsy", model)).unwrap();
+    (car.owner_id, car.state.notes) = (Some(who.id.clone()), "rigged".into());
+    p.rt.block_on(p.desk.save_party_vehicle(&car)).unwrap();
+    let way = p.rt.block_on(p.desk.create_travel(&party, &Journey { to: "Rivet City".into(), ..Default::default() })).unwrap();
+    let camp = p.rt.block_on(p.desk.create_travel(&party, &Camp { name: "The overpass".into(), ..Default::default() })).unwrap();
+    let test = p.rt.block_on(p.desk.create_extended_test(&ExtendedTest { participants: vec![who.id.clone()], ..ExtendedTest::example(&party) })).unwrap();
+    let e = p.rt.block_on(p.desk.create_encounter(&party, "The chase")).unwrap();
+    p.rt.block_on(p.desk.save_combatant(&Combatant::for_party_vehicle(&e.id, &car))).unwrap();
+
+    let car_of = |p: &Pair, db: &Db| p.rt.block_on(db.car(&car.id)).ok().map(|c| car_text(&c));
+    let trip_of = |p: &Pair, db: &Db, id: &str| p.rt.block_on(db.trip(id)).ok().map(|t| trip_text(&t));
+    let test_of = |p: &Pair, db: &Db| p.rt.block_on(db.trial(&test.uid)).ok().map(|t| trial_text(&t));
+    let fight_of = |p: &Pair, db: &Db| p.rt.block_on(db.fight(&e.id)).ok().map(|f| fight_text(&f));
+    let health = |p: &Pair, db: &Db| p.rt.block_on(db.party_vehicle(&car.id)).unwrap().unwrap().state.health;
+    let same = |p: &Pair, web: &Db| {
+        car_of(p, &p.desk).is_some() && car_of(p, &p.desk) == car_of(p, web) && test_of(p, &p.desk) == test_of(p, web) && fight_of(p, &p.desk) == fight_of(p, web)
+            && [&way, &camp].iter().all(|id| trip_of(p, &p.desk, id) == trip_of(p, web, id))
+    };
+    p.until("up", |p| {
+        let web = p.web();
+        p.app.config.data.join("gm_game.db").exists() && test_of(p, &web).is_some() && test_of(p, &web) == test_of(p, &p.desk) && car_of(p, &web) == car_of(p, &p.desk)
+            && trip_of(p, &web, &camp).is_some() && trip_of(p, &web, &way).is_some() && p.rt.block_on(fallout_server::fights::stored(&p.app, &e.id)).unwrap().is_some()
+    });
+    let mut b = Browser::open(&p, "road.db");
+    assert!(same(&p, &b.db));
+
+    // what's done in the browser
+    p.rt.block_on(async {
+        let mut c = b.db.car(&car.id).await.unwrap();
+        c.v.state.fuel -= 2;
+        c.trunk.stock = vec![Stock { kind: "text".into(), label: "Rope".into(), quantity: 2, ..Default::default() }];
+        b.db.save_car(&c).await.unwrap();
+        // hit in a fight: that's the same vehicle
+        let mut hit = b.db.fight(&e.id).await.unwrap().combatants[0].clone();
+        assert_eq!((hit.current_health, hit.max_health), (30, 30));
+        hit.current_health -= 4;
+        b.db.save_combatant(&hit).await.unwrap();
+        b.db.save_travel(&way, &Journey { to: "Rivet City".into(), done: 90, ..Default::default() }).await.unwrap();
+        let mut t = b.db.trial(&test.uid).await.unwrap().test;
+        let (damage, breakthroughs) = t.resolve(true, 7, 0);
+        b.db.record_attempt(&t, &Attempt { who: who.name.clone(), character_id: Some(who.id.clone()), success: true, damage, breakthroughs, ..Default::default() }).await.unwrap();
+    });
+    both(&p, &mut b, "down", |p, web| same(p, web) && health(p, &p.desk) == 26);
+    p.rt.block_on(async {
+        let t = p.desk.trial(&test.uid).await.unwrap();
+        assert_eq!((t.test.id, t.test.effort_left, t.test.achieved, t.attempts.len()), (test.id, 15, 1, 1));
+        assert!(matches!(p.desk.trip(&way).await.unwrap().state, OnTheRoad::Journey(j) if j.done == 90));
+        assert_eq!(p.desk.car(&car.id).await.unwrap().trunk.stock[0].quantity, 2);
+    });
+
+    // on the web's own fight page, by hand
+    let now = p.ask("POST", &format!("/api/gm/fights/{}", e.id), json!({"changes": [{"do": "health", "id": p.rt.block_on(p.desk.fight(&e.id)).unwrap().combatants[0].id, "by": -1}]}));
+    assert!(now["problem"].is_null(), "{now}");
+    assert_eq!(health(&p, &p.web()), 25);
+    both(&p, &mut b, "by hand", |p, web| same(p, web) && health(p, &p.desk) == 25);
+    // every hit counts once, however long they go on
+    for _ in 0..6 {
+        p.rt.block_on(b.go());
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    assert_eq!([&p.desk, &p.web(), &b.db].map(|db| health(&p, db)), [25; 3]);
+    // players see it, without the notes
+    let seen = p.ask("GET", &format!("/api/characters/{}/sheet", who.id), Value::Null)["vehicles"].to_string();
+    assert!(seen.contains("Betsy") && seen.contains("Rope x2") && seen.contains(&who.name) && !seen.contains("rigged"));
+
+    // apart, both go on
+    p.sync = None;
+    std::thread::sleep(Duration::from_millis(200));
+    p.rt.block_on(async {
+        for (db, by, fuel, name) in [(&p.desk, 2, 1, "Old Betsy"), (&b.db, 3, 4, "Betsy")] {
+            let mut hit = db.fight(&e.id).await.unwrap().combatants[0].clone();
+            hit.current_health -= by;
+            db.save_combatant(&hit).await.unwrap();
+            let mut c = db.car(&car.id).await.unwrap();
+            (c.v.state.fuel, c.v.name) = (c.v.state.fuel - fuel, name.into());
+            db.save_car(&c).await.unwrap();
+            let mut t = db.trial(&test.uid).await.unwrap().test;
+            t.resolve(true, 2 + by, 0);
+            db.record_attempt(&t, &Attempt { who: name.into(), success: true, damage: by, ..Default::default() }).await.unwrap();
+        }
+    });
+    p.rt.block_on(b.go());
+    p.connect();
+    both(&p, &mut b, "together", |p, web| same(p, web) && health(p, &p.desk) == 20);
+    let (c, t) = p.rt.block_on(async { (p.desk.car(&car.id).await.unwrap(), p.desk.trial(&test.uid).await.unwrap()) });
+    assert_eq!((c.v.state.fuel, c.v.name.as_str(), t.test.effort_left, t.attempts.len()), (13, "Old Betsy", 10, 3));
+    for _ in 0..6 {
+        assert!(p.rt.block_on(b.go()).is_empty());
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    assert!(same(&p, &b.db) && health(&p, &p.desk) == 20);
+
+    // new ones from the browser; deleted on either side
+    let new = p.rt.block_on(async {
+        b.db.delete_trial(&test.uid).await.unwrap();
+        b.db.delete_travel(&camp).await.unwrap();
+        p.desk.delete_party_vehicle(&car.id).await.unwrap();
+        b.db.create_extended_test(&ExtendedTest::example(&party)).await.unwrap().uid
+    });
+    both(&p, &mut b, "gone", |p, web| {
+        let old = |db: &Db| car_of(p, db).is_some() || test_of(p, db).is_some() || trip_of(p, db, &camp).is_some();
+        !old(&p.desk) && !old(web) && !old(&p.web()) && p.rt.block_on(p.desk.trial(&new)).is_ok()
+    });
+    // (the fight still has what it was)
+    assert_eq!(p.rt.block_on(p.desk.fight(&e.id)).unwrap().combatants.len(), 1);
+    p.until("quiet", |p| p.sync.as_ref().unwrap().state().error.is_none());
+}

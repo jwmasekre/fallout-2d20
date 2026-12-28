@@ -123,14 +123,14 @@ fn both<T: Serialize + DeserializeOwned + Clone>(here: &T, was: &T, there: &T) -
     together(&KINDS, here, was, there)
 }
 
-fn together<T: Serialize + DeserializeOwned + Clone>(kinds: &Kinds, here: &T, was: &T, there: &T) -> T {
+pub(crate) fn together<T: Serialize + DeserializeOwned + Clone>(kinds: &Kinds, here: &T, was: &T, there: &T) -> T {
     let value = |x: &T| serde_json::to_value(x).ok();
     let (h, w, t) = (value(here), value(was), value(there));
     merged(kinds, "", h.as_ref(), w.as_ref(), t.as_ref()).and_then(|v: Value| serde_json::from_value(v).ok()).unwrap_or_else(|| here.clone())
 }
 
 /// What one side made of a name or a tick, unless the other changed it too.
-fn picked<T: PartialEq + Clone>(here: &T, was: &T, there: &T) -> T {
+pub(crate) fn picked<T: PartialEq + Clone>(here: &T, was: &T, there: &T) -> T {
     if here == was { there.clone() } else { here.clone() }
 }
 
@@ -171,6 +171,11 @@ pub enum PlaceKind {
     /// `web_companions`).
     Store,
     Companion,
+    /// These three are the road's (8.18.0, `web_road.rs`).
+    Vehicle,
+    Travel,
+    /// An extended test, by its `uid`.
+    Test,
 }
 
 impl PlaceKind {
@@ -182,6 +187,9 @@ impl PlaceKind {
             PlaceKind::Deck => "deck",
             PlaceKind::Store => "store",
             PlaceKind::Companion => "companion",
+            PlaceKind::Vehicle => "vehicle",
+            PlaceKind::Travel => "travel",
+            PlaceKind::Test => "test",
         }
     }
 }
@@ -225,7 +233,7 @@ impl Db {
         Ok(rows.into_iter().collect())
     }
 
-    async fn note_agreed(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, kind: PlaceKind, id: &str, host: &str, agreed: &str) -> Result<(), DbError> {
+    pub(crate) async fn note_agreed(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, kind: PlaceKind, id: &str, host: &str, agreed: &str) -> Result<(), DbError> {
         sqlx::query("INSERT INTO web_places (place_id, host, kind, agreed) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (place_id, host) DO UPDATE SET agreed = ?4")
             .bind(id)
             .bind(host)
@@ -238,7 +246,7 @@ impl Db {
 
     /// Whether it's still what it was. (Another connection reads what was there
     /// before; the caller has written already, so nobody else does.)
-    fn still<T: PartialEq>(was: Option<&T>, here: Result<T, DbError>) -> Result<(), DbError> {
+    pub(crate) fn still<T: PartialEq>(was: Option<&T>, here: Result<T, DbError>) -> Result<(), DbError> {
         match (was, here) {
             (Some(was), Ok(here)) if here == *was => Ok(()),
             (None, Err(DbError::NotFound(_))) => Ok(()),

@@ -207,7 +207,9 @@ the next time it's connected, together with what you did there meanwhile; if you
 changed the stat block itself in that time, yours stays. Players don't get your
 notes on them, nor what they think of whom. Adding one, and putting armor on a dog,
 is for the GM, under "manage campaign".
-Vehicles are to look at: condition, fuel, trunk and stat block.
+Vehicles are to look at: condition, fuel, trunk and stat block. The GM changes them
+in the desktop app or under "manage campaign", and players see that at once
+(8.18.0; before, only while the desktop app was connected).
 
 The settlements and factions with "players see it" on are there as well (8.9.0),
 also to look at: how a settlement does, what they could do there, what's built
@@ -239,7 +241,8 @@ change on their sheets.
 It's the same fight on both sides. While they're apart, HP and luck add up, and for
 anything changed in both places the desktop app's counts. A fight you delete on the
 web stays if you went on with it in the desktop app meanwhile; one you delete in the
-desktop app is gone from both. Driving, and hits on vehicles, are in the desktop
+desktop app is gone from both. Driving, and hits on vehicles, are under "manage
+campaign" and in the desktop
 app, and so are XP and loot afterwards. Players see nothing of it. For this
 the codex and the party NPCs who follow nobody go to the server as well, where only
 GMs get them.
@@ -280,7 +283,8 @@ this, where only GMs get them.
 characters, or the link on the party page. It's the desktop app's own page, for a
 computer or a tablet: the party and its awards, encounters with XP and loot after
 the fight, random encounters, scavenging, gambling, settlements and factions, and
-since 8.15.0 party NPCs and storefronts, open or closed. What
+since 8.15.0 party NPCs and storefronts, open or closed, and since 8.18.0 travel,
+extended tests and the party's vehicles, so it has every tab. What
 you do there is in your desktop app and on the web's pages within a few seconds. If
 two of them changed the same thing at once, numbers such as HP and materials add up,
 and for the rest the one that was sent last counts.
@@ -297,9 +301,9 @@ theme (8.5.1), which goes with you to other devices.
 
 ## What isn't on the web yet
 
-Your own PDFs, and the rest of the GM's tools: changing the tables, travel,
-extended tests, vehicles, making NPCs and items, and which
-rules a party plays with. Those are in the desktop
+Your own PDFs, and the rest of the GM's tools: changing the tables, making NPCs,
+items and vehicles for the codex and the lists, and which
+rules a party plays with (thirst, junk). Those are in the desktop
 app. Hosting on
 your own network still has what it had.
 

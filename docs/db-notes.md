@@ -425,7 +425,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `GmSync` fills the browser's database with the fights, settlements, factions, places, decks, party NPCs and action points from `/api/gm/app`, and sends what's different. What both sides had last is in the tables the desktop app uses for that, under the host `gm`.
 - `run.rs` has what each kind is (`Run`), for `web_sync` and `gm_sync`. The two go about it differently: the server forgets what the desktop app deletes, but notes what a browser deletes until the desktop app has heard.
 - With no change of its own a side takes the other's as it is (`adopt`). Putting the two together every time could send small differences back and forth for ever.
-- Not in the browser, as the server doesn't have them: campaigns, travels, vehicles, extended tests, and changes to items, tables and the codex.
+- Not in the browser, as the server doesn't have them: campaigns, and changes to items, tables and the codex. (Travels, vehicles and extended tests are since 8.18.0.)
 - Tests on a real database: `a_gm_gets_the_codex_and_the_books_places_too`, and `the_gm_s_browser_and_the_desktop_app` on the server.
 
 ## Party NPCs and stores from both sides (8.15.0): migration 0087, `net/src/run.rs`
@@ -458,3 +458,14 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - `own_items.party_id`: in that campaign only, NULL is every one. `ItemDetails::offered` is asked wherever something is chosen (`items_window`, the terminal's lists, `Rulebook::catalog` and `fits` with a party), mods too. `load_goods` gives them no rarity: no roll finds them. The column has no foreign key, since not every copy has the party.
 - `items_for(party, player)` is what a player's app needs: what they can choose, and whatever their characters have, secrets too. `take_items` writes it with the same ids. On the LAN (`into`) the items belong to the local party that stands for the game, and what the GM took away goes, unless someone has it. A book's items are never changed by it.
 - Tests on a real database: `a_player_s_item_and_the_gm_s_answer`, `host_and_player_stay_in_step`, `a_player_makes_an_item`, `item_requests_both_ways`; the pages: `making_a_weapon`, `a_new_character_from_the_join_page`.
+
+## Vehicles, travels and extended tests from both sides (8.18.0): migration 0090, `db/src/web_road.rs`
+
+- Three more `Run`s and `PlaceKind`s: `Car` (a party's vehicle with its trunk), `Trip` (a journey or a camp), `Trial` (an extended test with its attempts). What was agreed is in `web_places`.
+- `extended_tests.uid` is an extended test's id everywhere; `id` is only this database's number, and isn't in the text.
+- `with_rides` adds up HP, fuel and miles, `with_attempts` effort, breakthroughs and minutes. A journey or camp changed on both sides is one side's as a whole.
+- A party's own vehicle in a fight: its condition is only in the vehicle. `fight_text` leaves it out and `refresh_owned` puts it back, on the server too (`fights::load`, `Stage::keep`). With it in both, a hit arrived twice. So vehicles go before fights.
+- A vehicle whose owner isn't in the party stays off the server (`Run::left_out`), as companions do.
+- `PartyPage` and `/api/sync/pages` are gone: the sheet reads vehicles from the game database. Migration 0009 of `accounts.db` drops the table.
+- The thirst rules (`parties.parched`) come from the desktop app, so the browser can't switch them.
+- Tests on a real database: `on_the_road_both_ways` on the server, `the_open_one_takes_over_what_the_web_did` (twice) and `there_and_a_night_out` for the pages.

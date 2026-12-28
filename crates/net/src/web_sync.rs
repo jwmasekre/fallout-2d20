@@ -11,7 +11,7 @@
 //! The stores that are open to players go up too (8.7.0). Players trade on the
 //! server; what that changed comes back as differences (`with_trades`). So do
 //! companions and allies, which their players keep there (8.8.0, `with_play`).
-//! The party's vehicles go up to be looked at (`PartyPage`).
+//! The party's vehicles go both ways too (8.18.0).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,11 +22,10 @@ use serde::{de::DeserializeOwned, Serialize};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
-use fallout_core::store::Goods;
 use fallout_db::{
     ItemDraft, ItemRequest,
     fingerprint, record_from_sync, store_rev, sync_text, with_ap, Ap, CharacterSummary, Db, DbError, Deal,
-    Deck, FactionRecord, Fellow, Fight, Location, RemoteLink, Store, Town, NIL_ID,
+    Car, Trial, Trip, Deck, FactionRecord, Fellow, Fight, Location, RemoteLink, Store, Town, NIL_ID,
 };
 
 use crate::run::Run;
@@ -128,7 +127,7 @@ impl WebSync {
         let shared = Arc::new(Shared { hurry: Default::default(), state: Default::default(), parties: Mutex::new(parties), decided: Default::default() });
         let (stop, mut stopped) = watch::channel(false);
         let (ours, own_key) = (http.clone(), key.trim().to_string());
-        let mut worker = Worker { db, http, address: address.clone(), key: key.trim().to_string(), shared: shared.clone(), owners: None, goods: None, codex: None, tables: None, game_looked: None, every };
+        let mut worker = Worker { db, http, address: address.clone(), key: key.trim().to_string(), shared: shared.clone(), owners: None, codex: None, tables: None, game_looked: None, every };
         runtime.spawn(async move {
             loop {
                 let done = worker.round().await;
@@ -252,8 +251,6 @@ struct Worker {
     shared: Arc<Shared>,
     /// What was last sent.
     owners: Option<Owners>,
-    /// For the names of what's in a trunk; read again now and then.
-    goods: Option<Goods>,
     /// The NPCs of the codex and their version; read again now and then.
     codex: Option<(String, String)>,
     /// `GmTables`, the same way.
@@ -306,7 +303,8 @@ impl Worker {
             let mut s = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
             (s.trades, s.requests) = (list.trades.clone(), list.requests.clone());
         }
-        let (stores, companions, pages, ap) = (list.stores.clone(), list.companions.clone(), list.pages.clone(), list.ap.clone());
+        let (travels, tests) = (list.travels.clone(), list.tests.clone());
+        let (stores, companions, vehicles, ap) = (list.stores.clone(), list.companions.clone(), list.vehicles.clone(), list.ap.clone());
         let (fights, codex) = (list.fights.clone(), list.codex.clone());
         let (settlements, factions) = (list.settlements.clone(), list.factions.clone());
         let (locations, decks, tables) = (list.locations.clone(), list.decks.clone(), list.tables.clone());
@@ -314,7 +312,10 @@ impl Worker {
         let characters = self.characters(&online, list).await;
         let stores = self.run_by_gm::<Store>(&online, &stores).await;
         let companions = self.run_by_gm::<Fellow>(&online, &companions).await;
-        let pages = self.pages(&online, &pages).await;
+        // (before the fights they're in)
+        let vehicles = self.run_by_gm::<Car>(&online, &vehicles).await;
+        let travels = self.run_by_gm::<Trip>(&online, &travels).await;
+        let tests = self.run_by_gm::<Trial>(&online, &tests).await;
         let ap = self.action_points(&online, &ap).await;
         let fights = self.run_by_gm::<Fight>(&online, &fights).await;
         let settlements = self.run_by_gm::<Town>(&online, &settlements).await;
@@ -323,7 +324,7 @@ impl Worker {
         let decks = self.run_by_gm::<Deck>(&online, &decks).await;
         let codex = self.send_codex(codex.as_deref()).await;
         let tables = self.send_tables(tables.as_deref()).await;
-        characters.and(stores).and(companions).and(pages).and(ap).and(fights).and(settlements).and(factions).and(locations).and(decks).and(codex).and(tables)
+        characters.and(stores).and(companions).and(vehicles).and(travels).and(tests).and(ap).and(fights).and(settlements).and(factions).and(locations).and(decks).and(codex).and(tables)
     }
 
     /// Action points: spent and gained here and on the web (8.10.0).
@@ -361,7 +362,8 @@ impl Worker {
 
     /// What the GM runs here and on the web: fights (8.11.0), settlements and
     /// factions (8.12.0), places to scavenge and the encounter deck (8.13.0),
-    /// stores and party NPCs (8.15.0).
+    /// stores and party NPCs (8.15.0), vehicles, journeys and extended tests
+    /// (8.18.0).
     async fn run_by_gm<T: Run>(&self, online: &HashSet<String>, there: &[(String, String, String)]) -> Result<(), String> {
         let host = self.host();
         let mut agreed = T::agreed(&self.db, &host).await.map_err(text)?;
@@ -493,29 +495,6 @@ impl Worker {
         Ok(())
     }
 
-    /// What the parties online see and only the GM changes, here: vehicles
-    /// (8.8.0).
-    async fn pages(&mut self, online: &HashSet<String>, there: &[(String, String)]) -> Result<(), String> {
-        for party in online {
-            let mut page = PartyPage::default();
-            if self.goods.is_none() {
-                self.goods = Some(self.db.load_goods().await.map_err(text)?);
-            }
-            let Some(goods) = &self.goods else { continue };
-            for v in self.db.party_vehicles(party).await.map_err(text)?.into_iter().filter(|v| v.visible) {
-                let trunk = self.db.store(&v.id).await.map(|s| s.stock).unwrap_or_default();
-                let characters = self.db.list_characters().await.map_err(text)?;
-                page.vehicles.push(crate::server::vehicle_view(v, &trunk, goods, |id| characters.iter().find(|c| c.id == id).map(|c| c.name.clone())));
-            }
-            let now = serde_json::to_string(&page).map_err(text)?;
-            let known = there.iter().find(|(id, _)| id == party).map(|(_, rev)| rev.as_str());
-            if known != Some(store_rev(&now).as_str()) && (known.is_some() || page != PartyPage::default()) {
-                self.put::<serde_json::Value>(&format!("/pages/{party}"), &page).await?;
-            }
-        }
-        Ok(())
-    }
-
     async fn game_data(&mut self) -> Result<(), String> {
         let hurry = self.shared.hurry.swap(false, Ordering::Relaxed);
         if !hurry && self.game_looked.is_some_and(|t| t.elapsed() < self.every * GAME_EVERY) {
@@ -543,7 +522,6 @@ impl Worker {
             let bytes = self.db.gm_data(&scratch).await.map_err(text)?;
             let _: serde_json::Value = self.send(self.http.put(self.url("/gm-game")).body(bytes)).await?;
         }
-        self.goods = None;
         self.codex = None;
         self.tables = None;
         self.game_looked = Some(Instant::now());

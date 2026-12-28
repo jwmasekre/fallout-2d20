@@ -1,6 +1,7 @@
 //! What a GM runs in the app in a browser (8.14.0): fights, settlements,
 //! factions, places to scavenge, the encounter deck, action points, and since
-//! 8.15.0 party NPCs and stores. As in `player_sync`, the browser's database is in memory; this fills
+//! 8.15.0 party NPCs and stores, since 8.18.0 vehicles, journeys, camps and
+//! extended tests. As in `player_sync`, the browser's database is in memory; this fills
 //! it from the server and sends what was changed in it. The server is where
 //! everything meets: the desktop app has its own way there (`web_sync`).
 //!
@@ -10,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use fallout_db::{fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
+use fallout_db::{Car, Trial, Trip, fingerprint_text, store_rev, with_ap, Ap, Db, DbError, Deck, FactionRecord, Fight, Fellow, Location, Store, Town, NIL_ID};
 use serde::de::DeserializeOwned;
 
 use crate::mark_changed;
@@ -71,6 +72,10 @@ macro_rules! each {
     ($kind:ident => $do:expr) => {{
         { type $kind = Fellow; $do }
         { type $kind = Store; $do }
+        // (before the fights they're in)
+        { type $kind = Car; $do }
+        { type $kind = Trip; $do }
+        { type $kind = Trial; $do }
         { type $kind = Fight; $do }
         { type $kind = Town; $do }
         { type $kind = FactionRecord; $do }
@@ -110,6 +115,9 @@ impl GmSync {
             let there = match T::PATH {
                 "companions" => &list.companions,
                 "stores" => &list.stores,
+                "vehicles" => &list.vehicles,
+                "travels" => &list.travels,
+                "tests" => &list.tests,
                 "fights" => &list.fights,
                 "settlements" => &list.settlements,
                 "factions" => &list.factions,

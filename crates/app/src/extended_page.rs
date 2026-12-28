@@ -16,7 +16,7 @@ use crate::widgets::header;
 use fallout_core::combat::{extended, roll_combat_dice_detail};
 use fallout_core::dice::Rng;
 use fallout_core::{effective_facts, Attribute, Skill};
-use fallout_db::{Attempt, Db, ExtendedTest, TestSkill};
+use fallout_db::{with_effort, Attempt, Db, ExtendedTest, TestSkill};
 
 const WARN: egui::Color32 = egui::Color32::from_rgb(255, 150, 90);
 const OK: egui::Color32 = egui::Color32::from_rgb(120, 220, 140);
@@ -46,6 +46,19 @@ impl ExtendedTab {
 
     pub fn party_id(&self) -> &str {
         &self.party_id
+    }
+
+    /// Something changed on the web: reads them again. What isn't saved yet in
+    /// the open one is kept.
+    pub fn refresh(&mut self, runtime: &Runtime, db: &Db) {
+        self.reload(runtime, db);
+        let Some(p) = &mut self.open else { return };
+        if !self.list.iter().any(|t| t.id == p.test.id) {
+            self.message = Some((false, format!("{} was deleted on the web", p.test.name)));
+            self.open = None;
+        } else {
+            p.catch_up(runtime, db);
+        }
     }
 
     fn reload(&mut self, runtime: &Runtime, db: &Db) {
@@ -168,6 +181,8 @@ fn any_test() -> Vec<TestSkill> {
 
 struct TestPage {
     test: ExtendedTest,
+    /// As it was read or saved last.
+    saved: ExtendedTest,
     attempts: Vec<Attempt>,
     who: Option<String>,
     /// Index into the test's skills, or (past their end) `any_test()`.
@@ -190,6 +205,7 @@ impl TestPage {
         let attempts = runtime.block_on(db.test_attempts(test.id)).unwrap_or_default();
         TestPage {
             who: test.participants.first().cloned(),
+            saved: test.clone(),
             test,
             attempts,
             pick: 0,
@@ -206,9 +222,27 @@ impl TestPage {
         }
     }
 
+    /// Takes over what the web did since it was read.
+    fn catch_up(&mut self, runtime: &Runtime, db: &Db) {
+        let Ok(there) = runtime.block_on(db.extended_test(self.test.id)) else { return };
+        if there != self.saved {
+            self.test = with_effort(&self.test, &self.saved, &there);
+            self.saved = there;
+        }
+        self.attempts = runtime.block_on(db.test_attempts(self.test.id)).unwrap_or_default();
+    }
+
+    /// (it may be saved a bit differently, such as a name without the space
+    /// that's being typed)
+    fn read_back(&mut self, runtime: &Runtime, db: &Db) {
+        self.saved = runtime.block_on(db.extended_test(self.test.id)).unwrap_or_else(|_| self.test.clone());
+    }
+
     fn save(&mut self, runtime: &Runtime, db: &Db) {
-        if let Err(e) = runtime.block_on(db.save_extended_test(&self.test)) {
-            self.message = Some((false, format!("couldn't save: {e}")));
+        self.catch_up(runtime, db);
+        match runtime.block_on(db.save_extended_test(&self.test)) {
+            Ok(()) => self.read_back(runtime, db),
+            Err(e) => self.message = Some((false, format!("couldn't save: {e}"))),
         }
     }
 
@@ -581,6 +615,7 @@ impl TestPage {
             if self.additional {
                 self.test.extra_test_used = true;
             }
+            self.catch_up(runtime, db);
             let (damage, breakthroughs) = self.test.resolve(success, rolled, minutes);
             let a = Attempt {
                 id: 0,
@@ -600,6 +635,7 @@ impl TestPage {
             };
             match runtime.block_on(db.record_attempt(&self.test, &a)) {
                 Ok(()) => {
+                    self.read_back(runtime, db);
                     self.attempts = runtime.block_on(db.test_attempts(self.test.id)).unwrap_or_default();
                     let mut text = if success {
                         format!("{}: {damage} effort (of {rolled}, resistance {})", a.who, self.test.current_resistance())
@@ -692,5 +728,40 @@ impl TestPage {
             }
         });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs FALLOUT_DB; works on a copy.
+    #[test]
+    #[ignore]
+    fn the_open_one_takes_over_what_the_web_did() {
+        let path = std::env::temp_dir().join(format!("fallout_extended_{}.db", fallout_db::new_id()));
+        std::fs::copy(std::env::var("FALLOUT_DB").unwrap(), &path).unwrap();
+        let rt = Runtime::new().unwrap();
+        let db = rt.block_on(Db::open_and_migrate(&path)).unwrap();
+        let party = rt.block_on(db.load_parties()).unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).unwrap().id;
+        let test = rt.block_on(db.create_extended_test(&ExtendedTest::example(&party))).unwrap();
+        let mut tab = ExtendedTab::new(&party);
+        tab.open = Some(TestPage::open(&rt, &db, test.clone()));
+        // in the middle of typing
+        tab.open.as_mut().unwrap().test.name = "The ruins ".into();
+        tab.open.as_mut().unwrap().save(&rt, &db);
+        assert_eq!(tab.open.as_ref().unwrap().test.name, "The ruins ");
+        // an attempt somewhere else
+        let mut there = rt.block_on(db.extended_test(test.id)).unwrap();
+        let (damage, breakthroughs) = there.resolve(true, 7, 5);
+        rt.block_on(db.record_attempt(&there, &Attempt { who: "Nora".into(), success: true, damage, breakthroughs, ..Default::default() })).unwrap();
+        tab.refresh(&rt, &db);
+        let p = tab.open.as_ref().unwrap();
+        assert_eq!((p.test.effort_left, p.test.achieved, p.attempts.len(), p.test.name.as_str()), (15, 1, 1, "The ruins "));
+        rt.block_on(db.delete_extended_test(test.id)).unwrap();
+        tab.refresh(&rt, &db);
+        assert!(tab.open.is_none() && tab.message.is_some());
+        rt.block_on(db.pool().close());
+        let _ = std::fs::remove_file(path);
     }
 }
