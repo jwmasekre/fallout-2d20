@@ -96,6 +96,10 @@ pub struct App {
     loot: crate::loot_page::LootPage,
     vehicles: crate::vehicles_page::VehiclesPage,
     workshop: crate::workshop_page::WorkshopPage,
+    /// Items players ask for: those asked here, at the table, and those on the
+    /// web (true).
+    asked: Vec<(bool, fallout_db::ItemRequest)>,
+    asked_read: Option<std::time::Instant>,
     hazards: crate::hazards_page::HazardList,
     crafting: crate::crafting_page::CraftingPage,
     /// Crafting was opened from a character sheet, still open behind it.
@@ -118,6 +122,13 @@ pub struct App {
     tui_note: Option<String>,
     rules: crate::rules_page::RulesPage,
     updates: crate::updates::Updates,
+}
+
+fn answered(q: &fallout_db::ItemRequest, item: Option<&fallout_db::ItemDraft>) -> String {
+    match item {
+        Some(d) => format!("approved {} for {}", d.name.trim(), q.player),
+        None => format!("declined {}: {} hears of it", q.draft.name.trim(), q.player),
+    }
 }
 
 impl App {
@@ -149,6 +160,8 @@ impl App {
             loot: Default::default(),
             vehicles: Default::default(),
             workshop: Default::default(),
+            asked: Vec::new(),
+            asked_read: None,
             hazards: Default::default(),
             crafting: Default::default(),
             crafting_from_sheet: false,
@@ -221,7 +234,8 @@ impl App {
                     return;
                 }
                 self.updates.notice(ui, &self.runtime);
-                match menu::show(ui, &mut self.focus_menu, &status, gm) {
+                self.read_asked();
+                match menu::show(ui, &mut self.focus_menu, &status, gm, self.asked.len()) {
                     MenuAction::None => {}
                     MenuAction::Go(screen) => {
                         if screen == Screen::NewCharacter {
@@ -476,9 +490,52 @@ impl App {
         }
     }
 
+    /// What players ask for, looked at every few seconds.
+    fn read_asked(&mut self) {
+        let DbState::Ready(db) = &self.db else { return };
+        if crate::platform::player_only() || self.asked_read.is_some_and(|t| t.elapsed().as_secs() < 3) {
+            return;
+        }
+        self.asked_read = Some(std::time::Instant::now());
+        self.asked = self.runtime.block_on(db.waiting_item_requests()).unwrap_or_default().into_iter().map(|q| (false, q)).collect();
+        #[cfg(computer)]
+        if let Some(web) = self.web.sync() {
+            self.asked.extend(web.state().requests.into_iter().map(|q| (true, q)));
+        }
+    }
+
+    fn answer_item(&mut self, id: &str, item: Option<&fallout_db::ItemDraft>, words: &str) -> Result<String, String> {
+        let DbState::Ready(db) = &self.db else { return Err("the database is not ready".into()) };
+        let Some((on_web, q)) = self.asked.iter().find(|(_, q)| q.id == id).cloned() else { return Err("the player took it back".into()) };
+        #[cfg(not(computer))]
+        let _ = on_web;
+        #[cfg(computer)]
+        if on_web {
+            let web = self.web.sync().ok_or("the web server isn't connected")?;
+            web.answer_item(&self.runtime, id, item, words)?;
+            return Ok(answered(&q, item));
+        }
+        self.runtime.block_on(db.answer_item_request(id, item, words)).map_err(|e| e.to_string())?;
+        Ok(answered(&q, item))
+    }
+
     fn workshop_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::workshop_page::{Desk, Wish};
+        self.read_asked();
+        let requests: Vec<_> = self.asked.iter().map(|(_, q)| q.clone()).collect();
         let stay = match &self.db {
-            DbState::Ready(db) => self.workshop.show(ui, &self.runtime, db),
+            DbState::Ready(db) => match self.workshop.show(ui, &self.runtime, db, Desk::Gm { requests: &requests }) {
+                Wish::Back => false,
+                Wish::Answer(id, item, words) => {
+                    let done = self.answer_item(&id, item.as_ref(), &words);
+                    if done.is_ok() {
+                        self.asked.retain(|(_, q)| q.id != id);
+                    }
+                    self.workshop.done(done.map_err(|e| if item.is_some() { format!("{e} (the item itself is saved)") } else { e }));
+                    true
+                }
+                _ => true,
+            },
             _ => {
                 ui.heading("custom items");
                 ui.label("the database is not ready:");
@@ -1201,6 +1258,37 @@ mod tests {
         u.click("delete");
         u.click("yes, delete");
         assert!(own(&u).is_empty() && u.sees("deleted Old Faithful"));
+
+        // two that a player asks for: one is changed and approved, one isn't
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let party = rt.block_on(db.load_parties()).unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).unwrap();
+        let player = rt.block_on(db.load_players()).unwrap().into_iter().find(|p| p.id != fallout_db::NIL_ID).unwrap();
+        for name in ["Aunt's Gun", "Doomsday"] {
+            let draft = fallout_db::ItemDraft { name: name.into(), ..fallout_db::ItemDraft::blank(ItemKind::Weapon) };
+            rt.block_on(db.ask_item(&party.id, &player.id, &fallout_db::ItemAsk { id: name.into(), draft, note: "please".into() })).unwrap();
+        }
+        u.app.asked_read = None;
+        u.frame(vec![]);
+        assert!(u.sees("PLAYERS ASK FOR") && u.sees("Doomsday"));
+        // (the last one)
+        u.click("look at it");
+        assert!(u.sees("DOOMSDAY"));
+        u.click("decline");
+        assert!(u.sees("declined Doomsday") && u.sees("PLAYERS ASK FOR"));
+        u.click("look at it");
+        assert!(u.sees("AUNT'S GUN") && u.sees("approve") && u.sees(&party.name), "{:?}", u.text);
+        u.click("Vicious");
+        u.click("approve");
+        assert!(u.sees(&format!("approved Aunt's Gun for {}", player.username)), "{:?}", u.text);
+        let made = own(&u);
+        assert_eq!(made.len(), 1);
+        let item = rt.block_on(db.item_draft(ItemKind::Weapon, made[0].id)).unwrap();
+        assert!(item.party == Some(party.id.clone()) && !item.secret);
+        assert!(!u.sees("PLAYERS ASK FOR"));
+        let states: Vec<_> = rt.block_on(db.item_requests_of(&player.id)).unwrap().into_iter().map(|q| (q.id, q.state)).collect();
+        use fallout_db::AskState;
+        assert!(states.contains(&("Aunt's Gun".into(), AskState::Approved)) && states.contains(&("Doomsday".into(), AskState::Declined)));
+        assert_eq!(own(&u).len(), 1);
         u.click("< gm tools");
         assert!(u.app.screen == Screen::GmTools);
         let _ = std::fs::remove_file(path);

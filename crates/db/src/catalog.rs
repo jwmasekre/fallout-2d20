@@ -291,6 +291,16 @@ pub struct ItemDetails {
     pub armor_legendary: Vec<Legendary>,
     /// What only the GM hands out: (table, id).
     pub secret: std::collections::HashSet<(String, i64)>,
+    /// What is in one campaign only (8.17.0): (table, id) and the party.
+    pub only_in: HashMap<(String, i64), String>,
+}
+
+impl ItemDetails {
+    /// Whether a party's characters can choose it: it's not of another
+    /// campaign.
+    pub fn offered(&self, table: &str, id: i64, party: &str) -> bool {
+        self.only_in.is_empty() || self.only_in.get(&(table.to_string(), id)).is_none_or(|p| p == party)
+    }
 }
 
 /// A legendary effect, and which kinds of item it can be on.
@@ -1213,6 +1223,7 @@ impl Db {
             module_weight: self.weights_of("robot_modules").await?,
             apparel_weight: self.weights_of("apparel").await?,
             secret: self.secret_items().await?,
+            only_in: self.items_of_one_party().await?,
             ..ItemDetails::default()
         };
         for r in &sqlx::query("SELECT id, name, type FROM consumables").fetch_all(&self.pool).await? {

@@ -279,8 +279,10 @@ function once<T>(path: string): Promise<T> {
 	}
 	return answer;
 }
-export const catalog = () => once<Catalog>('/api/items');
-export const fits = (kind: ModKind, id: number) => once<Fits>(`/api/items/${kind}/${id}`);
+/** Some things are in one campaign only, so: for a character, or for a party. */
+export type For = { character: string } | { party: string };
+export const catalog = (whose: For) => once<Catalog>(`/api/items?${new URLSearchParams(whose)}`);
+export const fits = (kind: ModKind, id: number, character: string) => once<Fits>(`/api/items/${kind}/${id}?${new URLSearchParams({ character })}`);
 
 // ---- making a character (crates/db/src/making.rs)
 export const steps = ['origin', 'special', 'skills', 'perks', 'background', 'review'] as const;

@@ -87,8 +87,9 @@ fn joined(parts: impl IntoIterator<Item = String>) -> String {
 }
 
 impl Rulebook {
-    /// Everything that can be added. `gm`: with what only the GM hands out.
-    pub fn catalog(&self, gm: bool) -> Catalog {
+    /// Everything that can be added in a party. `gm`: with what only the GM
+    /// hands out.
+    pub fn catalog(&self, gm: bool, party: &str) -> Catalog {
         let d = &self.details;
         let n = &self.names;
         let named = |list: &[(String, Option<i64>)]| {
@@ -135,7 +136,7 @@ impl Rulebook {
             Shelf { kind: "gear", groups: plain(&n.gear, &nothing, &alone) },
             Shelf { kind: "module", groups: plain(&n.robot_modules, &nothing, &alone) },
         ];
-        if !gm {
+        if !gm || !d.only_in.is_empty() {
             for shelf in &mut shelves {
                 let table = match shelf.kind {
                     "weapon" => "weapons",
@@ -144,7 +145,7 @@ impl Rulebook {
                     same => same,
                 };
                 for g in &mut shelf.groups {
-                    g.items.retain(|i| !d.secret.contains(&(table.to_string(), i.id)));
+                    g.items.retain(|i| (gm || !d.secret.contains(&(table.to_string(), i.id))) && d.offered(table, i.id, party));
                 }
                 shelf.groups.retain(|g| !g.items.is_empty());
             }
@@ -154,8 +155,9 @@ impl Rulebook {
 
     /// The mods and legendary effects that go on an item; `None` when there's
     /// no such item.
-    pub fn fits(&self, kind: ModKind, item: i64) -> Option<Fits> {
+    pub fn fits(&self, kind: ModKind, item: i64, party: &str) -> Option<Fits> {
         let d = &self.details;
+        let table = if kind == ModKind::Weapon { "weapon_mods" } else { "apparel_mods" };
         let (name, slots) = match kind {
             ModKind::Weapon => (self.names.weapons.get(&item)?, d.weapon_mod_slots.get(&item)),
             ModKind::Apparel => (self.names.apparel.get(&item)?, d.apparel_mod_slots.get(&item)),
@@ -165,7 +167,7 @@ impl Rulebook {
             id: s.slot_id,
             name: slot_name(d, kind, Some(s.slot_id)),
             needs: if kind == ModKind::Weapon { rows::openers(d, slots, s.slot_id) } else { Vec::new() },
-            mods: s.mods.iter().map(|m| Item { id: *m, name: mod_name(d, kind, *m), text: mod_text(d, kind, *m), mods: false }).collect(),
+            mods: s.mods.iter().filter(|m| d.offered(table, **m, party)).map(|m| Item { id: *m, name: mod_name(d, kind, *m), text: mod_text(d, kind, *m), mods: false }).collect(),
         };
         let legendary = d.legendary_options(kind == ModKind::Weapon, item);
         Some(Fits {

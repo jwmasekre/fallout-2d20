@@ -9,7 +9,7 @@ use tokio::net::TcpStream;
 
 use crate::shop::{ShopView, TradeStatus};
 use fallout_core::vehicle::Owned;
-use fallout_db::NpcDraft;
+use fallout_db::{ItemAsk, ItemDraft, ItemRequest, NpcDraft};
 
 pub const UDP_PORT: u16 = 47620;
 pub const TCP_PORT: u16 = 47621;
@@ -171,6 +171,11 @@ pub struct Status {
     pub parched: bool,
     /// The sourcebooks the party may use (8.0.0).
     pub sourcebooks: Vec<i64>,
+    /// Which version of the GM's own items (8.17.0): ask for them when it's
+    /// another one.
+    pub items_rev: String,
+    /// What the player asked the GM to add, and the answers.
+    pub requests: Vec<ItemRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,6 +200,11 @@ pub enum Request {
     /// Buy from and sell to a store: (`Stock::key`, how many).
     Trade { token: String, store_id: String, character_id: String, buy: Vec<(String, u32)>, sell: Vec<(String, u32)>, note: String },
     CancelTrade { token: String, trade_id: u64 },
+    /// The GM's own items (8.17.0).
+    Items { token: String },
+    /// Something the player made, for the GM to approve.
+    AskItem { token: String, ask: ItemAsk },
+    DropItem { token: String, request_id: String },
     Leave { token: String },
 }
 
@@ -211,6 +221,7 @@ pub enum Response {
     Conflict { rev: String },
     Uploaded { character_id: String, rev: String },
     Traded(TradeStatus),
+    Items { rev: String, items: Vec<ItemDraft> },
     Done,
     Error { message: String },
 }

@@ -146,3 +146,9 @@ pub fn trade_summary(stock: &[Stock], owned: &[Stock], goods: &Goods, buy: &[(St
         (b, s) => format!("buy {b}; sell {s}"),
     }
 }
+
+/// "the GM approved Old Faithful: \"have fun\""
+pub fn request_line(q: &fallout_db::ItemRequest) -> String {
+    let word = if q.answer.is_empty() { String::new() } else { format!(": \"{}\"", q.answer) };
+    format!("the GM {} {}{word}", q.state.word(), q.draft.name.trim())
+}

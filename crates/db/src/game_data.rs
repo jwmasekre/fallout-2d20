@@ -25,7 +25,7 @@ pub const SENT: [&str; 64] = [
 
 /// Characters, players and parties (which have their own way), and what only
 /// the GM should see.
-pub const KEPT: [&str; 75] = [
+pub const KEPT: [&str; 76] = [
     "active_npc_character_skills", "active_npc_character_special", "active_npc_characters", "active_npc_creatures",
     "campaign_entries", "campaign_links", "campaign_log", "campaign_nodes", "campaigns", "character_addictions",
     "character_ammo", "character_apparel", "character_apparel_mods", "character_armor_legendary",
@@ -37,7 +37,7 @@ pub const KEPT: [&str; 75] = [
     "character_weapon_legendary", "character_weapon_mods", "character_weapons", "characters", "combat_combatants",
     "combat_encounters", "combat_ranges", "combat_zone_distances", "combat_zones", "encounter_decks", "encounter_rows",
     "encounter_tables", "encounters", "extended_test_attempts", "extended_test_characters", "extended_tests", "factions",
-    "flagged_perks", "locations", "npc_character_skills", "npc_character_special",
+    "flagged_perks", "item_requests", "locations", "npc_character_skills", "npc_character_special",
     "npc_characters", "npc_creatures", "npc_reputation", "parties", "party_membership", "party_npcs", "party_sourcebooks",
     "party_vehicles", "players", "remote_links", "settlements", "store_stock", "stores", "travels",
     "web_ap", "web_companions", "web_fights", "web_places", "web_stores",

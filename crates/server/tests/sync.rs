@@ -10,7 +10,7 @@ use fallout_core::CharacterRecord;
 use fallout_db::{Db, StackKind, NIL_ID};
 use fallout_net::gm_sync::{GmSync, Wire};
 use fallout_net::player_sync::{PlayerSync, Refused};
-use fallout_net::web::{Save, Saved};
+use fallout_net::web::{CharacterDoc, Save, Saved};
 use fallout_net::web_sync::{Missing, WebSync};
 use fallout_server::config::Config;
 use fallout_server::{accounts, router, store, App, Shared};
@@ -64,6 +64,7 @@ impl Pair {
                 config,
                 game_data: Default::default(),
                 rulebook: Default::default(),
+                own_items: Default::default(),
                 gm_book: Default::default(),
                 played: Default::default(),
                 throttle: Default::default(),
@@ -1242,4 +1243,57 @@ fn the_gm_s_browser_makes_party_npcs_and_stores() {
     let said = both(&p, &mut b, "gone too", |p, web| p.rt.block_on(web.store(&two.id)).is_err());
     assert_eq!(said, "The back room was deleted elsewhere");
     assert!(p.sync.as_ref().unwrap().state().error.is_none(), "{}", p.log());
+}
+
+/// Asked for on the web, answered in the desktop app, and in an open browser
+/// before the character that has it.
+#[test]
+#[ignore]
+fn item_requests_both_ways() {
+    use fallout_db::{AskState, ItemAsk, ItemDraft, ItemKind};
+
+    let p = Pair::new("item_requests");
+    let who = p.one();
+    let draft = ItemDraft { name: "Lucky Rock".into(), ..ItemDraft::blank(ItemKind::Gear) };
+    p.rt.block_on(p.web().ask_item(&p.party, &p.player, &ItemAsk { id: "one".into(), draft: draft.clone(), note: String::new() })).unwrap();
+    p.rt.block_on(p.web().ask_item(&p.party, &p.player, &ItemAsk { id: "two".into(), draft, note: String::new() })).unwrap();
+    // a player's page that's open already
+    let state = || p.rt.block_on(async {
+        let db = p.app.game().await.unwrap();
+        let text = fallout_db::sync_text(&db.load_character(&who.id).await.unwrap());
+        fallout_net::web::AppState {
+            items: db.every_own_item().await.unwrap(),
+            requests: db.item_requests_of(&p.player).await.unwrap(),
+            characters: vec![CharacterDoc { rev: fallout_server::merge::rev(&text), id: who.id.clone(), player_id: p.player.clone(), party_id: p.party.clone(), text }],
+            ..Default::default()
+        }
+    });
+    let bytes = p.rt.block_on(p.desk.game_data(&p.app.config.data.join("page.db"))).unwrap();
+    let file = p.app.config.data.join("open_page.db");
+    std::fs::write(&file, bytes).unwrap();
+    let page = p.rt.block_on(Db::open(&file)).unwrap();
+    p.rt.block_on(async {
+        page.put_player(&p.player, "them").await.unwrap();
+        page.put_party(&p.party, "theirs", &[1], false, false).await.unwrap();
+    });
+    let mut open = p.rt.block_on(PlayerSync::open(page.clone(), state())).unwrap();
+
+    let sync = p.sync.as_ref().unwrap();
+    p.until("the requests", |_| sync.state().requests.len() == 2);
+    let q = sync.state().requests.remove(0);
+    let item = ItemDraft { party: Some(p.party.clone()), ..q.draft };
+    let id = p.rt.block_on(p.desk.save_item(&item)).unwrap();
+    sync.answer_item(&p.rt, "one", Some(&item), "yes").unwrap();
+    sync.answer_item(&p.rt, "two", None, "one is enough").unwrap();
+    assert!(sync.answer_item(&p.rt, "two", None, "").unwrap_err().contains("answered already"));
+    p.until("the item", |p| p.rt.block_on(p.web().item_draft(ItemKind::Gear, id)).is_ok());
+    assert!(p.rt.block_on(p.web().item_requests_of(&p.player)).unwrap().iter().all(|q| q.state != AskState::Waiting));
+    // the answers outlive the game data that came after them, and the item is
+    // the character's to have
+    p.change(&who.id, |r| r.gear.push((id, 1)));
+    p.until("the character with it", |p| p.here(&who.id).gear.contains(&(id, 1)));
+    let notes = p.rt.block_on(open.take(state())).unwrap();
+    assert!(notes.contains(&"the GM approved Lucky Rock: \"yes\"".to_string()) && notes.len() == 2, "{notes:?}");
+    assert!(p.rt.block_on(page.load_character(&who.id)).unwrap().gear.contains(&(id, 1)));
+    p.until("quiet", |p| p.settled());
 }

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use fallout_core::store::{Stock, StoreKind, StoreSize};
-use fallout_db::{fingerprint, migrate, Db, Deal, Gift, NpcRole, PartyNpc, Store, NIL_ID};
+use fallout_db::{fingerprint, migrate, AskState, Db, Deal, Gift, ItemAsk, ItemKind, NpcRole, PartyNpc, Store, NIL_ID};
 use fallout_net::{changed_after, discover, generation, Host, Session};
 use tokio::runtime::Runtime;
 
@@ -166,6 +166,64 @@ fn host_and_player_stay_in_step() {
     let there = rt.block_on(gm.load_character(&made)).unwrap();
     assert_eq!((there.party_id.as_str(), there.player_id.as_str()), (party.id.as_str(), owner.as_str()));
     assert!(s.upload(&rt, &made).is_err());
+
+    // an item of the player's: nobody has it until the GM says so (8.17.0)
+    let lines = rt.block_on(pc.item_lines(ItemKind::Weapon)).unwrap();
+    let pistol = lines.iter().find(|l| l.name == "10mm Pistol").unwrap().id;
+    let mut mine = rt.block_on(pc.item_draft(ItemKind::Weapon, pistol)).unwrap().copy();
+    mine.name = "Old Faithful".into();
+    s.ask_item(&rt, &ItemAsk { id: "one".into(), draft: mine.clone(), note: "from my aunt".into() }).unwrap();
+    let asked = |s: &Session| s.lock().status.as_ref().unwrap().requests.clone();
+    assert_eq!(asked(&s)[0].state, AskState::Waiting);
+    let q = rt.block_on(gm.waiting_item_requests()).unwrap().remove(0);
+    assert_eq!((q.player_id.as_str(), q.party_id.as_str(), q.note.as_str()), (owner.as_str(), party.id.as_str(), "from my aunt"));
+    let gun = q.draft.id.unwrap();
+    assert!(rt.block_on(pc.item_draft(ItemKind::Weapon, gun)).is_err());
+    let item = fallout_db::ItemDraft { party: Some(party.id.clone()), ..q.draft };
+    rt.block_on(gm.save_item(&item)).unwrap();
+    rt.block_on(gm.answer_item_request("one", Some(&item), "enjoy")).unwrap();
+    s.sync_now(&rt);
+    assert_eq!(asked(&s)[0].state, AskState::Approved);
+    assert!(s.lock().messages.iter().any(|m| m == "the GM approved Old Faithful: \"enjoy\""), "{:?}", s.lock().messages);
+    // in the party's local copy only, for them to add
+    let got = rt.block_on(pc.item_draft(ItemKind::Weapon, gun)).unwrap();
+    assert_eq!((got.name.as_str(), got.party.as_deref()), ("Old Faithful", Some(mirrored.as_str())));
+    let had = rt.block_on(gm.load_character(&id)).unwrap().weapons.len();
+    rt.block_on(pc.add_weapon(&id, gun)).unwrap();
+    s.sync_now(&rt);
+    assert!(s.lock().error.is_none(), "{:?}", s.lock().error);
+    let theirs = rt.block_on(gm.load_character(&id)).unwrap();
+    assert!(theirs.weapons.len() == had + 1 && theirs.weapons.iter().any(|w| w.weapon_id == gun));
+    // a surprise the GM hands out comes along with the character
+    let truth = rt.block_on(gm.save_item(&fallout_db::ItemDraft { name: "The Truth".into(), ..fallout_db::ItemDraft::blank(ItemKind::Gear) })).unwrap();
+    s.sync_now(&rt);
+    assert!(rt.block_on(pc.item_draft(ItemKind::Gear, truth)).is_err());
+    rt.block_on(gm.set_stack(&id, fallout_db::StackKind::Gear, truth, 1)).unwrap();
+    s.sync_now(&rt);
+    assert!(s.lock().error.is_none(), "{:?}", s.lock().error);
+    assert!(rt.block_on(pc.load_character(&id)).unwrap().gear.contains(&(truth, 1)));
+    // declined, and put away
+    s.ask_item(&rt, &ItemAsk { id: "two".into(), draft: fallout_db::ItemDraft { name: "Nuke".into(), ..mine }, note: String::new() }).unwrap();
+    rt.block_on(gm.answer_item_request("two", None, "no")).unwrap();
+    s.sync_now(&rt);
+    assert!(s.lock().messages.iter().any(|m| m == "the GM declined Nuke: \"no\""));
+    s.drop_item(&rt, "two").unwrap();
+    assert!(!asked(&s).iter().any(|q| q.id == "two"));
+    // a character with something the host never heard of: it says what
+    let odd = rt.block_on(pc.save_item(&fallout_db::ItemDraft { name: "Homemade".into(), ..fallout_db::ItemDraft::blank(ItemKind::Gear) })).unwrap();
+    let other = rt.block_on(pc.duplicate_character(&id)).unwrap();
+    rt.block_on(pc.remove_remote_link(&other)).unwrap();
+    rt.block_on(pc.set_stack(&other, fallout_db::StackKind::Gear, odd, 1)).unwrap();
+    let e = s.upload(&rt, &other).unwrap_err();
+    assert!(e.contains("doesn't know: Homemade."), "{e}");
+    // sent as it is, it's known by the same id, and the character gets in
+    let own = rt.block_on(pc.item_draft(ItemKind::Gear, odd)).unwrap();
+    s.ask_item(&rt, &ItemAsk { id: "three".into(), draft: own, note: String::new() }).unwrap();
+    let q = rt.block_on(gm.waiting_item_requests()).unwrap().remove(0);
+    assert_eq!(q.draft.id, Some(odd));
+    rt.block_on(gm.save_item(&q.draft)).unwrap();
+    rt.block_on(gm.answer_item_request("three", Some(&q.draft), "")).unwrap();
+    s.upload(&rt, &other).unwrap();
 
     // a companion of theirs
     let draft = {

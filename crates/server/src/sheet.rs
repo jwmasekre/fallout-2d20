@@ -128,16 +128,34 @@ pub async fn read(State(app): State<Shared>, user: User, Path(id): Path<String>,
     Ok(Json((now.rev != known.rev).then_some(now)))
 }
 
+/// Who something is chosen for: some things are in one campaign only (8.17.0).
+#[derive(Deserialize)]
+pub struct For {
+    character: Option<String>,
+    party: Option<String>,
+}
+
+impl For {
+    async fn party(self, app: &App, user: &User) -> Answer<String> {
+        Ok(match self.character {
+            Some(id) => open(app, user, &id).await?.1.party_id,
+            None => self.party.unwrap_or_else(|| NIL_ID.into()),
+        })
+    }
+}
+
 /// What there is to add: the books' and the GM's own things.
-pub async fn items(State(app): State<Shared>, user: User) -> Answer<Json<Catalog>> {
+pub async fn items(State(app): State<Shared>, user: User, Query(whose): Query<For>) -> Answer<Json<Catalog>> {
     let db = app.game().await?;
-    Ok(Json(rulebook(&app, &db).await?.catalog(user.gm)))
+    let party = whose.party(&app, &user).await?;
+    Ok(Json(rulebook(&app, &db).await?.catalog(user.gm, &party)))
 }
 
 /// The mods and legendary effects that go on a weapon or a piece of apparel.
-pub async fn fits(State(app): State<Shared>, _: User, Path((kind, id)): Path<(ModKind, i64)>) -> Answer<Json<Fits>> {
+pub async fn fits(State(app): State<Shared>, user: User, Path((kind, id)): Path<(ModKind, i64)>, Query(whose): Query<For>) -> Answer<Json<Fits>> {
     let db = app.game().await?;
-    rulebook(&app, &db).await?.fits(kind, id).map(Json).ok_or_else(crate::not_found)
+    let party = whose.party(&app, &user).await?;
+    rulebook(&app, &db).await?.fits(kind, id, &party).map(Json).ok_or_else(crate::not_found)
 }
 
 /// Levelling up: what there is to choose after what's chosen. Changes nothing.

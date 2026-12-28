@@ -36,7 +36,7 @@
 	{/each}
 	<h2>something they've read already</h2>
 	<label>search <input type="search" autocomplete="off" bind:value={find} /></label>
-	{#await catalog()}
+	{#await catalog({ character: play.id })}
 		<p class="dim">loading...</p>
 	{:then c}
 		<ul>

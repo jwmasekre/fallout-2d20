@@ -1133,3 +1133,8 @@ $ git commit -m "8.15.0: party npcs and storefronts in the browser"
 
 $ git add -A
 $ git commit -m "8.16.0: custom items for the gm"
+
+## 2026-12-27: 8.17.0, players' own items
+
+$ git add -A
+$ git commit -m "8.17.0: players make items for the gm to approve"

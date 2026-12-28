@@ -416,7 +416,7 @@ impl Db {
     /// Everything a store can sell, by name within each kind.
     pub async fn load_goods(&self) -> Result<Goods, DbError> {
         let mut list = Vec::new();
-        let secret = self.secret_items().await?;
+        let (secret, only_in) = (self.secret_items().await?, self.items_of_one_party().await?);
         for (kind, sql) in [
             ("weapons", "SELECT id, name, cost, rarity, 0 AS class, sourcebook_id AS book, '' AS found, 0 AS thrown FROM weapons"),
             (
@@ -439,7 +439,11 @@ impl Db {
                     name: name.trim().to_string(),
                     cost: r.try_get::<Option<i64>, _>("cost")?.unwrap_or(0),
                     // (no roll finds a thing without one)
-                    rarity: r.try_get::<Option<i64>, _>("rarity")?.filter(|_| !secret.contains(&(kind.to_string(), id))),
+                    rarity: r.try_get::<Option<i64>, _>("rarity")?.filter(|_| {
+                        // (nor, by a roll, what's in one campaign only: this list is everybody's)
+                        let key = (kind.to_string(), id);
+                        !secret.contains(&key) && !only_in.contains_key(&key)
+                    }),
                     class: r.try_get::<Option<i64>, _>("class")?.unwrap_or(0),
                     book: r.try_get("book")?,
                     found: r.try_get("found")?,

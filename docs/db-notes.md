@@ -450,3 +450,11 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 - A thrown weapon is its own ammunition (`Shots::Itself`): a row in `ammo` with the same name, renamed and deleted with the weapon.
 - `parse_string_list` reads a quote written as `\"`.
 - Tests on a real database: `copies_of_items_are_the_same_as_the_item`, `a_weapon_of_the_gm_s_own`; the page: `making_a_weapon`.
+
+## Players' items (8.17.0): migration 0089, `db/src/item_requests.rs`
+
+- `item_requests` has what players ask for (`ItemDraft` as JSON, state waiting / approved / declined, the GM's words). It's in `KEPT`: the host's database has those of a joined game, the web server's those from browsers. Answers are kept 60 days; a player has at most 20 waiting.
+- `ask_item` takes off what this database doesn't know (`trim_item`) and gives the item its id at once: its own, when it has one that's free here, so that a character who carries it already is right later. `save_item` makes a new item with that id. Saving twice is one item.
+- `own_items.party_id`: in that campaign only, NULL is every one. `ItemDetails::offered` is asked wherever something is chosen (`items_window`, the terminal's lists, `Rulebook::catalog` and `fits` with a party), mods too. `load_goods` gives them no rarity: no roll finds them. The column has no foreign key, since not every copy has the party.
+- `items_for(party, player)` is what a player's app needs: what they can choose, and whatever their characters have, secrets too. `take_items` writes it with the same ids. On the LAN (`into`) the items belong to the local party that stands for the game, and what the GM took away goes, unless someone has it. A book's items are never changed by it.
+- Tests on a real database: `a_player_s_item_and_the_gm_s_answer`, `host_and_player_stay_in_step`, `a_player_makes_an_item`, `item_requests_both_ways`; the pages: `making_a_weapon`, `a_new_character_from_the_join_page`.

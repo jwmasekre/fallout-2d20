@@ -22,6 +22,8 @@ use fallout_db::{fingerprint, quote, record_from_sync, sync_text, Db, DbError, D
 const SESSION_TIMEOUT: Duration = Duration::from_secs(90);
 /// Accepted / rejected offers are reported for this long.
 const OFFER_KEEP: Duration = Duration::from_secs(600);
+/// Between looks at what there is to buy.
+const GOODS_EVERY: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct Hosted {
@@ -236,7 +238,8 @@ impl Host {
             runtime.spawn(async move {
                 let perks = db.load_perks().await.unwrap_or_default();
                 let perks = Arc::new(perks);
-                let goods = Arc::new(db.load_goods().await.unwrap_or_default());
+                let mut goods = Arc::new(db.load_goods().await.unwrap_or_default());
+                let mut read = Instant::now();
                 loop {
                     tokio::select! {
                         _ = stopped.changed() => break,
@@ -245,6 +248,13 @@ impl Host {
                             let state = state.clone();
                             let db = db.clone();
                             let perks = perks.clone();
+                            // the GM may have made something new meanwhile
+                            if read.elapsed() > GOODS_EVERY {
+                                if let Ok(now) = db.load_goods().await {
+                                    goods = Arc::new(now);
+                                }
+                                read = Instant::now();
+                            }
                             let goods = goods.clone();
                             tokio::spawn(async move {
                                 let (read, mut write) = stream.into_split();
@@ -782,6 +792,37 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
             s.trades.retain(|t| t.id != trade_id || t.player_id != player || t.state != TradeState::Pending);
             Response::Done
         }
+        Request::Items { token } => {
+            let (party, player, _) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            match db.items_for(&party, &player).await {
+                Ok(items) => Response::Items { rev: items_rev(&items), items },
+                Err(e) => db_err(e),
+            }
+        }
+        Request::AskItem { token, ask } => {
+            let (party, player, pname) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            if let Err(e) = db.ask_item(&party, &player, &ask).await {
+                return db_err(e);
+            }
+            state.lock().unwrap_or_else(|e| e.into_inner()).note(format!("{pname} asks to add an item: {}", ask.draft.name.trim()));
+            Response::Done
+        }
+        Request::DropItem { token, request_id } => {
+            let (_, player, _) = match who(state, &token, addr) {
+                Ok(x) => x,
+                Err(r) => return r,
+            };
+            match db.drop_item_request(&request_id, &player).await {
+                Ok(()) => Response::Done,
+                Err(e) => db_err(e),
+            }
+        }
         Request::Leave { token } => {
             let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(x) = s.sessions.iter().find(|x| x.token == token).cloned() {
@@ -791,6 +832,10 @@ async fn handle(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
             Response::Done
         }
     }
+}
+
+fn items_rev(items: &[fallout_db::ItemDraft]) -> String {
+    fallout_db::store_rev(&serde_json::to_string(items).unwrap_or_default())
 }
 
 async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &Goods, party: &str, player: &str) -> Result<Response, DbError> {
@@ -893,5 +938,7 @@ async fn status(db: &Db, state: &Arc<Mutex<HostState>>, perks: &[Perk], goods: &
         s.trades.retain(|t| t.decided.is_none_or(|d| now.duration_since(d) < OFFER_KEEP));
         s.trades.iter().filter(|t| t.party_id == party && t.player_id == player).map(Trade::status).collect()
     };
-    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements, factions, vehicles, specific_junk: db.specific_junk(party).await?, parched: db.parched(party).await?, sourcebooks: db.party_sourcebooks(party).await? }))
+    let mut requests = db.item_requests_of(player).await?;
+    requests.retain(|q| q.party_id == party);
+    Ok(Response::Status(Status { party: party_name, ap, characters, offers, cards, companions, shops, trades, settlements, factions, vehicles, specific_junk: db.specific_junk(party).await?, parched: db.parched(party).await?, sourcebooks: db.party_sourcebooks(party).await?, items_rev: items_rev(&db.items_for(party, player).await?), requests }))
 }

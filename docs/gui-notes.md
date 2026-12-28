@@ -904,3 +904,16 @@ what you see.
   apparel), and any already chosen; "every mod" has the rest.
 * It isn't on the web: the site's items come from the desktop app and replace what's
   there.
+
+### Players' own items (8.17.0)
+
+* The same page with another `Desk`. `Desk::Player`: "make an item" in a joined game
+  (`JoinPage::workshop`) and "your own items" in the browser (`/app/#items`). The
+  editor sends to the GM instead of saving. `Desk::Gm` lists what players ask for on
+  top; "look at it" opens it in the editor, with approve and decline.
+* What the page can't do itself comes back as a `Wish`; `done` tells it how that
+  went. An approved item is saved before the answer is sent; when the answer doesn't
+  arrive, approving again saves the same item.
+* The number waiting is on the "gm tools" and "custom items" buttons (`App::read_asked`:
+  the host's own database, and `WebState::requests`).
+* On a narrow screen it's the list or the picked item, not both.

@@ -2049,6 +2049,14 @@ impl Creation {
                     }
                 }
             }
+            // the GM made something new (8.17.0)
+            if fallout_net::changed_after(fallout_net::ITEMS, self.sync_generation) {
+                let read = runtime.block_on(async { Ok::<_, DbError>((db.load_item_names().await?, db.load_item_details().await?)) });
+                match read {
+                    Ok((names, details)) => (self.catalog.names, self.catalog.details, self.effects_for) = (names, details, None),
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
             self.sync_generation = generation;
         }
         if self.sheet.is_none() {

@@ -27,7 +27,7 @@ export type Done = ({ who: string[] } & Change) | { do: 'ap' | 'gm_ap'; by: numb
 export class PartyTable extends Taps<Table, Done> {
 	table = $state<Table | null>(null);
 
-	constructor(id: string, told: (p: Played, of: Done) => void = () => {}) {
+	constructor(readonly id: string, told: (p: Played, of: Done) => void = () => {}) {
 		super(`/api/gm/parties/${encodeURIComponent(id)}`, told);
 	}
 

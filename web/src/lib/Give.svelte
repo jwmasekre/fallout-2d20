@@ -16,7 +16,7 @@
 	let error = $state('');
 	const list = $derived(all ? found(all) : []);
 	onMount(() => {
-		catalog().then((c) => (all = c), (e) => (error = words(e)));
+		catalog({ party: play.id }).then((c) => (all = c), (e) => (error = words(e)));
 	});
 	const n = $derived(Number.isInteger(many) && many >= 1 && many <= 1000 ? many : 0);
 	const stacked = (kind: string) => ['consumable', 'ammo', 'gear'].includes(kind);

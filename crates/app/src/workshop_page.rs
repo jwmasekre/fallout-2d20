@@ -1,10 +1,13 @@
 //! Custom items (8.16.0), under gm tools: the GM's own weapons, apparel,
 //! consumables and so on, and mods, from scratch or from any other item.
+//!
+//! Players have it too (8.17.0), in a joined game and in a browser: what they
+//! make goes to the GM, who answers it here.
 
 use eframe::egui;
 use fallout_core::combat::RangeBand;
 use fallout_core::{parse_mod_effect, ModEffect, Skill};
-use fallout_db::{damage_type_name, ApparelDraft, Db, ItemDraft, ItemKind, ItemLine, ItemParts, ModDraft, ModPart, Shots, WeaponDraft, What};
+use fallout_db::{damage_type_name, ApparelDraft, AskState, Db, ItemAsk, ItemDraft, ItemRequest, ItemKind, ItemLine, ItemParts, ModDraft, ModPart, Shots, WeaponDraft, What};
 use tokio::runtime::Runtime;
 
 use crate::books;
@@ -48,9 +51,38 @@ fn takes_number(name: &str) -> bool {
     plain(name) != name.trim()
 }
 
+/// Whose page it is.
+#[derive(Clone, Copy)]
+pub enum Desk<'a> {
+    /// What players ask for.
+    Gm { requests: &'a [ItemRequest] },
+    /// Where they can ask, as (id, name), and what they asked for.
+    Player { parties: &'a [(String, String)], requests: &'a [ItemRequest] },
+}
+
+impl Desk<'_> {
+    fn player(&self) -> bool {
+        matches!(self, Desk::Player { .. })
+    }
+}
+
+/// What the page can't do by itself. `WorkshopPage::done` hears how it went.
+pub enum Wish {
+    None,
+    Back,
+    /// To the GM of this party.
+    Send(String, ItemAsk),
+    /// Take back a request, or put away the answer.
+    Drop(String),
+    /// The GM's answer: the item as it's approved, which is saved already, or
+    /// None to decline.
+    Answer(String, Option<ItemDraft>, String),
+}
+
 /// Every item's name, for choosing from.
 #[derive(Default)]
 struct Lists {
+    parties: Vec<(String, String)>,
     weapons: Vec<(i64, String)>,
     apparel: Vec<(i64, String)>,
     ammo: Vec<(i64, String)>,
@@ -78,11 +110,17 @@ struct Editor {
     amount: i64,
     number: usize,
     trait_: usize,
+    /// A player's: the party it's for, the request's id and a word to the GM.
+    ask: Option<(String, String, String)>,
+    /// A player's that the GM is answering, and the answer's words.
+    answers: Option<(ItemRequest, String)>,
 }
 
 impl Editor {
     fn new(draft: ItemDraft, title: String) -> Editor {
         Editor {
+            ask: None,
+            answers: None,
             text: draft.text.join("\n"),
             saved: draft.clone(),
             draft,
@@ -115,7 +153,19 @@ pub struct WorkshopPage {
     shown: Option<ItemDraft>,
     editor: Option<Editor>,
     confirm_delete: bool,
+    /// `fallout_net::generation()` when it was read.
+    generation: u64,
     message: Option<(bool, String)>,
+    /// What was sent, until it's known how that went.
+    waits: bool,
+}
+
+/// The campaign an item is in.
+fn campaign(parties: &[(String, String)], id: Option<&str>) -> String {
+    match id {
+        None => "every campaign".into(),
+        Some(id) => parties.iter().find(|(p, _)| p == id).map(|(_, n)| n.clone()).unwrap_or_else(|| "a campaign that's gone".into()),
+    }
 }
 
 fn combo(ui: &mut egui::Ui, id: &str, now: &mut String, list: &[(&str, &str)], width: f32) {
@@ -310,10 +360,25 @@ impl Editor {
             number(ui, "cost", &mut self.draft.cost, low..=99999, " caps");
             if !a_mod {
                 number(ui, "rarity", &mut self.draft.rarity, 0..=9, "");
+            }
+            if !a_mod && self.ask.is_none() {
                 ui.checkbox(&mut self.draft.secret, "only I hand it out")
                     .on_hover_text("it isn't in the lists players add things from, and no store gets it by a roll.\nOff: players can add it, and it's rolled for stores of a party with the Custom book");
             }
         });
+        if self.ask.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("in").on_hover_text("only that campaign's characters can choose it.\nIn every campaign, it's also rolled for stores of a party with the Custom book");
+                wrap_combo(ui, 220.0);
+                let shown = campaign(&lists.parties, self.draft.party.as_deref());
+                egui::ComboBox::from_id_salt("ws_party").selected_text(shown).width(px(ui, 220.0)).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.draft.party, None, campaign(&[], None));
+                    for (id, name) in &lists.parties {
+                        ui.selectable_value(&mut self.draft.party, Some(id.clone()), name.as_str());
+                    }
+                });
+            });
+        }
         ui.add_space(px(ui, 6.0));
         match &mut self.draft.what {
             What::Weapon(w) => {
@@ -532,19 +597,39 @@ impl WorkshopPage {
         self.kind.unwrap_or(ItemKind::Weapon)
     }
 
-    fn load(&mut self, runtime: &Runtime, db: &Db) {
+    fn load(&mut self, runtime: &Runtime, db: &Db, desk: Desk) {
         self.loaded = true;
+        self.generation = fallout_net::generation();
         let kind = self.kind();
         let read = runtime.block_on(async {
             let lists = Lists {
                 weapons: Lists::of(db.item_lines(ItemKind::Weapon).await?),
                 apparel: Lists::of(db.item_lines(ItemKind::Apparel).await?),
                 ammo: Lists::of(db.item_lines(ItemKind::Ammo).await?),
+                parties: db.load_parties().await?.into_iter().filter(|p| p.id != fallout_db::NIL_ID).map(|p| (p.id, p.name)).collect(),
             };
-            Ok::<_, fallout_db::DbError>((db.item_lines(kind).await?, lists, db.item_parts().await?))
+            let hidden = (db.secret_items().await?, db.items_of_one_party().await?);
+            Ok::<_, fallout_db::DbError>((db.item_lines(kind).await?, lists, db.item_parts().await?, hidden))
         });
         match read {
-            Ok((lines, lists, parts)) => (self.lines, self.lists, self.parts) = (lines, lists, parts),
+            Ok((mut lines, mut lists, mut parts, (secret, only_in))) => {
+                if let (Desk::Player { parties, .. }, true) = (desk, crate::platform::player_only()) {
+                    // not the GM's surprises, nor what's in others' campaigns
+                    // (in a joined game that's only what the GM sent)
+                    let web = crate::platform::web();
+                    let sees = |kind: ItemKind, id: i64| {
+                        let key = (kind.table().to_string(), id);
+                        !secret.contains(&key) && (!web || only_in.get(&key).is_none_or(|p| parties.iter().any(|(id, _)| id == p)))
+                    };
+                    lines.retain(|l| sees(kind, l.id));
+                    lists.weapons.retain(|(id, _)| sees(ItemKind::Weapon, *id));
+                    lists.apparel.retain(|(id, _)| sees(ItemKind::Apparel, *id));
+                    lists.ammo.retain(|(id, _)| sees(ItemKind::Ammo, *id));
+                    parts.weapon_mods.retain(|m| sees(ItemKind::WeaponMod, m.id));
+                    parts.apparel_mods.retain(|m| sees(ItemKind::ApparelMod, m.id));
+                }
+                (self.lines, self.lists, self.parts) = (lines, lists, parts);
+            }
             Err(e) => self.message = Some((false, e.to_string())),
         }
     }
@@ -660,20 +745,49 @@ impl WorkshopPage {
         }
     }
 
-    /// False to go back.
-    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) -> bool {
-        if !self.loaded {
-            self.load(runtime, db);
+    /// How the last wish went.
+    pub fn done(&mut self, how: Result<String, String>) {
+        // (while something else was sent, they may have begun another one)
+        let sent = std::mem::take(&mut self.waits);
+        match how {
+            Ok(says) => {
+                if sent {
+                    self.editor = None;
+                }
+                self.loaded = false;
+                self.message = Some((true, says));
+            }
+            Err(why) => self.message = Some((false, why)),
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, desk: Desk) -> Wish {
+        // (what the GM sent meanwhile)
+        if !self.loaded || (self.editor.is_none() && fallout_net::changed_after(fallout_net::ITEMS, self.generation)) {
+            self.load(runtime, db, desk);
         }
         if self.editor.is_some() {
-            self.editor_ui(ui, runtime, db);
-            return true;
+            return self.editor_ui(ui, runtime, db, desk);
         }
-        let mut stay = true;
+        let mut wish = Wish::None;
         ui.horizontal(|ui| {
-            stay = !ui.add(inverted(ui, "< gm tools")).clicked();
-            ui.heading("custom items");
+            if ui.add(inverted(ui, if desk.player() { "< back" } else { "< gm tools" })).clicked() {
+                wish = Wish::Back;
+            }
+            ui.heading(if desk.player() { "your own items" } else { "custom items" });
         });
+        match desk {
+            Desk::Gm { requests } => self.asked_ui(ui, runtime, db, requests),
+            Desk::Player { parties, requests } => {
+                ui.weak("make a weapon, some armor or anything else, and send it to your GM. Once it's approved, that campaign's characters can have it.");
+                if parties.is_empty() {
+                    ui.colored_label(WARN, "you aren't in a campaign yet: ask your GM");
+                }
+                if let Some(id) = self.mine_ui(ui, requests) {
+                    wish = Wish::Drop(id);
+                }
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             for kind in ItemKind::ALL {
                 if ui.selectable_label(self.kind() == kind, kind.many()).clicked() && self.kind() != kind {
@@ -681,7 +795,7 @@ impl WorkshopPage {
                     self.shown = None;
                     self.message = None;
                     self.confirm_delete = false;
-                    self.load(runtime, db);
+                    self.load(runtime, db, desk);
                 }
             }
         });
@@ -693,17 +807,23 @@ impl WorkshopPage {
             ui.checkbox(&mut self.own_only, "custom only");
             if ui.button("new, from scratch").clicked() {
                 let kind = self.kind();
-                self.edit(ItemDraft::blank(kind), "from scratch".into());
+                self.edit(ItemDraft::blank(kind), "from scratch".into(), desk);
             }
             let Some(d) = self.shown.clone() else { return };
             if ui.button("new, from this one").on_hover_text(format!("starts as {} is", d.name)).clicked() {
                 let title = format!("from {}", d.name);
-                self.edit(d.clone().copy(), title);
+                self.edit(d.clone().copy(), title, desk);
             }
-            if own {
+            if own && desk.player() && !crate::platform::player_only() {
+                // (with its own id, so what already has it knows it again)
+                if ui.button("send it to the GM").on_hover_text("this one of yours, as it is").clicked() {
+                    self.edit(d.clone(), "yours, as it is".into(), desk);
+                }
+            }
+            if own && !desk.player() {
                 if ui.button("edit").clicked() {
                     let title = format!("changing {}", d.name);
-                    self.edit(d.clone(), title);
+                    self.edit(d.clone(), title, desk);
                 }
                 if !self.confirm_delete {
                     self.confirm_delete = ui.button("delete").clicked();
@@ -718,7 +838,7 @@ impl WorkshopPage {
                             }
                             Err(e) => (false, e.to_string()),
                         });
-                        self.load(runtime, db);
+                        self.load(runtime, db, desk);
                     }
                     if ui.button("keep").clicked() {
                         self.confirm_delete = false;
@@ -732,7 +852,17 @@ impl WorkshopPage {
             None => ui.weak("pick one to see it or to start from it; the books' own stay as they are"),
         };
         let height = ui.available_height().max(px(ui, 160.0));
-        let list_w = px(ui, 330.0).min(ui.available_width() * 0.4);
+        // on a phone: the list, or the one that's picked
+        let narrow = ui.available_width() < px(ui, 560.0);
+        if narrow && self.shown.is_some() {
+            if ui.add(inverted(ui, "< the list")).clicked() {
+                self.shown = None;
+                return wish;
+            }
+            egui::ScrollArea::vertical().id_salt("ws_about").auto_shrink([false, false]).show(ui, |ui| self.shown_ui(ui, desk));
+            return wish;
+        }
+        let list_w = if narrow { ui.available_width() } else { px(ui, 330.0).min(ui.available_width() * 0.4) };
         let mut clicked = None;
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(egui::vec2(list_w, height), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -755,41 +885,170 @@ impl WorkshopPage {
                     }
                 });
             });
+            if narrow {
+                return;
+            }
             ui.separator();
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), height), egui::Layout::top_down(egui::Align::Min), |ui| {
-                egui::ScrollArea::vertical().id_salt("ws_about").auto_shrink([false, false]).show(ui, |ui| {
-                    if let Some(d) = &self.shown {
-                        self.about_ui(ui, d);
-                        if let Some(id) = d.id {
-                            books::line(ui, d.kind().table(), id);
-                        }
-                        if d.secret {
-                            ui.weak("only you hand it out");
-                        }
-                    }
-                });
+                egui::ScrollArea::vertical().id_salt("ws_about").auto_shrink([false, false]).show(ui, |ui| self.shown_ui(ui, desk));
             });
         });
         if let Some(id) = clicked {
             self.message = None;
             self.select(runtime, db, id);
         }
-        stay
+        wish
     }
 
-    fn edit(&mut self, draft: ItemDraft, title: String) {
+    fn shown_ui(&self, ui: &mut egui::Ui, desk: Desk) {
+        let Some(d) = &self.shown else { return };
+        self.about_ui(ui, d);
+        if let Some(id) = d.id {
+            books::line(ui, d.kind().table(), id);
+        }
+        if desk.player() {
+            return;
+        }
+        if d.secret {
+            ui.weak("only you hand it out");
+        }
+        if d.party.is_some() {
+            ui.weak(format!("only in {}", campaign(&self.lists.parties, d.party.as_deref())));
+        }
+    }
+
+    /// What players ask for, to look at and to answer.
+    fn asked_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, requests: &[ItemRequest]) {
+        if requests.is_empty() {
+            return;
+        }
+        let mut look = None;
+        ui.label(header(ui, "PLAYERS ASK FOR"));
+        egui::ScrollArea::vertical().id_salt("ws_asked").max_height(px(ui, 150.0)).auto_shrink([false, true]).show(ui, |ui| {
+            for q in requests {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("look at it").clicked() {
+                        look = Some(q.clone());
+                    }
+                    ui.strong(q.draft.name.as_str());
+                    ui.label(format!("({}), {} in {}", q.draft.kind().many(), q.player, q.party));
+                    if !q.note.is_empty() {
+                        ui.weak(format!("\"{}\"", q.note));
+                    }
+                });
+            }
+        });
+        ui.separator();
+        let Some(q) = look else { return };
+        self.kind = Some(q.draft.kind());
+        self.shown = None;
+        let mut draft = q.draft.clone();
+        draft.party = Some(q.party_id.clone());
+        // (what it was made from may be gone since)
+        if let Err(e) = runtime.block_on(db.trim_item(&mut draft)) {
+            self.message = Some((false, e.to_string()));
+        }
+        self.confirm_delete = false;
+        self.loaded = false;
+        let mut e = Editor::new(draft, format!("{} asks for this in {}", q.player, q.party));
+        e.answers = Some((q, String::new()));
+        self.editor = Some(e);
+    }
+
+    /// What they asked for. One to take back or to put away.
+    fn mine_ui(&mut self, ui: &mut egui::Ui, requests: &[ItemRequest]) -> Option<String> {
+        if requests.is_empty() {
+            return None;
+        }
+        let (mut drop, mut change) = (None, None);
+        ui.label(header(ui, "YOU ASKED FOR"));
+        egui::ScrollArea::vertical().id_salt("ws_mine").max_height(px(ui, 170.0)).auto_shrink([false, true]).show(ui, |ui| {
+            for q in requests {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(q.draft.name.as_str());
+                    ui.label(format!("in {}:", q.party));
+                    match q.state {
+                        AskState::Waiting => ui.label("waits for the GM"),
+                        AskState::Approved => ui.colored_label(OK, "approved: you can add it to a character now"),
+                        AskState::Declined => ui.colored_label(WARN, "declined"),
+                    };
+                    if !q.answer.is_empty() {
+                        ui.label(format!("\"{}\"", q.answer));
+                    }
+                    if q.state != AskState::Approved && ui.button("change it").clicked() {
+                        change = Some(q.clone());
+                    }
+                    if ui.button(if q.state == AskState::Waiting { "take it back" } else { "put away" }).clicked() {
+                        drop = Some(q.id.clone());
+                    }
+                });
+            }
+        });
+        ui.separator();
+        if let Some(q) = change {
+            self.kind = Some(q.draft.kind());
+            (self.shown, self.message, self.loaded) = (None, None, false);
+            let mut e = Editor::new(q.draft, "changing what you asked for".into());
+            e.ask = Some((q.party_id, q.id, q.note));
+            self.editor = Some(e);
+        }
+        drop
+    }
+
+    fn edit(&mut self, mut draft: ItemDraft, title: String, desk: Desk) {
         self.message = None;
         self.confirm_delete = false;
-        self.editor = Some(Editor::new(draft, title));
+        let mut ask = None;
+        if let Desk::Player { parties, .. } = desk {
+            (draft.secret, draft.party) = (false, None);
+            ask = Some((parties.first().map(|(id, _)| id.clone()).unwrap_or_default(), fallout_db::new_id(), String::new()));
+        }
+        let mut e = Editor::new(draft, title);
+        e.ask = ask;
+        self.editor = Some(e);
     }
 
-    fn editor_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db) {
-        let Some(mut e) = self.editor.take() else { return };
+    fn editor_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, desk: Desk) -> Wish {
+        let Some(mut e) = self.editor.take() else { return Wish::None };
         ui.heading(format!("{}: {}", self.kind().many(), e.title));
-        let problem = e.draft.problem();
-        let (mut save, mut leave) = (false, false);
+        let mut problem = e.draft.problem();
+        let (mut save, mut leave, mut decline) = (false, false, false);
+        if let Some((q, words)) = &mut e.answers {
+            if !q.note.is_empty() {
+                ui.label(format!("\"{}\"", q.note));
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label("a word to the player");
+                ui.add(egui::TextEdit::singleline(words).id_salt("ws_words").char_limit(500).desired_width(px(ui, 320.0)));
+            });
+        }
+        if let (Some((party, _, note)), Desk::Player { parties, .. }) = (&mut e.ask, desk) {
+            if !parties.iter().any(|(id, _)| id == party) {
+                problem = problem.or(Some("choose the campaign it's for".into()));
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label("for");
+                wrap_combo(ui, 200.0);
+                let shown = parties.iter().find(|(id, _)| id == party).map(|(_, n)| n.as_str()).unwrap_or("choose one");
+                egui::ComboBox::from_id_salt("ws_for").selected_text(shown).width(px(ui, 200.0)).show_ui(ui, |ui| {
+                    for (id, name) in parties {
+                        ui.selectable_value(party, id.clone(), name.as_str());
+                    }
+                });
+                ui.label("a word to the GM");
+                ui.add(egui::TextEdit::singleline(note).id_salt("ws_words").char_limit(500).desired_width(px(ui, 280.0)));
+            });
+        }
+        let does = match (&e.ask, &e.answers) {
+            (Some(_), _) => "send to the GM",
+            (_, Some(_)) => "approve",
+            _ => "save",
+        };
         ui.horizontal_wrapped(|ui| {
-            save = ui.add_enabled(problem.is_none(), egui::Button::new(egui::RichText::new("save").strong())).clicked();
+            save = ui.add_enabled(problem.is_none() && !self.waits, egui::Button::new(egui::RichText::new(does).strong())).clicked();
+            if e.answers.is_some() {
+                decline = ui.add_enabled(!self.waits, egui::Button::new("decline")).clicked();
+            }
             if e.sure && e.changed() {
                 ui.colored_label(WARN, "leave without saving?");
                 leave = ui.button("yes, leave").clicked();
@@ -805,7 +1064,9 @@ impl WorkshopPage {
         match (&self.message, &problem) {
             (Some((ok, text)), _) => ui.colored_label(if *ok { OK } else { WARN }, text.as_str()),
             (None, Some(why)) => ui.weak(why.as_str()),
-            (None, None) => ui.weak("ready to save"),
+            _ if self.waits => ui.weak("sending..."),
+            (None, None) if e.answers.is_some() => ui.weak("you can change anything first; approved, it's in your custom items"),
+            (None, None) => ui.weak(if e.ask.is_some() { "ready to send" } else { "ready to save" }),
         };
         ui.separator();
         let before = e.draft.clone();
@@ -834,19 +1095,34 @@ impl WorkshopPage {
         }
         if leave {
             self.message = None;
-            return;
+            return Wish::None;
         }
-        if save {
+        let mut wish = Wish::None;
+        if let (true, Some((party, id, note))) = (save, &e.ask) {
+            self.waits = true;
+            wish = Wish::Send(party.clone(), ItemAsk { id: id.clone(), draft: e.draft.clone(), note: note.clone() });
+        } else if let (true, Some((q, words))) = (decline, &e.answers) {
+            self.waits = true;
+            wish = Wish::Answer(q.id.clone(), None, words.clone());
+        } else if save {
             match runtime.block_on(db.save_item(&e.draft)) {
                 Ok(id) => {
-                    self.load(runtime, db);
+                    fallout_net::mark_changed(fallout_net::ITEMS);
+                    self.load(runtime, db, desk);
                     self.select(runtime, db, id);
-                    self.message = Some((true, format!("saved {}", e.draft.name.trim())));
-                    return;
+                    if let Some((q, words)) = &e.answers {
+                        // (once more after trouble on the way, it's the same item)
+                        self.waits = true;
+                        wish = Wish::Answer(q.id.clone(), Some(e.draft.clone()), words.clone());
+                    } else {
+                        self.message = Some((true, format!("saved {}", e.draft.name.trim())));
+                        return Wish::None;
+                    }
                 }
                 Err(why) => self.message = Some((false, why.to_string())),
             }
         }
         self.editor = Some(e);
+        wish
     }
 }

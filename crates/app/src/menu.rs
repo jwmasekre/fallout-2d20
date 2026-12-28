@@ -67,7 +67,7 @@ pub fn choose_data(ui: &mut egui::Ui, status: &str) -> bool {
     choose
 }
 
-pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str, gm: bool) -> MenuAction {
+pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str, gm: bool, asked: usize) -> MenuAction {
     let items: &[(&str, Option<Screen>)] = if gm {
         &GM
     } else if crate::platform::phone() {
@@ -84,7 +84,10 @@ pub fn show(ui: &mut egui::Ui, focus_first: &mut bool, db_status: &str, gm: bool
         ui.label(if gm { "gm tools" } else { "character creator" });
         ui.add_space(px(ui, 28.0));
         for (i, (label, target)) in items.iter().enumerate() {
-            let text = egui::RichText::new(*label).size(px(ui, 20.0));
+            // items players ask for
+            let waiting = asked > 0 && matches!(target, Some(Screen::Workshop | Screen::GmTools));
+            let label = if waiting { format!("{label} ({asked} asked for)") } else { label.to_string() };
+            let text = egui::RichText::new(label).size(px(ui, 20.0));
             // the way out is inverted, like every back and close button
             let look = match target {
                 None | Some(Screen::MainMenu) => crate::widgets::inverted(ui, text),

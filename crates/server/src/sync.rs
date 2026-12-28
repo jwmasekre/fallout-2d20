@@ -10,7 +10,7 @@ use axum::http::request::Parts;
 use axum::http::{header, StatusCode};
 use axum::Json;
 use fallout_db::{deck_from_text, deck_text, location_from_text, location_text, outer_first, GmTables, faction_from_text, faction_text, fight_from_text, town_from_text, town_text, PlaceKind, CodexNpc, record_from_sync, store_from_text, store_rev, store_text, companion_from_text, companion_text, sync_text, Db, DbError, NpcRole, NIL_ID};
-use fallout_net::web::{CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList, DELETED};
+use fallout_net::web::{ItemAnswer, CharacterDoc, Owners, PartyPage, Placed, Save, Saved, ServerInfo, SharedAp, SharedDoc, SyncLine, SyncList, DELETED};
 use serde_json::{json, Value};
 use sqlx::Row;
 
@@ -63,6 +63,7 @@ pub async fn game(State(app): State<Shared>, _: Key, body: Bytes) -> Answer<Json
     done?;
     app.game_data.lock().await.take();
     app.rulebook.lock().await.take();
+    app.own_items.lock().await.take();
     Ok(Json(json!({})))
 }
 
@@ -164,6 +165,7 @@ pub async fn list(State(app): State<Shared>, _: Key) -> Answer<Json<SyncList>> {
     }
     out.tables = sqlx::query_scalar("SELECT rev FROM gm_tables").fetch_optional(&app.accounts).await?;
     out.codex = sqlx::query_scalar("SELECT rev FROM codex").fetch_optional(&app.accounts).await?;
+    out.requests = db.waiting_item_requests().await?;
     out.trades = shops::pending(&app, &db).await?.into_iter().map(|(t, _)| t).collect();
     Ok(Json(out))
 }
@@ -293,6 +295,13 @@ pub async fn remove_store(State(app): State<Shared>, _: Key, Path((id, rev)): Pa
 /// The GM's answer, from the desktop app.
 pub async fn trade(State(app): State<Shared>, _: Key, Path(id): Path<i64>, Json(d): Json<shops::Decision>) -> Answer<Json<Value>> {
     shops::decide(&app, id, &d, AUTHOR).await?;
+    Ok(Json(json!({})))
+}
+
+/// The GM's answer to an item a player made (8.17.0).
+pub async fn item_request(State(app): State<Shared>, _: Key, Path(id): Path<String>, Json(a): Json<ItemAnswer>) -> Answer<Json<Value>> {
+    let _writing = app.writing.lock().await;
+    app.game().await?.answer_item_request(&id, a.approved.as_ref(), &a.words).await?;
     Ok(Json(json!({})))
 }
 

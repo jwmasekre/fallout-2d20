@@ -279,11 +279,15 @@ pub struct JoinPage {
     message: Option<(bool, String)>,
     /// The store being visited.
     visit: Option<Visit>,
+    /// Their own items, for the GM (8.17.0).
+    workshop: Option<crate::workshop_page::WorkshopPage>,
     /// The stores window on a character's sheet, with its own visit and message.
     pub sheet_stores: bool,
     sheet_visit: Option<Visit>,
     sheet_message: Option<(bool, String)>,
     goods: Option<std::sync::Arc<fallout_core::store::Goods>>,
+    /// `fallout_net::generation()` when they were read.
+    goods_read: u64,
 }
 
 /// A player at a store, with one of their characters.
@@ -328,10 +332,12 @@ impl Default for JoinPage {
             injury_pick: "Head".into(),
             message: None,
             visit: None,
+            workshop: None,
             sheet_stores: false,
             sheet_visit: None,
             sheet_message: None,
             goods: None,
+            goods_read: 0,
         }
     }
 }
@@ -573,6 +579,20 @@ impl JoinPage {
             }
             return None;
         }
+        if let (Some(status), Some(page), false) = (&status, &mut self.workshop, st.ended) {
+            use crate::workshop_page::{Desk, Wish};
+            let parties = [(st.party_id.clone(), st.party.clone())];
+            match page.show(ui, runtime, db, Desk::Player { parties: &parties, requests: &status.requests }) {
+                Wish::Back => self.workshop = None,
+                Wish::Send(_, ask) => page.done(s.ask_item(runtime, &ask).map(|_| format!("sent {} to the GM", ask.draft.name.trim()))),
+                Wish::Drop(id) => page.done(s.drop_item(runtime, &id).map(|_| "it's off the list".into())),
+                Wish::Answer(..) | Wish::None => {}
+            }
+            if leave {
+                self.leave(runtime);
+            }
+            return None;
+        }
         if self.local_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
             self.local = runtime.block_on(db.list_characters()).unwrap_or_default();
             self.local_read = Some(std::time::Instant::now());
@@ -651,6 +671,19 @@ impl JoinPage {
                 }
                 vehicles_ui(ui, &status.vehicles);
                 factions_ui(ui, &status.factions);
+            }
+            if let Some(status) = &status {
+                ui.add_space(px(ui, 6.0));
+                ui.label(header(ui, "YOUR OWN ITEMS"));
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("make an item").on_hover_text("a weapon, some armor or anything else, for the GM to approve").clicked() {
+                        self.workshop = Some(Default::default());
+                    }
+                    let waiting = status.requests.iter().filter(|q| q.state == fallout_db::AskState::Waiting).count();
+                    if waiting > 0 {
+                        ui.weak(format!("{waiting} waiting for the GM"));
+                    }
+                });
             }
             // bring in a character from this computer or phone
             ui.add_space(px(ui, 6.0));
@@ -834,6 +867,7 @@ impl JoinPage {
             s.leave(runtime);
         }
         self.visit = None;
+        self.workshop = None;
         self.message = Some((true, "left the game; your copies are kept".into()));
         self.searched = false;
     }
@@ -917,11 +951,15 @@ impl JoinPage {
 
     /// Shopping: pick goods and things to sell, then buy or ask the GM.
     fn visit_ui(&mut self, ui: &mut egui::Ui, runtime: &Runtime, db: &Db, status: &fallout_net::Status, synced: Option<std::time::Instant>, on_sheet: bool) {
+        if fallout_net::changed_after(fallout_net::ITEMS, self.goods_read) {
+            self.goods = None;
+        }
         let goods = match &self.goods {
             Some(g) => g.clone(),
             None => {
                 let g = std::sync::Arc::new(runtime.block_on(db.load_goods()).unwrap_or_default());
                 self.goods = Some(g.clone());
+                self.goods_read = fallout_net::generation();
                 g
             }
         };
@@ -1400,6 +1438,23 @@ mod tests {
         press(&mut page, "< stores");
         press(&mut page, "close");
         assert!(!page.sheet_stores);
+
+        // an item of their own, for the GM (8.17.0)
+        click(&ctx, &mut page, &rt, &pc, "make an item");
+        click(&ctx, &mut page, &rt, &pc, "gear");
+        click(&ctx, &mut page, &rt, &pc, "Bobby Pin");
+        click(&ctx, &mut page, &rt, &pc, "new, from this one");
+        click(&ctx, &mut page, &rt, &pc, "send to the GM");
+        let sees = |page: &mut JoinPage, what: &str| frame(&ctx, page, &rt, &pc, vec![]).1.iter().any(|(t, _)| t.contains(what));
+        assert!(sees(&mut page, "sent Bobby Pin (copy) to the GM") && sees(&mut page, "waits for the GM"));
+        let q = rt.block_on(gm.waiting_item_requests()).unwrap().remove(0);
+        rt.block_on(gm.save_item(&q.draft)).unwrap();
+        rt.block_on(gm.answer_item_request(&q.id, Some(&q.draft), "fine")).unwrap();
+        page.session.as_ref().unwrap().sync_now(&rt);
+        assert!(sees(&mut page, "approved: you can add it") && sees(&mut page, "\"fine\""));
+        click(&ctx, &mut page, &rt, &pc, "put away");
+        assert!(!sees(&mut page, "YOU ASKED FOR"));
+        click(&ctx, &mut page, &rt, &pc, "< back");
 
         // a second time isn't silent
         page.bring(&rt, &sample.id);

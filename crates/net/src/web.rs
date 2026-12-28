@@ -1,6 +1,7 @@
 //! What the web server and its clients (the browser app, the GM's desktop app)
 //! say to each other (8.0.0). JSON over https.
 
+use fallout_db::{ItemAsk, ItemDraft, ItemRequest};
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -99,6 +100,27 @@ pub struct AppState {
     pub players: Vec<Named>,
     pub parties: Vec<PartyInfo>,
     pub characters: Vec<CharacterDoc>,
+    /// The GM's own items (8.17.0), which can be newer than the game data.
+    #[serde(default)]
+    pub items: Vec<ItemDraft>,
+    /// What the person asked the GM to add, and the answers.
+    #[serde(default)]
+    pub requests: Vec<ItemRequest>,
+}
+
+/// A player asks for an item in one of their parties.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewItem {
+    pub party_id: String,
+    pub ask: ItemAsk,
+}
+
+/// The GM's answer: the item as it's approved, or None to decline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemAnswer {
+    pub approved: Option<ItemDraft>,
+    #[serde(default)]
+    pub words: String,
 }
 
 // ---------------------------------------------- the GM's desktop app (a key)
@@ -188,6 +210,9 @@ pub struct SyncList {
     /// Trades waiting for the GM, oldest first.
     #[serde(default)]
     pub trades: Vec<WebTrade>,
+    /// Items players made, the same way (8.17.0).
+    #[serde(default)]
+    pub requests: Vec<ItemRequest>,
 }
 
 /// The version of something that isn't there any more.

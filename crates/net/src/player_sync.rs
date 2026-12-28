@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fallout_db::{fingerprint_text, new_id, record_from_sync, sync_text, Db, DbError, NIL_ID};
+use fallout_db::{fingerprint_text, new_id, record_from_sync, sync_text, AskState, Db, DbError, ItemDraft, ItemRequest, NIL_ID};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -138,6 +138,9 @@ pub struct PlayerSync {
     pub account: Account,
     /// What the last answer was; ask for news with it.
     pub rev: String,
+    /// What they asked the GM to add (8.17.0).
+    pub requests: Vec<ItemRequest>,
+    items: Vec<ItemDraft>,
     known: HashMap<String, Known>,
     /// Refused as they are: (fingerprint, why). Not sent again until changed.
     refused: HashMap<String, (String, String)>,
@@ -146,7 +149,7 @@ pub struct PlayerSync {
 impl PlayerSync {
     /// Fills a database that has only the game data.
     pub async fn open(db: Db, state: AppState) -> Result<PlayerSync, DbError> {
-        let mut s = PlayerSync { db, account: state.account.clone(), rev: String::new(), known: HashMap::new(), refused: HashMap::new() };
+        let mut s = PlayerSync { db, account: state.account.clone(), rev: String::new(), requests: Vec::new(), items: Vec::new(), known: HashMap::new(), refused: HashMap::new() };
         s.take(state).await?;
         Ok(s)
     }
@@ -290,10 +293,23 @@ impl PlayerSync {
         for p in state.parties.iter().filter(|p| p.id != NIL_ID) {
             self.db.put_party(&p.id, &p.name, &p.sourcebooks, p.specific_junk, p.parched).await?;
         }
+        // (before the characters that have them)
+        if state.items != self.items {
+            if self.db.take_items(&state.items, None).await? {
+                mark_changed(crate::ITEMS);
+            }
+            self.items = state.items;
+        }
         self.account = state.account;
         self.rev = state.rev;
         let unsent: HashMap<String, Unsent> = self.unsent().await?.into_iter().map(|u| (u.id.clone(), u)).collect();
-        let mut notes = Vec::new();
+        let mut notes: Vec<String> = Vec::new();
+        for q in state.requests.iter().filter(|q| q.state != AskState::Waiting) {
+            if self.requests.iter().any(|o| o.id == q.id && o.state == AskState::Waiting) {
+                notes.push(crate::request_line(q));
+            }
+        }
+        self.requests = state.requests;
         for c in &state.characters {
             let same = |k: &Known| (&k.rev, &k.player_id, &k.party_id) == (&c.rev, &c.player_id, &c.party_id);
             if self.known.get(&c.id).is_some_and(same) {

@@ -370,7 +370,7 @@
 					{#if s.generic[slot] > 0}
 						<li class="line sort">
 							<span class="grow bad">{name}, unknown: {s.generic[slot]}</span>
-							{#await catalog() then c}
+							{#await catalog({ character: play.id }) then c}
 								<select aria-label="what {name} junk is" bind:value={is[slot]}>
 									<option value="">one of it is...</option>
 									{#each c.materials.filter((m) => m.rarity === slot) as m (m.name)}<option>{m.name}</option>{/each}

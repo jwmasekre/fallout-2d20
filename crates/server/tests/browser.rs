@@ -57,6 +57,7 @@ impl Site {
             config,
             game_data: Default::default(),
             rulebook: Default::default(),
+            own_items: Default::default(),
             gm_book: Default::default(),
             played: Default::default(),
             throttle: Default::default(),

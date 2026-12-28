@@ -363,3 +363,18 @@ browsers use instead of sqlx):
 FALLOUT_DB=/path/to/copy.db cargo test -p fallout_server -p fallout_db -- --include-ignored
 (cd crates/sqlx_web/db_check && FALLOUT_DB=/path/to/copy.db cargo test -- --include-ignored)
 ```
+
+## Players' own items (8.17.0)
+
+"your own items" on the front page opens the editor in the app (`/app/#items`). What
+a player sends waits on the server until the GM answers in the desktop app, under gm
+tools, custom items; a GM can't answer in the browser. The approved item goes up with
+the game data right after, and open browsers take it over within seconds: `/api/app`
+has the GM's own items, which `PlayerSync::take` writes before the characters.
+
+* `POST /api/item-requests`, `DELETE /api/item-requests/{id}`: the person's own, and
+  only for a campaign they're in.
+* `POST /api/sync/item-requests/{id}`: the GM's answer, with the sync key. The waiting
+  ones are in the sync list.
+* `/api/items` and `/api/items/{kind}/{id}` take `?character=` or `?party=`, because
+  an item can be in one campaign only.

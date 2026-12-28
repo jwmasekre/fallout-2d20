@@ -59,6 +59,8 @@ pub struct App {
     pub game_data: tokio::sync::Mutex<Option<(String, axum::body::Bytes)>>,
     /// The game data as the sheet pages need it, with its revision.
     pub rulebook: tokio::sync::Mutex<Option<(String, Arc<fallout_db::play::Rulebook>)>>,
+    /// The GM's own items out of it, for the open browsers (8.17.0).
+    pub own_items: tokio::sync::Mutex<Option<Vec<fallout_db::ItemDraft>>>,
     /// The last changes from sheet pages, to know one that's sent again,
     /// and what was answered.
     pub played: tokio::sync::Mutex<std::collections::VecDeque<sheet::Remembered>>,
@@ -166,6 +168,8 @@ pub fn router(app: Shared) -> Router {
         .route("/api/parties", get(characters::parties))
         .route("/api/app", get(browser::state))
         .route("/api/game-data", get(browser::game_data))
+        .route("/api/item-requests", post(browser::ask_item))
+        .route("/api/item-requests/{id}", delete(browser::drop_item))
         .route("/api/characters", get(characters::list).post(characters::create))
         .route("/api/characters/{id}", get(characters::read).put(characters::save).delete(characters::remove))
         .route("/api/items", get(sheet::items))
@@ -243,6 +247,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/sync/tables", put(sync::tables).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/codex", put(sync::codex).layer(DefaultBodyLimit::max(GAME_LIMIT)))
         .route("/api/sync/trades/{id}", post(sync::trade))
+        .route("/api/sync/item-requests/{id}", post(sync::item_request))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     Router::new()
         .merge(api)

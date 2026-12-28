@@ -178,6 +178,9 @@ pub struct ItemDraft {
     /// Only the GM hands it out: it isn't in the players' lists, and stores
     /// don't get it by a roll.
     pub secret: bool,
+    /// The only campaign it's in, a `parties.id` (8.17.0).
+    #[serde(default)]
+    pub party: Option<String>,
     pub what: What,
 }
 
@@ -194,7 +197,7 @@ impl ItemDraft {
             ItemKind::WeaponMod => What::WeaponMod(ModDraft { slot: 1, ..Default::default() }),
             ItemKind::ApparelMod => What::ApparelMod(ModDraft { slot: 1, ..Default::default() }),
         };
-        ItemDraft { id: None, name: String::new(), weight: 0, cost: 0, rarity: 0, text: Vec::new(), secret: !kind.is_mod(), what }
+        ItemDraft { id: None, name: String::new(), weight: 0, cost: 0, rarity: 0, text: Vec::new(), secret: !kind.is_mod(), party: None, what }
     }
 
     /// A new one that starts as this one is.
@@ -202,6 +205,7 @@ impl ItemDraft {
         self.id = None;
         self.name.push_str(" (copy)");
         self.secret = !self.kind().is_mod();
+        self.party = None;
         self
     }
 
@@ -291,7 +295,7 @@ fn list(text: &[String]) -> String {
 }
 
 /// An id no book's item can have. (Within what a web page's numbers can hold.)
-fn own_id() -> i64 {
+pub(crate) fn own_id() -> i64 {
     -((uuid::Uuid::now_v7().as_u128() & ((1 << 52) - 1)) as i64) - 1
 }
 
@@ -422,6 +426,12 @@ impl Db {
         rows.iter().map(|r| Ok((r.try_get("kind")?, r.try_get("item_id")?))).collect()
     }
 
+    /// The items of one campaign only: (table, id) and its party.
+    pub async fn items_of_one_party(&self) -> Result<HashMap<(String, i64), String>, DbError> {
+        let rows = sqlx::query("SELECT kind, item_id, party_id FROM own_items WHERE party_id IS NOT NULL").fetch_all(self.pool()).await?;
+        rows.iter().map(|r| Ok(((r.try_get("kind")?, r.try_get("item_id")?), r.try_get("party_id")?))).collect()
+    }
+
     /// An item as it is, to change or to copy.
     pub async fn item_draft(&self, kind: ItemKind, id: i64) -> Result<ItemDraft, DbError> {
         let table = kind.table();
@@ -526,7 +536,11 @@ impl Db {
                 })
             }
         };
-        let secret: Option<i64> = sqlx::query_scalar("SELECT secret FROM own_items WHERE kind = ?1 AND item_id = ?2").bind(table).bind(id).fetch_optional(self.pool()).await?;
+        let own = sqlx::query("SELECT secret, party_id FROM own_items WHERE kind = ?1 AND item_id = ?2").bind(table).bind(id).fetch_optional(self.pool()).await?;
+        let (secret, party) = match &own {
+            Some(o) => (number(o, "secret")? != 0, o.try_get("party_id")?),
+            None => (false, None),
+        };
         Ok(ItemDraft {
             id: Some(id),
             name: words(&r, "name")?,
@@ -534,13 +548,14 @@ impl Db {
             cost: number(&r, "cost")?,
             rarity: if kind.is_mod() { 0 } else { number(&r, "rarity")? },
             text: parse_string_list(&words(&r, text)?).iter().map(|t| fallout_core::fix_newlines(t)).collect(),
-            secret: secret.unwrap_or(0) != 0,
+            secret,
+            party,
             what,
         })
     }
 
     /// One of the GM's own, which can be changed.
-    async fn is_own(&self, kind: ItemKind, id: i64) -> Result<bool, DbError> {
+    pub(crate) async fn is_own(&self, kind: ItemKind, id: i64) -> Result<bool, DbError> {
         if kind.is_mod() {
             return Ok(id < 0);
         }
@@ -548,7 +563,13 @@ impl Db {
         Ok(book.flatten() == Some(CUSTOM_BOOK))
     }
 
+    pub(crate) async fn has_item(&self, kind: ItemKind, id: i64) -> Result<bool, DbError> {
+        let there: Option<i64> = sqlx::query_scalar(&format!("SELECT id FROM {} WHERE id = ?1", kind.table())).bind(id).fetch_optional(self.pool()).await?;
+        Ok(there.is_some())
+    }
+
     /// Saves one of the GM's own; the books' stay as they are. Returns its id.
+    /// (One that a player asked for has its id before it's here.)
     pub async fn save_item(&self, d: &ItemDraft) -> Result<i64, DbError> {
         let bad = |why: &str| DbError::Invalid(why.to_string());
         if let Some(why) = d.problem() {
@@ -568,8 +589,12 @@ impl Db {
         if !kind.is_mod() && renamed && !others.is_empty() {
             return Err(DbError::Invalid(format!("there already is something called {name}: give it another name")));
         }
-        let new = d.id.is_none();
+        let new = match d.id {
+            Some(id) => id < 0 && !self.has_item(kind, id).await?,
+            None => true,
+        };
         let id = match d.id {
+            Some(id) if new => id,
             Some(id) if !self.is_own(kind, id).await? => return Err(bad("a book's item can't be changed: start from it instead")),
             Some(id) => id,
             None => own_id(),
@@ -600,121 +625,10 @@ impl Db {
         }
 
         let mut tx = self.pool().begin().await?;
-        let text = list(&d.text);
-        let mut set = vec![("name", Set::T(name.clone())), ("wgt", Set::N(d.weight)), ("cost", Set::N(d.cost))];
-        if !kind.is_mod() {
-            set.push(("rarity", Set::N(d.rarity)));
-            set.push(("sourcebook_id", Set::N(CUSTOM_BOOK)));
+        write(&mut tx, d, id, new, own_ammo).await?;
+        if let Some(a) = gives_up {
+            wipe(&mut tx, ItemKind::Ammo, a).await?;
         }
-        match &d.what {
-            What::Weapon(w) => {
-                let ammo = match w.shots {
-                    Shots::Nothing => None,
-                    Shots::Ammo(a) => Some(a),
-                    Shots::Itself => {
-                        let row = own_ammo.unwrap_or_else(own_id);
-                        let mut its = vec![("name", Set::T(name.clone())), ("wgt", Set::N(d.weight)), ("cost", Set::N(d.cost)), ("rarity", Set::N(d.rarity))];
-                        if own_ammo.is_none() {
-                            its.extend([("roll_quantity", Set::T("1".into())), ("sourcebook_id", Set::N(CUSTOM_BOOK)), ("effects", Set::T("[]".into()))]);
-                        }
-                        put(&mut tx, "ammo", row, own_ammo.is_none(), its).await?;
-                        secret(&mut tx, "ammo", row, d.secret).await?;
-                        Some(row)
-                    }
-                };
-                set.extend([
-                    ("type", Set::N(w.skill)),
-                    ("dam", Set::T(w.damage.to_string())),
-                    ("dtype", Set::T(w.damage_type.clone())),
-                    ("rate", Set::N(w.rate)),
-                    ("range", Set::T(w.range.clone())),
-                    ("ammo", Set::Maybe(ammo)),
-                    ("eff", Set::T(text)),
-                ]);
-                put(&mut tx, table, id, new, set).await?;
-                link(&mut tx, "weapon_effects", "weapon_id", id, ["effect_id", "effect_val"], &w.effects).await?;
-                link(&mut tx, "weapon_quals", "weapon_id", id, ["qual_id", "qual_val"], &w.qualities).await?;
-                link(&mut tx, "weapon_slot_available", "weapon_id", id, ["slot_id", ""], &plain(&w.slots)).await?;
-                link(&mut tx, "weapon_mod_available", "weapon_id", id, ["mod_id", ""], &plain(&w.mods)).await?;
-                // a mod of a slot it doesn't have would bring the slot back
-                off_slots(&mut tx, "weapon", id, &w.slots).await?;
-                if let Some(a) = gives_up {
-                    wipe(&mut tx, ItemKind::Ammo, a).await?;
-                }
-            }
-            What::Apparel(a) => {
-                set.extend([
-                    ("type", Set::N(a.class)),
-                    ("dog", Set::N(a.dog.into())),
-                    ("phys_dr", Set::N(a.physical)),
-                    ("enrg_dr", Set::N(a.energy)),
-                    ("rads_dr", Set::N(a.radiation)),
-                    ("base_health", Set::N(a.health)),
-                    ("is_frame", Set::N(a.frame.into())),
-                    ("eff", Set::T(text)),
-                ]);
-                put(&mut tx, table, id, new, set).await?;
-                link(&mut tx, "apparel_covers", "apparel_id", id, ["location_id", ""], &plain(&a.covers)).await?;
-                link(&mut tx, "apparel_slot_available", "apparel_id", id, ["slot_id", ""], &plain(&a.slots)).await?;
-                link(&mut tx, "apparel_mod_available", "apparel_id", id, ["mod_id", ""], &plain(&a.mods)).await?;
-                off_slots(&mut tx, "apparel", id, &a.slots).await?;
-            }
-            What::Consumable(c) => {
-                set.extend([
-                    ("type", Set::N(c.class)),
-                    ("heals", Set::N(c.heals)),
-                    ("rads", Set::N(c.rads)),
-                    ("duration", Set::T(c.duration.clone())),
-                    ("addiction", Set::N(c.addiction)),
-                    ("addiction_type", Set::Maybe(c.addiction_type)),
-                    ("eff", Set::T(text)),
-                ]);
-                put(&mut tx, table, id, new, set).await?;
-                link(&mut tx, "publication_perks", "consumable_id", id, ["perk_id", ""], &plain(&c.teaches.into_iter().collect::<Vec<_>>())).await?;
-            }
-            What::Ammo(a) => {
-                set.extend([("roll_quantity", Set::T(a.found.trim().to_string())), ("effects", Set::T(text))]);
-                put(&mut tx, table, id, new, set).await?;
-                // (what a pair of kinds changes besides stays with the pair)
-                let had: Vec<i64> = sqlx::query_scalar("SELECT base FROM ammo_variants WHERE variant = ?1").bind(id).fetch_all(&mut *tx).await?;
-                for base in had.iter().filter(|b| !a.instead_of.contains(b)) {
-                    sqlx::query("DELETE FROM ammo_variants WHERE variant = ?1 AND base = ?2").bind(id).bind(*base).execute(&mut *tx).await?;
-                }
-                for base in a.instead_of.iter().filter(|b| !had.contains(b) && **b != id) {
-                    sqlx::query("INSERT INTO ammo_variants (variant, base) VALUES (?1, ?2)").bind(id).bind(*base).execute(&mut *tx).await?;
-                }
-            }
-            What::Gear => {
-                set.push(("eff", Set::T(text)));
-                put(&mut tx, table, id, new, set).await?;
-            }
-            What::Module(perks) => {
-                set.push(("eff", Set::T(text)));
-                put(&mut tx, table, id, new, set).await?;
-                link(&mut tx, "robot_module_perks", "robot_module_id", id, ["perk_id", "rank"], &ranked(perks)).await?;
-            }
-            What::WeaponMod(m) => {
-                set.extend([("slot", Set::N(m.slot)), ("prefix", Set::T(m.prefix.trim().to_string())), ("effects", Set::T(text))]);
-                put(&mut tx, table, id, new, set).await?;
-                link(&mut tx, "weapon_mod_perks", "mod_id", id, ["perk_id", "rank"], &ranked(&m.perks)).await?;
-                link(&mut tx, "weapon_mod_available", "mod_id", id, ["weapon_id", ""], &plain(&m.fits)).await?;
-            }
-            What::ApparelMod(m) => {
-                set.extend([
-                    ("slot", Set::N(m.slot)),
-                    ("phys_dr", Set::N(m.physical)),
-                    ("enrg_dr", Set::N(m.energy)),
-                    ("rads_dr", Set::N(m.radiation)),
-                    ("health", Set::N(m.health)),
-                    ("skill", Set::Maybe(m.skill)),
-                    ("effects", Set::T(text)),
-                ]);
-                put(&mut tx, table, id, new, set).await?;
-                link(&mut tx, "apparel_mod_perks", "mod_id", id, ["perk_id", "rank"], &ranked(&m.perks)).await?;
-                link(&mut tx, "apparel_mod_available", "mod_id", id, ["apparel_id", ""], &plain(&m.fits)).await?;
-            }
-        }
-        secret(&mut tx, table, id, d.secret && !kind.is_mod()).await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -812,11 +726,132 @@ impl Db {
     }
 }
 
-async fn secret(tx: &mut Tx<'_>, table: &str, id: i64, on: bool) -> Result<(), DbError> {
-    sqlx::query("INSERT INTO own_items (kind, item_id, secret) VALUES (?1, ?2, ?3) ON CONFLICT (kind, item_id) DO UPDATE SET secret = ?3")
+/// The item and all its parts, over what was there. `own_ammo`: the thrown
+/// weapon's own ammunition, if it has some.
+pub(crate) async fn write(tx: &mut Tx<'_>, d: &ItemDraft, id: i64, new: bool, own_ammo: Option<i64>) -> Result<(), DbError> {
+    let (kind, name) = (d.kind(), d.name.trim().to_string());
+    let table = kind.table();
+    let text = list(&d.text);
+    let mut set = vec![("name", Set::T(name.clone())), ("wgt", Set::N(d.weight)), ("cost", Set::N(d.cost))];
+    if !kind.is_mod() {
+        set.push(("rarity", Set::N(d.rarity)));
+        set.push(("sourcebook_id", Set::N(CUSTOM_BOOK)));
+    }
+    match &d.what {
+        What::Weapon(w) => {
+            let ammo = match w.shots {
+                Shots::Nothing => None,
+                Shots::Ammo(a) => Some(a),
+                Shots::Itself => {
+                    let row = own_ammo.unwrap_or_else(own_id);
+                    let mut its = vec![("name", Set::T(name.clone())), ("wgt", Set::N(d.weight)), ("cost", Set::N(d.cost)), ("rarity", Set::N(d.rarity))];
+                    if own_ammo.is_none() {
+                        its.extend([("roll_quantity", Set::T("1".into())), ("sourcebook_id", Set::N(CUSTOM_BOOK)), ("effects", Set::T("[]".into()))]);
+                    }
+                    put(tx, "ammo", row, own_ammo.is_none(), its).await?;
+                    mark(tx, "ammo", row, d.secret, d.party.as_deref()).await?;
+                    Some(row)
+                }
+            };
+            set.extend([
+                ("type", Set::N(w.skill)),
+                ("dam", Set::T(w.damage.to_string())),
+                ("dtype", Set::T(w.damage_type.clone())),
+                ("rate", Set::N(w.rate)),
+                ("range", Set::T(w.range.clone())),
+                ("ammo", Set::Maybe(ammo)),
+                ("eff", Set::T(text)),
+            ]);
+            put(tx, table, id, new, set).await?;
+            link(tx, "weapon_effects", "weapon_id", id, ["effect_id", "effect_val"], &w.effects).await?;
+            link(tx, "weapon_quals", "weapon_id", id, ["qual_id", "qual_val"], &w.qualities).await?;
+            link(tx, "weapon_slot_available", "weapon_id", id, ["slot_id", ""], &plain(&w.slots)).await?;
+            link(tx, "weapon_mod_available", "weapon_id", id, ["mod_id", ""], &plain(&w.mods)).await?;
+            // a mod of a slot it doesn't have would bring the slot back
+            off_slots(tx, "weapon", id, &w.slots).await?;
+        }
+        What::Apparel(a) => {
+            set.extend([
+                ("type", Set::N(a.class)),
+                ("dog", Set::N(a.dog.into())),
+                ("phys_dr", Set::N(a.physical)),
+                ("enrg_dr", Set::N(a.energy)),
+                ("rads_dr", Set::N(a.radiation)),
+                ("base_health", Set::N(a.health)),
+                ("is_frame", Set::N(a.frame.into())),
+                ("eff", Set::T(text)),
+            ]);
+            put(tx, table, id, new, set).await?;
+            link(tx, "apparel_covers", "apparel_id", id, ["location_id", ""], &plain(&a.covers)).await?;
+            link(tx, "apparel_slot_available", "apparel_id", id, ["slot_id", ""], &plain(&a.slots)).await?;
+            link(tx, "apparel_mod_available", "apparel_id", id, ["mod_id", ""], &plain(&a.mods)).await?;
+            off_slots(tx, "apparel", id, &a.slots).await?;
+        }
+        What::Consumable(c) => {
+            set.extend([
+                ("type", Set::N(c.class)),
+                ("heals", Set::N(c.heals)),
+                ("rads", Set::N(c.rads)),
+                ("duration", Set::T(c.duration.clone())),
+                ("addiction", Set::N(c.addiction)),
+                ("addiction_type", Set::Maybe(c.addiction_type)),
+                ("eff", Set::T(text)),
+            ]);
+            put(tx, table, id, new, set).await?;
+            link(tx, "publication_perks", "consumable_id", id, ["perk_id", ""], &plain(&c.teaches.into_iter().collect::<Vec<_>>())).await?;
+        }
+        What::Ammo(a) => {
+            set.extend([("roll_quantity", Set::T(a.found.trim().to_string())), ("effects", Set::T(text))]);
+            put(tx, table, id, new, set).await?;
+            // (what a pair of kinds changes besides stays with the pair)
+            let had: Vec<i64> = sqlx::query_scalar("SELECT base FROM ammo_variants WHERE variant = ?1").bind(id).fetch_all(&mut **tx).await?;
+            for base in had.iter().filter(|b| !a.instead_of.contains(b)) {
+                sqlx::query("DELETE FROM ammo_variants WHERE variant = ?1 AND base = ?2").bind(id).bind(*base).execute(&mut **tx).await?;
+            }
+            for base in a.instead_of.iter().filter(|b| !had.contains(b) && **b != id) {
+                sqlx::query("INSERT INTO ammo_variants (variant, base) VALUES (?1, ?2)").bind(id).bind(*base).execute(&mut **tx).await?;
+            }
+        }
+        What::Gear => {
+            set.push(("eff", Set::T(text)));
+            put(tx, table, id, new, set).await?;
+        }
+        What::Module(perks) => {
+            set.push(("eff", Set::T(text)));
+            put(tx, table, id, new, set).await?;
+            link(tx, "robot_module_perks", "robot_module_id", id, ["perk_id", "rank"], &ranked(perks)).await?;
+        }
+        What::WeaponMod(m) => {
+            set.extend([("slot", Set::N(m.slot)), ("prefix", Set::T(m.prefix.trim().to_string())), ("effects", Set::T(text))]);
+            put(tx, table, id, new, set).await?;
+            link(tx, "weapon_mod_perks", "mod_id", id, ["perk_id", "rank"], &ranked(&m.perks)).await?;
+            link(tx, "weapon_mod_available", "mod_id", id, ["weapon_id", ""], &plain(&m.fits)).await?;
+        }
+        What::ApparelMod(m) => {
+            set.extend([
+                ("slot", Set::N(m.slot)),
+                ("phys_dr", Set::N(m.physical)),
+                ("enrg_dr", Set::N(m.energy)),
+                ("rads_dr", Set::N(m.radiation)),
+                ("health", Set::N(m.health)),
+                ("skill", Set::Maybe(m.skill)),
+                ("effects", Set::T(text)),
+            ]);
+            put(tx, table, id, new, set).await?;
+            link(tx, "apparel_mod_perks", "mod_id", id, ["perk_id", "rank"], &ranked(&m.perks)).await?;
+            link(tx, "apparel_mod_available", "mod_id", id, ["apparel_id", ""], &plain(&m.fits)).await?;
+        }
+    }
+    mark(tx, table, id, d.secret && !kind.is_mod(), d.party.as_deref()).await?;
+    Ok(())
+}
+
+async fn mark(tx: &mut Tx<'_>, table: &str, id: i64, secret: bool, party: Option<&str>) -> Result<(), DbError> {
+    sqlx::query("INSERT INTO own_items (kind, item_id, secret, party_id) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (kind, item_id) DO UPDATE SET secret = ?3, party_id = ?4")
         .bind(table)
         .bind(id)
-        .bind(i64::from(on))
+        .bind(i64::from(secret))
+        .bind(party.map(str::to_string))
         .execute(&mut **tx)
         .await?;
     Ok(())

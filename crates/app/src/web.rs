@@ -38,6 +38,8 @@ const UNSENT: &str = "fallout.unsent";
 const SETTINGS: &str = "fallout_settings";
 /// The GM's pages, in the address.
 const CAMPAIGN: &str = "campaign";
+/// And the items people make themselves (8.17.0).
+const ITEMS: &str = "items";
 
 /// Every query is answered at once (see `fallout_sqlx_web`), so `block_on`
 /// never waits, which a browser wouldn't allow.
@@ -191,6 +193,10 @@ struct Link {
     notes: Vec<String>,
     /// For a GM (8.14.0): what they run.
     gm: Option<Table>,
+    /// Ask for news at once.
+    look_now: bool,
+    /// What became of a request about an item.
+    item_reply: Option<Result<String, String>>,
 }
 
 /// How far the things a GM runs are sent.
@@ -306,6 +312,23 @@ impl Link {
 
 type Shared = Rc<RefCell<Link>>;
 
+/// To the server, about an item they made; `item_reply` has what became of it.
+fn about_item(link: &Shared, ctx: &egui::Context, method: &'static str, path: String, body: Option<String>, says: String) {
+    let (link, ctx) = (link.clone(), ctx.clone());
+    let account = link.borrow().sync.account.id.clone();
+    spawn_local(async move {
+        let reply = ask(method, &path, body.as_deref(), &account).await;
+        let mut l = link.borrow_mut();
+        l.look_now = true;
+        l.item_reply = Some(match reply {
+            Ok(_) => Ok(says),
+            Err(r) if r.status == 0 => Err("can't reach the server: try again in a moment".into()),
+            Err(r) => Err(r.error),
+        });
+        ctx.request_repaint();
+    });
+}
+
 /// Runs as long as the page is open. (Never holds the link while waiting.)
 async fn keep_up(link: Shared, mut table: Option<GmSync>, ctx: egui::Context) {
     let mut asked = Instant::now();
@@ -334,7 +357,8 @@ async fn keep_up(link: Shared, mut table: Option<GmSync>, ctx: egui::Context) {
                 break;
             }
         }
-        let news = !hidden() && asked.elapsed() >= NEWS;
+        let now = std::mem::take(&mut link.borrow_mut().look_now);
+        let news = !hidden() && (now || asked.elapsed() >= NEWS);
         let mut ran = false;
         if let Some(t) = table.as_mut().filter(|_| trouble.is_none() && link.borrow().unsaved()) {
             ran = true;
@@ -433,7 +457,7 @@ async fn open() -> Result<(), String> {
     let sync = PlayerSync::open(db.clone(), state.unwrap_or_default()).await.map_err(|e| format!("could not open your characters: {e}"))?;
     let mut table = user.gm.then(|| GmSync::new(db.clone()));
     let page = fallout_db::new_id();
-    let link = Link { gm: user.gm.then(Table::default), sync, db, runtime: runtime(), page, seen: None, unsent: Vec::new(), full: false, offline: false, signed_out: false, notes };
+    let link = Link { look_now: false, item_reply: None, gm: user.gm.then(Table::default), sync, db, runtime: runtime(), page, seen: None, unsent: Vec::new(), full: false, offline: false, signed_out: false, notes };
     let link: Shared = Rc::new(RefCell::new(link));
     if let Some(t) = &mut table {
         run_table(&link, t, &Site(user.id.clone()), true).await.map_err(why)?;
@@ -545,6 +569,7 @@ struct WebApp {
     creation: Option<Creation>,
     /// The GM's pages (8.14.0), also while a character of the party is open.
     campaign: Option<CampaignPage>,
+    workshop: Option<crate::workshop_page::WorkshopPage>,
     /// The party that's in the address.
     shown: Option<String>,
     crafting: crate::crafting_page::CraftingPage,
@@ -576,6 +601,7 @@ impl WebApp {
             palette_name: String::new(),
             creation: None,
             campaign: None,
+            workshop: None,
             shown: None,
             crafting: Default::default(),
             crafting_open: false,
@@ -590,6 +616,7 @@ impl WebApp {
         match wanted.trim_start_matches('#') {
             "" => {}
             "new" => app.make_new(),
+            ITEMS => app.workshop = Some(Default::default()),
             id => match id.strip_prefix(CAMPAIGN) {
                 Some(party) => app.run_campaign(party.trim_start_matches('/')),
                 None => app.open(id),
@@ -649,6 +676,7 @@ impl WebApp {
 
     fn list(&mut self) {
         self.campaign = None;
+        self.workshop = None;
         self.creation = None;
         self.crafting_open = false;
         self.manage = ManagePage::for_player(self.link.borrow().sync.player_id());
@@ -715,9 +743,17 @@ impl WebApp {
             }
             return;
         }
+        if self.workshop.is_some() {
+            self.items_ui(ui);
+            return;
+        }
         let (mut new, mut run) = (false, false);
         ui.horizontal_wrapped(|ui| {
             new = ui.button("new character").clicked();
+            if ui.button("your own items").on_hover_text("make a weapon, some armor or anything else, for your GM to approve").clicked() {
+                self.workshop = Some(Default::default());
+                self.note_address(&format!("#{ITEMS}"));
+            }
             run = self.link.borrow().gm.is_some() && ui.button("manage campaign").on_hover_text("the party, its NPCs, fights, storefronts, scavenging, settlements and factions").clicked();
         });
         if new {
@@ -738,6 +774,30 @@ impl WebApp {
             }
             ManageAction::Back => self.leaving = Some(Instant::now()),
             _ => {}
+        }
+    }
+
+    fn items_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::workshop_page::{Desk, Wish};
+        let Some(page) = &mut self.workshop else { return };
+        let requests = {
+            let mut l = self.link.borrow_mut();
+            if let Some(reply) = l.item_reply.take() {
+                page.done(reply);
+            }
+            l.sync.requests.clone()
+        };
+        let parties = self.runtime.block_on(self.db.load_parties()).unwrap_or_default();
+        let parties: Vec<(String, String)> = parties.into_iter().filter(|p| p.id != fallout_db::NIL_ID).map(|p| (p.id, p.name)).collect();
+        match page.show(ui, &self.runtime, &self.db, Desk::Player { parties: &parties, requests: &requests }) {
+            Wish::Back => self.list(),
+            Wish::Send(party_id, ask) => {
+                let says = format!("sent {} to the GM", ask.draft.name.trim());
+                let body = serde_json::to_string(&fallout_net::web::NewItem { party_id, ask }).ok();
+                about_item(&self.link, ui.ctx(), "POST", "/api/item-requests".into(), body, says);
+            }
+            Wish::Drop(id) => about_item(&self.link, ui.ctx(), "DELETE", format!("/api/item-requests/{id}"), None, "it's off the list".into()),
+            Wish::Answer(..) | Wish::None => {}
         }
     }
 

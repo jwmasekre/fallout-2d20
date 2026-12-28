@@ -10,7 +10,7 @@
 		play.now(play.sheet?.mods.find((m) => m.kind === kind && m.id === id && m.for_id === item)?.have ?? 0, { do: 'carried_mod', kind, id, for_id: item, by: 0 });
 </script>
 
-{#await fits(kind, item)}
+{#await fits(kind, item, play.id)}
 	<p class="dim">loading...</p>
 {:then f}
 	{#each f.slots.filter((s) => slot === undefined || s.id === slot) as s (s.id)}

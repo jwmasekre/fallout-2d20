@@ -53,6 +53,7 @@ impl Site {
             game: Some(db.clone()).into(),
             game_data: Default::default(),
             rulebook: Default::default(),
+            own_items: Default::default(),
             gm_book: Default::default(),
             played: Default::default(),
             throttle: Default::default(),
@@ -168,6 +169,11 @@ async fn every_route_refuses_whoever_it_should() {
         ("GET", format!("{c}/revisions"), Value::Null, [401, 404, 200, 200]),
         ("GET", "/api/items".into(), Value::Null, [401, 200, 200, 200]),
         ("GET", "/api/items/weapon/1".into(), Value::Null, [401, 200, 200, 200]),
+        ("GET", format!("/api/items?character={his}"), Value::Null, [401, 404, 200, 200]),
+        ("GET", format!("/api/items/weapon/1?character={his}"), Value::Null, [401, 404, 200, 200]),
+        // (nobody's campaign; and the GM has no player)
+        ("POST", "/api/item-requests".into(), json!({"party_id": NIL_ID, "ask": {"id": "x", "draft": fallout_db::ItemDraft::blank(fallout_db::ItemKind::Gear)}}), [401, 400, 400, 400]),
+        ("DELETE", "/api/item-requests/none".into(), Value::Null, [401, 200, 200, 200]),
         ("GET", format!("{c}/sheet"), Value::Null, [401, 404, 200, 200]),
         // (they may see it, but haven't the xp)
         ("POST", format!("{c}/level"), json!({"up": true, "skill": null, "picks": []}), [401, 404, 400, 400]),
@@ -266,6 +272,7 @@ async fn every_route_refuses_whoever_it_should() {
         ("PUT", "/api/sync/stores/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/stores/none/none", Value::Null),
         ("POST", "/api/sync/trades/1", json!({"deal": null})),
+        ("POST", "/api/sync/item-requests/none", json!({"approved": null})),
         ("GET", "/api/sync/companions/none", Value::Null),
         ("PUT", "/api/sync/companions/none", json!({"text": "", "base_rev": null})),
         ("DELETE", "/api/sync/companions/none/none", Value::Null),
@@ -2090,4 +2097,53 @@ async fn the_gm_runs_a_place_to_scavenge() {
     if let Some(book) = s.db.book_locations().await.unwrap().first() {
         assert_eq!(s.ask(&gm, "DELETE", &format!("/api/gm/scavenging/{}", book.id), Value::Null).await.0, 404);
     }
+}
+
+/// What a player makes waits for the GM; approved, an open browser hears of it.
+#[tokio::test]
+#[ignore]
+async fn a_player_makes_an_item() {
+    use fallout_db::{ItemDraft, ItemKind};
+    let s = Site::new("item_requests", None).await;
+    let gm = s.first_gm().await;
+    let [(a, id), (b, his)] = s.two_players().await;
+    let owner = s.player(&gm, &a, "owner").await;
+    let other = s.player(&gm, &b, "other").await;
+    let party = s.db.load_parties().await.unwrap().into_iter().find(|p| p.id != NIL_ID).unwrap().id;
+    s.ok(&gm, "PUT", &format!("/api/gm/characters/{id}/place"), json!({"player_id": a, "party_id": party})).await;
+    for c in s.db.list_characters().await.unwrap().into_iter().filter(|c| c.player_id == b) {
+        s.ok(&gm, "PUT", &format!("/api/gm/characters/{}/place", c.id), json!({"player_id": b, "party_id": NIL_ID})).await;
+    }
+    let draft = ItemDraft { name: "Lucky Rock".into(), ..ItemDraft::blank(ItemKind::Gear) };
+    let new = |id: &str| json!({"party_id": party, "ask": {"id": id, "draft": draft, "note": "found it"}});
+    // someone else's campaign isn't theirs to ask in
+    assert_eq!(s.ask(&other, "POST", "/api/item-requests", new("x")).await.0, 400);
+    s.ok(&owner, "POST", "/api/item-requests", new("one")).await;
+    s.ok(&owner, "POST", "/api/item-requests", new("one")).await;
+    assert_eq!(s.ask(&other, "POST", "/api/item-requests", new("one")).await.0, 400);
+    s.ok(&other, "DELETE", "/api/item-requests/one", Value::Null).await;
+    let state = s.ok(&owner, "GET", "/api/app", Value::Null).await;
+    assert_eq!((state["requests"].as_array().unwrap().len(), &state["requests"][0]["state"]), (1, &json!("waiting")));
+    assert!(!s.ok(&other, "GET", "/api/app", Value::Null).await.to_string().contains("Lucky Rock"));
+    assert!(!s.ok(&owner, "GET", &format!("/api/items?character={id}"), Value::Null).await.to_string().contains("Lucky Rock"));
+
+    // the GM's app approves, and sends the game data
+    let key = s.ok(&gm, "POST", "/api/gm/keys", json!({"name": "pc"})).await["key"].as_str().unwrap().to_string();
+    let q = s.db.waiting_item_requests().await.unwrap().remove(0);
+    let item = ItemDraft { party: Some(party.clone()), ..q.draft };
+    let nobody = Browser::default();
+    let request = Request::builder().method("POST").uri("/api/sync/item-requests/one").header(header::AUTHORIZATION, format!("Bearer {key}"));
+    let (status, value, _) = s.send(&nobody, request, Some(json!({"approved": item, "words": "ok"}))).await;
+    assert_eq!(status, 200, "{value}");
+    let gave = s.db.save_item(&item).await.unwrap();
+    s.app.own_items.lock().await.take();
+    s.app.rulebook.lock().await.take();
+    let state = s.ok(&owner, "GET", &format!("/api/app?rev={}", state["rev"].as_str().unwrap()), Value::Null).await;
+    assert_eq!((&state["requests"][0]["state"], &state["requests"][0]["answer"]), (&json!("approved"), &json!("ok")));
+    assert!(state["items"].as_array().unwrap().iter().any(|i| i["id"] == json!(gave)));
+    // for that campaign's characters, and nobody else's
+    assert!(s.ok(&owner, "GET", &format!("/api/items?character={id}"), Value::Null).await.to_string().contains("Lucky Rock"));
+    assert!(s.ok(&gm, "GET", &format!("/api/items?party={party}"), Value::Null).await.to_string().contains("Lucky Rock"));
+    assert!(!s.ok(&other, "GET", &format!("/api/items?character={his}"), Value::Null).await.to_string().contains("Lucky Rock"));
+    assert!(!s.ok(&owner, "GET", "/api/items", Value::Null).await.to_string().contains("Lucky Rock"));
 }

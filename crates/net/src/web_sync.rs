@@ -14,6 +14,7 @@
 //! The party's vehicles go up to be looked at (`PartyPage`).
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,7 @@ use tokio::sync::watch;
 
 use fallout_core::store::Goods;
 use fallout_db::{
+    ItemDraft, ItemRequest,
     fingerprint, record_from_sync, store_rev, sync_text, with_ap, Ap, CharacterSummary, Db, DbError, Deal,
     Deck, FactionRecord, Fellow, Fight, Location, RemoteLink, Store, Town, NIL_ID,
 };
@@ -47,6 +49,8 @@ pub struct WebState {
     pub missing: Vec<(String, String)>,
     /// Trades players asked for on the web.
     pub trades: Vec<WebTrade>,
+    /// Items they made, for the GM to approve (8.17.0).
+    pub requests: Vec<ItemRequest>,
 }
 
 impl WebState {
@@ -66,6 +70,8 @@ pub enum Missing {
 }
 
 struct Shared {
+    /// The game data changed: don't wait to look at it.
+    hurry: AtomicBool,
     state: Mutex<WebState>,
     parties: Mutex<HashSet<String>>,
     decided: Mutex<Vec<(String, Missing)>>,
@@ -119,7 +125,7 @@ impl WebSync {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
-        let shared = Arc::new(Shared { state: Default::default(), parties: Mutex::new(parties), decided: Default::default() });
+        let shared = Arc::new(Shared { hurry: Default::default(), state: Default::default(), parties: Mutex::new(parties), decided: Default::default() });
         let (stop, mut stopped) = watch::channel(false);
         let (ours, own_key) = (http.clone(), key.trim().to_string());
         let mut worker = Worker { db, http, address: address.clone(), key: key.trim().to_string(), shared: shared.clone(), owners: None, goods: None, codex: None, tables: None, game_looked: None, every };
@@ -189,12 +195,18 @@ impl WebSync {
             .collect()
     }
 
-    /// The GM's answer: what changes hands, or `None` to decline. The server
-    /// makes the trade, and both sides hear of it with the next round.
-    pub fn answer_trade(&self, runtime: &Runtime, id: u64, deal: Option<&Deal>, message: &str) -> Result<(), String> {
-        let deal = deal.map(|d| (&d.buy, &d.sell, d.caps));
-        let request = self.http.post(format!("{}/api/sync/trades/{id}", self.address)).bearer_auth(&self.key).timeout(Duration::from_secs(10));
-        let request = request.json(&serde_json::json!({ "deal": deal, "message": message }));
+    /// The GM's answer to an item: as it's approved, or `None` to decline. It's
+    /// saved here first, and goes up with the game data.
+    pub fn answer_item(&self, runtime: &Runtime, id: &str, approved: Option<&ItemDraft>, words: &str) -> Result<(), String> {
+        let body = ItemAnswer { approved: approved.cloned(), words: words.into() };
+        self.post(runtime, &format!("/api/sync/item-requests/{id}"), &body)?;
+        self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).requests.retain(|q| q.id != id);
+        self.shared.hurry.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn post(&self, runtime: &Runtime, path: &str, body: &impl Serialize) -> Result<(), String> {
+        let request = self.http.post(format!("{}{path}", self.address)).bearer_auth(&self.key).timeout(Duration::from_secs(10)).json(body);
         runtime.block_on(async {
             let answer = request.send().await.map_err(|e| format!("can't reach the server: {}", e.without_url()))?;
             let status = answer.status();
@@ -202,7 +214,14 @@ impl WebSync {
                 return Ok(());
             }
             Err(answer.json::<Problem>().await.map(|p| p.error).unwrap_or_else(|_| format!("the server answered {}", status.as_u16())))
-        })?;
+        })
+    }
+
+    /// The GM's answer: what changes hands, or `None` to decline. The server
+    /// makes the trade, and both sides hear of it with the next round.
+    pub fn answer_trade(&self, runtime: &Runtime, id: u64, deal: Option<&Deal>, message: &str) -> Result<(), String> {
+        let deal = deal.map(|d| (&d.buy, &d.sell, d.caps));
+        self.post(runtime, &format!("/api/sync/trades/{id}"), &serde_json::json!({ "deal": deal, "message": message }))?;
         self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).trades.retain(|t| t.id != id);
         Ok(())
     }
@@ -283,7 +302,10 @@ impl Worker {
         self.game_data().await?;
         self.send_owners(&online).await?;
         let list: SyncList = self.get("/characters").await?;
-        self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).trades = list.trades.clone();
+        {
+            let mut s = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            (s.trades, s.requests) = (list.trades.clone(), list.requests.clone());
+        }
         let (stores, companions, pages, ap) = (list.stores.clone(), list.companions.clone(), list.pages.clone(), list.ap.clone());
         let (fights, codex) = (list.fights.clone(), list.codex.clone());
         let (settlements, factions) = (list.settlements.clone(), list.factions.clone());
@@ -495,7 +517,8 @@ impl Worker {
     }
 
     async fn game_data(&mut self) -> Result<(), String> {
-        if self.game_looked.is_some_and(|t| t.elapsed() < self.every * GAME_EVERY) {
+        let hurry = self.shared.hurry.swap(false, Ordering::Relaxed);
+        if !hurry && self.game_looked.is_some_and(|t| t.elapsed() < self.every * GAME_EVERY) {
             return Ok(());
         }
         let info: ServerInfo = match self.get("").await {

@@ -82,7 +82,7 @@
 {/snippet}
 
 <Dialog title="add things" {play} {close}>
-	{#await catalog()}
+	{#await catalog({ character: play.id })}
 		<p class="dim">loading...</p>
 	{:then c}
 		<div class="kinds">

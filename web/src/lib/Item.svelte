@@ -147,7 +147,7 @@
 			{/if}
 			<details>
 				<summary class="dim">choose or roll one</summary>
-				{#await fits(kind, opened.id)}
+				{#await fits(kind, opened.id, play.id)}
 					<p class="dim">loading...</p>
 				{:then f}
 					<div class="row">

@@ -147,7 +147,8 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.14.0 - "manage campaign" in the browser, for the gm: the desktop app's own page, on what the server has. the party, awards, fights with xp and loot afterwards, encounter tables, scavenging, gambling, settlements and factions, kept the same as the desktop app and the web's pages
     * 8.15.0 - party npcs and storefronts in the browser, for the gm: companions, allies and recurring npcs with their reputations and notes, and every store, open or closed. made, changed and deleted from either side
     * 8.16.0 - custom items under gm tools: weapons, apparel, consumables, ammunition, gear, robot modules and mods of the gm's own, from scratch or from any other item, with their mod slots and the mods that fit
-    * next: players make their own items, for the gm to approve in a campaign
+    * 8.17.0 - players make their own items, in a joined game or in the browser, and send them to the gm, who approves, changes or declines each one for that campaign. an item can be in one campaign only, and a host sends its custom items to the players' apps
+    * next: the rest of the gm's pages in the browser
     * later: the rest of the desktop app's gm pages in the browser (travel, extended tests, vehicles, the npc codex, items and tables of your own), then the desktop app's own pages in the browser for the rest
 
 ## app flow

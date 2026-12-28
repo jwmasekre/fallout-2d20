@@ -11,7 +11,7 @@ use tokio::sync::watch;
 
 use crate::protocol::*;
 use crate::TradeStatus;
-use fallout_db::{fingerprint, record_from_sync, sync_text, Db, RemoteLink};
+use fallout_db::{fingerprint, record_from_sync, sync_text, AskState, Db, ItemAsk, RemoteLink};
 
 /// How often a joined player syncs.
 pub const SYNC_EVERY: Duration = Duration::from_secs(2);
@@ -103,6 +103,8 @@ pub struct ClientState {
     pub local_player_id: String,
     pub local_party_id: String,
     pub last_sync: Option<Instant>,
+    /// The version of the GM's own items that's here (8.17.0).
+    items_rev: String,
 }
 
 impl ClientState {
@@ -236,10 +238,8 @@ impl Session {
         if runtime.block_on(self.db.remote_link(character_id)).map_err(|e| e.to_string())?.is_some() {
             return Err(format!("{} is already in a hosted game", local.name));
         }
-        let rev = match self.ask(
-            runtime,
-            Request::Upload { token: self.token.clone(), character_id: character_id.into(), text: sync_text(&local) },
-        )? {
+        let sent = self.ask(runtime, Request::Upload { token: self.token.clone(), character_id: character_id.into(), text: sync_text(&local) });
+        let rev = match sent.map_err(|e| self.with_own_items(runtime, character_id, &local.name, e))? {
             Response::Uploaded { rev, .. } => rev,
             _ => return Err("the host answered something unexpected".into()),
         };
@@ -261,6 +261,34 @@ impl Session {
         };
         runtime.block_on(self.db.save_remote_link(&link)).map_err(|e| e.to_string())?;
         self.lock().note(format!("brought {} into the game", local.name));
+        self.sync_now(runtime);
+        Ok(())
+    }
+
+    /// Why the host doesn't take a character: it may have something on it that
+    /// only this computer knows.
+    fn with_own_items(&self, runtime: &Runtime, character_id: &str, name: &str, error: String) -> String {
+        let known = runtime.block_on(async { call(self.addr, &Request::Items { token: self.token.clone() }).await });
+        let Ok(Response::Items { items, .. }) = known else { return error };
+        let mut own = runtime.block_on(self.db.own_items_of(character_id)).unwrap_or_default();
+        own.retain(|(kind, id, _)| !items.iter().any(|d| d.kind() == *kind && d.id == Some(*id)));
+        if own.is_empty() {
+            return error;
+        }
+        let list: Vec<String> = own.into_iter().map(|(_, _, name)| name).collect();
+        format!("{name} has custom items this game doesn't know: {}. Send them to the GM first, under your own items, or take them off", list.join(", "))
+    }
+
+    /// Ask the GM to add an item to the campaign (8.17.0).
+    pub fn ask_item(&self, runtime: &Runtime, ask: &ItemAsk) -> Result<(), String> {
+        self.ask(runtime, Request::AskItem { token: self.token.clone(), ask: ask.clone() })?;
+        self.sync_now(runtime);
+        Ok(())
+    }
+
+    /// Take it back, or put the answer away.
+    pub fn drop_item(&self, runtime: &Runtime, request_id: &str) -> Result<(), String> {
+        self.ask(runtime, Request::DropItem { token: self.token.clone(), request_id: request_id.into() })?;
         self.sync_now(runtime);
         Ok(())
     }
@@ -414,6 +442,18 @@ pub async fn sync_once(db: &Db, state: &Arc<Mutex<ClientState>>, addr: SocketAdd
             s.local_party_id.clone(),
         )
     };
+    // the GM's own items first: characters may have them
+    let have = state.lock().unwrap_or_else(|e| e.into_inner()).items_rev.clone();
+    if have != status.items_rev {
+        let (rev, items) = match ask(addr, Request::Items { token: token.into() }).await? {
+            Response::Items { rev, items } => (rev, items),
+            _ => return Err("the host answered something unexpected".into()),
+        };
+        if db.take_items(&items, Some(&lparty)).await.map_err(|e| e.to_string())? {
+            crate::mark_changed(crate::ITEMS);
+        }
+        state.lock().unwrap_or_else(|e| e.into_inner()).items_rev = rev;
+    }
     let mut notes: Vec<String> = Vec::new();
     for rc in &status.characters {
         let fresh = RemoteLink {
@@ -530,6 +570,13 @@ pub async fn sync_once(db: &Db, state: &Arc<Mutex<ClientState>>, addr: SocketAdd
         let waited = s.status.as_ref().is_some_and(|old| old.trades.iter().any(|o| o.id == t.id && o.state == "pending"));
         if waited {
             notes.push(trade_line(t));
+        }
+    }
+    // and on their items
+    for q in status.requests.iter().filter(|q| q.state != AskState::Waiting) {
+        let waited = s.status.as_ref().is_some_and(|old| old.requests.iter().any(|o| o.id == q.id && o.state == AskState::Waiting));
+        if waited {
+            notes.push(crate::request_line(q));
         }
     }
     s.status = Some(status);

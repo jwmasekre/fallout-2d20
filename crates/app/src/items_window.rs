@@ -99,18 +99,19 @@ pub struct ItemsView<'a> {
     pub details: &'a ItemDetails,
 }
 
-/// The GM's own surprises, which a player's list leaves out.
-fn kept_back(details: &ItemDetails, table: &str, id: i64) -> bool {
-    crate::platform::player_only() && details.secret.contains(&(table.to_string(), id))
+/// The GM's own surprises, which a player's list leaves out, and what is in
+/// another campaign only.
+fn kept_back(details: &ItemDetails, party: &str, table: &str, id: i64) -> bool {
+    !details.offered(table, id, party) || (crate::platform::player_only() && details.secret.contains(&(table.to_string(), id)))
 }
 
 /// Every item of a kind, sorted by name, narrowed by the filter text.
-fn catalog(details: &ItemDetails, table: &str, map: &HashMap<i64, String>, filter: &str) -> Vec<(i64, String)> {
+fn catalog(details: &ItemDetails, party: &str, table: &str, map: &HashMap<i64, String>, filter: &str) -> Vec<(i64, String)> {
     let needle = filter.trim().to_lowercase();
     let mut rows: Vec<(i64, String)> = map
         .iter()
         .filter(|(_, name)| needle.is_empty() || name.to_lowercase().contains(&needle))
-        .filter(|(id, _)| !kept_back(details, table, **id))
+        .filter(|(id, _)| !kept_back(details, party, table, **id))
         .map(|(id, name)| (*id, name.clone()))
         .collect();
     rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()).then(a.0.cmp(&b.0)));
@@ -271,13 +272,13 @@ fn items_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
                 })
                 .collect();
             single_list(ui, &owned, action, ItemAction::RemoveModule);
-            add_list(ui, view.details, &view.names.robot_modules, &mut state.filter, action, ItemAction::AddModule);
+            add_list(ui, view.details, &r.party_id, &view.names.robot_modules, &mut state.filter, action, ItemAction::AddModule);
         }
-        Tab::Ammo => stack_tab(ui, view.details, StackKind::Ammo, &r.ammo, &view.names.ammo, &|id| ammo_groups(view.details, id), Some((view.details, &mut state.ammo_edit)), &mut state.filter, action),
+        Tab::Ammo => stack_tab(ui, view.details, &r.party_id, StackKind::Ammo, &r.ammo, &view.names.ammo, &|id| ammo_groups(view.details, id), Some((view.details, &mut state.ammo_edit)), &mut state.filter, action),
         Tab::Consumables => {
-            stack_tab(ui, view.details, StackKind::Consumable, &r.consumables, &view.names.consumables, &|id| view.details.consumable_type.get(&id).cloned().into_iter().collect(), None, &mut state.filter, action)
+            stack_tab(ui, view.details, &r.party_id, StackKind::Consumable, &r.consumables, &view.names.consumables, &|id| view.details.consumable_type.get(&id).cloned().into_iter().collect(), None, &mut state.filter, action)
         }
-        Tab::Gear => stack_tab(ui, view.details, StackKind::Gear, &r.gear, &view.names.gear, &|_| Vec::new(), None, &mut state.filter, action),
+        Tab::Gear => stack_tab(ui, view.details, &r.party_id, StackKind::Gear, &r.gear, &view.names.gear, &|_| Vec::new(), None, &mut state.filter, action),
         Tab::Mods => match state.mod_target {
             None => mods_tab(ui, view, state, action),
             Some((kind, item)) => mod_slots_page(ui, view, state, kind, item, action),
@@ -306,11 +307,12 @@ fn single_list(ui: &mut egui::Ui, owned: &[(String, String)], action: &mut Optio
     ui.separator();
 }
 
-fn add_list(ui: &mut egui::Ui, details: &ItemDetails, names: &HashMap<i64, String>, filter: &mut String, action: &mut Option<ItemAction>, add: fn(i64) -> ItemAction) {
+#[allow(clippy::too_many_arguments)]
+fn add_list(ui: &mut egui::Ui, details: &ItemDetails, party: &str, names: &HashMap<i64, String>, filter: &mut String, action: &mut Option<ItemAction>, add: fn(i64) -> ItemAction) {
     ui.label(egui::RichText::new("add").strong());
     filter_box(ui, filter);
     list_area("add").show(ui, |ui| {
-        for (id, name) in catalog(details, "robot_modules", names, filter) {
+        for (id, name) in catalog(details, party, "robot_modules", names, filter) {
             ui.horizontal(|ui| {
                 if ui.small_button("add").clicked() {
                     *action = Some(add(id));
@@ -325,6 +327,7 @@ fn add_list(ui: &mut egui::Ui, details: &ItemDetails, names: &HashMap<i64, Strin
 fn stack_tab(
     ui: &mut egui::Ui,
     details: &ItemDetails,
+    party: &str,
     kind: StackKind,
     owned: &[(i64, u32)],
     names: &HashMap<i64, String>,
@@ -383,7 +386,7 @@ fn stack_tab(
     let needle = !filter.trim().is_empty();
     let mut list: Vec<(String, Vec<(i64, String)>)> = Vec::new();
     let mut alone: Vec<(i64, String)> = Vec::new();
-    for (id, name) in catalog(details, table, names, filter) {
+    for (id, name) in catalog(details, party, table, names, filter) {
         let g = groups(id);
         if g.is_empty() {
             alone.push((id, name));
@@ -478,7 +481,7 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
     let needle = state.filter.trim().to_lowercase();
     list_area("add").show(ui, |ui| {
         for (group, title) in APPAREL_GROUPS.iter().enumerate() {
-            let mut rows: Vec<(i64, String)> = catalog(view.details, "apparel", &view.names.apparel, &state.filter)
+            let mut rows: Vec<(i64, String)> = catalog(view.details, &view.record.party_id, "apparel", &view.names.apparel, &state.filter)
                 .into_iter()
                 .filter(|(id, _)| apparel_group(view.details, *id) == group)
                 .collect();
@@ -508,7 +511,7 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
 fn weapon_groups(view: &ItemsView, needle: &str, moddable: bool) -> Vec<(String, Vec<(i64, String)>)> {
     let keep = |d: &&fallout_db::WeaponDetail| {
         (needle.is_empty() || d.name.to_lowercase().contains(needle))
-            && !kept_back(view.details, "weapons", d.id)
+            && !kept_back(view.details, &view.record.party_id, "weapons", d.id)
             && (!moddable || view.details.weapon_mod_slots.contains_key(&d.id))
     };
     let sorted = |mut rows: Vec<(i64, String)>| {
@@ -599,7 +602,7 @@ fn mods_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, action:
         ui.add_space(px(ui, 4.0));
         ui.label(egui::RichText::new("apparel").weak());
         for (group, title) in APPAREL_GROUPS.iter().enumerate() {
-            let rows: Vec<(i64, String)> = catalog(view.details, "apparel", &view.names.apparel, &state.filter)
+            let rows: Vec<(i64, String)> = catalog(view.details, &view.record.party_id, "apparel", &view.names.apparel, &state.filter)
                 .into_iter()
                 .filter(|(id, _)| d.apparel_mod_slots.contains_key(id) && apparel_group(view.details, *id) == group)
                 .collect();
@@ -669,7 +672,8 @@ fn mod_slots_page(
             if slot.mods.is_empty() {
                 ui.label(egui::RichText::new("no mods listed").weak());
             }
-            for mod_id in &slot.mods {
+            let table = if kind == ModKind::Weapon { "weapon_mods" } else { "apparel_mods" };
+            for mod_id in slot.mods.iter().filter(|m| d.offered(table, **m, &view.record.party_id)) {
                 let (name, what) = match kind {
                     ModKind::Weapon => (weapon_mod_name(d, *mod_id), weapon_mod_summary(d, *mod_id)),
                     ModKind::Apparel => (

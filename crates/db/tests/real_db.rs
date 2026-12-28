@@ -2840,3 +2840,135 @@ async fn a_weapon_of_the_gm_s_own() {
     db.delete_item(ItemKind::Weapon, id).await.unwrap();
     let _ = std::fs::remove_file(&path);
 }
+
+/// What a player makes, until the GM has answered; then in that campaign only,
+/// and in the players' copies of the database.
+#[tokio::test]
+#[ignore]
+async fn a_player_s_item_and_the_gm_s_answer() {
+    use fallout_db::ModKind;
+    use fallout_db::{AskState, ItemAsk, ItemDraft, ItemKind, Shots, What};
+    let (path, copy) = (temp_copy("item_requests"), temp_copy("item_requests_player"));
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let pc = Db::open_and_migrate(&copy).await.unwrap();
+    let nobody = "00000000-0000-0000-0000-000000000000";
+    let (player, party): (String, String) =
+        sqlx::query_as("SELECT player_id, party_id FROM characters WHERE accepted <> 0 AND player_id <> ?1 AND party_id <> ?1 LIMIT 1").bind(nobody).fetch_one(db.pool()).await.unwrap();
+    let hero: String = sqlx::query_scalar("SELECT id FROM characters WHERE player_id = ?1 AND party_id = ?2 LIMIT 1").bind(&player).bind(&party).fetch_one(db.pool()).await.unwrap();
+    let line = |lines: Vec<fallout_db::ItemLine>, name: &str| lines.into_iter().find(|l| l.name == name).unwrap().id;
+    let pistol = line(db.item_lines(ItemKind::Weapon).await.unwrap(), "10mm Pistol");
+    let grenade = line(db.item_lines(ItemKind::Weapon).await.unwrap(), "Frag Grenade");
+    let ask = |id: &str, draft: &ItemDraft| ItemAsk { id: id.into(), draft: draft.clone(), note: "please".into() };
+
+    let mut boom = db.item_draft(ItemKind::Weapon, grenade).await.unwrap().copy();
+    boom.name = "Big Boom".into();
+    // what a player can't decide, and what isn't there
+    (boom.secret, boom.party) = (true, Some("elsewhere".into()));
+    if let What::Weapon(w) = &mut boom.what {
+        w.mods.push(-77);
+        w.effects.push((9999, None));
+    }
+    boom.id = Some(grenade);
+    db.ask_item(&party, &player, &ask("a", &boom)).await.unwrap();
+    // sent twice, it's one
+    db.ask_item(&party, &player, &ask("a", &boom)).await.unwrap();
+    assert!(db.ask_item(&party, nobody, &ask("a", &boom)).await.is_err());
+    let waiting = db.waiting_item_requests().await.unwrap();
+    assert_eq!(waiting.len(), 1);
+    let q = &waiting[0];
+    assert_eq!((q.player_id.as_str(), q.party_id.as_str(), q.note.as_str()), (player.as_str(), party.as_str(), "please"));
+    assert!(!q.draft.secret && q.draft.party.is_none());
+    // (never the id of something that's here)
+    let id = q.draft.id.unwrap();
+    assert!(id < 0);
+    assert!(matches!(&q.draft.what, What::Weapon(w) if !w.mods.contains(&-77) && !w.effects.iter().any(|(e, _)| *e == 9999)));
+    // it's nowhere yet
+    assert!(db.item_lines(ItemKind::Weapon).await.unwrap().iter().all(|l| l.name != "Big Boom"));
+    // rubbish, and too much of it
+    assert!(db.ask_item(&party, &player, &ask("b", &ItemDraft::blank(ItemKind::Gear))).await.is_err());
+    let wordy = ItemDraft { text: vec!["x".repeat(40_000)], name: "Wordy".into(), ..ItemDraft::blank(ItemKind::Gear) };
+    assert!(db.ask_item(&party, &player, &ask("b", &wordy)).await.is_err());
+    let thing = ItemDraft { name: "Thing".into(), ..ItemDraft::blank(ItemKind::Gear) };
+    for n in 1..20 {
+        db.ask_item(&party, &player, &ask(&format!("t{n}"), &thing)).await.unwrap();
+    }
+    assert!(db.ask_item(&party, &player, &ask("t20", &thing)).await.is_err());
+    // changing one that waits still goes
+    db.ask_item(&party, &player, &ask("t1", &thing)).await.unwrap();
+    // only they can take theirs back
+    db.drop_item_request("t1", nobody).await.unwrap();
+    assert_eq!(db.waiting_item_requests().await.unwrap().len(), 20);
+    for n in 1..20 {
+        db.drop_item_request(&format!("t{n}"), &player).await.unwrap();
+    }
+
+    // approved, with a change of the GM's; twice is the same item
+    let mut item = q.draft.clone();
+    (item.party, item.name) = (Some(party.clone()), "Bigger Boom".into());
+    assert_eq!(db.save_item(&item).await.unwrap(), id);
+    assert_eq!(db.save_item(&item).await.unwrap(), id);
+    db.answer_item_request("a", Some(&item), " have fun ").await.unwrap();
+    assert!(db.answer_item_request("a", None, "").await.is_err());
+    assert!(db.ask_item(&party, &player, &ask("a", &boom)).await.is_err());
+    let mine = db.item_requests_of(&player).await.unwrap();
+    assert_eq!((mine[0].state, mine[0].answer.as_str(), mine[0].draft.name.as_str()), (AskState::Approved, "have fun", "Bigger Boom"));
+    assert!(db.waiting_item_requests().await.unwrap().is_empty());
+
+    // a mod for the book's pistol, in that campaign only, and a secret
+    let mut sight = ItemDraft { name: "Glass Eye".into(), party: Some(party.clone()), ..ItemDraft::blank(ItemKind::WeaponMod) };
+    if let What::WeaponMod(m) = &mut sight.what {
+        m.fits = vec![pistol];
+    }
+    let sight_id = db.save_item(&sight).await.unwrap();
+    let secret = db.save_item(&ItemDraft { name: "The Truth".into(), ..ItemDraft::blank(ItemKind::Gear) }).await.unwrap();
+    let book = db.load_rulebook().await.unwrap();
+    let offers = |party: &str, gm: bool| {
+        let c = book.catalog(gm, party);
+        c.shelves.iter().flat_map(|s| &s.groups).flat_map(|g| &g.items).any(|i| i.id == id)
+    };
+    assert!(offers(&party, false) && offers(&party, true) && !offers(nobody, false) && !offers(nobody, true));
+    let fits = |party: &str| book.fits(ModKind::Weapon, pistol, party).unwrap().slots.iter().flat_map(|s| &s.mods).any(|m| m.id == sight_id);
+    assert!(fits(&party) && !fits(nobody));
+    // no roll finds it for another party's store
+    assert_eq!(db.load_goods().await.unwrap().get("weapons", id).unwrap().rarity, None);
+
+    // to a player's copy, where the campaign is another party
+    let here: String = sqlx::query_scalar("SELECT id FROM parties WHERE id <> ?1 LIMIT 1").bind(nobody).fetch_one(pc.pool()).await.unwrap();
+    let items = db.items_for(&party, &player).await.unwrap();
+    let has = |items: &[ItemDraft], id: i64| items.iter().any(|d| d.id == Some(id));
+    assert!(has(&items, id) && has(&items, sight_id) && !has(&items, secret));
+    assert!(!has(&db.items_for(nobody, &player).await.unwrap(), id));
+    assert!(pc.take_items(&items, Some(&here)).await.unwrap());
+    assert!(!pc.take_items(&items, Some(&here)).await.unwrap());
+    let there = pc.item_draft(ItemKind::Weapon, id).await.unwrap();
+    assert_eq!((there.name.as_str(), there.party.as_deref()), ("Bigger Boom", Some(here.as_str())));
+    let (a, b) = (db.load_item_details().await.unwrap(), pc.load_item_details().await.unwrap());
+    let ammo = a.weapons[&id].ammo_id.unwrap();
+    assert_eq!(b.weapons[&id].ammo_id, Some(ammo));
+    assert!(b.ammo[&ammo].thrown && matches!(&there.what, What::Weapon(w) if w.shots == Shots::Itself));
+    assert!(b.weapon_mod_slots[&pistol].iter().any(|s| s.mods.contains(&sight_id)));
+
+    // a character with the secret on them brings it along, and loads there
+    db.add_weapon(&hero, id).await.unwrap();
+    db.set_stack(&hero, fallout_db::StackKind::Gear, secret, 1).await.unwrap();
+    let items = db.items_for(&party, &player).await.unwrap();
+    assert!(has(&items, secret));
+    let r = db.load_character(&hero).await.unwrap();
+    assert!(pc.replace_character(&r).await.is_err());
+    pc.take_items(&items, Some(&here)).await.unwrap();
+    pc.replace_character(&r).await.unwrap();
+    let own: Vec<String> = pc.own_items_of(&hero).await.unwrap().into_iter().map(|(.., name)| name).collect();
+    assert!(own.contains(&"Bigger Boom".to_string()) && own.contains(&"The Truth".to_string()), "{own:?}");
+    // a host can't change the books here
+    let mut fake = pc.item_draft(ItemKind::Weapon, pistol).await.unwrap();
+    fake.name = "Junk".into();
+    pc.take_items(&[fake], None).await.unwrap();
+    assert_eq!(pc.item_draft(ItemKind::Weapon, pistol).await.unwrap().name, "10mm Pistol");
+    // what the GM took away goes, but not from someone who has it
+    pc.take_items(&[], Some(&here)).await.unwrap();
+    assert!(pc.item_draft(ItemKind::WeaponMod, sight_id).await.is_err());
+    assert!(pc.item_draft(ItemKind::Weapon, id).await.is_ok());
+    for p in [path, copy] {
+        let _ = std::fs::remove_file(&p);
+    }
+}

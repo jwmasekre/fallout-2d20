@@ -76,7 +76,10 @@
 			<p class="dim">no characters yet</p>
 		{/each}
 	</ul>
-	<p><a class="button" href="/new">new character</a></p>
+	<p class="row">
+		<a class="button" href="/new">new character</a>
+		<a class="button" data-sveltekit-reload href="/app/#items">your own items</a>
+	</p>
 	{#if placing}
 		<Place
 			character={placing}

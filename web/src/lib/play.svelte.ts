@@ -148,7 +148,7 @@ export class Play extends Taps<Shown, Change> {
 	/** The party's action points, and the most they can have. */
 	ap = $state<[number, number] | null>(null);
 
-	constructor(id: string, told: (p: Played, of: Change) => void) {
+	constructor(readonly id: string, told: (p: Played, of: Change) => void) {
 		super(`/api/characters/${encodeURIComponent(id)}/sheet`, told);
 	}
 
