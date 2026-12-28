@@ -9,7 +9,9 @@
 		<script>
 			// before anything is drawn, or every page would flash green first
 			try {
-				document.documentElement.dataset.theme = localStorage.getItem('theme') || 'capital';
+				const page = document.documentElement;
+				page.dataset.theme = localStorage.getItem('theme') || 'capital';
+				for (const [name, color] of Object.entries(JSON.parse(localStorage.getItem('colors') || '{}'))) page.style.setProperty(name, color);
 			} catch {}
 		</script>
 		%sveltekit.head%

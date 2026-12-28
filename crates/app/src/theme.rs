@@ -3,6 +3,8 @@
 use eframe::egui::{Color32, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
 
+pub use fallout_net::web::Palette;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeId {
     Capital,
@@ -73,24 +75,6 @@ impl ThemeId {
             )),
             ThemeId::Custom => None,
         }
-    }
-}
-
-/// Every color the UI uses. `tint` is the CRT phosphor color.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Palette {
-    pub background: [u8; 3],
-    pub panel: [u8; 3],
-    pub text: [u8; 3],
-    pub dim_text: [u8; 3],
-    pub accent: [u8; 3],
-    pub border: [u8; 3],
-    pub tint: [u8; 3],
-}
-
-impl Default for Palette {
-    fn default() -> Self {
-        ThemeId::NuclearShadow.builtin().expect("builtin theme")
     }
 }
 

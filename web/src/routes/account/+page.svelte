@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { api, google, words } from '#lib/api.ts';
 	import { refresh, session } from '#lib/me.svelte.ts';
-	import { paint, themes } from '#lib/theme.ts';
+	import { color, current, hex, paint, parts, themes, type Palette, type Part } from '#lib/theme.ts';
 
 	const user = $derived(session.me!.user!);
-	let current = $state('');
+	let old = $state('');
 	let username = $state('');
 	let next = $state('');
 	let again = $state('');
@@ -22,19 +22,25 @@
 		}
 	}
 	const theme = $derived(user.theme ?? themes[0]);
-	async function choose(t: string) {
-		const was = theme;
+	/** Their own colors start as those of the theme before. */
+	async function choose(t: string, palette = t === 'custom' ? (user.palette ?? current()) : null) {
+		const was = { theme: user.theme, palette: user.palette };
 		error = done = '';
 		user.theme = t;
-		paint(t);
+		user.palette = palette ?? user.palette;
+		paint(t, user.palette);
 		try {
-			await api('PUT', '/api/account/theme', { theme: t });
+			await api('PUT', '/api/account/theme', { theme: t, palette });
 		} catch (e) {
 			// (unless another was tapped since)
-			if (user.theme === t) paint((user.theme = was));
+			if (user.theme === t && (!palette || JSON.stringify(user.palette) === JSON.stringify(palette))) {
+				Object.assign(user, was);
+				paint(was.theme ?? themes[0], was.palette);
+			}
 			error = words(e);
 		}
 	}
+	const mixed = (part: Part, h: string): Palette => ({ ...user.palette!, [part]: color(h) });
 	const save = (e: SubmitEvent) => {
 		e.preventDefault();
 		if (next !== again) {
@@ -42,8 +48,8 @@
 			return;
 		}
 		attempt(async () => {
-			await api('POST', '/api/account/password', { current, username, new: next });
-			current = next = again = '';
+			await api('POST', '/api/account/password', { current: old, username, new: next });
+			old = next = again = '';
 		}, 'saved; other devices have been signed out');
 	};
 </script>
@@ -57,8 +63,24 @@
 	{#each themes as t (t)}
 		<button data-theme={t} aria-pressed={theme === t} class={{ main: theme === t }} onclick={() => choose(t)}>{t}</button>
 	{/each}
+	<button aria-pressed={theme === 'custom'} class={{ main: theme === 'custom' }} onclick={() => choose('custom')}>custom</button>
 </div>
-<p class="dim">For these pages, on every device you sign in on. The full app has its own, in its settings.</p>
+{#if theme === 'custom' && user.palette}
+	<div class="colors">
+		{#each parts as part (part)}
+			<label class="row">
+				<input
+					type="color"
+					value={hex(user.palette[part])}
+					oninput={(e) => paint('custom', mixed(part, e.currentTarget.value))}
+					onchange={(e) => choose('custom', mixed(part, e.currentTarget.value))}
+				/>
+				{part.replace('_', ' ')}
+			</label>
+		{/each}
+	</div>
+{/if}
+<p class="dim">For these pages and the full app in the browser, on every device you sign in on. The app takes it when it opens.</p>
 
 <h2>{user.password ? 'change password' : 'add a password'}</h2>
 <form onsubmit={save}>
@@ -68,7 +90,7 @@
 		<label>username <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required bind:value={username} /></label>
 	{/if}
 	{#if user.password}
-		<label>current password <input name="current" type="password" autocomplete="current-password" required bind:value={current} /></label>
+		<label>current password <input name="current" type="password" autocomplete="current-password" required bind:value={old} /></label>
 	{/if}
 	<label>new password (10 characters or more) <input name="new" type="password" autocomplete="new-password" minlength="10" required bind:value={next} /></label>
 	<label>the same again <input name="again" type="password" autocomplete="new-password" required bind:value={again} /></label>
@@ -88,3 +110,8 @@
 
 <h2>other devices</h2>
 <button onclick={() => attempt(() => api('DELETE', '/api/account/sessions'), 'signed out everywhere else')}>sign out everywhere else</button>
+
+<style>
+	.colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0 1rem; }
+	.colors input { width: 3.5rem; min-height: 2.4rem; padding: 0.2rem; }
+</style>

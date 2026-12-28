@@ -26,6 +26,7 @@ use crate::creation::{Creation, Exit};
 use crate::manage_page::{ManageAction, ManagePage};
 use crate::settings::Settings;
 use crate::settings_ui::{self, Wants};
+use crate::theme::{Palette, ThemeId};
 use crate::shell::Shell;
 use crate::topbar::{self, TopbarState};
 
@@ -622,6 +623,8 @@ pub fn download(name: &str, text: &str) -> Result<(), String> {
 struct WebApp {
     settings: Settings,
     saved: Settings,
+    /// The theme and own colors that the account has (8.25.2).
+    themed: (ThemeId, Palette),
     shell: Shell,
     runtime: Runtime,
     db: Db,
@@ -653,14 +656,38 @@ struct WebApp {
     leaving_to: &'static str,
 }
 
+/// The theme the account has, from another device or the site's pages.
+fn follow(settings: &mut Settings, account: &fallout_net::web::Account) {
+    let Some(theme) = ThemeId::ALL.into_iter().find(|t| Some(t.label()) == account.theme.as_deref()) else { return };
+    if theme == ThemeId::Custom {
+        let Some(palette) = account.palette else { return };
+        settings.custom_palette = palette;
+        settings.custom_defined = true;
+    }
+    settings.theme = theme;
+}
+
+/// The account's theme is the one chosen here. Without an answer it's still
+/// this browser's until the app opens again.
+fn tell_theme(link: &Shared, (theme, palette): (ThemeId, Palette)) {
+    let account = link.borrow().sync.account.id.clone();
+    let palette = (theme == ThemeId::Custom).then_some(palette);
+    let body = serde_json::json!({ "theme": theme.label(), "palette": palette }).to_string();
+    spawn_local(async move {
+        let _ = ask("PUT", "/api/account/theme", Some(&body), &account).await;
+    });
+}
+
 impl WebApp {
     fn new(link: Shared) -> WebApp {
-        let settings: Settings =
+        let mut settings: Settings =
             storage().and_then(|s| s.get_item(SETTINGS).ok().flatten()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        follow(&mut settings, &link.borrow().sync.account);
         let db = link.borrow().db.clone();
         let manage = ManagePage::for_player(link.borrow().sync.player_id());
         let mut app = WebApp {
             saved: settings.clone(),
+            themed: (settings.theme, settings.custom_palette),
             settings,
             shell: Shell::default(),
             runtime: runtime(),
@@ -1141,6 +1168,11 @@ impl WebApp {
         if self.settings != self.saved && !ctx.input(|i| i.pointer.any_down()) {
             keep(SETTINGS, &serde_json::to_string(&self.settings).unwrap_or_default());
             self.saved = self.settings.clone();
+            let now = (self.settings.theme, self.settings.custom_palette);
+            if now.0 != self.themed.0 || (now.0 == ThemeId::Custom && now != self.themed) {
+                self.themed = now;
+                tell_theme(&self.link, now);
+            }
         }
     }
 }

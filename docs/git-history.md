@@ -1183,3 +1183,11 @@ $ git commit -m "8.25.0: sourcebook PDFs on the web, in a new tab or beside the 
 
 $ git add -A
 $ git commit -m "8.25.1: page references on the phone pages, in new tabs"
+
+## 2026-12-28: 8.25.2, own colors on the web, and a mirelurk's face
+
+$ git add -A
+$ git commit -m "8.25.2: own colors on the web, and a mirelurk's face"
+$ git checkout main
+$ git merge new-version
+$ git push

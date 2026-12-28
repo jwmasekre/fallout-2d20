@@ -296,8 +296,11 @@ tables and the books' places for this, which only GMs get. Until it has, the pag
 opens without them. What players ask to buy or sell isn't on this page: that's on
 "trades" at the top of the site, or in the desktop app.
 
-Tap your name at the top for your account: password, Google, and the pages'
-theme (8.5.1), which goes with you to other devices.
+Tap your name at the top for your account: password, Google, and the theme (8.5.1),
+which goes with you to other devices. "custom" has your own colors (8.25.2): it starts as
+a copy of the theme before it. The app in the browser takes the account's theme when it
+opens, and a theme chosen there is the account's too. The desktop app keeps its own, so
+its custom palette has to be picked again here once.
 
 ## The NPC codex (8.20.0)
 

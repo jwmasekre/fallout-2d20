@@ -30,9 +30,24 @@ pub struct Account {
     /// The colors of the site's pages (8.5.1).
     #[serde(default)]
     pub theme: Option<String>,
+    /// Those of the theme "custom" (8.25.2).
+    #[serde(default)]
+    pub palette: Option<Palette>,
     /// May open the GM's sourcebook PDFs (8.25.0).
     #[serde(default)]
     pub books: bool,
+}
+
+/// Every color the app uses; the site has all but `tint`, the CRT phosphor's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Palette {
+    pub background: [u8; 3],
+    pub panel: [u8; 3],
+    pub text: [u8; 3],
+    pub dim_text: [u8; 3],
+    pub accent: [u8; 3],
+    pub border: [u8; 3],
+    pub tint: [u8; 3],
 }
 
 /// A sourcebook PDF on the server, for whoever may open it (8.25.0).

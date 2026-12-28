@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
-use fallout_net::web::{Account, Me};
+use fallout_net::web::{Account, Me, Palette};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -24,6 +24,7 @@ impl From<User> for Account {
             gm: u.gm,
             player_id: u.player_id,
             theme: u.theme,
+            palette: u.palette,
             books: u.books,
         }
     }
@@ -305,20 +306,25 @@ pub async fn change_password(State(app): State<Shared>, user: User, Json(p): Jso
     sign_out_others(State(app), user).await
 }
 
-/// The desktop app's, without "custom". The pages have their colors
-/// (`web/src/app.css`).
-pub const THEMES: [&str; 5] = ["capital", "mojave", "commonwealth", "nuclear winter", "nuclear shadow"];
+/// The desktop app's. The pages have their colors (`web/src/app.css`), and
+/// those of "custom" are kept with the account.
+pub const THEMES: [&str; 6] = ["custom", "capital", "mojave", "commonwealth", "nuclear winter", "nuclear shadow"];
 
 #[derive(Deserialize)]
 pub struct Theme {
     theme: String,
+    palette: Option<Palette>,
 }
 
 pub async fn set_theme(State(app): State<Shared>, user: User, Json(t): Json<Theme>) -> Answer<Json<serde_json::Value>> {
     if !THEMES.contains(&t.theme.as_str()) {
         return Err(bad("there's no such theme"));
     }
-    sqlx::query("UPDATE users SET theme = ?1 WHERE id = ?2").bind(&t.theme).bind(&user.id).execute(&app.accounts).await?;
+    if t.theme == "custom" && t.palette.or(user.palette).is_none() {
+        return Err(bad("which colors?"));
+    }
+    let palette = t.palette.map(|p| serde_json::to_string(&p)).transpose().map_err(crate::broken)?;
+    sqlx::query("UPDATE users SET theme = ?1, palette = COALESCE(?2, palette) WHERE id = ?3").bind(&t.theme).bind(palette).bind(&user.id).execute(&app.accounts).await?;
     Ok(Json(json!({})))
 }
 

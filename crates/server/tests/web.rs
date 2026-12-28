@@ -623,12 +623,21 @@ async fn a_theme_is_kept_with_the_account() {
     assert_eq!(of(s.ok(&player, "GET", "/api/me", Value::Null).await), Value::Null);
     // every one the pages have colors for, and no other
     let (css, list) = (include_str!("../../../web/src/app.css"), include_str!("../../../web/src/lib/theme.ts"));
-    for theme in fallout_server::accounts::THEMES {
+    let colors = json!({"background": [1, 2, 3], "panel": [4, 5, 6], "text": [250, 251, 252], "dim_text": [9, 9, 9], "accent": [7, 7, 7], "border": [8, 8, 8], "tint": [0, 0, 0]});
+    assert_eq!(s.ask(&player, "PUT", "/api/account/theme", json!({"theme": "custom"})).await.0, 400);
+    assert_ne!(s.ask(&player, "PUT", "/api/account/theme", json!({"theme": "custom", "palette": {"text": "red"}})).await.0, 200);
+    s.ok(&player, "PUT", "/api/account/theme", json!({"theme": "custom", "palette": colors})).await;
+    let me = s.ok(&player, "GET", "/api/me", Value::Null).await;
+    assert!(me["user"]["theme"] == "custom" && me["user"]["palette"] == colors);
+    for theme in fallout_server::accounts::THEMES.into_iter().filter(|t| *t != "custom") {
         assert!(list.contains(&format!("'{theme}'")) && (theme == "capital" || css.contains(&format!("[data-theme='{theme}']"))), "{theme}");
         s.ok(&player, "PUT", "/api/account/theme", json!({"theme": theme})).await;
         assert_eq!(of(s.ok(&player, "GET", "/api/me", Value::Null).await), theme);
     }
     assert_eq!(s.ask(&player, "PUT", "/api/account/theme", json!({"theme": "x\"]{}"})).await.0, 400);
+    // their own colors are still there
+    s.ok(&player, "PUT", "/api/account/theme", json!({"theme": "custom"})).await;
+    assert_eq!(s.ok(&player, "GET", "/api/me", Value::Null).await["user"]["palette"], colors);
     // nobody else's changed
     assert_eq!(of(s.ok(&gm, "GET", "/api/me", Value::Null).await), Value::Null);
 }

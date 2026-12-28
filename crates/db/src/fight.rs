@@ -3,7 +3,7 @@
 //! does. Nothing here is saved; `encounters.rs` has what is.
 
 use fallout_core::attack::{Attack, Hurt};
-use fallout_core::combat::{injuries_from_hit, injury_effect, resolve_hit, roll_variable_initiative, HitTable, RangeBand};
+use fallout_core::combat::{injuries_from_hit, injury_effect, resolve_hit, roll_variable_initiative, HitTable, InjuryKind, RangeBand};
 use fallout_core::dice::Rng;
 use fallout_core::npc_rules::NpcType;
 use fallout_core::{defenses, derive, effective_facts, ApparelPiece, Attribute, CharacterFacts, CharacterRecord, Limb, Skill, SkillPlan};
@@ -227,16 +227,38 @@ pub fn character_resistance(f: &CharacterFacts, worn: &[ApparelPiece], dtype: &s
     (v as i64, v >= immune)
 }
 
+/// A creature's resistance where the book gives it by location, which is in its
+/// note: "Torso, Legs, Arms: 4 Phys. DR, 4 Poison DR. Face: 1 Phys. DR, 2 Poison
+/// DR." or "Phys. DR: 5 (Torso, Legs, Arms), 2 (Face)." (8.25.2). `None` for
+/// what it doesn't say.
+fn noted_resistance(note: &str, dtype: &str, location: &str) -> Option<i64> {
+    let kind = InjuryKind::of(location);
+    let here = |places: &str| {
+        places.split(',').map(|p| p.trim().to_lowercase()).any(|p| InjuryKind::of(&p) == kind && (kind != InjuryKind::Torso || p == "torso"))
+    };
+    let note = note.replace("Phys. DR", "Ph").replace("Energy DR", "En").replace("Poison DR", "Poi").replace("Radiation DR", "Rad");
+    note.split(['.', ';']).filter_map(|part| part.split_once(':')).find_map(|(of, says)| {
+        if of.trim() == dtype {
+            let mut each = says.split(')').filter_map(|s| s.split_once('('));
+            each.find_map(|(v, places)| here(places).then(|| v.trim_matches([' ', ',']).parse().ok()).flatten())
+        } else if here(of) {
+            says.split(',').filter_map(|s| s.trim().split_once(' ')).find_map(|(v, t)| (t == dtype).then(|| v.parse().ok()).flatten())
+        } else {
+            None
+        }
+    })
+}
+
 /// An NPC's; `armor` is what a dog wears there (physical, energy).
 pub fn npc_resistance(d: &NpcDraft, armor: (i64, i64), dtype: &str, location: &str) -> (i64, bool) {
     let loc = NPC_LOCATIONS.iter().position(|l| *l == location);
     let by_loc = |arr: &[Option<i64>; 6]| loc.and_then(|i| arr[i]);
-    let v = match dtype {
+    let v = noted_resistance(d.dr_note.as_deref().unwrap_or_default(), dtype, location).or(match dtype {
         "En" => by_loc(&d.enrg_loc).or(d.enrg_dr),
         "Rad" => by_loc(&d.rads_loc).or(d.rads_dr),
         "Poi" => d.pois_dr,
         _ => by_loc(&d.phys_loc).or(d.phys_dr),
-    }
+    })
     .unwrap_or(0);
     if v >= IMMUNE {
         return (v, true);
@@ -524,6 +546,33 @@ mod tests {
             advantage: None,
             haul: Default::default(),
         }
+    }
+
+    #[test]
+    fn resistance_by_place_from_the_note() {
+        let mirelurk = "Torso, Legs, Arms: 4 Phys. DR, 4 Poison DR. Face: 1 Phys. DR, 2 Poison DR.";
+        let queen = "Phys. DR: 5 (Torso, Legs, Arms), 2 (Face).";
+        let gigapede = "Phys. DR: 7 (Arms, Legs, Torso), 5 (Head). Energy DR: 5 (Arms, Legs, Torso), 3 (Head).";
+        for (note, dtype, place, dr) in [
+            (mirelurk, "Ph", "Face", Some(1)),
+            (mirelurk, "Poi", "Face", Some(2)),
+            (mirelurk, "En", "Face", None),
+            (mirelurk, "Ph", "Left Claw", Some(4)),
+            (mirelurk, "Ph", "Torso", Some(4)),
+            (queen, "Ph", "Face", Some(2)),
+            (queen, "Ph", "Right Leg", Some(5)),
+            (queen, "Poi", "Face", None),
+            (gigapede, "En", "Head", Some(3)),
+            (gigapede, "Ph", "Torso", Some(7)),
+            ("plating (Physical/Energy): 3/2; wearing a collar (+1 physical, +0 energy, head)", "Ph", "Torso", None),
+            ("", "Ph", "Head", None),
+        ] {
+            assert_eq!(noted_resistance(note, dtype, place), dr, "{note} {dtype} {place}");
+        }
+        let mut d = NpcDraft { phys_dr: Some(4), pois_dr: Some(4), enrg_dr: Some(2), dr_note: Some(mirelurk.into()), ..NpcDraft::new(crate::NpcKind::Creature) };
+        assert_eq!((npc_resistance(&d, (0, 0), "Ph", "Face"), npc_resistance(&d, (1, 0), "Ph", "Right Claw"), npc_resistance(&d, (0, 0), "En", "Face")), ((1, false), (5, false), (2, false)));
+        d.dr_note = None;
+        assert_eq!(npc_resistance(&d, (0, 0), "Ph", "Face"), (4, false));
     }
 
     #[test]

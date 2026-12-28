@@ -1,3 +1,4 @@
+import type { Palette } from './theme';
 export type Account = {
 	id: string;
 	name: string;
@@ -7,6 +8,8 @@ export type Account = {
 	gm: boolean;
 	player_id: string | null;
 	theme: string | null;
+	/** Those of the theme "custom". */
+	palette: Palette | null;
 	/** May open the sourcebook PDFs. */
 	books: boolean;
 };

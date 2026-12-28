@@ -157,6 +157,7 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.24.0 - players and parties on the web, for the gm: add, rename and delete them, choose a party's sourcebooks and whose each character is, also while the desktop app is off. a party made there is online in the desktop app
     * 8.25.0 - the gm's sourcebook pdfs on the web: page references open them at the page, in a new tab or beside the app. they're in a folder on the server, for gms and the accounts a gm ticks
     * 8.25.1 - page references on the phone pages (quick sheet, new character, level up); on a phone books always open in a new tab
+    * 8.25.2 - your own colors on the web pages, and the app in the browser has the account's theme; fights know where a creature's armor is weaker (a mirelurk's face)
     * later: the rest of the desktop app's gm pages in the browser, then the desktop app's own pages in the browser for the rest
 
 ## app flow

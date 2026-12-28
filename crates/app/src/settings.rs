@@ -70,7 +70,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             theme: ThemeId::Capital,
-            custom_palette: Palette::default(),
+            custom_palette: ThemeId::NuclearShadow.builtin().expect("builtin theme"),
             custom_defined: false,
             saved_palettes: Vec::new(),
             // it costs battery, so a phone starts without it

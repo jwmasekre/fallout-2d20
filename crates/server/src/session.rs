@@ -5,6 +5,7 @@ use std::net::{IpAddr, SocketAddr};
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use fallout_net::web::Palette;
 use sqlx::Row;
 
 use crate::config::Config;
@@ -26,6 +27,7 @@ pub struct User {
     pub gm: bool,
     pub player_id: Option<String>,
     pub theme: Option<String>,
+    pub palette: Option<Palette>,
     /// May open the GM's sourcebook PDFs.
     pub books: bool,
     /// Of the session this request came with.
@@ -123,6 +125,7 @@ pub async fn find(app: &App, headers: &HeaderMap) -> Answer<Option<User>> {
         gm: row.try_get::<String, _>("role")? == "gm",
         player_id: row.try_get("player_id")?,
         theme: row.try_get("theme")?,
+        palette: row.try_get::<Option<String>, _>("palette")?.and_then(|p| serde_json::from_str(&p).ok()),
         books: row.try_get::<String, _>("role")? == "gm" || row.try_get("books")?,
         session,
     }))

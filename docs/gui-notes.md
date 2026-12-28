@@ -533,6 +533,7 @@ what you see.
 - `fallout_core::books` has the list of books, their offsets and the file names, for the server too. `books::open` in a browser calls `openBook` in `crates/app/web/index.html`, which opens a tab or shows the frame `#book`; the canvas gets narrower and egui follows by itself.
 - `books::on_the_site` fills `BookSettings::links` from `AppState::books`, so links look and work as in the desktop app.
 - The viewer is `web/src/routes/book`. It's the only page that may be in a frame, and only in this site's own (`pages::BOOK`). `web/pdfjs.mjs` copies its fonts and decoders to `static/pdfjs/<version>`. The "legacy" build of PDF.js is for older iPhones.
+- Themes: `Palette` is in `fallout_net::web`, since the account keeps one for "custom" (8.25.2). `web.rs::follow` takes the account's theme at the start, `tell_theme` sends one that's chosen; `web/src/lib/theme.ts` paints the site with it.
 - `booksBeside` in `index.html` says whether there's room for a book beside the app; not on phones, whichever way they're held (8.25.1). `openBook` then opens a tab, whatever the setting is.
 - Pages of the site use `web/src/lib/Page.svelte` with a table and id, like `books::line` in the app; `Told::of` carries those for perks, traits and the like.
 - PDFs are left out of the compression (`packable`): PDF.js asks for parts only when the answer isn't compressed.
