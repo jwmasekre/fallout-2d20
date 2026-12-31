@@ -59,11 +59,21 @@ pub struct HostPage {
     parties: Vec<PartyRow>,
     loaded: bool,
     message: Option<(bool, String)>,
+    /// The offer that's being looked at.
+    review: Option<Review>,
+}
+
+/// What an offer changes, read again now and then: the GM's copy may change
+/// while they look.
+struct Review {
+    offer: u64,
+    changes: Result<Vec<fallout_db::Change>, String>,
+    read: std::time::Instant,
 }
 
 impl Default for HostPage {
     fn default() -> Self {
-        HostPage { host: None, name: machine_name(), parties: Vec::new(), loaded: false, message: None }
+        HostPage { host: None, name: machine_name(), parties: Vec::new(), loaded: false, message: None, review: None }
     }
 }
 
@@ -151,6 +161,10 @@ impl HostPage {
         let mut recode: Option<String> = None;
         let mut kick: Option<String> = None;
         let mut decide: Option<(u64, bool)> = None;
+        let mut look: Option<u64> = None;
+        if let Some(r) = self.review.as_mut().filter(|r| r.read.elapsed() > Duration::from_secs(2)) {
+            *r = Review { offer: r.offer, changes: host.offer_changes(runtime, r.offer), read: std::time::Instant::now() };
+        }
         {
             let s = host.state.lock().unwrap_or_else(|e| e.into_inner());
             ui.horizontal(|ui| {
@@ -211,19 +225,25 @@ impl HostPage {
                 ui.separator();
                 ui.label(header(ui, "CHANGES MADE OFFLINE"));
                 ui.label(egui::RichText::new("a player changed these while away (a level up, say): accepting replaces your copy").weak());
-                egui::Grid::new("host_offers").num_columns(4).spacing([px(ui, 12.0), px(ui, 3.0)]).show(ui, |ui| {
-                    for o in pending {
+                for o in pending {
+                    let review = self.review.as_ref().filter(|r| r.offer == o.id);
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new(format!("{} ({})", o.character, o.player)).strong());
-                        ui.label(o.summary.as_str());
+                        if ui.button(if review.is_some() { "hide changes" } else { "see changes" }).clicked() {
+                            look = Some(o.id);
+                        }
                         if ui.button("accept").clicked() {
                             decide = Some((o.id, true));
                         }
                         if ui.button("reject").clicked() {
                             decide = Some((o.id, false));
                         }
-                        ui.end_row();
+                        ui.label(o.summary.as_str());
+                    });
+                    if let Some(r) = review {
+                        ui.indent(("host_offer", o.id), |ui| review_ui(ui, &r.changes));
                     }
-                });
+                }
             }
             ui.separator();
             egui::CollapsingHeader::new(header(ui, "LOG")).id_salt("host_log").show(ui, |ui| {
@@ -243,7 +263,14 @@ impl HostPage {
         if let Some(t) = kick {
             host.kick(&t);
         }
+        if let Some(offer) = look {
+            self.review = match self.review.take() {
+                Some(r) if r.offer == offer => None,
+                _ => Some(Review { offer, changes: host.offer_changes(runtime, offer), read: std::time::Instant::now() }),
+            };
+        }
         if let Some((id, accept)) = decide {
+            self.review = self.review.take().filter(|r| r.offer != id);
             if let Err(e) = host.decide(runtime, id, accept) {
                 self.message = Some((false, e));
             }
@@ -254,6 +281,27 @@ impl HostPage {
             self.message = Some((true, "stopped hosting".into()));
         }
         action
+    }
+}
+
+fn review_ui(ui: &mut egui::Ui, changes: &Result<Vec<fallout_db::Change>, String>) {
+    let changes = match changes {
+        Ok(c) => c,
+        Err(e) => {
+            ui.colored_label(WARN, e.as_str());
+            return;
+        }
+    };
+    if changes.is_empty() {
+        ui.label("no difference: it's the same as your copy");
+        return;
+    }
+    ui.weak("your copy now -> after accepting; + is added, - is removed. What you changed yourself since they last played is undone too.");
+    for c in changes {
+        ui.label(egui::RichText::new(c.part).strong());
+        for line in &c.lines {
+            ui.label(format!("  {line}"));
+        }
     }
 }
 
@@ -1307,6 +1355,66 @@ mod tests {
         page.found[1] = host(2, "999.0.0");
         let (_, texts) = frame(&ctx, &mut page, &rt, &db, vec![]);
         assert!(!texts.iter().any(|(t, _)| t == "join"), "{texts:?}");
+    }
+
+    /// The GM can read what a player changed offline before deciding.
+    #[test]
+    #[ignore]
+    fn offline_changes_can_be_looked_at() {
+        let rt = Runtime::new().unwrap();
+        let (gm, pc) = (open(&rt, "gm_look"), open(&rt, "pc_look"));
+        for c in rt.block_on(pc.list_characters()).unwrap() {
+            rt.block_on(pc.delete_character(&c.id)).unwrap();
+        }
+        let c = rt.block_on(gm.list_characters()).unwrap().into_iter().find(|c| c.accepted && c.party_id != NIL_ID && c.player_id != NIL_ID).unwrap();
+        let party = rt.block_on(gm.load_parties()).unwrap().into_iter().find(|p| p.id == c.party_id).unwrap();
+        let host = Host::start(&rt, gm.clone(), "gm-pc", 0, 0).unwrap();
+        host.set_hosted(&party.id, &party.name, true);
+        let (code, port) = {
+            let s = host.state.lock().unwrap();
+            (s.hosted[0].code.clone(), s.port)
+        };
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let mut s = Session::join(&rt, pc.clone(), addr, &party.id, &code).unwrap();
+        s.choose(&rt, &c.player_id).unwrap();
+        s.leave(&rt);
+        let xp = rt.block_on(gm.load_character(&c.id)).unwrap().xp as i64;
+        rt.block_on(pc.set_xp(&c.id, xp + 500)).unwrap();
+        let mut s = Session::join(&rt, pc.clone(), addr, &party.id, &code).unwrap();
+        s.choose(&rt, &c.player_id).unwrap();
+
+        let mut page = HostPage { host: Some(host), ..Default::default() };
+        let ctx = egui::Context::default();
+        let mut draw = |events: Vec<egui::Event>| {
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 2000.0)));
+            let out = ctx.run(egui::RawInput { screen_rect, events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    page.show(ui, &rt, &gm);
+                });
+            });
+            let text = |s: &egui::epaint::ClippedShape| match &s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.visual_bounding_rect().center())),
+                _ => None,
+            };
+            out.shapes.iter().filter_map(text).collect::<Vec<_>>()
+        };
+        let mut press = |label: &str| {
+            draw(vec![]);
+            let texts = draw(vec![]);
+            let pos = texts.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no {label:?} in {texts:?}")).1;
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            draw(vec![egui::Event::PointerMoved(pos)]);
+            draw(vec![button(true)]);
+            draw(vec![button(false)]);
+            draw(vec![]).into_iter().map(|(t, _)| t.trim().to_string()).collect::<Vec<_>>()
+        };
+        let line = format!("xp: {xp} -> {}", xp + 500);
+        assert!(press("see changes").contains(&line));
+        assert!(!press("hide changes").contains(&line));
+        assert!(press("see changes").contains(&line));
+        let after = press("accept");
+        assert!(!after.contains(&line) && !after.iter().any(|t| t == "CHANGES MADE OFFLINE"), "{after:?}");
+        assert_eq!(rt.block_on(gm.load_character(&c.id)).unwrap().xp as i64, xp + 500);
     }
 
     /// Joining as someone new: making a character from the page, and seeing

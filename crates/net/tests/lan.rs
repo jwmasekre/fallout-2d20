@@ -149,10 +149,20 @@ fn host_and_player_stay_in_step() {
     assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().xp as i64, xp);
     let offer = host.state.lock().unwrap().offers.iter().find(|o| o.character_id == id).unwrap().clone();
     assert!(offer.summary.contains("xp"), "{}", offer.summary);
+    let told = |host: &Host| host.offer_changes(&rt, offer.id).unwrap().into_iter().flat_map(|c| c.lines).collect::<Vec<_>>();
+    assert_eq!(told(&host), [format!("xp: {xp} -> {}", xp + 500)]);
+    // the GM's own change since then would be undone, and it says so
+    let had = rt.block_on(gm.load_character(&id)).unwrap();
+    let mut mine = had.clone();
+    mine.caps += 7;
+    rt.block_on(gm.replace_character(&mine)).unwrap();
+    assert!(told(&host).contains(&format!("caps: {} -> {}", mine.caps, had.caps)), "{:?}", told(&host));
+    rt.block_on(gm.replace_character(&had)).unwrap();
     // no trading until that's settled: accepting would undo it
     let e = s.trade(&rt, "any", &id, vec![("x".into(), 1)], vec![], "").unwrap_err();
     assert!(e.contains("offline"), "{e}");
     host.decide(&rt, offer.id, true).unwrap();
+    assert!(host.offer_changes(&rt, offer.id).is_err());
     assert_eq!(rt.block_on(gm.load_character(&id)).unwrap().xp as i64, xp + 500);
     s.sync_now(&rt);
     let link = rt.block_on(pc.remote_link(&id)).unwrap().unwrap();

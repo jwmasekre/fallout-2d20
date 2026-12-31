@@ -1191,3 +1191,8 @@ $ git commit -m "8.25.2: own colors on the web, and a mirelurk's face"
 $ git checkout main
 $ git merge new-version
 $ git push
+
+## 2026-12-30: 8.25.3, what a player changed offline
+
+$ git add -A
+$ git commit -m "8.25.3: see what a player changed offline before accepting it"

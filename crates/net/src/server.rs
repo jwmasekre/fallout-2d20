@@ -338,6 +338,24 @@ impl Host {
         s.sessions.retain(|x| x.token != token);
     }
 
+    /// What accepting an offer would change about the GM's copy as it is now,
+    /// what the GM did to it meanwhile included.
+    pub fn offer_changes(&self, runtime: &Runtime, offer_id: u64) -> Result<Vec<fallout_db::Change>, String> {
+        let offer = {
+            let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            s.offers.iter().find(|o| o.id == offer_id && o.state == OfferState::Pending).cloned()
+        };
+        let Some(offer) = offer else { return Err("that offer is gone".into()) };
+        let db = self.db.clone();
+        runtime
+            .block_on(async move {
+                let current = db.load_character(&offer.character_id).await?;
+                let new = record_from_sync(&offer.text, &current.id, &current.player_id, &current.party_id)?;
+                db.character_changes(&current, &new).await
+            })
+            .map_err(|e| e.to_string())
+    }
+
     /// The GM's decision on offline changes.
     pub fn decide(&self, runtime: &Runtime, offer_id: u64, accept: bool) -> Result<(), String> {
         let offer = {

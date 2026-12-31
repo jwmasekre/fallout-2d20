@@ -15,6 +15,7 @@
 extern crate fallout_sqlx_web as sqlx;
 
 mod campaigns;
+mod compare;
 pub mod background;
 pub mod company;
 pub mod casting;
@@ -75,6 +76,7 @@ mod repo;
 mod sync;
 mod vehicles;
 
+pub use compare::Change;
 pub use factions::FactionRecord;
 pub use vehicles::{PartyVehicle, VehicleMod, VehicleRecord};
 pub use settlements::SettlementRecord;

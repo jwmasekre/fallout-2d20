@@ -991,7 +991,7 @@ impl Db {
         Ok(extras)
     }
 
-    async fn names_of(&self, table: &str) -> Result<HashMap<i64, String>, DbError> {
+    pub(crate) async fn names_of(&self, table: &str) -> Result<HashMap<i64, String>, DbError> {
         let rows = sqlx::query(&format!("SELECT id, name FROM {table}"))
             .fetch_all(&self.pool)
             .await?;

@@ -384,6 +384,7 @@ The generic content editor (`content.rs`, 0.7.0) is gone; data changes go throug
 ## Hit locations (8.8.1): migration 0083, `hit_table`
 
 - Creatures have no columns for resistance by location; where the book gives it, it's in `dr_note` ("Face: 1 Phys. DR"). Fights read it from there (`fight::noted_resistance`, 8.25.2), in the app and on the web: a mirelurk's face, a synth's torso, a robobrain's head. A creature of your own can have such a note too.
+- `compare.rs` (8.25.3): `character_changes` says in words what differs between two versions of a character. Each part names the keys of the character file it speaks for; a key nobody speaks for shows up as "other", so a new field is never left out silently, but give it words.
 
 - `npc_creatures` and `npc_characters` say what kind of body one has, by `HitTable::name`. The books' all have one (`every_npc_has_a_body` checks it); the GM's own can be NULL, which is guessed from name, group and keywords (`NpcDraft::hits`). Copies made before 8.8.1 (party NPCs, fights) are guessed too.
 - Humanoid, quadruped and flying insect are core p. 28, Mister Handy core p. 54, Securitron the Settler's Guide. The books have none for the rest: those are ours.

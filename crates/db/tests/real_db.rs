@@ -3055,3 +3055,49 @@ async fn tables_from_the_web() {
     db.pool().close().await;
     let _ = std::fs::remove_file(path);
 }
+
+/// Needs FALLOUT_DB (works on a copy): what the GM reads before accepting
+/// offline changes. Nothing that differs goes unsaid.
+#[tokio::test]
+#[ignore]
+async fn offline_changes_in_words() {
+    let path = temp_copy("offline_words");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let id = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap().id;
+    let old = db.load_character(&id).await.unwrap();
+    assert_eq!(db.character_changes(&old, &old).await.unwrap(), []);
+
+    let mut new = old.clone();
+    new.level += 1;
+    new.perks.retain(|(p, _)| *p != 1);
+    let ranks = old.perks.iter().find(|(p, _)| *p == 1).map_or(0, |(_, n)| *n);
+    new.perks.push((1, ranks + 1));
+    let gun = fallout_core::WeaponItem { weapon_id: 1, ..Default::default() };
+    new.weapons.push(gun.clone());
+    new.caps -= 5;
+    new.notes.push_str("\nmet a ghoul");
+    new.injuries[1] += 1;
+    let told = db.character_changes(&old, &new).await.unwrap();
+    let names = db.load_item_names().await.unwrap();
+    let perk = db.load_perks().await.unwrap().into_iter().find(|p| p.id == 1).unwrap().name;
+    let has = |part: &str, line: String| assert!(told.iter().any(|c| c.part == part && c.lines.contains(&line)), "{part}: {line} not in {told:?}");
+    has("level", format!("level: {} -> {}", old.level, new.level));
+    has("perks", format!("{perk}, ranks: {ranks} -> {}", ranks + 1));
+    has("weapons", format!("+ {}", names.weapons[&1]));
+    has("carried", format!("caps: {} -> {}", old.caps, new.caps));
+    has("notes", "+ met a ghoul".into());
+    has("condition", format!("injuries, Left Arm: {} -> {}", old.injuries[1], new.injuries[1]));
+    assert_eq!(told.len(), 6, "{told:?}");
+
+    // a mod on it is a change to that weapon, not another one
+    let mut modded = new.clone();
+    modded.weapons.last_mut().unwrap().mod_ids.push(1);
+    let told = db.character_changes(&new, &modded).await.unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].lines, [format!("{0} -> {0} ({1})", names.weapons[&1], names.weapon_mods[&1])]);
+
+    // what has no words of its own is still mentioned
+    let mut flagged = old.clone();
+    flagged.flagged.push(99);
+    assert_eq!(db.character_changes(&old, &flagged).await.unwrap().len(), 1);
+}
