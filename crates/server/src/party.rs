@@ -148,6 +148,7 @@ pub async fn members(db: &Db, party: &str) -> Answer<Vec<CharacterRecord>> {
 }
 
 async fn table(db: &Db, book: &Rulebook, id: &str) -> Answer<Table> {
+    let titles: std::collections::HashMap<String, String> = db.party_npcs(id).await?.iter().map(|n| (n.id.clone(), n.title())).collect();
     let party = db.load_parties().await?.into_iter().find(|p| p.id == id && id != NIL_ID).ok_or_else(not_found)?;
     let players = db.load_players().await?;
     let all = members(db, id).await?;
@@ -160,8 +161,9 @@ async fn table(db: &Db, book: &Rulebook, id: &str) -> Answer<Table> {
         }
         let player = players.iter().find(|p| p.id == r.player_id && p.id != NIL_ID).map(|p| p.username.as_str()).unwrap_or_default();
         let fellows = db.companions(r).await?.into_iter().map(|c| Fellow {
+            // (only the GM gets this page: it can say what they are)
+            name: titles.get(&c.id).cloned().unwrap_or(c.name),
             id: c.id,
-            name: c.name,
             role: c.role,
             health: c.health,
             max_health: c.max_health,

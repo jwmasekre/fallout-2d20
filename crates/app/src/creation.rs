@@ -1381,6 +1381,9 @@ impl Creation {
             magazine_perks_unlocked: self.source.as_ref().map(|s| s.record.magazine_perks()).unwrap_or_default(),
             conditions: Default::default(),
             rads: 0,
+            power_armor: false,
+            encumbered: false,
+            full_set: false,
         })
     }
 
@@ -2124,7 +2127,7 @@ impl Creation {
 
     /// The character on the sheet as the rules see it right now.
     fn sheet_facts(&self, record: &CharacterRecord, special: fallout_core::Special) -> CharacterFacts {
-        CharacterFacts {
+        let facts = CharacterFacts {
             level: record.level,
             origin_id: record.origin_id,
             is_ghoul: record.trait_ids.contains(&ids::traits::GHOUL),
@@ -2156,7 +2159,11 @@ impl Creation {
                     .chain(self.effects.iter().flat_map(|e| e.effects.iter().map(String::as_str)))
                     .collect::<Vec<_>>(),
             ),
-        }
+            power_armor: false,
+            encumbered: false,
+            full_set: false,
+        };
+        self.catalog.details.geared(facts, record)
     }
 
     /// The character whose sheet is open.
@@ -2500,6 +2507,7 @@ impl Creation {
             SheetAction::Luck(by) => Change::Luck { by },
             SheetAction::Health(by) => Change::Health { by },
             SheetAction::Rads(by) => Change::Rads { by },
+            SheetAction::CapsBy(by) => Change::Caps { by },
             SheetAction::Junk(slot, by) => Change::Junk { slot, by },
             SheetAction::Injury(slot, by) => Change::Injury { slot, by },
             SheetAction::ToggleModule(at) => r.modules.get(at).map(|m| Change::Module { at, id: m.module_id, on: !m.equipped })?,
@@ -2602,6 +2610,8 @@ impl Creation {
             ItemAction::AddWeapon(id) => Change::Add { kind: OwnedKind::Weapon, id },
             ItemAction::AddApparel(id) => Change::Add { kind: OwnedKind::Apparel, id },
             ItemAction::AddModule(id) => Change::Add { kind: OwnedKind::Module, id },
+            ItemAction::CopyWeapon(at) => Change::Copy { kind: OwnedKind::Weapon, at, id: r.weapons.get(at)?.weapon_id },
+            ItemAction::CopyApparel(at) => Change::Copy { kind: OwnedKind::Apparel, at, id: r.apparel.get(at)?.apparel_id },
             ItemAction::RemoveWeapon(at) => Change::Remove { kind: OwnedKind::Weapon, at, id: r.weapons.get(at)?.weapon_id },
             ItemAction::RemoveApparel(at) => Change::Remove { kind: OwnedKind::Apparel, at, id: r.apparel.get(at)?.apparel_id },
             ItemAction::RemoveModule(at) => Change::Remove { kind: OwnedKind::Module, at, id: r.modules.get(at)?.module_id },

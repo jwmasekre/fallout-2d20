@@ -149,6 +149,16 @@ impl PartyNpc {
         }
     }
 
+    /// "Mario Luigi (Doctor)": the name, and the NPC it was copied from when
+    /// the name doesn't say.
+    pub fn title(&self) -> String {
+        let name = self.name();
+        match self.source.as_deref().map(str::trim) {
+            Some(s) if !s.is_empty() && !name.to_lowercase().contains(&s.to_lowercase()) => format!("{name} ({s})"),
+            _ => name.to_string(),
+        }
+    }
+
     pub fn max_health(&self) -> i64 {
         self.draft.health.unwrap_or(1).max(1)
     }

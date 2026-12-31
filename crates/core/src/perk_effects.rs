@@ -58,20 +58,17 @@ pub fn junk_weight(f: &CharacterFacts) -> i32 {
 
 // ------------------------------------------------------------------ armor
 
-/// "A full set of armor": every limb the character has is covered by a worn
-/// piece of armor, headgear, robot armor or power armor (clothing and
-/// outfits do not count).
-pub fn full_armor_set(worn: &[ApparelPiece], f: &CharacterFacts) -> bool {
-    let limbs = Limb::active_for(f.kind());
-    !limbs.is_empty()
-        && limbs.iter().all(|limb| {
-            worn.iter().any(|p| {
-                matches!(
-                    p.kind,
-                    ApparelKind::Armor | ApparelKind::Headgear | ApparelKind::RobotArmor | ApparelKind::PowerArmor
-                ) && p.covers.contains(limb)
-            })
-        })
+/// What the armor on them weighs with Sturdy Frame: a quarter less for each
+/// rank, rounded up. Not for power armor.
+pub fn worn_armor_weight(f: &CharacterFacts, pounds: i64) -> i64 {
+    let left = 4 - i64::from(f.perk_rank(perk::STURDY_FRAME).min(3));
+    if pounds <= 0 { pounds } else { (pounds * left + 3) / 4 }
+}
+
+/// How many quarters of their maximum HP they have as radiation, 3 at most
+/// (Radicool, Overly Generous).
+fn quarters_of_rads(f: &CharacterFacts) -> i32 {
+    (1..=3).rev().find(|q| f.rads > 0 && f.rads * 4 >= max_health(f) * q).unwrap_or(0)
 }
 
 /// Reflective eyewear, judged by name.
@@ -97,6 +94,9 @@ pub struct Defenses {
 /// the base ones from `derived` (applied to every limb), the ones that
 /// depend on hp, junk or what is worn, and the apparel itself.
 pub fn defenses(f: &CharacterFacts, worn: &[ApparelPiece]) -> Defenses {
+    let mut f = f.clone();
+    f.power_armor |= worn.iter().any(|p| p.kind == ApparelKind::PowerArmor);
+    let f = &f;
     let eff = effective_facts(f);
     let base: DamageResistance = crate::derived::base_damage_resistance(&eff);
     let kind = f.kind();
@@ -116,16 +116,19 @@ pub fn defenses(f: &CharacterFacts, worn: &[ApparelPiece]) -> Defenses {
         all.energy += r;
     }
     let shield = f.perk_rank(perk::JUNK_SHIELD) as i32;
-    if shield > 0 {
+    if shield > 0 && !f.power_armor {
         let per_five = (f.junk / 5) as i32;
         let bonus = per_five.min(shield);
         all.physical += bonus;
         all.energy += bonus;
     }
-    if full_armor_set(worn, f) {
+    // any armor will do, but not power armor
+    if !f.power_armor && worn.iter().any(|p| matches!(p.kind, ApparelKind::Armor | ApparelKind::RobotArmor)) {
         let ironclad = f.perk_rank(perk::IRONCLAD) as i32;
         all.physical += ironclad;
         all.energy += ironclad;
+    }
+    if f.full_set {
         poison += match f.perk_rank(perk::FUNKY_DUDS) {
             0 => 0,
             1 => 5,
@@ -252,93 +255,94 @@ pub struct WeaponBonus {
     pub rate: i32,
     /// Loses Unreliable.
     pub remove_unreliable: bool,
+    /// Gains Radioactive.
+    pub radioactive: bool,
 }
 
-/// Perk bonuses for a weapon. Iron Fist's extra unarmed die is part of the
-/// melee modifier in `derived`, so it is not counted again here.
+/// One perk's part in that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponPerk {
+    pub name: &'static str,
+    pub rank: i32,
+    pub bonus: WeaponBonus,
+}
+
+/// Perk bonuses for a weapon, added up.
+pub fn weapon_bonus(f: &CharacterFacts, w: &WeaponInfo) -> WeaponBonus {
+    weapon_perks(f, w).iter().fold(WeaponBonus::default(), |sum, p| WeaponBonus {
+        extra_cd: sum.extra_cd + p.bonus.extra_cd,
+        vicious: sum.vicious || p.bonus.vicious,
+        piercing: sum.piercing + p.bonus.piercing,
+        rate: sum.rate + p.bonus.rate,
+        remove_unreliable: sum.remove_unreliable || p.bonus.remove_unreliable,
+        radioactive: sum.radioactive || p.bonus.radioactive,
+    })
+}
+
+/// The perks that change a weapon, and what each of them does. Iron Fist's
+/// extra unarmed die is part of the melee modifier in `derived`, so it is not
+/// counted again here.
 ///
 /// Readings of the rules text: Gunslinger and Rifleman apply to guns only
 /// (melee weapons have no rate to compare); Rifleman's piercing at rank 2 is
 /// in addition to the die from rank 1.
-pub fn weapon_bonus(f: &CharacterFacts, w: &WeaponInfo) -> WeaponBonus {
+pub fn weapon_perks(f: &CharacterFacts, w: &WeaponInfo) -> Vec<WeaponPerk> {
     let rank = |id: i64| f.perk_rank(id) as i32;
-    let mut b = WeaponBonus::default();
+    let none = WeaponBonus::default();
+    let dice = |extra_cd: i32| WeaponBonus { extra_cd, ..none };
+    let piercing = |piercing: i32| WeaponBonus { piercing, ..none };
+    let vicious = WeaponBonus { vicious: true, ..none };
+    let mut out = Vec::new();
+    // (perk, its name, whether it's about this weapon, what it does)
+    let mut perk = |id: i64, name: &'static str, applies: bool, bonus: WeaponBonus| {
+        if applies && rank(id) > 0 && bonus != none {
+            out.push(WeaponPerk { name, rank: rank(id), bonus });
+        }
+    };
 
     // combat dice
-    if rank(perk::COMMANDO) > 0 && w.rate >= 3 {
-        b.extra_cd += rank(perk::COMMANDO);
-    }
-    if rank(perk::GUNSLINGER) > 0 && w.is_gun() && !w.two_handed && w.rate <= 2 {
-        b.extra_cd += rank(perk::GUNSLINGER);
-    }
-    if rank(perk::LASER_COMMANDER) > 0 && w.skill_id == ENERGY_WEAPONS {
-        b.extra_cd += rank(perk::LASER_COMMANDER);
-    }
-    if rank(perk::PYROMANIAC) > 0 && w.is_fire() {
-        b.extra_cd += rank(perk::PYROMANIAC);
-    }
-    if rank(perk::RIFLEMAN) > 0 && w.is_gun() && w.two_handed && w.rate <= 2 {
-        b.extra_cd += rank(perk::RIFLEMAN);
-        if rank(perk::RIFLEMAN) >= 2 {
-            b.piercing += 1;
-        }
-    }
-    if rank(perk::SIZE_MATTERS) > 0 && w.skill_id == BIG_GUNS {
-        b.extra_cd += rank(perk::SIZE_MATTERS);
-    }
-    if rank(perk::ARCHER) > 0 && w.is_bow() {
-        b.extra_cd += rank(perk::ARCHER);
-    }
+    perk(perk::COMMANDO, "Commando", w.rate >= 3, dice(rank(perk::COMMANDO)));
+    perk(perk::GUNSLINGER, "Gunslinger", w.is_gun() && !w.two_handed && w.rate <= 2, dice(rank(perk::GUNSLINGER)));
+    perk(perk::LASER_COMMANDER, "Laser Commander", w.skill_id == ENERGY_WEAPONS, dice(rank(perk::LASER_COMMANDER)));
+    perk(perk::PYROMANIAC, "Pyromaniac", w.is_fire(), dice(rank(perk::PYROMANIAC)));
+    perk(
+        perk::RIFLEMAN,
+        "Rifleman",
+        // (the book leaves out heavy weapons)
+        w.is_gun() && w.skill_id != BIG_GUNS && w.two_handed && w.rate <= 2,
+        WeaponBonus { extra_cd: rank(perk::RIFLEMAN), piercing: i32::from(rank(perk::RIFLEMAN) >= 2), ..none },
+    );
+    perk(perk::SIZE_MATTERS, "Size Matters", w.skill_id == BIG_GUNS, dice(rank(perk::SIZE_MATTERS)));
+    perk(perk::ARCHER, "Archer", w.is_bow(), dice(rank(perk::ARCHER)));
+    // Wanderer's Guide Book (8.26.0)
+    perk(perk::GLADIATOR, "Gladiator", w.skill_id == MELEE && !w.two_handed, dice(rank(perk::GLADIATOR)));
+    let melee = matches!(w.skill_id, MELEE | UNARMED);
+    let quarters = quarters_of_rads(f);
+    perk(perk::RADICOOL, "Radicool", melee, dice(quarters));
+    perk(perk::OVERLY_GENEROUS, "Overly Generous", melee && quarters > 0, WeaponBonus { radioactive: true, ..none });
+    perk(perk::STABILIZED, "Stabilized (power armor)", w.skill_id == BIG_GUNS && f.power_armor, piercing(1));
     // learned from magazines
-    if rank(perk::STARLET_SNIPER) > 0 && w.accurate {
-        b.extra_cd += 1;
-    }
-    if rank(perk::DEADLY_LASERS) > 0 && w.skill_id == ENERGY_WEAPONS {
-        b.extra_cd += 1;
-    }
-    if rank(perk::NUKE_THE_MAN) > 0 {
-        b.extra_cd += 1;
-    }
-    if nerd_rage_active(f) {
-        b.extra_cd += rank(perk::NERD_RAGE);
-    }
+    perk(perk::STARLET_SNIPER, "Starlet Sniper", w.accurate, dice(1));
+    perk(perk::DEADLY_LASERS, "Deadly Lasers", w.skill_id == ENERGY_WEAPONS, dice(1));
+    perk(perk::NUKE_THE_MAN, "Nuke the Man", true, dice(1));
+    perk(perk::NERD_RAGE, "Nerd Rage!", nerd_rage_active(f), dice(rank(perk::NERD_RAGE)));
 
     // vicious
-    if rank(perk::BASHER) > 0 && w.is_gun_bash() {
-        b.vicious = true;
-    }
-    if rank(perk::BIG_LEAGUES) > 0 && w.skill_id == MELEE && w.two_handed {
-        b.vicious = true;
-    }
-    if rank(perk::DEMOLITION_EXPERT) > 0 && w.blast {
-        b.vicious = true;
-    }
-    if rank(perk::IRON_FIST) >= 2 && w.skill_id == UNARMED {
-        b.vicious = true;
-    }
+    perk(perk::BASHER, "Basher", w.is_gun_bash(), vicious);
+    perk(perk::BIG_LEAGUES, "Big Leagues", w.skill_id == MELEE && w.two_handed, vicious);
+    perk(perk::DEMOLITION_EXPERT, "Demolition Expert", w.blast, vicious);
+    perk(perk::IRON_FIST, "Iron Fist", rank(perk::IRON_FIST) >= 2 && w.skill_id == UNARMED, vicious);
 
     // piercing
-    if rank(perk::PIERCING_STRIKE) > 0 && (w.skill_id == UNARMED || w.is_bladed()) {
-        b.piercing += 1;
-    }
-    if rank(perk::SHOTGUN_SURGEON) > 0 && w.is_shotgun() {
-        b.piercing += 1;
-    }
-    if rank(perk::INCISOR) > 0 && w.skill_id == MELEE {
-        b.piercing += rank(perk::INCISOR);
-    }
-    if rank(perk::BOW_BEFORE_ME) > 0 && w.is_bow() {
-        b.piercing += 1;
-    }
+    perk(perk::PIERCING_STRIKE, "Piercing Strike", w.skill_id == UNARMED || w.is_bladed(), piercing(1));
+    perk(perk::SHOTGUN_SURGEON, "Shotgun Surgeon", w.is_shotgun(), piercing(1));
+    perk(perk::INCISOR, "Incisor", w.skill_id == MELEE, piercing(rank(perk::INCISOR)));
+    perk(perk::BOW_BEFORE_ME, "Bow Before Me", w.is_bow(), piercing(1));
 
     // rate and reliability
-    if rank(perk::LOCK_AND_LOAD) > 0 && w.skill_id == BIG_GUNS && w.rate >= 1 {
-        b.rate += rank(perk::LOCK_AND_LOAD);
-    }
-    if rank(perk::LICENSED_PLUMBER) > 0 && w.is_pipe() {
-        b.remove_unreliable = true;
-    }
-    b
+    perk(perk::LOCK_AND_LOAD, "Lock and Load", w.skill_id == BIG_GUNS && w.rate >= 1, WeaponBonus { rate: rank(perk::LOCK_AND_LOAD), ..none });
+    perk(perk::LICENSED_PLUMBER, "Licensed Plumber", w.is_pipe(), WeaponBonus { remove_unreliable: true, ..none });
+    out
 }
 
 /// Applies a bonus to a weapon's effects list ((name, value) pairs).
@@ -346,12 +350,62 @@ pub fn apply_to_effects(effects: &mut Vec<(String, Option<i64>)>, bonus: &Weapon
     if bonus.vicious && !effects.iter().any(|(n, _)| n.eq_ignore_ascii_case("vicious")) {
         effects.push(("Vicious".to_string(), None));
     }
+    if bonus.radioactive && !effects.iter().any(|(n, _)| n.eq_ignore_ascii_case("radioactive")) {
+        effects.push(("Radioactive".to_string(), None));
+    }
     if bonus.piercing > 0 {
         match effects.iter_mut().find(|(n, _)| n.to_lowercase().starts_with("piercing")) {
             Some((_, value)) => *value = Some(value.unwrap_or(0) + bonus.piercing as i64),
             None => effects.push(("Piercing X".to_string(), Some(bonus.piercing as i64))),
         }
     }
+}
+
+/// What perks add only against some enemies or at some moments, which the
+/// numbers on the sheet can't have in them: (perk, what).
+pub fn situational(f: &CharacterFacts) -> Vec<(&'static str, String)> {
+    let end = f.special[Attribute::Endurance];
+    let mut out = Vec::new();
+    let mut say = |id: i64, name: &'static str, text: &dyn Fn(i32) -> String| {
+        let rank = f.perk_rank(id) as i32;
+        if rank > 0 {
+            out.push((name, text(rank)));
+        }
+    };
+    // when they're hit
+    say(perk::ADAMANTIUM_SKELETON, "Adamantium Skeleton", &|r| format!("critical hits on them take {} damage", 5 + r));
+    say(perk::BLOCKER, "Blocker", &|r| format!("+{r} physical or energy DR against melee attacks"));
+    say(perk::BULLET_SHIELD, "Bullet Shield", &|r| format!("+{} DR while wielding a big gun", r + 1));
+    say(perk::FIREPROOF, "Fireproof", &|r| format!("+{r} energy DR against fire and Blast weapons"));
+    if f.full_set {
+        say(perk::SIZZLING_STYLE, "Sizzling Style", &|_| "+5 energy DR against fire".into());
+    }
+    say(perk::GOAT_LEGS, "Goat Legs", &|r| format!("+{} DR against falls", r * 2));
+    say(perk::ATTACK_OF_THE_METAL_MEN, "Attack of the Metal Men!", &|_| "+2 physical and energy DR against robots".into());
+    say(perk::I_MARRIED_A_ROBOT, "I Married a Robot", &|_| "+2 to every DR against robots".into());
+    say(perk::MOVING_TARGET, "Moving Target", &|_| "+1 defense after sprinting".into());
+    say(perk::NOCTURNAL_FORTITUDE, "Nocturnal Fortitude", &|_| format!("+{end} maximum HP at night"));
+    // when they hit
+    say(perk::BLACK_WIDOW_LADY_KILLER, "Black Widow / Lady Killer", &|_| "+1 CD against the chosen gender".into());
+    say(perk::GLOW_SIGHT, "Glow Sight", &|r| format!("+{r} CD against glowing enemies"));
+    say(perk::ATTACK_OF_THE_FISHMEN, "Attack of the Fishmen!", &|_| "+1 CD against mirelurks".into());
+    say(perk::RISE_OF_THE_MUTANTS, "Rise of the Mutants!", &|_| "+1 CD against super mutants".into());
+    say(perk::CURSE_OF_THE_BURNED, "Curse of the Burned!", &|_| "+1 CD against ghouls".into());
+    say(perk::SURROUNDED_BY_THE_DEAD, "Surrounded by the Dead!", &|_| "+1 CD when spending ammunition for more damage".into());
+    say(perk::REVENANT, "Revenant", &|_| "+2 CD for the scene once revived".into());
+    say(perk::BLITZ, "Blitz", &|r| if r > 1 { "+1 CD on a melee attack after closing in".into() } else { "re-roll 1d20 on a melee attack after closing in".into() });
+    if !f.power_armor {
+        say(perk::NINJA, "Ninja", &|_| "+2 CD on melee and unarmed sneak attacks".into());
+        say(perk::MISTER_SANDMAN, "Mister Sandman", &|_| "+2 CD on sneak attacks with a silenced gun".into());
+    }
+    say(perk::COVERT_OPERATOR, "Covert Operator", &|_| "+2 CD on sneak attacks with small guns and energy weapons".into());
+    say(perk::FOLLOW_THROUGH, "Follow-Through", &|r| format!("+{r} CD against the target of a ranged sneak attack that hit"));
+    say(perk::HUNTER, "Hunter", &|_| "Vicious against mutated mammals, lizards and insects".into());
+    say(perk::ENTOMOLOGIST, "Entomologist", &|_| "+1 Piercing against insects".into());
+    say(perk::AWARENESS, "Awareness", &|_| "+1 Piercing after aiming at close range".into());
+    say(perk::CRACK_SHOT, "Crack Shot", &|r| format!("one-handed guns: +1 range{} after aiming", if r > 1 { " and Accurate" } else { "" }));
+    say(perk::NUCLEAR_PHYSICIST, "Nuclear Physicist", &|_| "+1 radiation damage for each Effect with radiation weapons".into());
+    out
 }
 
 /// Applies a bonus to a weapon's qualities list.
@@ -391,6 +445,19 @@ mod tests {
 
     fn gun(name: &str, skill_id: i64, rate: i64, two_handed: bool) -> WeaponInfo {
         WeaponInfo { name: name.to_string(), skill_id, rate, two_handed, blast: false, accurate: false }
+    }
+
+    #[test]
+    fn gladiators_hit_harder_with_one_hand() {
+        let f = facts(&[(perk::GLADIATOR, 2), (perk::NUKE_THE_MAN, 1)]);
+        let machete = gun("Machete", MELEE, 0, false);
+        assert_eq!(weapon_bonus(&f, &machete).extra_cd, 3);
+        let named: Vec<_> = weapon_perks(&f, &machete).iter().map(|p| (p.name, p.rank, p.bonus.extra_cd)).collect();
+        assert_eq!(named, [("Gladiator", 2, 2), ("Nuke the Man", 1, 1)]);
+        // not with both hands, a fist or a gun
+        for w in [gun("Super Sledge", MELEE, 0, true), gun("Boxing Glove", UNARMED, 0, false), gun("10mm Pistol", SMALL_GUNS, 2, false)] {
+            assert_eq!(weapon_bonus(&f, &w).extra_cd, 1, "{}", w.name);
+        }
     }
 
     #[test]
@@ -457,20 +524,73 @@ mod tests {
     }
 
     #[test]
-    fn a_full_set_of_armor_needs_every_limb() {
-        let f = facts(&[(perk::IRONCLAD, 2), (perk::FUNKY_DUDS, 2)]);
-        let all = [Limb::Head, Limb::LeftArm, Limb::RightArm, Limb::Torso, Limb::LeftLeg, Limb::RightLeg];
-        let partial = [piece(1, "Armor", ApparelKind::Armor, &all[1..])];
-        assert!(!full_armor_set(&partial, &f));
-        assert_eq!(defenses(&f, &partial).poison, 0);
-        let full = [piece(1, "Armor", ApparelKind::Armor, &all[1..]), piece(2, "Helmet", ApparelKind::Headgear, &[Limb::Head])];
-        assert!(full_armor_set(&full, &f));
-        let d = defenses(&f, &full);
-        assert_eq!(d.poison, 8);
-        assert_eq!(d.limbs[&Limb::Torso].physical, 1 + 2);
-        // clothing does not count
-        let cloth = [piece(3, "Jumpsuit", ApparelKind::Clothing, &all)];
-        assert!(!full_armor_set(&cloth, &f));
+    fn armor_perks_go_by_what_is_worn() {
+        let mut f = facts(&[(perk::IRONCLAD, 2), (perk::FUNKY_DUDS, 2)]);
+        let vest = [piece(1, "Leather Torso", ApparelKind::Armor, &[Limb::Torso])];
+        let d = defenses(&f, &vest);
+        // Ironclad counts everywhere, whatever armor it is; not for clothes or power armor
+        assert_eq!((d.limbs[&Limb::Torso].physical, d.limbs[&Limb::Head].physical, d.poison), (1 + 2, 2, 0));
+        for kind in [ApparelKind::Clothing, ApparelKind::PowerArmor] {
+            assert_eq!(defenses(&f, &[piece(3, "T-51 Torso", kind, &[Limb::Torso])]).limbs[&Limb::Head].physical, 0);
+        }
+        f.full_set = true;
+        assert_eq!(defenses(&f, &vest).poison, 8);
+    }
+
+    #[test]
+    fn some_perks_stop_in_power_armor() {
+        let mut f = facts(&[(perk::JUNK_SHIELD, 1), (perk::EVASIVE, 1), (perk::BARBARIAN, 1), (perk::TOUGHNESS, 1), (perk::WHAT_RADS, 1)]);
+        f.special = Special::new([7, 5, 6, 5, 5, 7, 5]);
+        f.junk = 5;
+        let torso = |f: &CharacterFacts| defenses(f, &[]).limbs[&Limb::Torso];
+        assert_eq!((torso(&f).physical, torso(&f).energy, torso(&f).radiation), (4, 2, 5));
+        f.encumbered = true;
+        assert_eq!((torso(&f).physical, torso(&f).energy), (3, 1));
+        f.power_armor = true;
+        assert_eq!((torso(&f).physical, torso(&f).energy, torso(&f).radiation), (1, 0, 5));
+    }
+
+    #[test]
+    fn rads_make_melee_attacks_worse_to_take() {
+        // 15 HP at most without radiation
+        let mut f = facts(&[(perk::RADICOOL, 1), (perk::OVERLY_GENEROUS, 1)]);
+        let sword = gun("Sword", MELEE, 0, false);
+        for (rads, dice) in [(0, 0), (2, 0), (3, 1), (5, 2), (7, 3), (15, 3)] {
+            f.rads = rads;
+            let b = weapon_bonus(&f, &sword);
+            assert_eq!((b.extra_cd, b.radioactive), (dice, dice > 0), "{rads} rads of {}", max_health(&f));
+        }
+        assert_eq!(weapon_bonus(&f, &gun("10mm Pistol", SMALL_GUNS, 2, false)), WeaponBonus::default());
+        let mut effects = Vec::new();
+        apply_to_effects(&mut effects, &weapon_bonus(&f, &sword));
+        assert_eq!(effects, [("Radioactive".to_string(), None)]);
+    }
+
+    #[test]
+    fn stabilized_needs_power_armor() {
+        let mut f = facts(&[(perk::STABILIZED, 1)]);
+        let big = gun("Minigun", BIG_GUNS, 5, true);
+        assert_eq!(weapon_bonus(&f, &big).piercing, 0);
+        f.power_armor = true;
+        assert_eq!(weapon_bonus(&f, &big).piercing, 1);
+        assert_eq!(weapon_bonus(&f, &gun("Hunting Rifle", SMALL_GUNS, 0, true)).piercing, 0);
+    }
+
+    #[test]
+    fn sturdy_frames_and_full_stomachs() {
+        let mut f = facts(&[(perk::STURDY_FRAME, 1), (perk::REJUVENATED, 1)]);
+        assert_eq!((worn_armor_weight(&f, 10), worn_armor_weight(&f, -10)), (8, -10));
+        f.perk_ranks.insert(perk::STURDY_FRAME, 3);
+        assert_eq!(worn_armor_weight(&f, 20), 5);
+        let before = max_health(&f);
+        f.conditions.full = true;
+        assert_eq!(max_health(&f), before + 2);
+    }
+
+    #[test]
+    fn what_only_counts_sometimes_is_said() {
+        let f = facts(&[(perk::BLOCKER, 2), (perk::SIZZLING_STYLE, 1), (perk::TOUGHNESS, 1)]);
+        assert_eq!(situational(&f), [("Blocker", "+2 physical or energy DR against melee attacks".to_string())]);
     }
 
     #[test]
@@ -505,6 +625,8 @@ mod tests {
         assert_eq!(weapon_bonus(&f, &gun("Laser Gun", ENERGY_WEAPONS, 2, false)).extra_cd, 2);
         // big gun
         assert_eq!(weapon_bonus(&f, &gun("Minigun", BIG_GUNS, 3, true)).extra_cd, 2 + 3);
+        // a heavy weapon is no rifle, however slow
+        assert_eq!(weapon_bonus(&f, &gun("Missile Launcher", BIG_GUNS, 0, true)).extra_cd, 3);
         // melee weapons are never affected by the gun perks
         assert_eq!(weapon_bonus(&f, &gun("Sword", MELEE, 0, false)), WeaponBonus::default());
     }

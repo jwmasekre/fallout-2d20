@@ -504,7 +504,7 @@ impl AutomatronPage {
                 egui::ComboBox::from_id_salt(("auto_hold", k))
                     .selected_text(label)
                     .width(px(ui, 230.0))
-                    .height(px(ui, 400.0))
+                    .height(crate::scale::dropdown(ui.ctx(), 16))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut fit.hold, Hold::Hand, "hand");
                         ui.label(header(ui, "attachments"));

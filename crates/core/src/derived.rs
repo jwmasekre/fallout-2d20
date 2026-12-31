@@ -31,6 +31,8 @@ pub struct DamageResistance {
 pub struct MeleeDamage {
     /// Applies to all melee and unarmed attacks.
     pub base: i32,
+    /// The part of `base` that a trait gives, not Strength.
+    pub from_trait: i32,
     /// Extra for unarmed attacks only.
     pub unarmed_extra: i32,
     /// Extra for sneak attacks only.
@@ -78,15 +80,19 @@ pub fn base_damage_resistance(f: &CharacterFacts) -> DamageResistance {
         dr.radiation += 1;
     }
     dr.radiation += f.perk_rank(perk::RAD_RESISTANCE) as i32;
-    if f.perk_rank(perk::BARBARIAN) > 0 {
+    // the book: not in power armor, and Evasive not while encumbered either
+    if f.perk_rank(perk::BARBARIAN) > 0 && !f.power_armor {
         dr.physical += staggered_bonus(f.special[Attribute::Strength]);
     }
     dr.physical += f.perk_rank(perk::TOUGHNESS) as i32;
-    if f.perk_rank(perk::EVASIVE) > 0 {
+    if f.perk_rank(perk::EVASIVE) > 0 && !f.power_armor && !f.encumbered {
         dr.physical += agility_bonus;
         dr.energy += agility_bonus;
     }
     dr.energy += f.perk_rank(perk::REFRACTOR) as i32;
+    if f.perk_rank(perk::WHAT_RADS) > 0 {
+        dr.radiation += 5;
+    }
     // learned from magazines
     for (id, by, what) in [
         (perk::MAD_RUSSIANS_REVENGE, 2, &mut dr.poison),
@@ -129,7 +135,9 @@ pub fn full_health(f: &CharacterFacts) -> i32 {
     let luck = f.special[Attribute::Luck];
     let levels = f.level.saturating_sub(1) as i32;
     let friends = i32::from(f.perk_rank(perk::LIFE_LONG_BEST_FRIENDS) > 0);
-    endurance + luck + levels + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + friends + f.conditions.max_health
+    // Rejuvenated: while their hunger is "full"
+    let fed = if f.conditions.full && f.perk_rank(perk::REJUVENATED) > 0 { 2 } else { 0 };
+    fed + endurance + luck + levels + f.perk_rank(perk::LIFE_GIVER) as i32 * endurance + friends + f.conditions.max_health
 }
 
 /// The most HP they can have now: radiation takes 1 off for each point
@@ -149,14 +157,12 @@ pub fn health_with_rads(full: i64, rads: i64, health: i64) -> i64 {
 }
 
 pub fn melee_damage(f: &CharacterFacts) -> MeleeDamage {
-    let mut base = staggered_bonus(f.special[Attribute::Strength]);
-    if f.has_trait(traits::HEAVY_HANDED) || f.has_trait(traits::DESIGNED_FOR_THE_FRONTLINE) {
-        base += 1;
-    }
+    let from_trait = i32::from(f.has_trait(traits::HEAVY_HANDED) || f.has_trait(traits::DESIGNED_FOR_THE_FRONTLINE));
     MeleeDamage {
-        base,
+        base: staggered_bonus(f.special[Attribute::Strength]) + from_trait,
+        from_trait,
         unarmed_extra: if f.perk_rank(perk::IRON_FIST) > 0 { 1 } else { 0 },
-        sneak_attack_extra: if f.perk_rank(perk::NINJA) > 0 { 2 } else { 0 },
+        sneak_attack_extra: if f.perk_rank(perk::NINJA) > 0 && !f.power_armor { 2 } else { 0 },
     }
 }
 

@@ -1196,3 +1196,8 @@ $ git push
 
 $ git add -A
 $ git commit -m "8.25.3: see what a player changed offline before accepting it"
+
+## 2026-12-31: 8.26.0, feedback from the table
+
+$ git add -A
+$ git commit -m "8.26.0: where a weapon's numbers come from, duplicates, renamed NPCs, and more from the table"

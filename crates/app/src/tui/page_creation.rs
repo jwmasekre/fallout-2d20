@@ -1270,7 +1270,7 @@ impl CreationTui {
             }
         }
         let junk = junk_weight(&facts) as i64;
-        let weight = carried_weight(&record_inventory(r), d) + junk + crate::mods_window::carried_weight(r, d);
+        let weight = crate::options_panel::total_weight(r, &facts, d);
         out.push(Item::styled(format!("weight {weight} / {} (junk {junk})", stats.max_carry_weight), ui::dim()));
         out.push(button("add / remove items", s(SheetAct::EditItems)));
 

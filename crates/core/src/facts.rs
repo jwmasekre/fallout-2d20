@@ -201,6 +201,12 @@ pub struct CharacterFacts {
     pub conditions: crate::needs::ConditionMods,
     /// Radiation damage: each point takes 1 off their maximum HP.
     pub rads: i32,
+    /// In a power armor frame.
+    pub power_armor: bool,
+    /// Carrying more than they can.
+    pub encumbered: bool,
+    /// Wearing one type of armor on every location it's made for.
+    pub full_set: bool,
 }
 
 impl CharacterFacts {

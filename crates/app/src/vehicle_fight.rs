@@ -140,6 +140,7 @@ impl Tracker {
             if d.stuck {
                 ui.colored_label(WARN, "stuck");
             }
+            self.call_ui(ui, c, ops);
             self.remove_ui(ui, &c.id, ops);
         });
         ui.horizontal_wrapped(|ui| {

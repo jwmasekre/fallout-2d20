@@ -286,6 +286,14 @@ pub struct Blow<'a> {
     pub place: &'a str,
     /// (value, immune)
     pub resistance: (i64, bool),
+    /// Damage that makes a critical hit on them (`critical_on`).
+    pub critical: i64,
+}
+
+/// How much damage makes a critical hit on somebody: 5, and more on a
+/// character with Adamantium Skeleton.
+pub fn critical_on(f: Option<&CharacterFacts>) -> i64 {
+    fallout_core::combat::CRITICAL_DAMAGE + f.map_or(0, |f| i64::from(f.perk_rank(fallout_core::ids::perk::ADAMANTIUM_SKELETON)))
 }
 
 /// What came of it.
@@ -304,7 +312,8 @@ impl Blow<'_> {
     pub fn land(&self) -> Struck {
         let kind = DAMAGE_TYPES.iter().find(|(k, _)| *k == self.dtype).map_or(self.dtype, |(_, n)| n);
         let (dr, immune) = self.resistance;
-        let hit = resolve_hit(self.amount, dr, immune, self.piercing);
+        let mut hit = resolve_hit(self.amount, dr, immune, self.piercing);
+        hit.critical = hit.damage >= self.critical;
         let mut text = format!("{}: {} {kind} to the {}", self.name, hit.damage, self.place);
         if hit.damage < self.amount {
             text.push_str(&format!(" (of {}, DR {})", self.amount, if immune { "immune".to_string() } else { dr.to_string() }));
@@ -606,13 +615,18 @@ mod tests {
 
     #[test]
     fn a_hit() {
-        let blow = Blow { name: "Rat", character: false, dying: false, health: 6, amount: 7, dtype: "Ph", piercing: 1, place: "Head", resistance: (2, false) };
+        let blow = Blow { name: "Rat", character: false, dying: false, health: 6, amount: 7, dtype: "Ph", piercing: 1, place: "Head", resistance: (2, false), critical: 5 };
         let s = blow.land();
         assert_eq!((s.damage, s.injuries, s.dropped, s.rads), (6, 1, true, false));
         assert!(s.text.contains("(of 7, DR 2)") && s.text.contains("defeated"), "{}", s.text);
         // a character takes radiation as rads, whatever they have left
         let s = Blow { character: true, dtype: "Rad", ..blow }.land();
         assert_eq!((s.damage, s.injuries, s.dropped, s.rads), (6, 0, false, true));
+        // Adamantium Skeleton
+        let mut tough = CharacterFacts::default();
+        tough.perk_ranks.insert(fallout_core::ids::perk::ADAMANTIUM_SKELETON, 3);
+        let hits = |f| Blow { character: true, health: 30, amount: 7, resistance: (0, false), critical: critical_on(f), ..blow }.land().injuries;
+        assert_eq!((hits(None), hits(Some(&tough))), (1, 0));
         let s = Blow { resistance: (IMMUNE, true), ..blow }.land();
         assert_eq!((s.damage, s.dropped), (0, false));
     }

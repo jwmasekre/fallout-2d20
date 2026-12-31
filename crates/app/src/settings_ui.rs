@@ -89,8 +89,11 @@ pub fn show(
     let mut wants = Wants::Nothing;
     let phone = crate::platform::phone();
     let shown = egui::Window::new("settings")
+        // (its size is remembered under the id: a new one for a new size)
+        .id(egui::Id::new("settings 8.26"))
         .open(open)
         .default_width(crate::layout::window_width(ctx, 460.0))
+        .default_height(588.0)
         .vscroll(true)
         .show(ctx, |ui| {
             if phone {
@@ -135,8 +138,8 @@ pub fn show(
                     if let Some(note) = font_note {
                         ui.colored_label(egui::Color32::from_rgb(255, 190, 80), note);
                     }
-                    ui.add(egui::Slider::new(&mut settings.font_size, 10.0..=32.0).text("size"));
-                    ui.add(egui::Slider::new(&mut settings.letter_spacing, -10.0..=40.0).step_by(1.0).suffix("%").text("letter spacing"))
+                    slider(ui, egui::Slider::new(&mut settings.font_size, 10.0..=32.0).text("size"));
+                    slider(ui, egui::Slider::new(&mut settings.letter_spacing, -10.0..=40.0).step_by(1.0).suffix("%").text("letter spacing"))
                         .on_hover_text("room between the letters, for a font that's packed too tightly (or too loosely); 0 is the font's own");
                 });
 
@@ -157,16 +160,16 @@ pub fn show(
                 .default_open(!phone)
                 .show(ui, |ui| {
                     let c = &mut settings.crt;
-                    let mut slider = |ui: &mut egui::Ui, label: &str, value: &mut f32, max: f32| {
-                        ui.add(egui::Slider::new(value, 0.0..=max).text(label));
+                    let part = |ui: &mut egui::Ui, label: &str, value: &mut f32, max: f32| {
+                        slider(ui, egui::Slider::new(value, 0.0..=max).text(label));
                     };
-                    slider(ui, "screen distortion", &mut c.distortion, 0.5);
-                    slider(ui, "scanline strength", &mut c.scanline_strength, 1.0);
-                    slider(ui, "vignette size", &mut c.vignette_size, 1.0);
-                    slider(ui, "vignette strength", &mut c.vignette_strength, 1.0);
-                    slider(ui, "roll speed", &mut c.roll_speed, 1.0);
-                    slider(ui, "tint strength", &mut c.tint_strength, 1.0);
-                    slider(ui, "chromatic aberration", &mut c.chromatic_aberration, 1.0);
+                    part(ui, "screen distortion", &mut c.distortion, 0.5);
+                    part(ui, "scanline strength", &mut c.scanline_strength, 1.0);
+                    part(ui, "vignette size", &mut c.vignette_size, 1.0);
+                    part(ui, "vignette strength", &mut c.vignette_strength, 1.0);
+                    part(ui, "roll speed", &mut c.roll_speed, 1.0);
+                    part(ui, "tint strength", &mut c.tint_strength, 1.0);
+                    part(ui, "chromatic aberration", &mut c.chromatic_aberration, 1.0);
                     if ui.button("reset crt").clicked() {
                         *c = CrtParams::default();
                     }
@@ -243,4 +246,17 @@ pub fn palette_window(ctx: &egui::Context, open: &mut bool, settings: &mut Setti
             }
         });
     crate::widgets::invert_close(ctx, shown.as_ref());
+}
+
+/// A slider with a line to slide along: the theme's own is the color of the
+/// window it's on (8.26.0).
+fn slider(ui: &mut egui::Ui, slider: egui::Slider) -> egui::Response {
+    ui.scope(|ui| {
+        let line = ui.visuals().widgets.inactive.bg_stroke.color;
+        ui.visuals_mut().widgets.inactive.bg_fill = line;
+        ui.spacing_mut().slider_rail_height = px(ui, 4.0);
+        // the part up to the handle stands out
+        ui.add(slider.trailing_fill(true))
+    })
+    .inner
 }

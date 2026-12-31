@@ -273,7 +273,7 @@ impl Needs {
 
     /// How long until the next step down, in minutes, and whether the last
     /// state goes on costing Fatigue.
-    fn lasts(&self, need: Need, climate: Climate, asleep: bool) -> i64 {
+    fn lasts(&self, need: Need, climate: Climate, asleep: bool, rejuvenated: bool) -> i64 {
         let state = self.state(need) as usize;
         let hours: i64 = match need {
             Need::Hunger => [1, 4, 8, 16, 24][state.min(4)],
@@ -288,18 +288,21 @@ impl Needs {
         if need == Need::Thirst && self.parched && asleep {
             minutes *= 2;
         }
+        if rejuvenated && state == 0 && need != Need::Sleep {
+            minutes *= 2;
+        }
         minutes
     }
 
     /// Time goes by. The meals or drinks had on the way are spread over it,
     /// each a step better. Each track starts at the beginning of its state.
-    fn wear(&mut self, need: Need, minutes: i64, helped: u32, climate: Climate, asleep: bool, rng: &mut Rng) {
+    fn wear(&mut self, need: Need, minutes: i64, helped: u32, climate: Climate, asleep: bool, rejuvenated: bool, rng: &mut Rng) {
         let parts = i64::from(helped) + 1;
         let mut since = 0;
         for k in 0..parts {
             since += minutes * (k + 1) / parts - minutes * k / parts;
             loop {
-                let lasts = self.lasts(need, climate, asleep);
+                let lasts = self.lasts(need, climate, asleep, rejuvenated);
                 if since < lasts {
                     break;
                 }
@@ -319,11 +322,13 @@ impl Needs {
 
     /// Hours on the road or in camp: hunger and thirst go on, and so does
     /// tiredness while awake. `slept` is for afterwards, with `sleep`.
-    pub fn pass(&mut self, minutes: i64, meals: u32, drinks: u32, climate: Climate, asleep: bool, rng: &mut Rng) {
-        self.wear(Need::Hunger, minutes, meals, climate, asleep, rng);
-        self.wear(Need::Thirst, minutes, drinks, climate, asleep, rng);
+    /// `rejuvenated`: the perk; being full or quenched lasts twice as long.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pass(&mut self, minutes: i64, meals: u32, drinks: u32, climate: Climate, asleep: bool, rejuvenated: bool, rng: &mut Rng) {
+        self.wear(Need::Hunger, minutes, meals, climate, asleep, rejuvenated, rng);
+        self.wear(Need::Thirst, minutes, drinks, climate, asleep, rejuvenated, rng);
         if !asleep {
-            self.wear(Need::Sleep, minutes, 0, climate, asleep, rng);
+            self.wear(Need::Sleep, minutes, 0, climate, asleep, rejuvenated, rng);
         }
     }
 
@@ -389,13 +394,15 @@ pub struct ConditionMods {
     pub max_health: i32,
     pub carry_weight: i32,
     pub fatigue: i64,
+    /// Hunger is at its best.
+    pub full: bool,
 }
 
 /// Mods from the needs (well rested: +2 maximum HP) and from the effect
 /// text of each condition the character has ("-10 Carry Weight", "Gain 1
 /// Fatigue", "+2 maximum HP"). Text the rules can't use is left alone.
 pub fn condition_mods(needs: &Needs, effects: &[&str]) -> ConditionMods {
-    let mut out = ConditionMods::default();
+    let mut out = ConditionMods { full: needs.state(Need::Hunger) == 0, ..ConditionMods::default() };
     if needs.state(Need::Sleep) == 0 {
         out.max_health += 2;
     }
@@ -519,7 +526,7 @@ mod tests {
                 "+10 Carry Weight this scene",
             ],
         );
-        assert_eq!(m, ConditionMods { max_health: 2, carry_weight: 0, fatigue: 1 });
+        assert_eq!(m, ConditionMods { max_health: 2, carry_weight: 0, fatigue: 1, full: false });
     }
 
     #[test]
@@ -527,22 +534,22 @@ mod tests {
         let mut rng = Rng::new(5);
         // 4 h sated, 8 h peckish, 16 h hungry; thirst 2 + 4 + 8 h
         let mut n = Needs::default();
-        n.pass(13 * 60, 0, 0, Climate::Mild, false, &mut rng);
+        n.pass(13 * 60, 0, 0, Climate::Mild, false, false, &mut rng);
         assert_eq!(n.states, [3, 3, 2]);
         assert_eq!(n.fatigue, [0, 1, 0]);
         // cold makes them hungry twice as fast, heat thirsty
         let mut n = Needs::default();
-        n.pass(6 * 60, 0, 0, Climate::Cold, false, &mut rng);
+        n.pass(6 * 60, 0, 0, Climate::Cold, false, false, &mut rng);
         assert_eq!(n.state(Need::Hunger), 3);
         let mut n = Needs::default();
-        n.pass(3 * 60, 0, 0, Climate::Hot, false, &mut rng);
+        n.pass(3 * 60, 0, 0, Climate::Hot, false, false, &mut rng);
         assert_eq!((n.state(Need::Thirst), n.fatigue_from(Need::Thirst)), (3, 1));
         // a drink every two hours keeps thirst away
         let mut n = Needs::default();
-        n.pass(8 * 60, 1, 4, Climate::Mild, false, &mut rng);
+        n.pass(8 * 60, 1, 4, Climate::Mild, false, false, &mut rng);
         assert!(n.state(Need::Thirst) <= 2 && n.fatigue_from(Need::Thirst) == 0);
         // asleep, nobody gets tired
-        n.pass(8 * 60, 0, 0, Climate::Mild, true, &mut rng);
+        n.pass(8 * 60, 0, 0, Climate::Mild, true, false, &mut rng);
         assert_eq!(n.state(Need::Sleep), 2);
         assert_eq!([Climate::Cold.fatigue(3, 420), Climate::SevereHeat.fatigue(0, 35), Climate::Mild.fatigue(1, 999)], [2, 3, 0]);
     }
@@ -552,7 +559,7 @@ mod tests {
         let mut rng = Rng::new(9);
         let mut n = Needs::default();
         n.use_parched(true);
-        n.pass(8 * 60, 0, 0, Climate::Mild, false, &mut rng);
+        n.pass(8 * 60, 0, 0, Climate::Mild, false, false, &mut rng);
         assert_eq!((n.state(Need::Thirst), n.fatigue_from(Need::Thirst), n.symptoms.count_ones()), (3, 2, 1));
         // it keeps happening
         n.go(Need::Thirst, 1, &mut rng);
@@ -565,7 +572,7 @@ mod tests {
         n.go(Need::Thirst, -1, &mut rng);
         assert_eq!(n.state(Need::Thirst), 1, "nobody is quenched");
         // a night's sleep: thirsty, not dehydrated
-        n.pass(8 * 60, 0, 0, Climate::Mild, true, &mut rng);
+        n.pass(8 * 60, 0, 0, Climate::Mild, true, false, &mut rng);
         assert_eq!(n.state(Need::Thirst), 2);
         n.symptoms = 0x3ff;
         assert_eq!(n.add_symptom(&mut rng), None);

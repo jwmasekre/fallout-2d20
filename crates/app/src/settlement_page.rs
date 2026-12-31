@@ -564,7 +564,7 @@ impl SettlementTab {
         // the picker doesn't wrap, so it starts the row
         let o = object(self.pick).unwrap_or(&OBJECTS[0]);
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_id_salt("settle_pick").selected_text(o.name).width(px(ui, 220.0)).height(px(ui, 420.0)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("settle_pick").selected_text(o.name).width(px(ui, 220.0)).height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                 for g in Group::ALL {
                     ui.weak(g.name());
                     for x in OBJECTS.iter().filter(|x| x.group == g) {

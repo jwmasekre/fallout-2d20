@@ -95,8 +95,13 @@ toolchain. Run `cargo test -p fallout_core` and send me any errors.
 Perks that depend on hp, junk, what is worn, or the weapon in hand. Plain stat additions stay in `derived.rs`.
 - `CharacterFacts` gained `current_health: Option<i32>` (None = full) and `junk: u32`.
 - `effective_facts`: Adrenaline Rush sets STR to 10 while current hp < max hp. Sheet and weapon table use it.
-- `defenses(facts, worn)`: per-limb P/E/R = apparel + base perk DR + Nerd Rage (hp < 1/4 max, +rank P and E) + Junk Shield (min(rank, junk/5)) + Ironclad (full set) + In Shining Armor; poison adds Funky Duds 5/8/10 (full set).
-- "Full set" = every limb the character has is covered by worn armor, headgear, robot armor or power armor.
+- `defenses(facts, worn)`: per-limb P/E/R = apparel + base perk DR + Nerd Rage (hp < 1/4 max, +rank P and E) + Junk Shield (min(rank, junk/5)) + Ironclad (any armor worn, not power armor; 8.26.0) + In Shining Armor; poison adds Funky Duds 5/8/10 (full set). Junk Shield, Barbarian, Evasive and Ninja stop in power armor, Evasive also while encumbered.
+- `CharacterFacts` has `power_armor`, `encumbered` and `full_set` (8.26.0). `ItemDetails::geared` fills them from what's worn and carried: anything that shows resistances or weapons has to call it (`Rules::facts` does).
+- "Full set" = one type of armor ("Leather, Sturdy") on every location that type has a piece for in the data, among those the character has.
+- `situational(facts)`: what perks add only against some enemies or at some moments, in words.
+- Radicool and Overly Generous count quarters of the maximum HP as it is now, with the radiation taken off, like Nerd Rage.
+- `for_perks` and `after_healing` (`consumables.rs`): what perks change about food, drink and RadAway. The foods are listed by name; `perks_know_the_gear_and_the_food` checks that each is in the data.
+- Not applied: Life Long Best Friends, Nuke-the-Man! and Advice from Married Men count for whoever learned them, not for the whole party, since a player's copy doesn't have the others' perks. Slow Metabolizer and Dromedary: using food doesn't move hunger or thirst. All Night Long and Happy Camper: no time of day or campfire. Fusion core charges aren't tracked.
 - In Shining Armor: "Metal ..." pieces +2 energy on the limbs they cover (rank 1); eyewear named sunglasses/glasses/goggles/shades +1 energy on the head (rank 2). Perk id 200 is not in the supplied db.
 - `weapon_bonus(facts, WeaponInfo)`: extra CD, vicious, piercing, rate, remove-unreliable. Iron Fist's rank-1 die is in `derived` already. Rifleman gives +rank CD, and at rank 2 also +1 piercing. Gunslinger/Rifleman are guns only. Fire and bladed weapons are recognized by name.
 - Junk weighs `JUNK_WEIGHT` (2) each, halved (rounded up) by Pack Rat.

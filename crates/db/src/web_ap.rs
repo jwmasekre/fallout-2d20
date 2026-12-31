@@ -22,7 +22,12 @@ pub fn with_ap(here: Ap, was: Ap, there: Ap, max: i64) -> Ap {
 impl Db {
     /// The most the party's pool may hold.
     pub async fn party_ap_max(&self, party: &str) -> Result<i64, DbError> {
-        Ok(PARTY_AP_MAX + i64::from(self.party_perk_rank(party, fallout_core::ids::perk::INSPIRATIONAL).await? > 0))
+        use fallout_core::ids::perk;
+        let mut most = PARTY_AP_MAX;
+        for id in [perk::INSPIRATIONAL, perk::BEWARE_THE_MAN_HANDLER] {
+            most += i64::from(self.party_perk_rank(party, id).await? > 0);
+        }
+        Ok(most)
     }
 
     /// By party, as both sides had them last.

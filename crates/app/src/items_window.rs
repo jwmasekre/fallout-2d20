@@ -20,6 +20,9 @@ use crate::mods_window::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemAction {
     AddWeapon(i64),
+    /// Another one just like it.
+    CopyWeapon(usize),
+    CopyApparel(usize),
     RemoveWeapon(usize),
     AddApparel(i64),
     RemoveApparel(usize),
@@ -67,6 +70,8 @@ pub enum Mode {
     Weapons,
     Items,
 }
+
+const COPY: &str = "another one just like it, with the same mods and legendary effect";
 
 /// What is typed or selected in the open window.
 pub struct ItemsState {
@@ -183,6 +188,9 @@ fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, actio
                 if ui.small_button("remove").clicked() {
                     *action = Some(ItemAction::RemoveWeapon(i));
                 }
+                if ui.small_button("duplicate").on_hover_text(COPY).clicked() {
+                    *action = Some(ItemAction::CopyWeapon(i));
+                }
                 let name = view
                     .details
                     .weapons
@@ -192,7 +200,8 @@ fn weapons_ui(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, actio
                 let label = if w.mod_ids.is_empty() {
                     ui.label(name)
                 } else {
-                    ui.label(format!("{name} ({} mods)", w.mod_ids.len()))
+                    let mods: Vec<String> = w.mod_ids.iter().map(|m| weapon_mod_name(view.details, *m)).collect();
+                    ui.label(format!("{name} ({} mod{})", mods.len(), if mods.len() == 1 { "" } else { "s" })).on_hover_text(mods.join("\n"))
                 };
                 source(label, "weapons", w.weapon_id);
             });
@@ -467,7 +476,14 @@ fn apparel_tab(ui: &mut egui::Ui, view: &ItemsView, state: &mut ItemsState, acti
                     if ui.small_button("remove").clicked() {
                         *action = Some(ItemAction::RemoveApparel(i));
                     }
+                    if ui.small_button("duplicate").on_hover_text(COPY).clicked() {
+                        *action = Some(ItemAction::CopyApparel(i));
+                    }
                     source(ui.label(name_of(&view.names.apparel, a.apparel_id)), "apparel", a.apparel_id);
+                    if !a.mod_ids.is_empty() {
+                        let mods: Vec<String> = a.mod_ids.iter().map(|m| apparel_mod_name(view.details, *m)).collect();
+                        ui.weak(format!("({} mod{})", mods.len(), if mods.len() == 1 { "" } else { "s" })).on_hover_text(mods.join("\n"));
+                    }
                     if a.equipped {
                         ui.label(egui::RichText::new("worn").weak());
                     }

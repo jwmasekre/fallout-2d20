@@ -3101,3 +3101,124 @@ async fn offline_changes_in_words() {
     flagged.flagged.push(99);
     assert_eq!(db.character_changes(&old, &flagged).await.unwrap().len(), 1);
 }
+
+/// Every number on a weapon says where it comes from; Gladiator counts the
+/// moment it's there; and a weapon or apparel can be copied, mods and all.
+#[tokio::test]
+#[ignore]
+async fn weapons_explain_themselves_and_can_be_copied() {
+    use fallout_db::play::{Change, OwnedKind};
+    let path = temp_copy("explained");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let book = db.load_rulebook().await.unwrap();
+    let find = |map: &std::collections::HashMap<i64, String>, name: &str| *map.iter().find(|(_, n)| *n == name).unwrap_or_else(|| panic!("no {name}")).0;
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap();
+    let mut r = db.load_character(&who.id).await.unwrap();
+    let machete = find(&book.names.weapons, "Machete");
+    let serrated = book.details.mods.iter().find(|(_, m)| m.name.contains("Serrated") && m.effects.iter().any(|e| e.contains("Persistent"))).map(|(id, _)| *id).unwrap();
+    r.perks.retain(|(id, _)| *id != fallout_core::ids::perk::GLADIATOR);
+    r.weapons = vec![fallout_core::WeaponItem { weapon_id: machete, mod_ids: vec![serrated], ..Default::default() }];
+    db.replace_character(&r).await.unwrap();
+    let r = db.load_character(&who.id).await.unwrap();
+    let line = |r: &fallout_core::CharacterRecord| book.sheet(r, &[], "", "").unwrap().weapons.remove(0);
+    let before = line(&r);
+    assert!(before.why.iter().any(|l| l.starts_with("effects: ") && l.contains("by itself") && l.contains("Serrated")), "{:?}", before.why);
+    let mut with = r.clone();
+    with.perks.push((fallout_core::ids::perk::GLADIATOR, 2));
+    let after = line(&with);
+    let dice = |w: &str| w.split(' ').next().unwrap().parse::<i64>().unwrap();
+    assert_eq!(dice(&after.damage), dice(&before.damage) + 2);
+    assert!(after.why.iter().any(|l| l.starts_with("damage: ") && l.contains("+2 CD Gladiator (rank 2)")), "{:?}", after.why);
+
+    let rules = book.rules();
+    let mut rng = fallout_core::Rng::new(1);
+    let copy = Change::Copy { kind: OwnedKind::Weapon, at: 0, id: machete };
+    assert!(db.play(&r.id, &rules, &mut rng, &copy).await.unwrap().refused.is_none());
+    let now = db.load_character(&r.id).await.unwrap();
+    assert_eq!((now.weapons.len(), &now.weapons[1]), (2, &r.weapons[0]));
+    // apparel goes in the pack
+    let mut dressed = now.clone();
+    let coat = *book.names.apparel.keys().min().unwrap();
+    dressed.apparel = vec![fallout_core::OwnedApparel { apparel_id: coat, equipped: true, ..Default::default() }];
+    db.replace_character(&dressed).await.unwrap();
+    let copy = Change::Copy { kind: OwnedKind::Apparel, at: 0, id: coat };
+    assert!(db.play(&r.id, &rules, &mut rng, &copy).await.unwrap().refused.is_none());
+    let worn: Vec<bool> = db.load_character(&r.id).await.unwrap().apparel.iter().map(|a| a.equipped).collect();
+    assert_eq!(worn, [true, false]);
+    // something that isn't there any more
+    let gone = Change::Copy { kind: OwnedKind::Weapon, at: 7, id: machete };
+    assert!(!matches!(db.play(&r.id, &rules, &mut rng, &gone).await, Ok(p) if p.refused.is_none()));
+    let _ = std::fs::remove_file(path);
+}
+
+/// The perks that need to know what's worn, carried or eaten, on the real
+/// items (8.26.0).
+#[tokio::test]
+#[ignore]
+async fn perks_know_the_gear_and_the_food() {
+    use fallout_core::ids::perk;
+    use fallout_core::OwnedApparel;
+    use fallout_db::play::{Change, OwnedKind};
+    let path = temp_copy("perks_and_gear");
+    let db = Db::open_and_migrate(&path).await.unwrap();
+    let book = db.load_rulebook().await.unwrap();
+    let d = &book.details;
+    let armor = |name: &str| *book.names.apparel.iter().find(|(_, n)| *n == name).unwrap_or_else(|| panic!("no {name}")).0;
+    let who = db.list_characters().await.unwrap().into_iter().find(|c| c.accepted).unwrap();
+    let mut r = db.load_character(&who.id).await.unwrap();
+    (r.origin_id, r.trait_ids, r.apparel, r.weapons) = (1, Vec::new(), Vec::new(), Vec::new());
+    (r.junk, r.rad_points) = ([0, 0, 0], 0);
+    let on = |names: &[&str]| -> Vec<OwnedApparel> { names.iter().map(|n| OwnedApparel { apparel_id: armor(n), equipped: true, ..Default::default() }).collect() };
+    let facts = |r: &fallout_core::CharacterRecord| book.rules().facts(r).unwrap();
+
+    // a set: all of one type, on every place that type is made for
+    let set = ["Leather Torso", "Leather Left Arm", "Leather Right Arm", "Leather Left Leg", "Leather Right Leg"];
+    for (worn, full) in [
+        (set.to_vec(), true),
+        (set[1..].to_vec(), false),
+        ([&set[1..], &["Leather, Sturdy Torso"]].concat(), false),
+        (vec!["Recon All"], true),
+        (vec!["Legatus Helmet Head"], false),
+        (vec!["Tough Clothing"], false),
+    ] {
+        r.apparel = on(&worn);
+        assert_eq!(facts(&r).full_set, full, "{worn:?}");
+    }
+
+    // Sturdy Frame: only what's worn, a quarter less a rank
+    r.apparel = on(&["Metal, Heavy Torso"]);
+    r.perks = vec![];
+    let whole = fallout_db::rows::total_weight(&r, &facts(&r), d);
+    r.perks = vec![(perk::STURDY_FRAME, 2)];
+    assert_eq!(fallout_db::rows::total_weight(&r, &facts(&r), d), whole - 11);
+    r.apparel[0].equipped = false;
+    assert_eq!(fallout_db::rows::total_weight(&r, &facts(&r), d), whole);
+
+    // Stabilized: in a frame
+    let minigun = *book.names.weapons.iter().find(|(_, n)| *n == "Minigun").unwrap().0;
+    r.perks = vec![(perk::STABILIZED, 1)];
+    r.weapons = vec![fallout_core::WeaponItem { weapon_id: minigun, ..Default::default() }];
+    let line = |r: &fallout_core::CharacterRecord| book.sheet(r, &[], "", "").unwrap().weapons.remove(0);
+    let before = line(&r);
+    r.apparel = on(&["Power Armor Frame"]);
+    assert!(facts(&r).power_armor);
+    let after = line(&r);
+    assert_ne!(before.effects, after.effects);
+    assert!(after.why.iter().any(|l| l.contains("Piercing") && l.contains("Stabilized")), "{:?}", after.why);
+
+    // every food the perks name is in the books
+    let consumables = db.load_consumables().await.unwrap();
+    let helped = |id: i64| consumables.values().filter(|c| !fallout_core::for_perks(c, |p| u32::from(p == id)).1.is_empty()).count();
+    assert_eq!([perk::OLD_WORLD_GOURMET, perk::TRIM_THE_FAT, perk::BLOODSUCKER, perk::COLA_NUT, perk::PHARMACIST].map(helped), [16, 19, 3, 5, 2]);
+
+    // and eating goes by them
+    let cram = consumables.values().find(|c| c.name == "Cram").unwrap();
+    (r.perks, r.apparel, r.weapons) = (vec![(perk::OLD_WORLD_GOURMET, 1), (perk::FAST_METABOLISM, 2)], Vec::new(), Vec::new());
+    (r.current_health, r.consumables, r.level) = (1, vec![(cram.id, 1)], 20);
+    db.replace_character(&r).await.unwrap();
+    let out = db.play(&r.id, &book.rules(), &mut fallout_core::Rng::new(3), &Change::Use { id: cram.id }).await.unwrap();
+    assert!(out.notes.iter().any(|n| n.contains("Old World Gourmet, Fast Metabolism")), "{:?}", out.notes);
+    let now = db.load_character(&r.id).await.unwrap();
+    assert_eq!((now.current_health, now.rad_points), (1 + 5 + 2 + 2, 0));
+    let _ = (OwnedKind::Weapon, std::fs::remove_file(path));
+}

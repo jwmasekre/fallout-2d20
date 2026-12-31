@@ -60,6 +60,8 @@ pub enum SheetAction {
     Allies,
     Xp,
     Caps,
+    /// A few more or less.
+    CapsBy(i64),
     ToggleApparel(usize),
     ToggleModule(usize),
     /// +1 or -1
@@ -781,6 +783,21 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     if v.facts.perk_rank(fallout_core::ids::perk::INSPIRATIONAL) > 0 {
         ui.label(egui::RichText::new("inspirational: the party's maximum ap is +1").weak());
     }
+    if v.facts.perk_rank(fallout_core::ids::perk::BEWARE_THE_MAN_HANDLER) > 0 {
+        ui.label(egui::RichText::new("beware the man handler: the party's maximum ap is +1").weak());
+    }
+    // ---- perks that only count against some, or at some moments (8.26.0)
+    let sometimes = fallout_core::situational(v.facts);
+    if !sometimes.is_empty() {
+        egui::CollapsingHeader::new(format!("perks that count sometimes ({})", sometimes.len())).id_salt("sheet_sometimes").show(ui, |ui| {
+            for (perk, what) in &sometimes {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(*perk);
+                    ui.weak(what);
+                });
+            }
+        });
+    }
     // ---- active effects, each with a button to end it
     if !v.effects.is_empty() {
         ui.add_space(px(ui, 4.0));
@@ -946,82 +963,29 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
     // ---- inventory
     ui.separator();
     fold(ui, "inventory", |ui| {
-        ui.horizontal(|ui| {
-            ui.label(format!("caps {}", r.caps));
-            if ui.button("add / remove caps").clicked() {
-                action = SheetAction::Caps;
-            }
-            if v.stores && ui.button("stores").on_hover_text("the stores the GM has opened in the game you joined").clicked() {
-                action = SheetAction::Stores;
-            }
-        });
-        if r.specific_junk {
-            if let Some(a) = crate::junk_ui::section(ui, r, v.junk_note) {
-                action = a;
-            }
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                hint(ui.label("junk:"), &["junk_find", "salvage", "luck_junk"]);
-                for (slot, label) in ["common", "uncommon", "rare"].iter().enumerate() {
-                    if slot > 0 {
-                        ui.label("|");
-                    }
-                    let mut delta = None;
-                    stepper(ui, r.junk[slot], None, &mut delta);
-                    hint(ui.label(*label), &[["mat_common", "mat_uncommon", "mat_rare"][slot]]);
-                    if let Some(d) = delta {
-                        action = SheetAction::Junk(slot, d);
-                    }
-                }
-                if ui.button("craft").on_hover_text("what they can make with these").clicked() {
-                    action = SheetAction::Craft;
-                }
-            });
-        }
-        // two columns (everything else | apparel) or one, as toggled below
-        let split_key = egui::Id::new("sheet_split_inventory");
-        let split = ui.data_mut(|d| *d.get_persisted_mut_or(split_key, true));
-        // too narrow for the buttons beside the apparel: one column all the same
+        let (split, on_top) = (kept(ui, SPLIT, true), kept(ui, TOOLS_ON_TOP, false));
+        let mut found = if on_top { inventory_tools(ui, v, stats.max_carry_weight) } else { None };
+        // two columns (everything else | apparel) or one, as ticked; too
+        // narrow for the buttons beside the apparel: one column all the same
         if split && ui.available_width() >= px(ui, 1040.0) {
             ui.columns(2, |cols| {
-                let left = {
-                    let ui = &mut cols[0];
-                    let a = ammo_items(ui, v);
-                    other_items(ui, v).or(a)
-                };
-                let right = apparel_items(&mut cols[1], v);
-                if let Some(a) = right.or(left) {
-                    action = a;
-                }
+                let ui = &mut cols[0];
+                let left = [junk_row(ui, v), ammo_items(ui, v), other_items(ui, v)];
+                let ui = &mut cols[1];
+                let right = [caps_row(ui, v), apparel_items(ui, v)];
+                found = found.take().or(left.into_iter().chain(right).flatten().next());
             });
         } else {
-            let mut found = ammo_items(ui, v);
-            if let Some(a) = apparel_items(ui, v) {
-                found = Some(a);
-            }
-            if let Some(a) = other_items(ui, v) {
-                found = Some(a);
-            }
-            if let Some(a) = found {
-                action = a;
-            }
+            let all = [caps_row(ui, v), junk_row(ui, v), ammo_items(ui, v), apparel_items(ui, v), other_items(ui, v)];
+            found = found.or(all.into_iter().flatten().next());
         }
-        let junk = junk_weight(v.facts) as i64;
-        let weight = crate::options_panel::total_weight(r, v.facts, v.details);
-        ui.add_space(px(ui, 6.0));
-        ui.horizontal_wrapped(|ui| {
-            hint(
-                ui.label(format!("weight {weight} / {} (junk {junk})", stats.max_carry_weight)),
-                &["carry_weight", "overencumbered"],
-            );
-            if ui.button("add / remove items").clicked() {
-                action = SheetAction::EditItems;
-            }
-            let mut two = split;
-            if !narrow && ui.checkbox(&mut two, "two columns").on_hover_text("apparel in its own column, when there's room").changed() {
-                ui.data_mut(|d| d.insert_persisted(split_key, two));
-            }
-        });
+        if !on_top {
+            ui.add_space(px(ui, 6.0));
+            found = inventory_tools(ui, v, stats.max_carry_weight).or(found);
+        }
+        if let Some(a) = found {
+            action = a;
+        }
     });
 
     // ---- traits and perks
@@ -1066,11 +1030,98 @@ pub fn show(ui: &mut egui::Ui, v: &SheetView) -> SheetAction {
             }
         }
     });
+
+    // ---- nothing below this
+    ui.add_space(px(ui, 24.0));
+    crate::widgets::thick_line(ui);
+    ui.vertical_centered(|ui| ui.weak("end of the sheet"));
+    ui.add_space(px(ui, 60.0));
     action
 }
 
-/// The record's items as an `Inventory`, for the weight total.
 // ---------------------------------------------------------------- inventory
+
+/// Choices about the inventory that are remembered.
+const SPLIT: &str = "sheet_split_inventory";
+const TOOLS_ON_TOP: &str = "sheet_inventory_tools_on_top";
+
+fn kept(ui: &egui::Ui, key: &'static str, usually: bool) -> bool {
+    ui.data_mut(|d| *d.get_persisted_mut_or(egui::Id::new(key), usually))
+}
+
+/// The weight, "add / remove items" and how the inventory is laid out: under
+/// it, or over it when they'd rather.
+fn inventory_tools(ui: &mut egui::Ui, v: &SheetView, most: i32) -> Option<SheetAction> {
+    let mut action = None;
+    let junk = junk_weight(v.facts) as i64;
+    let weight = crate::options_panel::total_weight(v.record, v.facts, v.details);
+    let narrow = crate::layout::narrow(ui);
+    ui.horizontal_wrapped(|ui| {
+        hint(ui.label(format!("weight {weight} / {most} (junk {junk})")), &["carry_weight", "overencumbered"]);
+        if ui.button("add / remove items").clicked() {
+            action = Some(SheetAction::EditItems);
+        }
+        for (key, usually, shown, label, tip) in [
+            (SPLIT, true, !narrow, "two columns", "apparel in its own column, when there's room"),
+            (TOOLS_ON_TOP, false, true, "this row on top", "the weight and \"add / remove items\" over the inventory instead of under it"),
+        ] {
+            let mut on = kept(ui, key, usually);
+            if shown && ui.checkbox(&mut on, label).on_hover_text(tip).changed() {
+                ui.data_mut(|d| d.insert_persisted(egui::Id::new(key), on));
+            }
+        }
+    });
+    action
+}
+
+fn caps_row(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
+    let mut action = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("caps:");
+        let step = if ui.input(|i| i.modifiers.shift) { 10 } else { 1 };
+        let caps = v.record.caps;
+        if ui.add_enabled(caps > 0, egui::Button::new("-").small()).on_hover_text("shift: 10").clicked() {
+            action = Some(SheetAction::CapsBy(-step));
+        }
+        ui.label(caps.to_string());
+        if ui.small_button("+").on_hover_text("shift: 10").clicked() {
+            action = Some(SheetAction::CapsBy(step));
+        }
+        if ui.button("add / remove caps").clicked() {
+            action = Some(SheetAction::Caps);
+        }
+        if v.stores && ui.button("stores").on_hover_text("the stores the GM has opened in the game you joined").clicked() {
+            action = Some(SheetAction::Stores);
+        }
+    });
+    action
+}
+
+fn junk_row(ui: &mut egui::Ui, v: &SheetView) -> Option<SheetAction> {
+    let r = v.record;
+    if r.specific_junk {
+        return crate::junk_ui::section(ui, r, v.junk_note);
+    }
+    let mut action = None;
+    ui.horizontal_wrapped(|ui| {
+        hint(ui.label("junk:"), &["junk_find", "salvage", "luck_junk"]);
+        for (slot, label) in ["common", "uncommon", "rare"].iter().enumerate() {
+            if slot > 0 {
+                ui.label("|");
+            }
+            let mut delta = None;
+            stepper(ui, r.junk[slot], None, &mut delta);
+            hint(ui.label(*label), &[["mat_common", "mat_uncommon", "mat_rare"][slot]]);
+            if let Some(d) = delta {
+                action = Some(SheetAction::Junk(slot, d));
+            }
+        }
+        if ui.button("craft").on_hover_text("what they can make with these").clicked() {
+            action = Some(SheetAction::Craft);
+        }
+    });
+    action
+}
 
 fn name_of(map: &HashMap<i64, String>, id: i64, what: &str) -> String {
     map.get(&id).cloned().unwrap_or_else(|| format!("{what} {id}"))

@@ -483,6 +483,16 @@ impl LootPage {
         self.found.insert(0, haul);
     }
 
+    /// What was found on this one, while it's on the list.
+    pub(crate) fn haul(&self, table: &str) -> Option<&Haul> {
+        self.found.iter().find(|h| h.table == table)
+    }
+
+    /// It goes by another name now.
+    pub(crate) fn rename(&mut self, was: &str, now: &str) {
+        self.found.iter_mut().filter(|h| h.table == was).for_each(|h| h.table = now.to_string());
+    }
+
     /// The list of finds, to hand out.
     pub(crate) fn finds_ui(&mut self, ui: &mut egui::Ui, height: f32, runtime: &Runtime, db: &Db) {
         let mut ask = None;

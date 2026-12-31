@@ -128,7 +128,7 @@ pub(crate) fn weapon_ui(ui: &mut egui::Ui, w: &Mounted, out: bool) {
         if !list.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(what);
-                trait_list(ui, &list.join(", "), effect, false);
+                trait_list(ui, &list.join(", "), effect, false, &[]);
             });
         }
     }

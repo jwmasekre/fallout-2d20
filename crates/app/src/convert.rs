@@ -24,7 +24,7 @@ pub fn npc_of(runtime: &Runtime, db: &Db, character: &str) -> Result<NpcDraft, D
             db.load_backgrounds().await?,
         ))
     })?;
-    let facts = record.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone()));
+    let facts = record.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone())).map(|f| details.geared(f, &record));
     let (Some(facts), Some(plan)) = (facts, record.plan()) else {
         return Err(DbError::Invalid(format!("{} isn't finished yet", record.name)));
     };

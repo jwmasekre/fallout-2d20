@@ -48,6 +48,8 @@ export type Weapon = {
 	damage: string;
 	kind: string;
 	against: string | null;
+	/** What changes its numbers, a line for each. */
+	why: string[];
 	effects: string;
 	rate: string;
 	range: string;
@@ -133,6 +135,7 @@ export type Change =
 	| { do: 'roll_addiction'; id: number; doses: number }
 	| { do: 'notes'; was: string; text: string }
 	| { do: 'add'; kind: 'weapon' | 'apparel' | 'module'; id: number }
+	| { do: 'copy'; kind: 'weapon' | 'apparel' | 'module'; at: number; id: number }
 	| { do: 'remove'; kind: 'weapon' | 'apparel' | 'module'; at: number; id: number }
 	| { do: 'add_misc'; text: string }
 	| { do: 'remove_misc'; at: number; text: string }

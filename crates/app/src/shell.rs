@@ -176,6 +176,7 @@ impl Shell {
             apply_text_sizes(ctx, settings.font_size);
             self.applied_font_size = Some(settings.font_size);
         }
+        crate::scale::fit_dropdowns(ctx);
     }
 
     /// On a scaled display the 1366x1024 starting size can be bigger than the

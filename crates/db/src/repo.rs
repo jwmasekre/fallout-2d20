@@ -187,6 +187,9 @@ impl Db {
             magazine_perks_unlocked: Default::default(),
             conditions: Default::default(),
             rads: 0,
+            power_armor: false,
+            encumbered: false,
+            full_set: false,
         })
     }
 

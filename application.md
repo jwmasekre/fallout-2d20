@@ -159,6 +159,16 @@ we are not locked into the current db schema. if there are improvments to be mad
     * 8.25.1 - page references on the phone pages (quick sheet, new character, level up); on a phone books always open in a new tab
     * 8.25.2 - your own colors on the web pages, and the app in the browser has the account's theme; fights know where a creature's armor is weaker (a mirelurk's face)
     * 8.25.3 - the GM can read what a player changed offline, item by item, before accepting or rejecting it
+    * 8.26.0 - feedback from the table:
+        * weapons say where every changed number comes from (mods, perks, ammo, legendary effects), on the sheet and in fights
+        * perks checked against the books: Gladiator, Radicool, Overly Generous, Stabilized, Sturdy Frame, What Rads? and Rejuvenated count, and so do Adamantium Skeleton in fights, Beware the Man Handler, and the ones about food, drink and RadAway
+        * corrected: Ironclad works with any armor, Funky Duds needs a set of one type, Rifleman leaves out big guns, and Barbarian, Evasive, Junk Shield and Ninja stop in power armor (Evasive also while encumbered)
+        * "perks that count sometimes" on the sheet lists bonuses against some enemies or at some moments
+        * caps have -/+, and sit over the apparel in two columns, beside the junk; "add / remove items" can go on top; the sheet has an end
+        * weapons and apparel can be duplicated, mods and all
+        * NPCs can be renamed in a party ("Mario Luigi (Doctor)") and in an encounter
+        * after a fight a body can be searched again, or its finds put back on the list
+        * dropdowns show 8 choices and a half; bolder tabs in manage campaign; a wider about window, a taller settings window and sliders with a line; the reputation list no longer flickers
     * later: the rest of the desktop app's gm pages in the browser, then the desktop app's own pages in the browser for the rest
 
 ## app flow

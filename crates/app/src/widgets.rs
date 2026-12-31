@@ -195,11 +195,19 @@ pub fn centered_row(ui: &mut egui::Ui, id: &str, add_contents: impl FnOnce(&mut 
 }
 
 /// Starts the next line of a wrapped row when a dropdown of this width (layout
-/// pixels) doesn't fit: egui doesn't do it by itself.
+/// pixels) doesn't fit: egui doesn't do it by itself. Not in a grid: there it
+/// would start the grid's next row, every other frame.
 pub fn wrap_combo(ui: &mut egui::Ui, width: f32) {
     if ui.available_size_before_wrap().x < px(ui, width + 10.0) {
         ui.end_row();
     }
+}
+
+/// A thick line across the page, where a separator is too easy to miss.
+pub fn thick_line(ui: &mut egui::Ui) {
+    let height = px(ui, 3.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, ui.visuals().text_color());
 }
 
 /// A button with the text and background colors swapped: everything that goes

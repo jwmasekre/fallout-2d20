@@ -181,15 +181,18 @@ pub fn describe(response: egui::Response, ids: &[&str]) -> egui::Response {
 /// A cell listing damage effects or qualities (`wrap_list`: comma
 /// separated, a name never split over two lines), each with its own hint.
 /// `margin` keeps the one-space margins of the other table cells.
-pub fn trait_list(ui: &mut egui::Ui, text: &str, effects: bool, margin: bool) {
+/// `why`: where changed ones come from; the list is marked when there's any.
+pub fn trait_list(ui: &mut egui::Ui, text: &str, effects: bool, margin: bool, why: &[String]) {
+    let marked = |text: String| if why.is_empty() { egui::RichText::new(text) } else { egui::RichText::new(text).underline() };
+    let explained = |r: egui::Response| if why.is_empty() { r } else { r.on_hover_text(why.join("\n")) };
     let Some(notes) = notes(ui.ctx()) else {
-        ui.label(if margin { crate::widgets::cell(text) } else { text.replace('\n', " ") });
+        explained(ui.label(marked(if margin { crate::widgets::cell(text) } else { text.replace('\n', " ") })));
         return;
     };
     let one = |ui: &mut egui::Ui, item: &str, after: &str| {
         let name = item.trim();
         let id = trait_id(name, effects, &notes);
-        let r = ui.label(format!("{name}{after}"));
+        let r = explained(ui.label(marked(format!("{name}{after}"))));
         if let Some(id) = id {
             hint(r, &[id.as_str()]);
         }

@@ -204,7 +204,7 @@ impl FactionTab {
                 New::Faction => "your own faction",
                 New::Place => "your own settlement",
             };
-            egui::ComboBox::from_id_salt("faction_new").selected_text(name(self.new)).width(px(ui, 250.0)).height(px(ui, 420.0)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("faction_new").selected_text(name(self.new)).width(px(ui, 250.0)).height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                 for n in [New::Faction, New::Place] {
                     ui.selectable_value(&mut self.new, n, name(n));
                 }

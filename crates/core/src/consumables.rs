@@ -103,6 +103,81 @@ pub fn irradiated(rng: &mut crate::Rng, info: &ConsumableInfo, lead_belly: u32, 
     (rads, format!("irradiated, {dice} CD: {what}{again}"))
 }
 
+const NUKA_COLA: [&str; 2] = ["Nuka-Cola", "Nuka-Cherry"];
+const BLOOD: [&str; 3] = ["Blood Pack", "Glowing Blood Pack", "Irradiated Blood"];
+const PRESERVED: [&str; 16] = [
+    "BlamCo Brand Mac and Cheese", "Canned Dog Food", "Cram", "Dandy Boy Apples", "Fancy Lads Snack Cakes", "Food Paste", "Gum Drops", "InstaMash",
+    "Perfectly Preserved Pie", "Pork \u{2018}n\u{2019} Beans", "Potato Crisps", "Potted Meat", "Salisbury Steak", "Sugar Bombs", "Sweet Roll",
+    "Yum-Yum Deviled Eggs",
+];
+const FRUIT_AND_VEGETABLES: [&str; 19] = [
+    "Apple", "Banana Yucca Fruit", "Barrel Cactus Fruit", "Carrot", "Cherry Tomatoes", "Corn", "Crunchy Mutfruit", "Flesh Fruit", "Gourd",
+    "Jalape\u{f1}o", "Melon", "Mutfruit", "Pear", "Potato", "Prickly Pear Fruit", "Silt Bean", "Tarberry", "Tato", "Xander Root",
+];
+
+/// The consumable as it works on somebody with these perks (8.26.0): what
+/// heals more or irradiates less, and which perks did it. Fast Metabolism and
+/// what comes after healing are `after_healing`'s.
+pub fn for_perks(info: &ConsumableInfo, rank: impl Fn(i64) -> u32) -> (ConsumableInfo, Vec<&'static str>) {
+    use crate::ids::perk;
+    let mut out = info.clone();
+    let mut by = Vec::new();
+    let is = |list: &[&str]| list.iter().any(|n| n.eq_ignore_ascii_case(info.name.trim()));
+    if rank(perk::OLD_WORLD_GOURMET) > 0 && is(&PRESERVED) {
+        out.heals += 2;
+        out.rads = (out.rads - 1).max(0);
+        by.push("Old World Gourmet");
+    }
+    let cola = NUKA_COLA.iter().any(|n| info.name.starts_with(n));
+    for (id, name, fits) in [
+        (perk::COLA_NUT, "Cola Nut", cola),
+        (perk::BLOODSUCKER, "Bloodsucker", is(&BLOOD)),
+        (perk::TRIM_THE_FAT, "Trim the Fat!", is(&FRUIT_AND_VEGETABLES)),
+    ] {
+        if fits && rank(id) > 0 && out.heals > 0 {
+            out.heals *= 2;
+            by.push(name);
+        }
+    }
+    if rank(perk::BLOODSUCKER) > 0 && is(&BLOOD) {
+        out.rads = out.rads.min(1);
+    }
+    if rank(perk::PHARMACIST) > 0 && info.name.starts_with("RadAway") {
+        out.effects.push(format!("-{}RadDam", 1 + rank(perk::PHARMACIST)));
+        by.push("Pharmacist");
+    }
+    if rank(perk::PARTY_BOY_GIRL) > 0 && is_alcoholic(&info.effects) {
+        out.heals += 2;
+        by.push("Party Boy/Girl");
+    }
+    let heals = out.heals > 0 || out.effects.iter().any(|e| plain_heal(e).is_some_and(|n| n > 0));
+    if rank(perk::FAST_METABOLISM) > 0 && heals {
+        out.heals += i64::from(rank(perk::FAST_METABOLISM));
+        by.push("Fast Metabolism");
+    }
+    (out, by)
+}
+
+/// What perks do once something was used: `before` is their HP until then,
+/// `gained` the rads it gave them. Ghoulish heals some for the rads, and What
+/// Rads? takes one away when anything healed.
+pub fn after_healing(out: &mut UseOutcome, before: i64, full: i64, gained: i64, rank: impl Fn(i64) -> u32) -> Vec<&'static str> {
+    use crate::ids::perk;
+    let mut by = Vec::new();
+    let ghoulish = i64::from(rank(perk::GHOULISH).min(3));
+    let back = if ghoulish > 0 { gained / (5 - ghoulish) } else { 0 };
+    let most = (full - out.rads).max(0);
+    if back > 0 && out.health < most {
+        out.health = (out.health + back).min(most);
+        by.push("Ghoulish");
+    }
+    if rank(perk::WHAT_RADS) > 0 && out.health > before && out.rads > 0 {
+        out.rads -= 1;
+        by.push("What Rads?");
+    }
+    by
+}
+
 /// `full`: their maximum HP before radiation. `gained`: the rads it gives
 /// them (`irradiated`). Rads are cured before anything heals, and new ones
 /// come last.
@@ -249,6 +324,33 @@ pub fn combat_face_label(face: usize) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn perks_make_the_most_of_food_and_drink() {
+        use crate::ids::perk;
+        let named = |name: &str, heals, rads, effects: &[&str]| ConsumableInfo { name: name.into(), ..item(heals, rads, effects, "0") };
+        let with = |info: &ConsumableInfo, perks: &[(i64, u32)]| {
+            let (i, by) = for_perks(info, |id| perks.iter().find(|(p, _)| *p == id).map_or(0, |(_, r)| *r));
+            (i.heals, i.rads, by.len())
+        };
+        let (cola, cram, blood) = (named("Nuka-Cola Quantum", 10, 1, &["+5 AP"]), named("Cram", 5, 1, &[]), named("Irradiated Blood", 3, 2, &[]));
+        assert_eq!(with(&cola, &[(perk::COLA_NUT, 1), (perk::FAST_METABOLISM, 2)]), (22, 1, 2));
+        assert_eq!(with(&named("Nuka-Wing Meat", 11, 2, &[]), &[(perk::COLA_NUT, 1)]), (11, 2, 0));
+        assert_eq!(with(&cram, &[(perk::OLD_WORLD_GOURMET, 1)]), (7, 0, 1));
+        assert_eq!(with(&blood, &[(perk::BLOODSUCKER, 1)]), (6, 1, 1));
+        assert_eq!(with(&named("Beer", 0, 0, &["Alcoholic"]), &[(perk::PARTY_BOY_GIRL, 1), (perk::FAST_METABOLISM, 1)]), (3, 0, 2));
+        assert_eq!(with(&named("Tato", 3, 1, &[]), &[(perk::TRIM_THE_FAT, 1)]), (6, 1, 1));
+        // nothing healed, nothing added
+        assert_eq!(with(&named("Rad-X", 0, 0, &["+6RadDR"]), &[(perk::FAST_METABOLISM, 3)]), (0, 0, 0));
+        let (away, _) = for_perks(&named("RadAway", 0, 0, &["-4RadDam"]), |id| u32::from(id == perk::PHARMACIST) * 2);
+        assert_eq!(use_consumable(&away, 5, 20, 10, 0).rads, 3);
+
+        let mut out = UseOutcome { health: 8, rads: 4, lasting: None, notes: Vec::new() };
+        let ranks = |id| if id == perk::GHOULISH { 3 } else { u32::from(id == perk::WHAT_RADS) };
+        assert_eq!(after_healing(&mut out, 5, 20, 2, ranks), ["Ghoulish", "What Rads?"]);
+        assert_eq!((out.health, out.rads), (9, 3));
+        assert!(after_healing(&mut out, 9, 20, 0, |_| 1).is_empty());
+    }
 
     fn item(heals: i64, rads: i64, effects: &[&str], duration: &str) -> ConsumableInfo {
         ConsumableInfo {

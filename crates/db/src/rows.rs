@@ -3,9 +3,11 @@
 //! Shared by the app and the web version's pages (8.1.0).
 
 use fallout_core::{
-    apply_mod, apply_to_effects, apply_to_qualities, closed_slots, derive, effective_facts, junk_weight, weapon_bonus, CarriedMod, CharacterFacts, CharacterRecord,
-    Inventory, Skill, SkillPlan, SlotOptions, WeaponInfo, WeaponItem, WeaponStats,
+    apply_mod, apply_to_effects, apply_to_qualities, closed_slots, derive, effective_facts, junk_weight, show_with_value, weapon_perks, ApparelKind, ApparelPiece, CarriedMod, CharacterFacts,
+    CharacterRecord, Inventory, Limb, Skill, SkillPlan, SlotOptions, WeaponInfo, WeaponItem, WeaponStats,
 };
+
+use std::collections::HashSet;
 
 use crate::{ApparelModDetail, ItemDetails, ItemNames};
 
@@ -105,6 +107,94 @@ pub struct WeaponRow {
     pub mods: String,
     /// What it does to some targets only (pulse rounds and robots).
     pub against: Option<RowAgainst>,
+    pub why: Why,
+}
+
+/// Where a weapon's numbers come from, column by column (8.26.0): what it has
+/// by itself, then what each mod, perk and so on adds. Empty where nothing
+/// changes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Why {
+    /// Always there: the attribute and the skill.
+    pub tn: Vec<String>,
+    /// One of those isn't what it usually is.
+    pub tn_changed: bool,
+    pub damage: Vec<String>,
+    pub damage_type: Vec<String>,
+    pub rate: Vec<String>,
+    pub range: Vec<String>,
+    pub effects: Vec<String>,
+    pub qualities: Vec<String>,
+    pub ammo: Vec<String>,
+    pub weight: Vec<String>,
+}
+
+impl Why {
+    /// Everything that's been changed, a line for each column.
+    pub fn lines(&self) -> Vec<String> {
+        let none = Vec::new();
+        [
+            ("target number", if self.tn_changed { &self.tn } else { &none }),
+            ("damage", &self.damage),
+            ("damage type", &self.damage_type),
+            ("rate", &self.rate),
+            ("range", &self.range),
+            ("effects", &self.effects),
+            ("qualities", &self.qualities),
+            ("ammo", &self.ammo),
+            ("weight", &self.weight),
+        ]
+        .into_iter()
+        .filter(|(_, lines)| !lines.is_empty())
+        .map(|(what, lines)| format!("{what}: {}", lines.join("; ")))
+        .collect()
+    }
+
+    /// Notes what `from` made of the weapon.
+    fn step(&mut self, was: &WeaponStats, is: &WeaponStats, from: &str) {
+        if let (Some(a), Some(b)) = (was.damage, is.damage) {
+            more(&mut self.damage, b - a, " CD", from);
+        }
+        if was.damage_type != is.damage_type {
+            self.damage_type.push(format!("{}: {from}", is.damage_type));
+        }
+        more(&mut self.rate, is.rate - was.rate, "", from);
+        if was.range != is.range {
+            self.range.push(format!("{}: {from}", range_name(&is.range)));
+        }
+        named(&mut self.effects, &was.effects, &is.effects, from);
+        named(&mut self.qualities, &was.qualities, &is.qualities, from);
+        if was.ammo != is.ammo {
+            self.ammo.extend(is.ammo.iter().map(|a| format!("{a}: {from}")));
+        }
+    }
+}
+
+fn more(lines: &mut Vec<String>, by: i64, unit: &str, from: &str) {
+    if by != 0 {
+        lines.push(format!("{by:+}{unit} {from}"));
+    }
+}
+
+/// Effects or qualities that came, went or got another number.
+fn named(lines: &mut Vec<String>, was: &[(String, Option<i64>)], is: &[(String, Option<i64>)], from: &str) {
+    for (name, value) in is {
+        match was.iter().find(|(n, _)| n == name) {
+            None => lines.push(format!("{}: {from}", show_with_value(name, *value))),
+            Some((_, old)) if old != value => lines.push(format!("{} -> {}: {from}", show_with_value(name, *old), show_with_value(name, *value))),
+            Some(_) => {}
+        }
+    }
+    for (name, value) in was.iter().filter(|(n, _)| !is.iter().any(|(x, _)| x == n)) {
+        lines.push(format!("no {}: {from}", show_with_value(name, *value)));
+    }
+}
+
+/// What it has by itself goes first, where something was changed.
+fn by_itself(lines: &mut Vec<String>, own: &str) {
+    if !lines.is_empty() {
+        lines.insert(0, format!("{} by itself", if own.trim().is_empty() { "none" } else { own }));
+    }
 }
 
 /// Damage and type when the target is one of `who`; `None` where nothing
@@ -152,6 +242,7 @@ pub fn weapon_rows(
 ) -> Vec<WeaponRow> {
     // what the character is right now (Adrenaline Rush), then per-weapon perk bonuses
     let eff = effective_facts(facts);
+    let usual = facts;
     let facts = &eff;
     let stats = derive(facts);
     let mut rows = Vec::new();
@@ -173,6 +264,7 @@ pub fn weapon_rows(
                 weight: String::new(),
                 mods: String::new(),
                 against: None,
+                why: Why::default(),
             });
             continue;
         };
@@ -188,12 +280,24 @@ pub fn weapon_rows(
             notes: Vec::new(),
             skill: None,
         };
+        let own = modded.clone();
+        let mut why = Why::default();
+        // applies some effects and notes what they came to
+        let change = |stats: &mut WeaponStats, why: &mut Why, effects: &[String], from: &str| {
+            let was = stats.clone();
+            apply_mod(stats, effects, &details.effect_names);
+            why.step(&was, stats, from);
+            if was.skill != stats.skill {
+                why.tn_changed = true;
+            }
+        };
         let mut weight = detail.weight;
         let mut prefixes: Vec<String> = Vec::new();
         let mut mod_lines: Vec<String> = Vec::new();
         for mod_id in &weapon.mod_ids {
             if let Some(m) = details.mods.get(mod_id) {
-                apply_mod(&mut modded, &m.effects, &details.effect_names);
+                change(&mut modded, &mut why, &m.effects, &m.name);
+                more(&mut why.weight, m.weight, "", &m.name);
                 weight += m.weight;
                 if !m.prefix.trim().is_empty() {
                     prefixes.push(m.prefix.trim().to_string());
@@ -210,14 +314,14 @@ pub fn weapon_rows(
         let ammo = details.weapon_ammo(weapon);
         let loaded = ammo.as_ref().map(|a| (a.loaded, details.ammo_effects(a.usual, a.loaded))).filter(|(_, e)| !e.is_empty());
         if let Some((id, effects)) = loaded {
-            apply_mod(&mut modded, &effects, &details.effect_names);
             let kind = details.ammo.get(&id).map(|k| k.name.as_str()).unwrap_or("ammo");
+            change(&mut modded, &mut why, &effects, kind);
             mod_lines.push(format!("{kind}: {}", effects.join(", ")));
         }
         let legendary = weapon.legendary_id.and_then(|l| details.weapon_legendary.iter().find(|x| x.id == l));
         if let Some(l) = legendary {
             // the parts that always apply (Mighty +2CD, Rapid +3 rate, ...)
-            apply_mod(&mut modded, &fallout_core::legendary_mod_effects(&l.effect), &details.effect_names);
+            change(&mut modded, &mut why, &fallout_core::legendary_mod_effects(&l.effect), &format!("{} (legendary)", l.name));
             prefixes.insert(0, l.name.clone());
             mod_lines.push(format!("legendary: {}: {}", l.name, l.effect));
         }
@@ -228,17 +332,20 @@ pub fn weapon_rows(
         };
 
         let (skill_name, tn, tagged) = match skill {
-            Some(skill) => (
-                skill_short(skill).to_string(),
-                (facts.special[skill.attribute()] + plan.effective(skill)).to_string(),
-                plan.is_tagged(skill),
-            ),
+            Some(skill) => {
+                let a = skill.attribute();
+                let (now, before) = (facts.special[a], usual.special[a]);
+                let usually = if now == before { String::new() } else { format!(" (usually {before})") };
+                why.tn = vec![format!("{now} {}{usually}", a.name()), format!("{:+} {}", plan.effective(skill), skill.name())];
+                why.tn_changed |= now != before;
+                (skill_short(skill).to_string(), (now + plan.effective(skill)).to_string(), plan.is_tagged(skill))
+            }
             None => ("-".to_string(), "-".to_string(), false),
         };
         // perks look at the modded weapon (a mod can make it two-handed or
         // raise its rate past Commando's threshold)
         let has_quality = |q: &str| modded.qualities.iter().any(|(n, _)| n.eq_ignore_ascii_case(q));
-        let bonus = weapon_bonus(
+        let perks = weapon_perks(
             facts,
             &WeaponInfo {
                 name: detail.name.clone(),
@@ -249,6 +356,8 @@ pub fn weapon_rows(
                 accurate: has_quality("Accurate"),
             },
         );
+        let extra_cd: i64 = perks.iter().map(|p| p.bonus.extra_cd as i64).sum();
+        let extra_rate: i64 = perks.iter().map(|p| p.bonus.rate as i64).sum();
         // melee and unarmed bonus dice are folded into the number
         let melee = stats.melee_damage;
         let melee_bonus = match skill {
@@ -256,33 +365,61 @@ pub fn weapon_rows(
             Some(Skill::Unarmed) => (melee.base + melee.unarmed_extra) as i64,
             _ => 0,
         };
+        if melee_bonus > 0 {
+            let strong = facts.special[fallout_core::Attribute::Strength];
+            let fist = if skill == Some(Skill::Unarmed) { melee.unarmed_extra as i64 } else { 0 };
+            more(&mut why.damage, melee_bonus - fist, " CD", &format!("melee modifier (STR {strong}{})", if melee.from_trait > 0 { " and a trait" } else { "" }));
+            more(&mut why.damage, fist, " CD", "Iron Fist");
+        }
+        let mut shown_effects = modded.effects.clone();
+        let mut shown_qualities = modded.qualities.clone();
+        for p in &perks {
+            let from = if p.rank > 1 { format!("{} (rank {})", p.name, p.rank) } else { p.name.to_string() };
+            if modded.damage.is_some() {
+                more(&mut why.damage, p.bonus.extra_cd as i64, " CD", &from);
+            }
+            more(&mut why.rate, p.bonus.rate as i64, "", &from);
+            let (effects, qualities) = (shown_effects.clone(), shown_qualities.clone());
+            apply_to_effects(&mut shown_effects, &p.bonus);
+            apply_to_qualities(&mut shown_qualities, &p.bonus);
+            named(&mut why.effects, &effects, &shown_effects, &from);
+            named(&mut why.qualities, &qualities, &shown_qualities, &from);
+        }
         let damage = match modded.damage {
-            Some(n) => format!("{} CD", n + bonus.extra_cd as i64 + melee_bonus),
+            Some(n) => format!("{} CD", n + extra_cd + melee_bonus),
             None if melee_bonus > 0 => format!("{} CD +{melee_bonus}", detail.damage),
             None => format!("{} CD", detail.damage),
         };
         let against = fallout_core::against(&modded.notes).map(|a| RowAgainst {
             who: a.who,
             damage: (a.more != 0).then(|| match modded.damage {
-                Some(n) => format!("{} CD", (n + a.more).max(1) + bonus.extra_cd as i64 + melee_bonus),
+                Some(n) => format!("{} CD", (n + a.more).max(1) + extra_cd + melee_bonus),
                 None => format!("{damage} {:+}", a.more),
             }),
             damage_type: a.damage_type.filter(|t| *t != modded.damage_type),
         });
-        let mut shown_effects = modded.effects.clone();
-        apply_to_effects(&mut shown_effects, &bonus);
         let effects: Vec<String> = shown_effects.iter().map(|(n, val)| with_value(n, *val)).collect();
-        let mut shown_qualities = modded.qualities.clone();
-        apply_to_qualities(&mut shown_qualities, &bonus);
         let qualities: Vec<String> = shown_qualities.iter().map(|(n, val)| with_value(n, *val)).collect();
         // rules-text mod effects stay out of the column (it is kept narrow);
         // they are in the mods tooltip on the weapon name
-        let ammo = match (&ammo, &modded.ammo) {
+        let ammo_now = &ammo;
+        let ammo = match (ammo_now, &modded.ammo) {
             (Some(a), _) => names.ammo.get(&a.loaded).cloned().unwrap_or_else(|| format!("ammo {}", a.loaded)),
             // a caliber that isn't in the database
             (None, Some(name)) => name.clone(),
             (None, None) => "-".to_string(),
         };
+        if let Some(a) = ammo_now.as_ref().filter(|a| a.loaded != a.usual) {
+            why.ammo.push(format!("usually {}", names.ammo.get(&a.usual).map(String::as_str).unwrap_or("something else")));
+        }
+        let listed = |list: &[(String, Option<i64>)]| list.iter().map(|(n, v)| with_value(n, *v)).collect::<Vec<_>>().join(", ");
+        by_itself(&mut why.damage, &if own.damage.is_some() { format!("{} CD", detail.damage.trim()) } else { detail.damage.clone() });
+        by_itself(&mut why.damage_type, &own.damage_type);
+        by_itself(&mut why.rate, &own.rate.to_string());
+        by_itself(&mut why.range, range_name(&own.range));
+        by_itself(&mut why.effects, &listed(&own.effects));
+        by_itself(&mut why.qualities, &listed(&own.qualities));
+        by_itself(&mut why.weight, &detail.weight.to_string());
         rows.push(WeaponRow {
             name,
             skill: skill_name,
@@ -292,7 +429,7 @@ pub fn weapon_rows(
             damage,
             effects: wrap_list(&effects, EFFECT_LINE),
             damage_type: modded.damage_type.clone(),
-            rate: (modded.rate + bonus.rate as i64).to_string(),
+            rate: (modded.rate + extra_rate).to_string(),
             range: if modded.range.is_empty() { "-".to_string() } else { modded.range.clone() },
             qualities: wrap_list(&qualities, QUALITY_LINE),
             ammo,
@@ -304,6 +441,7 @@ pub fn weapon_rows(
                 lines.join("\n")
             },
             against,
+            why,
         });
     }
     rows
@@ -329,9 +467,61 @@ pub const INJURY_SLOT_NAMES: [&str; fallout_core::INJURY_SLOTS] = [
     "Thruster", "Left Track", "Right Track", "Wheel",
 ];
 
+/// "Leather, Sturdy Left Arm" -> "Leather, Sturdy": the type of armor.
+fn armor_type(name: &str) -> &str {
+    const PLACES: [&str; 16] = [
+        "Optics (Head)", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Arm 1", "Arm 2", "Arm 3", "Head", "Torso", "Body", "Optics", "Thruster",
+        "Wheel", "Storage", "All",
+    ];
+    let mut name = name.trim();
+    while let Some(rest) = PLACES.iter().find_map(|p| name.strip_suffix(p)).filter(|r| r.ends_with(' ')) {
+        name = rest.trim_end();
+    }
+    name
+}
+
+impl ItemDetails {
+    /// One type of armor on every location that type has a piece for, among
+    /// those this character has (Funky Duds, Sizzling Style).
+    fn full_set(&self, worn: &[ApparelPiece], kind: fallout_core::OriginKind) -> bool {
+        let limbs = Limb::active_for(kind);
+        let armor = |p: &&ApparelPiece| !p.dog && matches!(p.kind, ApparelKind::Armor | ApparelKind::PowerArmor | ApparelKind::RobotArmor);
+        let covered = |of: &str, by: &mut dyn Iterator<Item = &ApparelPiece>| -> HashSet<Limb> {
+            by.filter(armor).filter(|p| armor_type(&p.name) == of).flat_map(|p| p.covers.iter().copied()).filter(|l| limbs.contains(l)).collect()
+        };
+        worn.iter().filter(armor).any(|p| {
+            let of = armor_type(&p.name);
+            let made = covered(of, &mut self.apparel.values());
+            // (a helmet that's its own type is no set)
+            (made.contains(&Limb::Torso) || made.contains(&Limb::Body)) && covered(of, &mut worn.iter()).is_superset(&made)
+        })
+    }
+
+    /// The facts with what the character wears and carries in them.
+    pub fn geared(&self, mut facts: CharacterFacts, r: &CharacterRecord) -> CharacterFacts {
+        facts.power_armor = self.frame_worn(&r.apparel).is_some();
+        facts.full_set = self.full_set(&self.worn_set(&r.apparel), facts.kind());
+        facts.encumbered = total_weight(r, &facts, self) > i64::from(derive(&effective_facts(&facts)).max_carry_weight);
+        facts
+    }
+}
+
 /// Everything carried, junk and loose mods included.
 pub fn total_weight(record: &CharacterRecord, facts: &CharacterFacts, details: &ItemDetails) -> i64 {
-    carried_weight(&record_inventory(record), details)
+    // Sturdy Frame: the armor they have on, but not power armor
+    let on: i64 = record
+        .apparel
+        .iter()
+        .filter(|a| a.equipped && a.on_frame.is_none())
+        .filter(|a| details.apparel.get(&a.apparel_id).is_some_and(|p| matches!(p.kind, ApparelKind::Armor | ApparelKind::RobotArmor)))
+        .filter(|a| !details.frames.contains(&a.apparel_id))
+        .map(|a| {
+            let mods: i64 = a.mod_ids.iter().filter_map(|m| details.apparel_mods.get(m)).map(|m| m.weight).sum();
+            details.apparel_weight.get(&a.apparel_id).copied().unwrap_or(0) + mods
+        })
+        .sum();
+    carried_weight(&record_inventory(record), details) - on
+        + fallout_core::worn_armor_weight(facts, on)
         + junk_weight(facts) as i64
         + loose_weight(record, details)
 }

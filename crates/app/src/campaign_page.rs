@@ -28,10 +28,9 @@ use fallout_db::{Db, DbError, ItemDetails, ItemNames, PartyRow, PlayerRow, NIL_I
 /// The most the party pool may hold: six, plus one when anyone in the party
 /// has Inspirational.
 pub fn party_ap_max(members: &[&CharacterFacts]) -> i64 {
-    let inspired = members
-        .iter()
-        .any(|f| f.perk_rank(fallout_core::ids::perk::INSPIRATIONAL) > 0);
-    PARTY_AP_MAX + i64::from(inspired)
+    use fallout_core::ids::perk;
+    let any = |id| i64::from(members.iter().any(|f| f.perk_rank(id) > 0));
+    PARTY_AP_MAX + any(perk::INSPIRATIONAL) + any(perk::BEWARE_THE_MAN_HANDLER)
 }
 
 pub enum CampaignAction {
@@ -327,7 +326,7 @@ impl CampaignPage {
 
     pub(crate) fn member_of(&self, record: CharacterRecord) -> Member {
         let perks = &self.perks;
-        let facts = record.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone()));
+        let facts = record.facts(|id| perks.iter().find(|p| p.id == id).map(|p| p.name.clone())).map(|f| self.details.geared(f, &record));
         let plan = record.plan();
         let worn: Vec<ApparelPiece> = self.details.worn_set(&record.apparel);
         let player = self
@@ -704,7 +703,8 @@ impl CampaignPage {
                 self.chosen.clear();
             }
         });
-        ui.separator();
+        ui.add_space(px(ui, 4.0));
+        crate::widgets::thick_line(ui);
 
         ui.horizontal_wrapped(|ui| {
             for (v, label, tip) in [
@@ -727,7 +727,8 @@ impl CampaignPage {
                 }
             }
         });
-        ui.separator();
+        crate::widgets::thick_line(ui);
+        ui.add_space(px(ui, 4.0));
         if self.view != View::Characters {
             if let Some(party) = self.party_id.clone() {
                 if self.view == View::PartyNpcs {
@@ -979,6 +980,9 @@ pub(crate) fn combat_panel(ui: &mut egui::Ui, m: &Member, facts: &CharacterFacts
         ui.separator();
         ui.label(format!("poison DR {}", resistance(d.poison)));
     });
+    for (perk, what) in fallout_core::situational(facts) {
+        ui.weak(format!("{perk}: {what}"));
+    }
     egui::Grid::new(("campaign_dr", m.record.id.as_str())).striped(true).show(ui, |ui| {
         ui.label(header(ui, "location"));
         ui.label(header(ui, "P"));
@@ -1085,5 +1089,8 @@ mod tests {
         assert_eq!(party_ap_max(&[]), 6);
         assert_eq!(party_ap_max(&[&plain]), 6);
         assert_eq!(party_ap_max(&[&plain, &inspiring]), 7);
+        let mut reader = CharacterFacts::default();
+        reader.perk_ranks.insert(fallout_core::ids::perk::BEWARE_THE_MAN_HANDLER, 1);
+        assert_eq!(party_ap_max(&[&reader, &inspiring]), 8);
     }
 }

@@ -172,7 +172,7 @@ fn library_picker(
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(search).desired_width(px(ui, 180.0)).hint_text("search the library"));
         let needle = search.trim().to_lowercase();
-        egui::ComboBox::from_id_salt(id).selected_text("add from library").height(px(ui, 400.0)).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(id).selected_text("add from library").height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
             let mut shown = 0;
             for (tag, lib) in libraries {
                 for entry in lib.iter() {
@@ -558,7 +558,7 @@ impl Builder {
             let auto = format!("by its keywords ({})", guess.name());
             egui::ComboBox::from_id_salt("b_hits")
                 .selected_text(current.map_or(auto.clone(), |t| t.name().into()))
-                .height(px(ui, 400.0))
+                .height(crate::scale::dropdown(ui.ctx(), 16))
                 .show_ui(ui, |ui| {
                     if ui.selectable_label(current.is_none(), &auto).clicked() {
                         self.draft.hit_table = None;
@@ -578,7 +578,7 @@ impl Builder {
                 if ui.add(egui::TextEdit::singleline(&mut family).desired_width(px(ui, 180.0)).hint_text("none")).changed() {
                     self.draft.family = if family.trim().is_empty() { None } else { Some(family) };
                 }
-                egui::ComboBox::from_id_salt("b_family").selected_text("pick").height(px(ui, 400.0)).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("b_family").selected_text("pick").height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                     if ui.selectable_label(false, "(none)").clicked() {
                         self.draft.family = None;
                         self.draft.family_text = None;
@@ -988,7 +988,7 @@ impl Builder {
             ui.add(egui::TextEdit::singleline(&mut self.weapon_search).desired_width(px(ui, 180.0)).hint_text("search weapons"));
             let needle = self.weapon_search.trim().to_lowercase();
             let mut picked = None;
-            egui::ComboBox::from_id_salt("b_weapon_pick").selected_text("add weapon").height(px(ui, 400.0)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("b_weapon_pick").selected_text("add weapon").height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                 for w in self.weapons.iter().filter(|w| needle.is_empty() || w.name.to_lowercase().contains(&needle)).take(200) {
                     let label = format!("{}  ({}CD {})", w.name, w.damage, damage_type_name(&w.damage_type));
                     if ui.selectable_label(false, label).clicked() {

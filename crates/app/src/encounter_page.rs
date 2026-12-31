@@ -321,6 +321,8 @@ enum Op {
     HitTable(String, Option<String>),
     Remove(String),
     Rename(String),
+    /// Someone in the fight.
+    Call(String, String),
     Dying(String, bool),
     Dead(String, bool),
     Ammo(String, i64, i64),
@@ -366,6 +368,8 @@ pub struct Tracker {
     renaming: Option<String>,
     /// Who's about to be removed, once that's confirmed.
     removing: Option<String>,
+    /// Who's getting another name, and what's typed.
+    calling: Option<(String, String)>,
     dmg: DamageForm,
     swing: attack::Swing,
     zone_name: String,
@@ -414,6 +418,7 @@ impl Tracker {
             initiator_pick: None,
             renaming: None,
             removing: None,
+            calling: None,
             dmg: DamageForm::default(),
             swing: Default::default(),
             zone_name: String::new(),
@@ -813,11 +818,11 @@ impl Tracker {
                     .add_party_npc
                     .as_deref()
                     .and_then(|id| free_npcs.iter().find(|n| n.id == id))
-                    .map(|n| n.name().to_string())
+                    .map(|n| n.title())
                     .unwrap_or_else(|| "pick".into());
                 egui::ComboBox::from_id_salt("enc_party_npc").selected_text(label).show_ui(ui, |ui| {
                     for n in &free_npcs {
-                        ui.selectable_value(&mut self.add_party_npc, Some(n.id.clone()), format!("{} ({})", n.name(), n.role.label()));
+                        ui.selectable_value(&mut self.add_party_npc, Some(n.id.clone()), format!("{} ({})", n.title(), n.role.label()));
                     }
                 });
                 if ui.add_enabled(self.add_party_npc.is_some(), egui::Button::new("add")).clicked() {
@@ -837,7 +842,7 @@ impl Tracker {
             egui::ComboBox::from_id_salt("enc_codex")
                 .selected_text(picked.unwrap_or_else(|| "pick an NPC".into()))
                 .width(px(ui, 220.0))
-                .height(px(ui, 400.0))
+                .height(crate::scale::dropdown(ui.ctx(), 16))
                 .show_ui(ui, |ui| {
                     for (i, s) in self.codex.iter().enumerate() {
                         if !search.is_empty() && !s.matches(&search) {
@@ -1053,6 +1058,7 @@ impl Tracker {
                     if let Some(text) = self.aboard_text(&c.id) {
                         ui.weak(text);
                     }
+                    self.call_ui(ui, &c, ops);
                     self.remove_ui(ui, &c.id, ops);
                 });
                 // attributes, for ties
@@ -1172,6 +1178,33 @@ impl Tracker {
                     });
                 }
             });
+        }
+    }
+
+    /// Another name for someone, in this fight. Characters keep theirs.
+    fn call_ui(&mut self, ui: &mut egui::Ui, c: &Combatant, ops: &mut Vec<Op>) {
+        if c.is_character() {
+            return;
+        }
+        if let Some((_, text)) = self.calling.as_mut().filter(|(who, _)| *who == c.id) {
+            match crate::party_roster::rename_ui(ui, text) {
+                Some(true) => {
+                    ops.push(Op::Call(c.id.clone(), text.trim().to_string()));
+                    self.calling = None;
+                }
+                Some(false) => self.calling = None,
+                None => {}
+            }
+            return;
+        }
+        if ui.small_button("rename").on_hover_text("in this fight").clicked() {
+            self.calling = Some((c.id.clone(), c.name.clone()));
+        }
+        // what it is, once the name doesn't say; not part of the name, which
+        // the players see
+        let copied = self.party_npc(c).and_then(|n| n.source.as_deref()).or(c.draft.as_ref().map(|d| d.name.as_str()));
+        if let Some(what) = copied.map(str::trim).filter(|w| !w.is_empty() && !c.name.to_lowercase().contains(&w.to_lowercase())) {
+            ui.weak(format!("({what})"));
         }
     }
 
@@ -1705,6 +1738,7 @@ impl Tracker {
             piercing: self.dmg.piercing,
             place: &location,
             resistance: self.resistance(&c, ctx, dtype, &location),
+            critical: fight::critical_on(Self::member(ctx, &c).and_then(|m| m.facts.as_ref())),
         }
         .land();
         let mut text = hit.text;
@@ -1811,6 +1845,12 @@ impl Tracker {
                 Op::Rename(name) => {
                     self.enc.name = name.trim().to_string();
                     runtime.block_on(db.save_encounter(&self.enc))
+                }
+                Op::Call(id, name) => {
+                    if let Some(was) = self.combatant(&id).map(|c| c.name.clone()) {
+                        self.after.renamed(&was, &name);
+                    }
+                    self.update(runtime, db, &id, |c| c.name = name.trim().to_string())
                 }
                 Op::Ammo(id, ammo, d) => {
                     let Some(Source::Character(cid)) = self.combatant(&id).map(|c| c.source.clone()) else { continue };

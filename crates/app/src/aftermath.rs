@@ -7,6 +7,7 @@ use fallout_db::group_of;
 
 use super::*;
 use crate::books::page_link;
+use fallout_db::finds::Haul;
 
 /// The most NPCs in a group.
 pub(super) use fallout_db::fight::GROUP;
@@ -23,16 +24,32 @@ pub(super) struct After {
     counts: HashMap<String, bool>,
     /// Characters who don't get the XP.
     left_out: HashSet<String>,
+    /// What was last seen on each body's list, by name: it can be put back
+    /// after "clear" (8.26.0). Until the encounter is closed.
+    kept: HashMap<String, Haul>,
+}
+
+impl After {
+    pub fn renamed(&mut self, was: &str, now: &str) {
+        self.loot.rename(was, now.trim());
+        if let Some(mut h) = self.kept.remove(was) {
+            h.table = now.trim().to_string();
+            self.kept.insert(h.table.clone(), h);
+        }
+    }
 }
 
 impl Default for After {
     fn default() -> Self {
-        After { open: false, loot: Default::default(), read: false, junk: 1, counts: HashMap::new(), left_out: HashSet::new() }
+        After { open: false, loot: Default::default(), read: false, junk: 1, counts: HashMap::new(), left_out: HashSet::new(), kept: HashMap::new() }
     }
 }
 
 enum Do {
+    /// One body, searched before or not; or all that haven't been, for "".
     Search(String),
+    /// Its finds go back on the list.
+    PutBack(String),
     /// The heading and the sentence.
     Work(String, String),
     Award(i64, Vec<String>, Vec<String>),
@@ -58,6 +75,11 @@ impl Tracker {
         if !self.after.read {
             self.after.read = true;
             self.after.loot.import_finds(&self.enc.haul);
+        }
+        for c in self.combatants.iter().filter(|c| c.searched) {
+            if let Some(h) = self.after.loot.haul(&c.name).filter(|h| self.after.kept.get(&c.name) != Some(*h)).cloned() {
+                self.after.kept.insert(c.name.clone(), h);
+            }
         }
         let mut doing = None;
         ui.horizontal_wrapped(|ui| {
@@ -92,6 +114,15 @@ impl Tracker {
                         }
                         if c.searched {
                             ui.weak("searched");
+                            if self.after.loot.haul(&c.name).is_none() && self.after.kept.contains_key(&c.name) {
+                                let tip = "the same things as before, back on the list below; what was given stays marked";
+                                if ui.button("put it back").on_hover_text(tip).clicked() {
+                                    doing = Some(Do::PutBack(c.name.clone()));
+                                }
+                            }
+                            if ui.button("search again").on_hover_text("rolls anew for what's on the body").clicked() {
+                                doing = Some(Do::Search(c.id.clone()));
+                            }
                         } else {
                             let notes = crate::loot_page::leavings::remarks(d);
                             let button = ui.button("search");
@@ -175,7 +206,7 @@ impl Tracker {
                 let bodies: Vec<Combatant> = self
                     .combatants
                     .iter()
-                    .filter(|c| matches!(c.source, Source::Npc) && !c.searched && (id.is_empty() || c.id == id))
+                    .filter(|c| matches!(c.source, Source::Npc) && if id.is_empty() { !c.searched } else { c.id == id })
                     .filter(|c| is_out(c, &self.live(c, ctx)))
                     .cloned()
                     .collect();
@@ -184,6 +215,11 @@ impl Tracker {
                     d.name = c.name.clone();
                     self.after.loot.find_on_body(&d, self.after.junk);
                     self.update(runtime, db, &c.id, |c| c.searched = true)?;
+                }
+            }
+            Do::PutBack(name) => {
+                if let Some(h) = self.after.kept.get(&name).cloned() {
+                    self.after.loot.add(h);
                 }
             }
             Do::Work(heading, sentence) => {
@@ -301,6 +337,18 @@ mod tests {
         t.after_do(Do::Search(String::new()), &rt, &db, ctx).unwrap();
         assert_eq!(t.after.loot.export_finds().as_array().unwrap().len(), 1);
         assert!(t.combatant(&first.id).unwrap().searched);
+        // once more: another list, and only when asked for
+        t.after_do(Do::Search(first.id.clone()), &rt, &db, ctx).unwrap();
+        t.after_do(Do::Search(String::new()), &rt, &db, ctx).unwrap();
+        assert_eq!(t.after.loot.export_finds().as_array().unwrap().len(), 2);
+        // cleared too early: back as it was, under its new name too
+        let had = t.after.loot.haul("Thug 1").unwrap().clone();
+        t.after.kept.insert("Thug 1".into(), had.clone());
+        t.after.loot.import_finds(&serde_json::Value::Null);
+        t.apply(vec![Op::Call(first.id.clone(), " Big Tony ".into())], &rt, &db, ctx);
+        t.after_do(Do::PutBack("Big Tony".into()), &rt, &db, ctx).unwrap();
+        assert_eq!(t.after.loot.haul("Big Tony").map(|h| &h.items), Some(&had.items));
+        assert_eq!(rt.block_on(db.combatants(&t.enc.id)).unwrap().iter().filter(|c| c.name == "Big Tony").count(), 1);
         let before = rt.block_on(db.load_character(&who.id)).unwrap().xp;
         t.after_do(Do::Award(24, vec![who.id.clone()], vec![first.id.clone()]), &rt, &db, ctx).unwrap();
         assert_eq!(rt.block_on(db.load_character(&who.id)).unwrap().xp, before + 24);

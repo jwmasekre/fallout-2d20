@@ -105,6 +105,22 @@ fn attack_rules(row: &WeaponRow) -> &'static [&'static str] {
     row.skill_kind.map(fallout_core::rules::about_skill).unwrap_or(&[])
 }
 
+/// A number that isn't the weapon's own (8.26.0): underlined, and hovering
+/// tells where it comes from.
+fn explained(ui: &mut egui::Ui, text: String, changed: bool, why: &[String]) -> egui::Response {
+    // only the text, not the spaces that line it up
+    let (start, inner) = (text.len() - text.trim_start().len(), text.trim());
+    let color = ui.visuals().text_color();
+    let format = egui::TextFormat { font_id: egui::TextStyle::Body.resolve(ui.style()), color, ..Default::default() };
+    let marked = egui::TextFormat { underline: egui::Stroke::new(px(ui, 1.0), color), ..format.clone() };
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&text[..start], 0.0, format.clone());
+    job.append(inner, 0.0, if changed { marked } else { format.clone() });
+    job.append(&text[start + inner.len()..], 0.0, format);
+    let r = ui.label(job);
+    if why.is_empty() { r } else { r.on_hover_text(why.join("\n")) }
+}
+
 /// Layout pixels the full table needs before it is cut off.
 const WEAPON_TABLE_WIDTH: f32 = 1150.0;
 /// Extra room for the M (mods) and L (legendary) buttons.
@@ -255,22 +271,22 @@ pub fn weapons_table(
                 let name = if row.mods.is_empty() { name } else { name.on_hover_text(&row.mods) };
                 crate::books::source(name, "weapons", weapons[i].weapon_id);
                 hint(ui.label(cell(&pad_center(&row.skill, w_skill))), attack_rules(row));
-                hint(ui.label(cell(&pad_right(&row.tn, w_tn))), attack_rules(row));
+                hint(explained(ui, cell(&pad_right(&row.tn, w_tn)), row.why.tn_changed, &row.why.tn), attack_rules(row));
                 ui.label(cell(if row.tagged { "*" } else { " " }));
-                let damage = ui.label(cell(&pad_right(&damages[i], w_damage)));
+                let damage = explained(ui, cell(&pad_right(&damages[i], w_damage)), !row.why.damage.is_empty(), &row.why.damage);
                 let damage = match row.against_text().filter(|_| row.damage_star()) {
                     Some(text) => damage.on_hover_text(text),
                     None => damage,
                 };
                 hint(damage, weapon_rules("damage"));
-                trait_list(ui, &row.effects, true, true);
-                let kind = ui.label(cell(&pad_center(&types[i], w_type)));
+                trait_list(ui, &row.effects, true, true, &row.why.effects);
+                let kind = explained(ui, cell(&pad_center(&types[i], w_type)), !row.why.damage_type.is_empty(), &row.why.damage_type);
                 if let Some(text) = row.against_text().filter(|_| row.type_star()) {
                     kind.on_hover_text(text);
                 }
-                hint(ui.label(cell(&pad_right(&row.rate, w_rate))), weapon_rules("rate"));
-                hint(ui.label(cell(&pad_right(&row.range, w_range))), weapon_rules("range"));
-                trait_list(ui, &row.qualities, false, true);
+                hint(explained(ui, cell(&pad_right(&row.rate, w_rate)), !row.why.rate.is_empty(), &row.why.rate), weapon_rules("rate"));
+                hint(explained(ui, cell(&pad_right(&row.range, w_range)), !row.why.range.is_empty(), &row.why.range), weapon_rules("range"));
+                trait_list(ui, &row.qualities, false, true, &row.why.qualities);
                 match mod_clicked.as_deref_mut() {
                     Some(out) if details.weapon_ammo(&weapons[i]).is_some() => {
                         ui.vertical(|ui| {
@@ -280,13 +296,16 @@ pub fn weapons_table(
                         });
                     }
                     _ => {
-                        ui.label(cell(&row.ammo));
+                        explained(ui, cell(&row.ammo), !row.why.ammo.is_empty(), &row.why.ammo);
                     }
                 }
-                ui.label(cell(&pad_right(&row.weight, w_weight)));
+                explained(ui, cell(&pad_right(&row.weight, w_weight)), !row.why.weight.is_empty(), &row.why.weight);
                 ui.end_row();
             }
         });
+        if rows.iter().any(|r| !r.why.lines().is_empty()) {
+            ui.weak("underlined: changed by a mod, a perk or the like; hold the pointer over it for what");
+        }
         return;
     }
     for (i, row) in rows.iter().enumerate() {
@@ -331,13 +350,13 @@ pub fn weapons_table(
             if !row.effects.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("effects:");
-                    trait_list(ui, &row.effects, true, false);
+                    trait_list(ui, &row.effects, true, false, &row.why.effects);
                 });
             }
             if !row.qualities.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("qualities:");
-                    trait_list(ui, &row.qualities, false, false);
+                    trait_list(ui, &row.qualities, false, false, &row.why.qualities);
                 });
             }
             match mod_clicked.as_deref_mut() {
@@ -355,6 +374,10 @@ pub fn weapons_table(
             }
             if !row.mods.is_empty() {
                 ui.label(egui::RichText::new(row.mods.replace('\n', "; ")).weak());
+            }
+            // (nothing to hover with on a phone: it's all there to read)
+            for line in row.why.lines() {
+                ui.weak(line);
             }
         });
     }

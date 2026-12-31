@@ -292,6 +292,10 @@ impl CharacterRecord {
             magazine_perks_unlocked: self.magazine_perks(),
             conditions: crate::needs::condition_mods(&self.needs, &self.condition_texts.iter().map(String::as_str).collect::<Vec<_>>()),
             rads: self.rad_points.clamp(0, i32::MAX as i64) as i32,
+            // (what they wear and carry says the rest: `ItemDetails::geared`)
+            power_armor: false,
+            encumbered: false,
+            full_set: false,
         })
     }
 

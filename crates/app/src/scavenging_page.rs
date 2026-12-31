@@ -281,7 +281,7 @@ impl PlacesTab {
         });
         ui.horizontal_wrapped(|ui| {
             let current = self.book.as_ref().and_then(|id| self.books.iter().find(|b| b.id == *id)).map(|b| b.name.clone());
-            egui::ComboBox::from_id_salt("place_book").selected_text(current.unwrap_or_else(|| "one from the books".into())).width(px(ui, 280.0)).height(px(ui, 400.0)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("place_book").selected_text(current.unwrap_or_else(|| "one from the books".into())).width(px(ui, 280.0)).height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                 for b in self.books.iter().filter(|b| b.parent.is_none()) {
                     let inside = self.books.iter().filter(|c| c.parent.as_ref() == Some(&b.id)).count();
                     let more = if inside > 0 { format!(", {inside} inside") } else { String::new() };
@@ -574,7 +574,7 @@ impl PlacesTab {
             ui.weak(difficulty_text(xp, party));
         }
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_id_salt("more").selected_text("+ someone else").width(px(ui, 150.0)).height(px(ui, 300.0)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("more").selected_text("+ someone else").width(px(ui, 150.0)).height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.find_npc).id_salt("more_find").hint_text("find").desired_width(px(ui, 200.0)));
                 for (j, n) in self.npcs.iter().enumerate().filter(|(_, n)| n.matches(&self.find_npc)) {
                     if ui.selectable_label(false, format!("{} (level {}, {})", n.name, n.level, n.sourcebook)).clicked() {
@@ -636,7 +636,7 @@ impl PlacesTab {
             l.lines.remove(i);
         }
         let own = self.loot.own_tables();
-        egui::ComboBox::from_id_salt("add_line").selected_text("+ loot").width(px(ui, 170.0)).height(px(ui, 400.0)).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("add_line").selected_text("+ loot").width(px(ui, 170.0)).height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
             for t in own.iter().map(String::as_str).chain(scavenge::TABLES) {
                 if ui.selectable_label(false, self.table_name(t)).clicked() {
                     l.lines.push(new_line(t, 0, 1));

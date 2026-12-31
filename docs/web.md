@@ -164,7 +164,8 @@ the server answers. Tap a number to change it by more than one.
 
 On "things", "add things" has everything there is, with a search (8.2.0). Tap the
 name of a weapon or a piece of apparel for its mods, its legendary effect, the
-pieces on a power armor frame, or to remove it.
+pieces on a power armor frame, to make another one just like it, or to remove it. A
+weapon says there what changes its numbers, and by how much (8.26.0).
 
 With the xp for it, "level up" is beside the character's level (8.3.0): a skill,
 the perks, and what it comes to, before anything is saved. Perks can be searched,

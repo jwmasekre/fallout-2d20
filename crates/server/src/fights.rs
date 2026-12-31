@@ -707,7 +707,7 @@ impl Stage<'_> {
             who: turn_order(list).iter().filter_map(|id| self.one(id)).map(|c| self.shown_one(c, &groups)).collect(),
             turn: self.turn(),
             characters: self.people.iter().filter(|p| free(&p.r.id)).map(|p| Free { id: p.r.id.clone(), name: p.r.name.clone(), role: "character" }).collect(),
-            npcs: self.npcs.iter().filter(|n| free(&n.id)).map(|n| Free { id: n.id.clone(), name: n.name().into(), role: n.role.label() }).collect(),
+            npcs: self.npcs.iter().filter(|n| free(&n.id)).map(|n| Free { id: n.id.clone(), name: n.title(), role: n.role.label() }).collect(),
         };
         now.rev = secrets::hash(&serde_json::to_string(&now).map_err(crate::broken)?)[..22].to_string();
         Ok(now)
@@ -1193,6 +1193,7 @@ impl Stage<'_> {
                     piercing: (*piercing).clamp(0, BY),
                     place,
                     resistance: self.resistance(&c, dtype, place),
+                    critical: fight::critical_on(self.person(&c).map(|p| &p.facts)),
                 };
                 let hit = blow.land();
                 let mut text = hit.text;

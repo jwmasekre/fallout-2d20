@@ -80,12 +80,25 @@ pub struct Roster {
     perk_pick: HashMap<String, usize>,
     skill_pick: HashMap<String, usize>,
     confirm_remove: Option<String>,
+    /// Who's getting another name, and what's typed.
+    renaming: Option<(String, String)>,
     message: Option<(bool, String)>,
     builder: Option<Builder>,
     /// Allow opening the NPC builder (not inside the sheet's window).
     pub allow_edit: bool,
     /// Asked to make a player's character from this one.
     pub to_character: Option<Box<fallout_db::NpcDraft>>,
+}
+
+/// A name being typed: `Some(true)` to keep it, `Some(false)` to leave it.
+pub(crate) fn rename_ui(ui: &mut egui::Ui, text: &mut String) -> Option<bool> {
+    let r = ui.add(egui::TextEdit::singleline(text).desired_width(px(ui, 200.0)).hint_text("name"));
+    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let ready = !text.trim().is_empty();
+    if ui.add_enabled(ready, egui::Button::new("ok").small()).clicked() || (enter && ready) {
+        return Some(true);
+    }
+    ui.small_button("cancel").clicked().then_some(false)
 }
 
 impl Roster {
@@ -114,6 +127,7 @@ impl Roster {
             perk_pick: HashMap::new(),
             skill_pick: HashMap::new(),
             confirm_remove: None,
+            renaming: None,
             message: None,
             builder: None,
             allow_edit: true,
@@ -273,7 +287,7 @@ impl Roster {
             egui::ComboBox::from_id_salt(("roster_pick", &self.party_id, &self.owner))
                 .selected_text(picked.unwrap_or_else(|| "pick an NPC".into()))
                 .width(px(ui, 260.0))
-                .height(px(ui, 400.0))
+                .height(crate::scale::dropdown(ui.ctx(), 16))
                 .show_ui(ui, |ui| {
                     for (i, s) in self.codex.iter().enumerate() {
                         if !search.is_empty() && !s.matches(&search) {
@@ -368,7 +382,23 @@ impl Roster {
                     ops.push(Op::Swap(i, i + 1));
                 }
             }
-            ui.label(egui::RichText::new(npc.name()).strong());
+            if let Some((_, text)) = self.renaming.as_mut().filter(|(who, _)| *who == npc.id) {
+                match rename_ui(ui, text) {
+                    Some(true) => {
+                        let mut changed = npc.clone();
+                        changed.draft.name = text.trim().to_string();
+                        ops.push(Op::Save(Box::new(changed)));
+                        self.renaming = None;
+                    }
+                    Some(false) => self.renaming = None,
+                    None => {}
+                }
+            } else {
+                ui.label(egui::RichText::new(npc.title()).strong());
+                if self.allow_edit && ui.small_button("rename").clicked() {
+                    self.renaming = Some((npc.id.clone(), npc.name().to_string()));
+                }
+            }
             ui.label(egui::RichText::new(format!("level {} {}", npc.draft.level, npc.draft.rank_label())).weak());
             let mut role = npc.role;
             crate::widgets::wrap_combo(ui, 100.0);
@@ -405,11 +435,6 @@ impl Roster {
                     changed.role = role;
                     changed.owner_id = owner;
                     ops.push(Op::Save(Box::new(changed)));
-                }
-            }
-            if let Some(src) = &npc.source {
-                if src != npc.name() {
-                    ui.label(egui::RichText::new(format!("(from {src})")).weak());
                 }
             }
         });
@@ -605,7 +630,6 @@ impl Roster {
                 let mut rep = current.clone();
                 ui.label(m.name.as_str());
                 let (name, _) = REPUTATION_RANKS[rep.rank.clamp(0, 5) as usize];
-                crate::widgets::wrap_combo(ui, 130.0);
                 egui::ComboBox::from_id_salt(("rank", &npc.id, &m.id))
                     .selected_text(format!("{} {name}", rep.rank))
                     .width(px(ui, 130.0))
@@ -853,3 +877,47 @@ impl Roster {
 #[cfg(computer)]
 #[path = "tui/page_roster.rs"]
 pub(crate) mod tui;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a copy of the database in FALLOUT_DB: an open reputation list stays
+    /// the way it is from frame to frame, at any width.
+    #[test]
+    #[ignore]
+    fn the_reputation_list_holds_still_and_npcs_get_names() {
+        let from = std::env::var("FALLOUT_DB").expect("set FALLOUT_DB");
+        let path = std::env::temp_dir().join(format!("fallout_roster_{}.db", std::process::id()));
+        std::fs::copy(from, &path).unwrap();
+        let rt = Runtime::new().unwrap();
+        let db = rt.block_on(Db::open_and_migrate(&path)).unwrap();
+        let party = rt.block_on(db.list_characters()).unwrap().into_iter().find(|c| c.accepted && c.party_id != fallout_db::NIL_ID).unwrap().party_id;
+        let mut d = fallout_db::NpcDraft::new(fallout_db::NpcKind::Character);
+        (d.name, d.health) = ("Mario Luigi".into(), Some(10));
+        let npc = PartyNpc::new(&party, d, Some("Doctor".into()), NpcRole::Npc, None);
+        rt.block_on(db.save_party_npc(&npc)).unwrap();
+        let mut roster = Roster::new(&party, None);
+        roster.open.insert(npc.id.clone(), HashSet::from([Panel::Reputation]));
+        for width in [500.0, 700.0, 900.0, 1300.0] {
+            let ctx = egui::Context::default();
+            let mut frame = || {
+                let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 3000.0)));
+                let out = ctx.run(egui::RawInput { screen_rect, ..Default::default() }, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| roster.show(ui, &rt, &db));
+                });
+                let place = |s: &egui::epaint::ClippedShape| match &s.shape {
+                    egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.pos.round())),
+                    _ => None,
+                };
+                out.shapes.iter().filter_map(place).collect::<Vec<_>>()
+            };
+            (0..4).for_each(|_| drop(frame()));
+            let (a, b, c) = (frame(), frame(), frame());
+            assert!(a.iter().any(|(t, _)| t == "Mario Luigi (Doctor)") && a.iter().any(|(t, _)| t == "negative influences"), "{a:?}");
+            assert_eq!(a, b, "at {width}");
+            assert_eq!(b, c, "at {width}");
+        }
+        let _ = std::fs::remove_file(path);
+    }
+}

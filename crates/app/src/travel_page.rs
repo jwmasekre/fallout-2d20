@@ -624,7 +624,7 @@ impl TravelTab {
         ui.label(header(ui, "WEATHER"));
         ui.horizontal_wrapped(|ui| {
             let now = j.weather.as_ref().and_then(|(k, _)| weather(k));
-            egui::ComboBox::from_id_salt("journey_weather").selected_text(now.map(|w| w.name).unwrap_or("fair")).height(px(ui, 400.0)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("journey_weather").selected_text(now.map(|w| w.name).unwrap_or("fair")).height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                 if ui.selectable_label(now.is_none(), "fair").clicked() {
                     j.weather = None;
                 }
@@ -993,8 +993,9 @@ impl TravelTab {
         // the same dice each time, for each of them
         let mut rng = Rng::new(h.seed ^ id.bytes().fold(7u64, |a, b| a.wrapping_mul(31).wrapping_add(u64::from(b))));
         let minutes = h.hours * 60;
+        let rejuvenated = m.record.perks.iter().any(|(p, n)| *p == fallout_core::ids::perk::REJUVENATED && *n > 0);
         let get = |map: &HashMap<String, u32>| map.get(id).copied().unwrap_or(0);
-        n.pass(minutes, get(&h.meals), get(&h.drinks), h.climate, h.asleep, &mut rng);
+        n.pass(minutes, get(&h.meals), get(&h.drinks), h.climate, h.asleep, rejuvenated, &mut rng);
         if h.asleep {
             if h.hours >= 6 {
                 n.sleep(h.safe && h.hours >= 8);

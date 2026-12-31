@@ -521,7 +521,7 @@ impl TestPage {
             let current = self.chosen();
             egui::ComboBox::from_id_salt("ext_test")
                 .selected_text(current.label())
-                .height(px(ui, 400.0))
+                .height(crate::scale::dropdown(ui.ctx(), 16))
                 .show_ui(ui, |ui| {
                     for (k, s) in self.test.skills.iter().enumerate() {
                         let mut r = ui.selectable_value(&mut self.pick, k, s.label());

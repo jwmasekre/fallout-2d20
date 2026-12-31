@@ -5,6 +5,9 @@ use crate::scale::px;
 /// A small pop-up. `more` goes at the end.
 pub fn show(ctx: &egui::Context, open: &mut bool, more: impl FnOnce(&mut egui::Ui)) {
     let shown = egui::Window::new("about")
+        // (its size is remembered under the id: a new one for a new size)
+        .id(egui::Id::new("about 8.26"))
+        .default_width(408.0)
         .open(open)
         .collapsible(false)
         .resizable(false)

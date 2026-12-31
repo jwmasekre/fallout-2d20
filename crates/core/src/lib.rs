@@ -63,7 +63,7 @@ pub mod weather;
 
 pub use attribute::{Attribute, Special};
 pub use consumables::{
-    addiction_cure, addiction_result, addiction_rules, combat_face_is_effect, is_alcoholic, AddictionCure, AddictionRules, combat_face_label, duration_label, roll_addiction, irradiated, use_consumable, AddictionRoll,
+    addiction_cure, addiction_result, addiction_rules, combat_face_is_effect, is_alcoholic, AddictionCure, AddictionRules, combat_face_label, duration_label, roll_addiction, after_healing, for_perks, irradiated, use_consumable, AddictionRoll,
     ConsumableInfo, NewEffect, UseOutcome,
 };
 pub use choices::{resolve_choices, ChoiceGroup, ChoiceItem, ChoiceOption, ChoiceRow, ItemKind, ResolvedChoices};
@@ -80,8 +80,8 @@ pub use equipment::{best_loadout, can_equip, loadout_of, ApparelKind, ApparelPie
 pub use facts::{CharacterFacts, Limb, OriginKind, RobotType};
 pub use origin_traits::{trait_options, trait_options_for, OriginTraitRow, TraitOptions, TraitSelectionError};
 pub use perk_effects::{
-    adrenaline_active, apply_to_effects, apply_to_qualities, defenses, effective_facts, full_armor_set, junk_weight,
-    nerd_rage_active, weapon_bonus, Defenses, WeaponBonus, WeaponInfo, JUNK_WEIGHT,
+    adrenaline_active, apply_to_effects, apply_to_qualities, defenses, effective_facts, junk_weight, situational, worn_armor_weight,
+    nerd_rage_active, weapon_bonus, weapon_perks, Defenses, WeaponBonus, WeaponInfo, WeaponPerk, JUNK_WEIGHT,
 };
 pub use perk_filter::PerkFilter;
 pub use text::fix_newlines;

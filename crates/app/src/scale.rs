@@ -87,9 +87,45 @@ pub fn scale_spacing(style: &mut egui::Style, body: f32) {
     }
 }
 
+/// How many choices an open dropdown shows (8.26.0).
+const CHOICES: usize = 8;
+
+/// Room for `most` rows and half of the next, which shows there's more below;
+/// fewer when they'd take up more than half of the screen.
+fn rows_height(row: f32, gap: f32, most: usize, screen: f32) -> f32 {
+    let height = |n: usize| n as f32 * (row + gap) + row * 0.5;
+    let n = (2..=most).rev().find(|n| height(*n) <= screen * 0.5).unwrap_or(2);
+    height(n)
+}
+
+/// The height of an open dropdown with this many choices in sight.
+pub fn dropdown(ctx: &egui::Context, most: usize) -> f32 {
+    let style = ctx.style();
+    let text = ctx.fonts(|f| f.row_height(&egui::TextStyle::Button.resolve(&style)));
+    let row = (text + style.spacing.button_padding.y * 2.0).max(style.spacing.interact_size.y);
+    rows_height(row, style.spacing.item_spacing.y, most, ctx.screen_rect().height())
+}
+
+/// Every dropdown that doesn't ask for more. Each frame: the window's size
+/// counts too.
+pub fn fit_dropdowns(ctx: &egui::Context) {
+    let height = dropdown(ctx, CHOICES);
+    if (ctx.style().spacing.combo_height - height).abs() > 0.5 {
+        ctx.style_mut(|s| s.spacing.combo_height = height);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropdowns_end_in_half_a_row() {
+        assert_eq!(rows_height(20.0, 4.0, 8, 1000.0), 8.0 * 24.0 + 10.0);
+        // a small screen: fewer, still with a half
+        assert_eq!(rows_height(40.0, 8.0, 8, 500.0), 4.0 * 48.0 + 20.0);
+        assert_eq!(rows_height(40.0, 8.0, 8, 100.0), 2.0 * 48.0 + 20.0);
+    }
 
     #[test]
     fn the_reference_font_changes_nothing() {

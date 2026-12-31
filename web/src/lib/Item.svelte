@@ -87,6 +87,7 @@
 				{weapon.kind}, {weapon.range}{weapon.effects ? `, ${weapon.effects}` : ''}
 				<span class="dim">{weapon.qualities}</span>
 			</p>
+			{#each weapon.why as line (line)}<p class="dim">{line}</p>{/each}
 		{:else if worn && opened.kind === 'apparel' && !worn.frame}
 			<p>{worn.resists || 'no damage resistance'} <span class="dim">{worn.covers.join(', ')}</span></p>
 			{#if worn.max > 0}
@@ -174,6 +175,12 @@
 				{/await}
 			</details>
 		{/if}
+
+		<h2>duplicate</h2>
+		<p>
+			<button disabled={play.unsent} onclick={() => play.do({ do: 'copy', kind: opened.kind, at: opened.at, id: opened.id })}>one more just like it</button>
+			{#if thing.slots.some((x) => x.on) || thing.legendary}<span class="dim">with its mods and legendary effect</span>{/if}
+		</p>
 
 		<h2>remove</h2>
 		{#if sure}

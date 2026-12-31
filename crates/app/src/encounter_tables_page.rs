@@ -235,7 +235,7 @@ impl TablesTab {
         ui.horizontal(|ui| {
             if !listed {
                 let name = self.table(&self.open).map(|t| t.name.clone()).unwrap_or_default();
-                egui::ComboBox::from_id_salt("enc_tables").selected_text(name).width(px(ui, 240.0)).height(px(ui, 400.0)).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("enc_tables").selected_text(name).width(px(ui, 240.0)).height(crate::scale::dropdown(ui.ctx(), 16)).show_ui(ui, |ui| {
                     for t in shown.iter().map(|i| &self.tables[*i]) {
                         if ui.selectable_label(t.id == self.open, t.name.as_str()).clicked() {
                             ask = Some(Ask::Open(t.id.clone()));

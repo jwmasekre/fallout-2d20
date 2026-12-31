@@ -63,6 +63,8 @@ pub enum Change {
     Stack { kind: StackKind, id: i64, by: i64 },
     Add { kind: OwnedKind, id: i64 },
     Remove { kind: OwnedKind, at: usize, id: i64 },
+    /// Another one just like it: mods, legendary effect and all (8.26.0).
+    Copy { kind: OwnedKind, at: usize, id: i64 },
     AddMisc { text: String },
     RemoveMisc { at: usize, text: String },
     /// Mods in the inventory, picked for an item.
@@ -192,6 +194,7 @@ fn blood_cleanser(details: &ItemDetails, apparel: &[OwnedApparel]) -> bool {
 impl Rules<'_> {
     pub fn facts(&self, r: &CharacterRecord) -> Result<CharacterFacts, DbError> {
         r.facts(|id| self.perks.iter().find(|p| p.id == id).map(|p| p.name.clone()))
+            .map(|f| self.details.geared(f, r))
             .ok_or_else(|| DbError::Invalid("this character isn't finished yet".into()))
     }
 
@@ -370,6 +373,30 @@ impl Db {
                     self.remove_module(id, *at).await
                 }
             },
+            Change::Copy { kind, at, id: item } => {
+                let mut new = r.clone();
+                let have = match kind {
+                    OwnedKind::Weapon => {
+                        new.weapons.push(weapon(*at, *item)?.clone());
+                        r.weapons.len()
+                    }
+                    OwnedKind::Apparel => {
+                        // (in the pack, not on them or a frame)
+                        new.apparel.push(OwnedApparel { equipped: false, on_frame: None, ..apparel(*at, *item)?.clone() });
+                        r.apparel.len()
+                    }
+                    OwnedKind::Module => {
+                        r.modules.get(*at).filter(|m| m.module_id == *item).ok_or_else(gone)?;
+                        new.modules.push(fallout_core::OwnedModule { module_id: *item, equipped: false });
+                        r.modules.len()
+                    }
+                };
+                if have >= MOST_THINGS {
+                    out.refused = Some("that's more than anyone can carry".into());
+                    return Ok(());
+                }
+                self.replace_character(&new).await
+            }
             Change::AddMisc { text } => {
                 let text = text.trim();
                 if text.is_empty() || text.chars().count() > MISC_LENGTH || r.misc.len() >= MOST_THINGS {
@@ -531,17 +558,26 @@ impl Db {
     /// Eating, drinking, injecting.
     #[allow(clippy::too_many_arguments)]
     async fn take(&self, r: &CharacterRecord, rules: &Rules<'_>, rng: &mut Rng, info: &ConsumableInfo, full_hp: i64, no_rads: bool, out: &mut Played) -> Result<(), DbError> {
-        let lead_belly = r.perks.iter().find(|(p, _)| *p == ids::perk::LEAD_BELLY).map_or(0, |(_, r)| *r);
-        let (gained, rolled) = fallout_core::irradiated(rng, info, lead_belly, no_rads);
+        let rank = |id: i64| r.perks.iter().find(|(p, _)| *p == id).map_or(0, |(_, n)| *n);
+        let (info, mut by) = fallout_core::for_perks(info, rank);
+        let info = &info;
+        let (gained, rolled) = fallout_core::irradiated(rng, info, rank(ids::perk::LEAD_BELLY), no_rads);
         let mut now = fallout_core::use_consumable(info, r.current_health, full_hp, r.rad_points, gained);
         if !rolled.is_empty() {
             now.notes.insert(0, rolled);
         }
-        let party = r.perks.iter().any(|(p, n)| *p == ids::perk::PARTY_BOY_GIRL && *n > 0);
-        // Party Boy/Girl heals 2 HP drinking alcohol
-        if party && fallout_core::is_alcoholic(&info.effects) {
-            let most = (full_hp - now.rads).max(0);
-            now.health = (now.health + 2).min(most.max(now.health));
+        by.extend(fallout_core::after_healing(&mut now, r.current_health, full_hp, gained, rank));
+        if !by.is_empty() {
+            now.notes.push(format!("counted: {}", by.join(", ")));
+        }
+        if fallout_core::is_alcoholic(&info.effects) {
+            // (the app doesn't know when a scene starts)
+            if rank(ids::perk::HAPPY_GO_LUCKY) > 0 {
+                now.notes.push("Happy Go Lucky: 1 Luck point back for the first drink in a scene".into());
+            }
+            if rank(ids::perk::TALK_YOURSELF_SOBER) > 0 {
+                now.notes.push("Talk Yourself Sober: 1 Luck point until the end of the scene".into());
+            }
         }
         // a publication: its perk can be learned from now on
         let taught = info.teaches.and_then(|t| rules.perks.iter().find(|p| p.id == t));
@@ -808,6 +844,8 @@ pub struct WeaponLine {
     pub damage: String,
     pub kind: String,
     /// "10 CD Ph against robots"
+    /// What changes its numbers, and by how much (8.26.0).
+    pub why: Vec<String>,
     pub against: Option<String>,
     pub effects: String,
     pub rate: String,
@@ -914,6 +952,10 @@ impl Rulebook {
         if facts.perk_rank(ids::perk::INSPIRATIONAL) > 0 {
             states.push("inspirational: the party's maximum AP is +1".to_string());
         }
+        if facts.perk_rank(ids::perk::BEWARE_THE_MAN_HANDLER) > 0 {
+            states.push("beware the man handler: the party's maximum AP is +1".to_string());
+        }
+        states.extend(fallout_core::situational(&facts).into_iter().map(|(perk, what)| format!("{}: {what}", perk.to_lowercase())));
 
         let limbs = Limb::active_for(facts.kind()).into_iter().map(|limb| {
             let slot = INJURY_SLOT_NAMES.iter().position(|n| *n == limb.name());
@@ -952,6 +994,7 @@ impl Rulebook {
                 against: row.against_text(),
                 skill: row.skill_kind.map(|s| s.name().to_string()).unwrap_or(row.skill),
                 name: row.name,
+                why: row.why.lines(),
                 target: row.tn,
                 tagged: row.tagged,
                 damage: row.damage,
