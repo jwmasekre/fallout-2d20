@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" fill="none" stroke="currentColor" stroke-width="2">
+  <!-- parts that belong to no slot -->
+  <g id="trigger">
+    <!-- well -->
+    <path d="M155 135 H185 L195 140 V175 H143 L140 150 Z"/>
+    <!-- trigger -->
+    <path d="M155 135 L152 150 L160 165 L170 170 L160 150 L165 135"/>
+    <!-- outside -->
+    <path d="M195 140 H250 V120 V180 H145 L135 195"/>
+  </g>
+  <g id="slot-receiver">
+    <!-- slide -->
+    <path d="M65 45 H165 V80 H365 L375 85 V115 L365 120 H35 L40 95 L22 85 L27 75 L45 80 L55 50 Z"/>
+    <!-- details -->
+    <g stroke-width="1" stroke-opacity="0.6">
+      <!-- hammer -->
+      <path d="M40 95 L45 80"/>
+      <!-- thumb -->
+      <path d="M80 60 H125 L120 65 L95 80 H70"/>
+      <!-- grip -->
+      <rect width="5" height="25" x="65" y="90"/>
+      <rect width="5" height="25" x="90" y="90"/>
+      <rect width="5" height="25" x="115" y="90"/>
+      <!-- other -->
+      <rect width="3" height="25" x="260" y="90"/>
+      <rect width="3" height="25" x="355" y="90"/>
+    </g>
+  </g>
+  <g id="slot-barrel">
+    <!-- body -->
+    <path d="M165 45 H475 V70 L465 80 V225 H445 V200 L435 195 H330 L325 215 V225 H300 L270 185 V180 H250"/>
+    <rect width="20" height="40" x="435" y="80"/>
+    <!-- details -->
+    <g stroke-width="1" stroke-opacity="0.6">
+      <!-- vents -->
+      <rect width="45" height="7" x="195" y="53"/>
+      <rect width="45" height="7" x="255" y="53"/>
+      <rect width="45" height="7" x="315" y="53"/>
+      <!-- rails -->
+      <rect width="185" height="12" x="260" y="135"/>
+      <rect width="185" height="12" x="260" y="160"/>
+      <!-- tube? -->
+      <path d="M445 225 L435 230 H345 L335 225 V200 L345 195"/>
+      <line x1="325" y1="220" x2="335" y2="220"/>
+      <line x1="327" y1="210" x2="335" y2="210"/>
+    </g>
+  </g>
+  <g id="slot-muzzle">
+    <!-- muzzle -->
+    <path d="M465 85 H475 V115 H465"/>
+    <line x1="435" y1="85" x2="455" y2="85"/>
+    <line x1="435" y1="115" x2="455" y2="115"/>
+    <!-- details -->
+    <g stroke-width="1" stroke-opacity="0.6">
+      <!-- groove -->
+      <line x1="445" y1="85" x2="445" y2="115"/>
+    </g>
+  </g>
+  <g id="slot-sights">
+    <!-- rear -->
+    <path d="M55 50 L50 40 V27 L55 29 L65 38 H75 L80 42 H105 V45"/>
+    <!-- forward -->
+    <path d="M375 45 L385 40 H445 L460 25 H475 V45"/>
+  </g>
+  <g id="slot-grip">
+    <!-- handle -->
+    <path d="M40 110 H15 L10 120 L45 130 L65 150 L70 165 L45 210 L35 240 V265"/>
+    <path d="M115 255 L110 245 L135 195 V120"/>
+    <!-- details -->
+    <g stroke-width="1" stroke-opacity="0.6">
+      <!-- engraving -->
+      <polygon points="85,170 125,185 95,250 50,240"/>
+    </g>
+  </g>
+  <g id="slot-magazine">
+    <path d="M115 255 H100 L90 265 H30 V280 H120 V265 Z"/>
+  </g>
+  <!-- where the lines to these parts start; not drawn -->
+  <circle id="dot-sights" cx="70" cy="40" r="3"/>
+  <circle id="dot-receiver" cx="140" cy="90" r="3"/>
+  <circle id="dot-grip" cx="90" cy="210" r="3"/>
+  <circle id="dot-magazine" cx="75" cy="273" r="3"/>
+  <circle id="dot-barrel" cx="405" cy="100" r="3"/>
+</svg>

@@ -1,6 +1,6 @@
 [package]
 name = "fallout_app"
-version = "8.26.0"
+version = "8.27.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "egui front end for the 2d20 Fallout character creator"
@@ -24,6 +24,8 @@ tokio = { version = "1", features = ["rt"] }
 web-time = "1"
 # what egui reads fonts with: to check one before egui panics over it
 ab_glyph = "0.2"
+# reads the item drawings (wireframe.rs); no text, so no fonts
+usvg = { version = "0.45", default-features = false }
 
 # glow backend required: the CRT pass uses an egui_glow paint callback.
 # Match the version your other egui projects use if they differ.

@@ -80,6 +80,7 @@ mod gambling_page;
 mod hazards_page;
 mod travel_page;
 mod vehicles_page;
+mod wireframe;
 mod workshop_page;
 pub mod widgets;
 

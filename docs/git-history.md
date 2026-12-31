@@ -1201,3 +1201,8 @@ $ git commit -m "8.25.3: see what a player changed offline before accepting it"
 
 $ git add -A
 $ git commit -m "8.26.0: where a weapon's numbers come from, duplicates, renamed NPCs, and more from the table"
+
+## 2026-12-31: 8.27.0, item drawings in the mods window
+
+$ git add -A
+$ git commit -m "8.27.0: items as line drawings in the mods window"

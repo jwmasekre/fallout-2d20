@@ -18,6 +18,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../app/build.rs");
     println!("cargo:rerun-if-changed=../app/assets");
     let assets = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../app/assets");
+    wireframes(&assets.join("wireframes"));
     let (png, ico) = (assets.join("icon.png"), assets.join("icon.ico"));
     if png.exists() {
         println!("cargo:rustc-cfg=app_icon");
@@ -40,6 +41,25 @@ fn main() {
         return;
     };
     embed(icon);
+}
+
+/// Lists the item drawings for `wireframe.rs`: every
+/// `assets/wireframes/<weapons or apparel>/<name>.svg`.
+fn wireframes(from: &Path) {
+    let mut found = Vec::new();
+    for folder in ["weapons", "apparel"] {
+        println!("cargo:rerun-if-changed=../app/assets/wireframes/{folder}");
+        for file in std::fs::read_dir(from.join(folder)).into_iter().flatten().flatten() {
+            let path = file.path();
+            if path.extension().is_some_and(|e| e == "svg") {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                found.push(format!("({:?}, include_str!({:?})),\n", format!("{folder}/{name}"), path.display().to_string()));
+            }
+        }
+    }
+    found.sort();
+    let out = Path::new(&std::env::var("OUT_DIR").expect("set by cargo")).join("wireframes.rs");
+    std::fs::write(out, format!("&[\n{}]", found.concat())).expect("the list of drawings");
 }
 
 /// The sizes Windows asks for, scaled down from the PNG.

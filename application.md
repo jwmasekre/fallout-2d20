@@ -169,6 +169,7 @@ we are not locked into the current db schema. if there are improvments to be mad
         * NPCs can be renamed in a party ("Mario Luigi (Doctor)") and in an encounter
         * after a fight a body can be searched again, or its finds put back on the list
         * dropdowns show 8 choices and a half; bolder tabs in manage campaign; a wider about window, a taller settings window and sliders with a line; the reputation list no longer flickers
+    * 8.27.0 - the mods window shows an item as a line drawing (SVG, in the theme's colors), with a dropdown for each slot and a line to its part; 10mm Pistol, Hunting Rifle and Laser Gun to start with, and the list for items without a drawing
     * later: the rest of the desktop app's gm pages in the browser, then the desktop app's own pages in the browser for the rest
 
 ## app flow
